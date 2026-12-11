@@ -52,15 +52,20 @@ pub fn focused_handle() -> Option<WindowHandle> {
     handle(Workspaces::get().focused.get_untracked()?)
 }
 
-/// Runs application-wide command `id` in the main window that was focused last.
+/// Runs command `id` in the main window that was focused last, if it targets the application.
 ///
-/// Dialog windows have no workspace, so their application-wide keys, listed in
-/// [`crate::state::commands::APPLICATION`], run through the last focused main window and follow the
-/// same rules as any other command.
-pub fn run_app_command(id: &str) {
-    if let Some(workspace) = Workspaces::get().frontmost() {
+/// Dialog windows have no workspace, so their keys for application commands run through the last
+/// focused main window and follow the same rules as any other command. Returns false, without
+/// running it, for a command that does not target the application.
+pub fn run_app_command(id: &str) -> bool {
+    let application = App::get()
+        .commands
+        .command(id)
+        .is_some_and(|command| command.target == kirin_app::commands::Target::Application);
+    if application && let Some(workspace) = Workspaces::get().frontmost() {
         crate::workspace::dispatch::run(workspace.frame, id);
     }
+    application
 }
 
 /// Provides the dock mounts and starts handling hub events.

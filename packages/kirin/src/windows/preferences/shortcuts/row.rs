@@ -12,7 +12,7 @@ use super::State;
 #[component]
 pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
     let app = App::get();
-    let id = command.id.clone();
+    let id = command.id.to_string();
     let keys = {
         let id = id.clone();
         Signal::derive_local(move || app.keymap.overrides.with(|b| b.keys(&id)))

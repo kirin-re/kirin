@@ -2,6 +2,7 @@
 //!
 //! It offers import and open, lists recent projects and shows a few shortcuts.
 
+use kirin_app::commands::{self, Command};
 use std::path::PathBuf;
 
 use crate::state::App;
@@ -27,12 +28,12 @@ const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
 };
 
 /// The shortcuts the welcome screen teaches, by command.
-const TIPS: &[(&str, &str)] = &[
-    ("kirin.find", "Go to or find in program"),
-    ("kirin.follow-target", "Follow the selected reference"),
-    ("kirin.back", "Go back"),
-    ("kirin.references", "Show references"),
-    ("kirin.commands", "Run a command"),
+const TIPS: &[(&Command, &str)] = &[
+    (&commands::FIND, "Go to or find in program"),
+    (&commands::FOLLOW_TARGET, "Follow the selected reference"),
+    (&commands::BACK, "Go back"),
+    (&commands::REFERENCES, "Show references"),
+    (&commands::COMMANDS, "Run a command"),
 ];
 
 /// Shows the welcome screen of `workspace`'s window.
@@ -62,14 +63,14 @@ pub fn Welcome(workspace: Workspace) -> impl IntoView {
                     row(class = "kirin-welcome__actions") {
                         ActionCard(
                             workspace = workspace,
-                            command = "kirin.import",
+                            command = &commands::IMPORT.id,
                             icon = icons::FILE_PLUS,
                             title = "Import binary…",
                             description = "Import executables, object files, and raw binaries for analysis."
                         )
                         ActionCard(
                             workspace = workspace,
-                            command = "kirin.open-project",
+                            command = &commands::OPEN_PROJECT.id,
                             icon = icons::FOLDER_OPEN,
                             title = "Open project…",
                             description = "Continue your work on a previously saved Kirin project."
@@ -100,7 +101,7 @@ pub fn panel_view() -> AnyView {
 #[component]
 fn Heading(workspace: Workspace) -> impl IntoView {
     let app = App::get();
-    let preferences = move || match app.keymap.label("kirin.preferences") {
+    let preferences = move || match app.keymap.label(&commands::PREFERENCES.id) {
         Some(key) => format!("Preferences ({key})"),
         None => "Preferences".into(),
     };
@@ -114,7 +115,7 @@ fn Heading(workspace: Workspace) -> impl IntoView {
                 variant = ButtonVariant::Ghost,
                 size = ButtonSize::Sm,
                 attr:title = move || Some(preferences()),
-                on:click = move |_| crate::workspace::dispatch::run(workspace.frame, "kirin.preferences")
+                on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::PREFERENCES.id)
             ) {
                 Icon(icon = icons::SETTINGS)
                 "Preferences"
@@ -284,7 +285,7 @@ fn Shortcuts(workspace: Workspace) -> impl IntoView {
     let rows = TIPS
         .iter()
         .map(|(command, label)| {
-            let key = move || app.keymap.label(command);
+            let key = move || app.keymap.label(&command.id);
             view! {
                 row(class = "kirin-welcome__tip") {
                     box(class = "kirin-welcome__tip-key") {
@@ -306,7 +307,7 @@ fn Shortcuts(workspace: Workspace) -> impl IntoView {
                     variant = ButtonVariant::Ghost,
                     size = ButtonSize::Xs,
                     attr:title = "Show and edit every keyboard shortcut",
-                    on:click = move |_| crate::workspace::dispatch::run(workspace.frame, "kirin.shortcuts")
+                    on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::SHORTCUTS.id)
                 ) {"All shortcuts"}
             }
             {rows}

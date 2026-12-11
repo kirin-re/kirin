@@ -27,6 +27,7 @@ pub mod target;
 
 use crate::state::App;
 use crate::state::commands::{CommandState, Invocation};
+use kirin_app::commands;
 use kirin_core::analysis::SignatureKind;
 use zgui::prelude::*;
 
@@ -36,13 +37,13 @@ use zgui::prelude::*;
 ///
 /// Called once at startup.
 pub fn register(app: App) {
-    let commands = app.commands;
-    commands.register("kirin.import-raw", move |invocation: &Invocation| {
-        let invocation = invocation.clone();
-        raw::choose(move |path| crate::workspace::import::begin_for(&invocation, path, true));
-    });
-    commands.register_with_state(
-        "kirin.analyze",
+    app.commands
+        .register(&commands::IMPORT_RAW, move |invocation: &Invocation| {
+            let invocation = invocation.clone();
+            raw::choose(move |path| crate::workspace::import::begin_for(&invocation, path, true));
+        });
+    app.commands.register_with_state(
+        &commands::ANALYZE,
         move |invocation: &Invocation| {
             let Some(panel) = active::panel(app, invocation) else {
                 return;
@@ -63,19 +64,15 @@ pub fn register(app: App) {
             let window = invocation.here.as_ref().map(WindowHandle::id);
             analysis::ask(app, window, vec![target]);
         },
-        move |invocation: &Invocation| {
-            let Some(context) = active::context(app, invocation) else {
-                return CommandState::disabled("Open a program first");
-            };
-            if crate::analysis::runs::running(&context.program.image) {
-                return CommandState::disabled("The program is being analyzed");
+        move |invocation: &Invocation| match active::context(app, invocation) {
+            Some(context) if crate::analysis::runs::running(&context.program.image) => {
+                CommandState::disabled("The program is being analyzed")
             }
-            CommandState::READY
+            _ => CommandState::READY,
         },
     );
-    commands.register_with_state(
-        "kirin.memory-blocks",
-        move |invocation: &Invocation| {
+    app.commands
+        .register(&commands::MEMORY_BLOCKS, move |invocation: &Invocation| {
             let Some(panel) = active::panel(app, invocation) else {
                 return;
             };
@@ -83,17 +80,14 @@ pub fn register(app: App) {
                 return;
             };
             crate::windows::memory_regions::open(app, context, active::source(app, panel), false);
-        },
-        move |invocation: &Invocation| active::require_knowledge(app, invocation),
-    );
-    for (id, kind) in [
-        ("kirin.export-flirt", SignatureKind::Flirt),
-        ("kirin.export-fid", SignatureKind::Fid),
+        });
+    for (command, kind) in [
+        (&commands::EXPORT_FLIRT, SignatureKind::Flirt),
+        (&commands::EXPORT_FID, SignatureKind::Fid),
     ] {
-        commands.register_with_state(
-            id,
-            move |invocation: &Invocation| signatures::export(app, invocation, kind),
-            move |invocation: &Invocation| active::require_program(app, invocation),
-        );
+        app.commands
+            .register(command, move |invocation: &Invocation| {
+                signatures::export(app, invocation, kind)
+            });
     }
 }

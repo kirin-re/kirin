@@ -8,7 +8,7 @@
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
-use kirin_app::commands::{MENUS, Menu, submenu};
+use kirin_app::commands::{self, Command, MENUS, Menu};
 use zgui::prelude::*;
 
 use crate::Boxed;
@@ -25,11 +25,10 @@ pub enum Entry {
     Separator,
     /// A submenu's heading, where submenus are drawn inline.
     Heading(&'static str),
-    /// A submenu with the given title.
-    Submenu(&'static str),
+    Submenu(&'static Menu),
     /// A command, its label without `prefix` (a submenu's title).
     Command {
-        id: &'static str,
+        command: &'static Command,
         prefix: Option<&'static str>,
     },
 }
@@ -38,31 +37,25 @@ pub enum Entry {
 ///
 /// With `nested`, submenus are kept. Otherwise a submenu's items are listed under a heading.
 pub fn entries(menu: &'static Menu, workspace: Workspace, nested: bool) -> Vec<Entry> {
+    let command = |command: &'static Command, prefix| {
+        availability::applies(workspace, &command.id).then_some(Entry::Command { command, prefix })
+    };
     let mut out = Vec::new();
-    for &entry in menu.commands {
-        if entry.is_empty() {
-            out.push(Entry::Separator);
-        } else if let Some(sub) = submenu(entry) {
-            if nested {
-                out.push(Entry::Submenu(sub.title));
-            } else {
+    for entry in menu.entries {
+        match entry {
+            commands::Entry::Separator => out.push(Entry::Separator),
+            commands::Entry::Submenu(sub) if nested => out.push(Entry::Submenu(sub)),
+            commands::Entry::Submenu(sub) => {
                 out.push(Entry::Separator);
                 out.push(Entry::Heading(sub.title));
-                for &id in sub.commands {
-                    if availability::applies(workspace, id) {
-                        out.push(Entry::Command {
-                            id,
-                            prefix: Some(sub.title),
-                        });
-                    }
-                }
+                out.extend(
+                    sub.commands()
+                        .into_iter()
+                        .filter_map(|c| command(c, Some(sub.title))),
+                );
                 out.push(Entry::Separator);
             }
-        } else if availability::applies(workspace, entry) {
-            out.push(Entry::Command {
-                id: entry,
-                prefix: None,
-            });
+            commands::Entry::Command(c) => out.extend(command(c, None)),
         }
     }
     tidy(out)
@@ -127,16 +120,11 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
         .map(|entry| match entry {
             Entry::Separator => view! { MenubarSeparator() }.boxed(),
             Entry::Heading(title) => view! { MenubarLabel {{title}} }.boxed(),
-            Entry::Submenu(title) => {
-                let Some(sub) = kirin_app::commands::SUBMENUS
-                    .iter()
-                    .find(|s| s.title == title)
-                else {
-                    return ().boxed();
-                };
+            Entry::Submenu(sub) => {
                 let items = move || {
-                    sub.commands
-                        .iter()
+                    sub.commands()
+                        .into_iter()
+                        .map(|command| &*command.id)
                         .filter(|id| availability::applies(workspace, id))
                         .map(|id| command_item_closing(workspace, id, Some(sub.title), bar))
                         .collect::<Vec<_>>()
@@ -149,7 +137,8 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 }
                 .boxed()
             }
-            Entry::Command { id, prefix } => {
+            Entry::Command { command, prefix } => {
+                let id: &'static str = &command.id;
                 let disabled = Signal::derive_local(move || {
                     availability::reason(workspace, id, workspace.frame.handle()).is_some()
                 });
@@ -228,16 +217,11 @@ fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
         .map(|entry| match entry {
             Entry::Separator => view! { MenuSeparator() }.boxed(),
             Entry::Heading(title) => view! { MenuLabel {{title}} }.boxed(),
-            Entry::Submenu(title) => {
-                let Some(sub) = kirin_app::commands::SUBMENUS
-                    .iter()
-                    .find(|s| s.title == title)
-                else {
-                    return ().boxed();
-                };
+            Entry::Submenu(sub) => {
                 let items = move || {
-                    sub.commands
-                        .iter()
+                    sub.commands()
+                        .into_iter()
+                        .map(|command| &*command.id)
                         .filter(|id| availability::applies(workspace, id))
                         .map(|id| command_item(workspace, id, Some(sub.title)))
                         .collect::<Vec<_>>()
@@ -250,7 +234,7 @@ fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 }
                 .boxed()
             }
-            Entry::Command { id, prefix } => command_item(workspace, id, prefix),
+            Entry::Command { command, prefix } => command_item(workspace, &command.id, prefix),
         })
         .collect()
 }
@@ -299,33 +283,45 @@ fn command_item_closing(
 mod tests {
     use super::*;
 
-    fn command(id: &'static str) -> Entry {
-        Entry::Command { id, prefix: None }
+    fn command(command: &'static Command) -> Entry {
+        Entry::Command {
+            command,
+            prefix: None,
+        }
     }
 
     #[test]
     fn tidy_drops_leading_trailing_and_doubled_separators() {
         let tidied = tidy(vec![
             Entry::Separator,
-            command("a"),
+            command(&commands::SAVE),
             Entry::Separator,
             Entry::Separator,
-            command("b"),
+            command(&commands::QUIT),
             Entry::Separator,
         ]);
-        assert_eq!(tidied, [command("a"), Entry::Separator, command("b")]);
+        assert_eq!(
+            tidied,
+            [
+                command(&commands::SAVE),
+                Entry::Separator,
+                command(&commands::QUIT)
+            ]
+        );
         assert!(tidy(vec![Entry::Separator, Entry::Separator]).is_empty());
     }
 
     #[test]
     fn every_menu_fits_without_scrolling() {
         for menu in MENUS {
-            let entries = menu.commands.len()
+            let entries = menu.entries.len()
                 + menu
-                    .commands
+                    .entries
                     .iter()
-                    .filter_map(|e| submenu(e))
-                    .map(|s| s.commands.len() + 2)
+                    .filter_map(|entry| match entry {
+                        commands::Entry::Submenu(sub) => Some(sub.entries.len() + 2),
+                        _ => None,
+                    })
                     .sum::<usize>();
             assert!(entries <= 22, "{} has {entries} entries", menu.title);
         }

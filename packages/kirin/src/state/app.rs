@@ -8,14 +8,14 @@ use crate::analysis::decode::Decode;
 use crate::analysis::runs::Analysis;
 use crate::project::cleanup::Cleanup;
 use crate::state::button_layout::ButtonLayout;
-use crate::state::commands::{Commands, Invocation};
+use crate::state::commands::Commands;
 use crate::state::dialog_windows::DialogWindows;
 use crate::state::hub::Hub;
 use crate::state::keys::Keymap;
 use crate::state::panels::Panels;
 use crate::state::prefs::Prefs;
 use crate::theme::{Fonts, Themes};
-use crate::widgets::alerts::{Toasts, Tone};
+use crate::widgets::alerts::Toasts;
 
 thread_local! {
     /// The application, for code running outside any component (see [`App::current`]).
@@ -89,14 +89,5 @@ impl App {
         Self::current()
             .or_else(use_context::<Self>)
             .expect("App::provide runs at startup")
-    }
-
-    /// Runs command `id`. If the command cannot run right now, a toast in the asking window
-    /// explains why.
-    pub fn run(self, id: &str, invocation: &Invocation) {
-        if let Err(reason) = self.commands.run(id, invocation) {
-            let window = invocation.here.as_ref().map(WindowHandle::id);
-            self.toasts.show(window, Tone::Warning, reason);
-        }
     }
 }

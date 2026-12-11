@@ -6,6 +6,7 @@
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
+use kirin_app::commands;
 use kirin_app::navigation::PanelId;
 use zgui::prelude::*;
 
@@ -147,7 +148,7 @@ fn ProgramSegment(
 #[component]
 fn AddressSegment(workspace: Workspace, address: String) -> impl IntoView {
     let app = App::get();
-    let tooltip = move || match app.keymap.label("kirin.find") {
+    let tooltip = move || match app.keymap.label(&commands::FIND.id) {
         Some(key) => format!("Go to address or symbol ({key})"),
         None => "Go to address or symbol".to_owned(),
     };
@@ -157,7 +158,7 @@ fn AddressSegment(workspace: Workspace, address: String) -> impl IntoView {
             tabindex = Focus::Programmatic,
             a11y:label = tooltip,
             attr:title = move || Some(tooltip()),
-            on:click = move |_| crate::workspace::dispatch::run(workspace.frame, "kirin.find")
+            on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::FIND.id)
         ) {{address}}
     }
 }

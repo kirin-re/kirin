@@ -1,15 +1,14 @@
 //! Handlers for the commands that act on windows, projects, imports, the layout, tabs and the
 //! palette.
 //!
-//! Panels register their own commands. The Decompiler, Inventory and Context commands are only
-//! registered here as a fallback, when the panel module has not registered them.
+//! Panels register their own commands.
 
 use crate::state::App;
 use crate::state::commands::{CommandState, Invocation};
+use kirin_app::commands::{self, Command};
 use zgui::prelude::*;
 
 use crate::workspace::frame::{Frame, Workspace};
-use crate::workspace::layout::Role;
 use crate::workspace::workspaces::Workspaces;
 
 /// Returns the main window a command acts on.
@@ -17,190 +16,155 @@ fn workspace(invocation: &Invocation) -> Option<Workspace> {
     Workspaces::get().workspace_untracked(invocation.window)
 }
 
-/// Returns the window a command was asked in.
-///
-/// That is a detached window of its main window, or the main window itself.
-fn frame(invocation: &Invocation) -> Option<Frame> {
-    let workspaces = Workspaces::get();
-    let here = invocation.here.as_ref().map(WindowHandle::id);
-    here.and_then(|id| {
-        workspaces
-            .frames()
-            .into_iter()
-            .find(|f| f.window_id() == Some(id))
-    })
-    .or_else(|| workspace(invocation).map(|w| w.frame))
-}
-
-fn on_workspace(app: App, id: &'static str, run: impl Fn(Workspace) + 'static) {
-    app.commands.register(id, move |invocation| {
+fn on_workspace(app: App, command: &Command, run: impl Fn(Workspace) + 'static) {
+    app.commands.register(command, move |invocation| {
         if let Some(workspace) = workspace(invocation) {
             run(workspace);
         }
     });
 }
 
-fn on_frame(app: App, id: &'static str, run: impl Fn(Frame, Workspace) + 'static) {
-    app.commands.register(id, move |invocation| {
-        if let (Some(frame), Some(workspace)) = (frame(invocation), workspace(invocation)) {
+fn on_frame(app: App, command: &Command, run: impl Fn(Frame, Workspace) + 'static) {
+    app.commands.register(command, move |invocation| {
+        if let (Some(frame), Some(workspace)) = (
+            Workspaces::get().asked_in(invocation),
+            workspace(invocation),
+        ) {
             run(frame, workspace);
         }
     });
 }
 
-/// Registers what only a crate might register, unless one did.
-fn fallback(app: App, id: &'static str, run: impl Fn(Workspace) + 'static) {
-    if !app.commands.exists(id) {
-        on_workspace(app, id, run);
-    }
-}
-
 pub fn register(app: App) {
     // Windows and projects.
-    on_workspace(app, "kirin.new-window", |_| {
+    on_workspace(app, &commands::NEW_WINDOW, |_| {
         crate::workspace::startup::open_window(None);
     });
-    on_frame(app, "kirin.close-window", |frame, workspace| {
+    on_frame(app, &commands::CLOSE_WINDOW, |frame, workspace| {
         if frame.is_detached() {
             crate::workspace::detached::close(frame);
         } else {
             crate::workspace::projects::close_window(workspace);
         }
     });
-    on_frame(app, "kirin.quit", |frame, _| {
+    on_frame(app, &commands::QUIT, |frame, _| {
         crate::workspace::projects::quit(frame)
     });
-    on_workspace(app, "kirin.import", |w| {
+    on_workspace(app, &commands::IMPORT, |w| {
         crate::workspace::import::choose(w, false)
     });
-    fallback(app, "kirin.import-raw", |w| {
-        crate::workspace::import::choose(w, true)
-    });
-    on_workspace(app, "kirin.open-project", choose_project);
-    for (id, choose) in [("kirin.save", false), ("kirin.save-as", true)] {
+    on_workspace(app, &commands::OPEN_PROJECT, choose_project);
+    for (id, choose) in [(&commands::SAVE, false), (&commands::SAVE_AS, true)] {
         on_workspace(app, id, move |workspace| {
             if let Some(image) = workspace.project() {
                 crate::workspace::projects::save_project(workspace, image, choose, |_| {});
             }
         });
     }
-    on_workspace(app, "kirin.close-project", |workspace| {
+    on_workspace(app, &commands::CLOSE_PROJECT, |workspace| {
         if let Some(image) = workspace.project() {
             crate::workspace::projects::close_project(workspace, image);
         }
     });
     on_workspace(
         app,
-        "kirin.cancel-analysis",
+        &commands::CANCEL_ANALYSIS,
         crate::workspace::import::cancel,
     );
 
     // Layout and tabs.
-    on_workspace(app, "kirin.reset-layout", crate::workspace::layout::reset);
     on_workspace(
         app,
-        "kirin.restore-layout",
+        &commands::RESET_LAYOUT,
+        crate::workspace::layout::reset,
+    );
+    on_workspace(
+        app,
+        &commands::RESTORE_LAYOUT,
         crate::workspace::layout::restore,
     );
     on_workspace(
         app,
-        "kirin.move-panel",
+        &commands::MOVE_PANEL,
         crate::workspace::panel_movement::open,
     );
-    on_frame(app, "kirin.detach-panel", |frame, _| {
+    on_frame(app, &commands::DETACH_PANEL, |frame, _| {
         crate::workspace::detached::detach_focused(frame)
     });
-    on_frame(app, "kirin.next-tab", |frame, _| {
+    on_frame(app, &commands::NEXT_TAB, |frame, _| {
         crate::workspace::tabs::step(frame, true)
     });
-    on_frame(app, "kirin.previous-tab", |frame, _| {
+    on_frame(app, &commands::PREVIOUS_TAB, |frame, _| {
         crate::workspace::tabs::step(frame, false)
     });
-    for n in 1..=9usize {
-        let id: &'static str = match n {
-            1 => "kirin.tab-1",
-            2 => "kirin.tab-2",
-            3 => "kirin.tab-3",
-            4 => "kirin.tab-4",
-            5 => "kirin.tab-5",
-            6 => "kirin.tab-6",
-            7 => "kirin.tab-7",
-            8 => "kirin.tab-8",
-            _ => "kirin.tab-9",
-        };
-        on_frame(app, id, move |frame, _| {
-            crate::workspace::tabs::select(frame, n)
+    let tabs = [
+        &commands::TAB_1,
+        &commands::TAB_2,
+        &commands::TAB_3,
+        &commands::TAB_4,
+        &commands::TAB_5,
+        &commands::TAB_6,
+        &commands::TAB_7,
+        &commands::TAB_8,
+        &commands::TAB_9,
+    ];
+    for (index, command) in tabs.into_iter().enumerate() {
+        on_frame(app, command, move |frame, _| {
+            crate::workspace::tabs::select(frame, index + 1)
         });
     }
-    on_frame(app, "kirin.close-tab", crate::workspace::tabs::close);
+    on_frame(app, &commands::CLOSE_TAB, crate::workspace::tabs::close);
 
     // The palette and the finder open in the window that asked.
-    on_frame(app, "kirin.commands", |frame, _| {
+    on_frame(app, &commands::COMMANDS, |frame, _| {
         crate::workspace::palette::open(frame, false)
     });
-    on_frame(app, "kirin.find", |frame, _| {
+    on_frame(app, &commands::FIND, |frame, _| {
         crate::workspace::palette::open(frame, true)
     });
 
-    // Panels added here where their own module does not add them.
-    fallback(app, "kirin.inventory", |w| {
-        crate::workspace::layout::open(w, Role::Inventory)
-    });
-    fallback(app, "kirin.context", |w| {
-        crate::workspace::layout::open(w, Role::Context)
-    });
-    fallback(app, "kirin.decompiler", |w| {
-        crate::workspace::layout::open(w, Role::Decompiler)
-    });
-    fallback(app, "kirin.show-decompiler", show_decompiler);
-    fallback(app, "kirin.undo-knowledge", |w| {
+    on_workspace(app, &commands::UNDO_KNOWLEDGE, |w| {
         if let Some(context) = w.active_context() {
             crate::project::knowledge::undo(&context);
         }
     });
-    fallback(app, "kirin.redo-knowledge", |w| {
+    on_workspace(app, &commands::REDO_KNOWLEDGE, |w| {
         if let Some(context) = w.active_context() {
             crate::project::knowledge::redo(&context);
         }
     });
 
-    if !app.commands.exists("kirin.toggle-fullscreen") {
-        app.commands.register_with_state(
-            "kirin.toggle-fullscreen",
-            |invocation| {
-                if let Some(here) = &invocation.here {
-                    let full = here.fullscreen().get_untracked().is_some();
-                    here.set_fullscreen((!full).then_some(FullscreenMode::Borderless));
-                }
-            },
-            |invocation| {
-                let full = invocation
-                    .here
-                    .as_ref()
-                    .is_some_and(|here| here.fullscreen().get().is_some());
-                CommandState::READY.checked(full)
-            },
-        );
-    }
-    if !app.commands.exists("kirin.copy-address") {
-        let clipboard = try_use_clipboard();
-        on_workspace(app, "kirin.copy-address", move |workspace| {
-            if let (Some(context), Some(clipboard)) = (workspace.active_context(), &clipboard) {
-                clipboard.set_text(
-                    ClipboardKind::Standard,
-                    format!("0x{:x}", context.address()),
-                );
+    app.commands.register_with_state(
+        &commands::TOGGLE_FULLSCREEN,
+        |invocation| {
+            if let Some(here) = &invocation.here {
+                let full = here.fullscreen().get_untracked().is_some();
+                here.set_fullscreen((!full).then_some(FullscreenMode::Borderless));
             }
-        });
-    }
-    if !app.commands.exists("kirin.show-logs") {
-        on_workspace(app, "kirin.show-logs", |_| {
-            if let Some(folder) = kirin_app::diagnostics::logs_directory() {
-                let _ = std::fs::create_dir_all(&folder);
-                crate::desktop::open(&folder);
-            }
-        });
-    }
+        },
+        |invocation| {
+            let full = invocation
+                .here
+                .as_ref()
+                .is_some_and(|here| here.fullscreen().get().is_some());
+            CommandState::READY.checked(full)
+        },
+    );
+    let clipboard = try_use_clipboard();
+    on_workspace(app, &commands::COPY_ADDRESS, move |workspace| {
+        if let (Some(context), Some(clipboard)) = (workspace.active_context(), &clipboard) {
+            clipboard.set_text(
+                ClipboardKind::Standard,
+                format!("0x{:x}", context.address()),
+            );
+        }
+    });
+    on_workspace(app, &commands::SHOW_LOGS, |_| {
+        if let Some(folder) = kirin_app::diagnostics::logs_directory() {
+            let _ = std::fs::create_dir_all(&folder);
+            crate::desktop::open(&folder);
+        }
+    });
 }
 
 fn choose_project(workspace: Workspace) {
@@ -221,55 +185,22 @@ fn choose_project(workspace: Workspace) {
     });
 }
 
-/// Shows and focuses a decompiler in this window, adding one if the window has none.
-///
-/// The decompiler that was active last is shown. It follows the program view, so it shows the
-/// function at the cursor.
-fn show_decompiler(workspace: Workspace) {
-    let app = App::get();
-    let dock = workspace.dock();
-    let recent = dock.recent();
-    let found = dock
-        .panels()
-        .into_iter()
-        .filter(|id| app.panels.kind(*id) == Some(crate::workspace::panel_kinds::DECOMPILER))
-        .min_by_key(|id| recent.iter().position(|p| p == id).unwrap_or(usize::MAX));
-    match found {
-        Some(id) => dock.activate(id),
-        None => crate::workspace::dispatch::run(workspace.frame, "kirin.decompiler"),
-    }
-}
-
-/// Returns every command a menu or the command table names that nothing handles.
-#[cfg(test)]
-pub fn missing_handlers(app: App) -> Vec<String> {
-    let mut ids: Vec<String> = crate::workspace::availability::registry()
-        .commands
-        .keys()
-        .cloned()
-        .collect();
-    for menu in kirin_app::commands::MENUS {
-        ids.extend(menu.ids().into_iter().map(str::to_owned));
-    }
-    ids.sort();
-    ids.dedup();
-    ids.into_iter()
-        .filter(|id| !app.commands.exists(id))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use zgui::reactive::Owner;
 
     #[test]
-    fn every_command_and_menu_entry_has_a_handler() {
+    fn every_builtin_command_has_a_handler() {
         zgui::reactive::install().ok();
         let owner = Owner::new();
         owner.with(|| {
             let app = crate::state::App::provide(crate::theme::Fonts::default());
             crate::register(app);
-            let missing = super::missing_handlers(app);
+            let missing: Vec<_> = kirin_app::commands::BUILTINS
+                .iter()
+                .filter(|command| app.commands.command(&command.id).is_none())
+                .map(|command| &command.id)
+                .collect();
             assert!(missing.is_empty(), "no handler for {missing:?}");
         });
     }

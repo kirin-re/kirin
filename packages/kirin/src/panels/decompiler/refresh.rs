@@ -1,6 +1,7 @@
 //! Decides what to decompile and when, as the bound program view moves, and keeps the shown text
 //! current.
 
+use kirin_app::commands;
 use std::sync::Arc;
 
 use crate::state::App;
@@ -151,8 +152,8 @@ impl Decompiler {
             empty_status(
                 context.as_ref(),
                 unclassified,
-                app.keymap.label("kirin.disassemble"),
-                app.keymap.label("kirin.create-function"),
+                app.keymap.label(&commands::DISASSEMBLE.id),
+                app.keymap.label(&commands::CREATE_FUNCTION.id),
             )
         });
         let old_key = self.key.get_untracked();

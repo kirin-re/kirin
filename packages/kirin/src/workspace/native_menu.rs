@@ -8,7 +8,7 @@
 //! This code builds and type-checks on every platform but is only used on macOS ([`NATIVE`]). It
 //! has not been tested on a Mac.
 
-use kirin_app::commands::{MENUS, Menu};
+use kirin_app::commands::{self, Command, MENUS, Menu};
 use zgui::desktop::{AppMenu, MenuAction, MenuRole, Submenu};
 use zgui::prelude::*;
 
@@ -21,7 +21,7 @@ use crate::workspace::workspaces::Workspaces;
 pub const NATIVE: bool = cfg!(target_os = "macos");
 
 /// Commands macOS keeps in the application menu, not where `MENUS` puts them.
-const APPLICATION_MENU: &[&str] = &["kirin.about", "kirin.preferences", "kirin.quit"];
+const APPLICATION_MENU: [&Command; 3] = [&commands::ABOUT, &commands::PREFERENCES, &commands::QUIT];
 
 fn action(workspace: Workspace, id: &'static str, label: String) -> MenuAction {
     let here = workspace.frame.handle();
@@ -39,27 +39,24 @@ fn submenu(workspace: Workspace, menu: &'static Menu) -> Submenu {
         out = match entry {
             Entry::Separator => out.separator(),
             Entry::Heading(_) => out,
-            Entry::Submenu(title) => {
-                let Some(sub) = kirin_app::commands::SUBMENUS
-                    .iter()
-                    .find(|s| s.title == title)
-                else {
-                    continue;
-                };
-                let mut inner = Submenu::new(title);
-                for &id in sub.commands {
+            Entry::Submenu(sub) => {
+                let mut inner = Submenu::new(sub.title);
+                for command in sub.commands() {
+                    let id: &'static str = &command.id;
                     let label = availability::label(workspace, id);
                     let label = label
-                        .strip_prefix(&format!("{title} "))
+                        .strip_prefix(&format!("{} ", sub.title))
                         .map_or(label.clone(), str::to_owned);
                     inner = inner.with(action(workspace, id, label));
                 }
                 out.with(inner)
             }
-            Entry::Command { id, .. } if APPLICATION_MENU.contains(&id) => out,
-            Entry::Command { id, .. } => {
-                out.with(action(workspace, id, availability::label(workspace, id)))
-            }
+            Entry::Command { command, .. } if APPLICATION_MENU.contains(&command) => out,
+            Entry::Command { command, .. } => out.with(action(
+                workspace,
+                &command.id,
+                availability::label(workspace, &command.id),
+            )),
         };
     }
     out
@@ -75,9 +72,13 @@ pub fn menus() -> AppMenu {
         return AppMenu::new();
     };
     let application = Submenu::new("Kirin")
-        .with(action(workspace, "kirin.about", "About Kirin".into()))
+        .with(action(workspace, &commands::ABOUT.id, "About Kirin".into()))
         .separator()
-        .with(action(workspace, "kirin.preferences", "Preferences".into()))
+        .with(action(
+            workspace,
+            &commands::PREFERENCES.id,
+            "Preferences".into(),
+        ))
         .separator()
         .with(MenuRole::Services)
         .separator()
@@ -85,7 +86,7 @@ pub fn menus() -> AppMenu {
         .with(MenuRole::HideOthers)
         .with(MenuRole::ShowAll)
         .separator()
-        .with(action(workspace, "kirin.quit", "Quit Kirin".into()));
+        .with(action(workspace, &commands::QUIT.id, "Quit Kirin".into()));
     let mut menu = AppMenu::new().with(application);
     for (index, kirin_menu) in MENUS.iter().enumerate() {
         // The Window menu goes before Help, as macOS places it.

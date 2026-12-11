@@ -6,6 +6,7 @@
 
 use crate::state::App;
 use crate::state::commands::Invocation;
+use kirin_app::commands;
 use kirin_core::Selection;
 use kirin_core::data::{DataType, Encoding, Scalar};
 use kirin_core::program::{FoldKind, Row};
@@ -236,18 +237,21 @@ fn CommandItem(
             disabled = disabled,
             destructive = destructive,
             shortcut = shortcut,
-            on_select = UnsyncCallback::new(move |()| run(app, model, id, here.clone()))
+            on_select = UnsyncCallback::new(move |()| run(model, id, here.clone()))
         ) {{label}}
     }
 }
 
 /// Runs command `id` for the view, in the window `here` it was asked in.
-pub fn run(app: App, model: ProgramModel, id: &str, here: Option<WindowHandle>) {
+pub fn run(model: ProgramModel, id: &str, here: Option<WindowHandle>) {
     let Some(window) = model.window.get_untracked() else {
         return;
     };
     model.publish(true);
-    app.run(id, &Invocation { window, here });
+    let invocation = Invocation { window, here };
+    if let Some(frame) = crate::workspace::workspaces::Workspaces::get().asked_in(&invocation) {
+        crate::workspace::dispatch::run(frame, id);
+    }
 }
 
 /// Creates a menu item doing `action`.
@@ -323,7 +327,7 @@ pub fn ListingMenu(
             .view
             .with_untracked(|v| v.program.regions.iter().any(|r| r.contains(target)))
     };
-    let follow_key = app.keymap.label("kirin.follow-target");
+    let follow_key = app.keymap.label(&commands::FOLLOW_TARGET.id);
     if facts.targets.len() > 1 {
         items.push(view! {
             MenuItem(shortcut = follow_key, on_select = action(move || model.follow_at(address))) {"Follow target…"}
@@ -348,7 +352,7 @@ pub fn ListingMenu(
         leads = true;
     }
     if let Some(start) = facts.function_start.filter(|start| *start != address) {
-        let key = app.keymap.label("kirin.function-start");
+        let key = app.keymap.label(&commands::FUNCTION_START.id);
         items.push(
             view! {
                 MenuItem(shortcut = key, on_select = action(move || {
@@ -365,7 +369,7 @@ pub fn ListingMenu(
             "Show references… ({} in, {} out)",
             facts.incoming, facts.outgoing
         );
-        let key = app.keymap.label("kirin.references");
+        let key = app.keymap.label(&commands::REFERENCES.id);
         items.push(view! {
             MenuItem(shortcut = key, on_select = action(move || model.show_references(address))) {{label}}
         }.boxed());
@@ -374,7 +378,7 @@ pub fn ListingMenu(
     if facts.function_start.is_some() {
         // The decompiler shows the cursor's function, which this click set.
         items.push(
-            view! { CommandItem(model = model, id = "kirin.show-decompiler", label = "Decompile") }
+            view! { CommandItem(model = model, id = &commands::SHOW_DECOMPILER.id, label = "Decompile") }
                 .boxed(),
         );
         leads = true;
@@ -408,8 +412,8 @@ pub fn ListingMenu(
     }
     items.push(separator());
     for (label, id) in [
-        ("Rename…", "kirin.edit-name"),
-        ("Edit comment…", "kirin.edit-comment"),
+        ("Rename…", &commands::EDIT_NAME.id),
+        ("Edit comment…", &commands::EDIT_COMMENT.id),
     ] {
         let label = format!("{label}{suffix}");
         items.push(
@@ -425,14 +429,14 @@ pub fn ListingMenu(
         } else {
             "Disassemble"
         };
-        items.push(view! { CommandItem(model = model, id = "kirin.disassemble", label = format!("{label}{suffix}"), disabled = !ready) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::DISASSEMBLE.id, label = format!("{label}{suffix}"), disabled = !ready) }.boxed());
         if facts.modes {
-            items.push(view! { CommandItem(model = model, id = "kirin.disassemble-arm", label = "Disassemble as ARM", disabled = !ready) }.boxed());
-            items.push(view! { CommandItem(model = model, id = "kirin.disassemble-thumb", label = "Disassemble as Thumb", disabled = !ready) }.boxed());
+            items.push(view! { CommandItem(model = model, id = &commands::DISASSEMBLE_ARM.id, label = "Disassemble as ARM", disabled = !ready) }.boxed());
+            items.push(view! { CommandItem(model = model, id = &commands::DISASSEMBLE_THUMB.id, label = "Disassemble as Thumb", disabled = !ready) }.boxed());
         }
     }
     if !facts.starts_here {
-        items.push(view! { CommandItem(model = model, id = "kirin.create-function", label = format!("Create function{suffix}"), disabled = !ready) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::CREATE_FUNCTION.id, label = format!("Create function{suffix}"), disabled = !ready) }.boxed());
     }
     if facts.defined {
         let label = if selected {
@@ -440,10 +444,10 @@ pub fn ListingMenu(
         } else {
             "Undefine"
         };
-        items.push(view! { CommandItem(model = model, id = "kirin.undefine", label = format!("{label}{suffix}"), disabled = !ready) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::UNDEFINE.id, label = format!("{label}{suffix}"), disabled = !ready) }.boxed());
     }
     if facts.overridden {
-        items.push(view! { CommandItem(model = model, id = "kirin.restore-classification", label = format!("Restore automatic analysis{suffix}"), disabled = !ready) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::RESTORE_CLASSIFICATION.id, label = format!("Restore automatic analysis{suffix}"), disabled = !ready) }.boxed());
     }
     let here_defines = StoredValue::new_local(here.clone());
     let define_label = if ready {
@@ -457,8 +461,8 @@ pub fn ListingMenu(
             MenuSubContent {
                 {move || defines(model, ready, here_defines.get_value())}
                 MenuSeparator()
-                CommandItem(model = model, id = "kirin.define-array", label = "Array…", disabled = !ready)
-                CommandItem(model = model, id = "kirin.define-data", label = "Change type…", disabled = !ready)
+                CommandItem(model = model, id = &commands::DEFINE_ARRAY.id, label = "Array…", disabled = !ready)
+                CommandItem(model = model, id = &commands::DEFINE_DATA.id, label = "Change type…", disabled = !ready)
             }
         }
     }.boxed());
@@ -529,7 +533,7 @@ fn defines(model: ProgramModel, ready: bool, here: Option<WindowHandle>) -> Vec<
         .into_iter()
         .map(|(label, kind)| define(label, kind, here.clone()))
         .collect();
-    items.push(view! { CommandItem(model = model, id = "kirin.define-string", label = "String", disabled = !ready) }.boxed());
+    items.push(view! { CommandItem(model = model, id = &commands::DEFINE_STRING.id, label = "String", disabled = !ready) }.boxed());
     items.extend(
         strings
             .into_iter()
@@ -554,8 +558,11 @@ fn function_items(
     let mut items: Vec<AnyView> = Vec::new();
     if function {
         for (label, id) in [
-            ("Edit function…", "kirin.edit-function"),
-            ("Edit function comment…", "kirin.edit-function-comment"),
+            ("Edit function…", &commands::EDIT_FUNCTION.id),
+            (
+                "Edit function comment…",
+                &commands::EDIT_FUNCTION_COMMENT.id,
+            ),
         ] {
             items.push(view! { CommandItem(model = model, id = id, label = format!("{label}{suffix}"), disabled = !ready) }.boxed());
         }
@@ -572,7 +579,7 @@ fn function_items(
     }
     if function {
         items.push(view! { MenuSeparator() }.boxed());
-        items.push(view! { CommandItem(model = model, id = "kirin.delete-function", label = format!("Delete function{suffix}"), disabled = !ready, destructive = true) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::DELETE_FUNCTION.id, label = format!("Delete function{suffix}"), disabled = !ready, destructive = true) }.boxed());
     }
     items
 }

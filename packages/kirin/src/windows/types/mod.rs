@@ -10,6 +10,7 @@ pub mod c_language;
 mod project;
 mod window;
 
+use kirin_app::commands;
 use std::sync::Arc;
 
 use crate::state::App;
@@ -45,8 +46,8 @@ impl NewKind {
 /// Registers `kirin.types`. The binary calls it once at startup.
 pub fn register(app: App) {
     // The command runs only with a program open and its project ready. The dispatcher checks
-    // the command's `knowledge` capability.
-    app.commands.register("kirin.types", move |invocation| {
+    // its `Knowledge` requirement.
+    app.commands.register(&commands::TYPES, move |invocation| {
         if let Some(context) = app.hub.active_context(invocation.window) {
             open(app, context, None);
         }

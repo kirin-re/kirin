@@ -1,197 +1,850 @@
-//! Defines the built-in commands, the context each command requires, and the menu layout.
+//! Defines the built-in commands, the conditions each command requires, and the menu layout.
+//!
+//! A [`Command`] is plain data. Built-in commands are statics, so code names them as
+//! `commands::SAVE` and a misspelled command does not compile. The desktop host registers a
+//! handler for each command and decides what each [`Requirement`] means in its windows.
 
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::borrow::Cow;
 
-/// Command that menus, the command palette and keybindings can run.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Command that menus, the command palette, keybindings and other hosts can run.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
-    /// Namespaced ID such as `kirin.save`.
-    pub id: String,
-    pub label: String,
-    pub description: String,
+    /// Stable namespaced ID such as `kirin.save`, which keybinding overrides store.
+    pub id: Cow<'static, str>,
+    pub label: Cow<'static, str>,
+    pub description: Cow<'static, str>,
 
-    /// Context names, such as `program` or `knowledge`, that must be available for the
-    /// command to run. The desktop host decides what each name requires.
-    pub required_capabilities: Vec<String>,
+    /// Conditions the command needs before it can run, checked in order.
+    pub requires: &'static [Requirement],
+
+    /// Window the command acts on when it is asked for in a detached or utility window.
+    pub target: Target,
+
+    /// If true, the command closes views, so it waits until no decompiler edit is unsaved.
+    pub discards_edits: bool,
 }
 
-/// Commands keyed by ID.
-#[derive(Default)]
-pub struct Registry {
-    pub commands: BTreeMap<String, Command>,
+/// Condition that must hold for a command to run.
+///
+/// Each condition is about the window the command runs in and its active program view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Requirement {
+    /// A program view is active.
+    Program,
+
+    /// The window shows program views, so it has a layout of tabs and panels.
+    Views,
+
+    /// The window has a panel that can be moved.
+    MovablePanel,
+
+    /// The window has a previous layout to restore.
+    PreviousLayout,
+
+    /// An import, or an analysis of the active program, is running.
+    ImportOrAnalysis,
+
+    /// The project of the active program can take an edit.
+    Knowledge,
+
+    /// The project of the active program has an edit to undo.
+    Undo,
+
+    /// The project of the active program has an edit to redo.
+    Redo,
+
+    /// The cursor is inside a known function.
+    InFunction,
+
+    /// The active program is a raw image whose functions choose an instruction set.
+    ///
+    /// Unlike the other conditions, a command that needs this is hidden rather than greyed
+    /// out when the condition does not hold.
+    ArmRawImage,
 }
 
-impl Registry {
-    /// Adds `command` to the registry.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the ID has no namespace or is already registered.
-    pub fn register_command(&mut self, command: Command) -> Result<(), &'static str> {
-        if !command.id.contains('.') {
-            return Err("Command ID must be namespaced");
-        }
-        if self.commands.contains_key(&command.id) {
-            return Err("Command already registered");
-        }
-        self.commands.insert(command.id.clone(), command);
-        Ok(())
+/// Window that a command acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// The window the command was asked in, with the program of its main window.
+    Window,
+
+    /// The main window: a detached window hands the command to its main window.
+    MainWindow,
+
+    /// The main window focused last, even when asked in a window without a workspace, such as
+    /// Preferences or a form.
+    Application,
+}
+
+impl Command {
+    /// Returns true if the command is hidden when `requirement` does not hold.
+    pub fn hidden_unless(&self, requirement: Requirement) -> bool {
+        requirement == Requirement::ArmRawImage && self.requires.contains(&requirement)
+    }
+
+    const fn for_application(mut self) -> Self {
+        self.target = Target::Application;
+        self
+    }
+
+    const fn for_main_window(mut self) -> Self {
+        self.target = Target::MainWindow;
+        self
+    }
+
+    const fn discarding_edits(mut self) -> Self {
+        self.discards_edits = true;
+        self
+    }
+}
+
+const fn builtin(
+    id: &'static str,
+    label: &'static str,
+    description: &'static str,
+    requires: &'static [Requirement],
+) -> Command {
+    Command {
+        id: Cow::Borrowed(id),
+        label: Cow::Borrowed(label),
+        description: Cow::Borrowed(description),
+        requires,
+        target: Target::Window,
+        discards_edits: false,
     }
 }
 
 //
+// MARK: Builtins
+//
+// Shortcuts are defined only in `keybindings::DEFAULTS`.
+pub static NEXT_TAB: Command = builtin(
+    "kirin.next-tab",
+    "Next tab",
+    "Show the next tab of the focused group",
+    &[Requirement::Views],
+);
+pub static PREVIOUS_TAB: Command = builtin(
+    "kirin.previous-tab",
+    "Previous tab",
+    "Show the previous tab of the focused group",
+    &[Requirement::Views],
+);
+pub static CLOSE_TAB: Command = builtin(
+    "kirin.close-tab",
+    "Close tab",
+    "Close the focused group's tab, asking about unsaved changes when it is a project's last view",
+    &[Requirement::Views],
+);
+pub static TAB_1: Command = builtin(
+    "kirin.tab-1",
+    "Go to tab 1",
+    "Show the first tab of the focused group",
+    &[Requirement::Views],
+);
+pub static TAB_2: Command = builtin(
+    "kirin.tab-2",
+    "Go to tab 2",
+    "Show the second tab of the focused group",
+    &[Requirement::Views],
+);
+pub static TAB_3: Command = builtin(
+    "kirin.tab-3",
+    "Go to tab 3",
+    "Show the third tab of the focused group",
+    &[Requirement::Views],
+);
+pub static TAB_4: Command = builtin(
+    "kirin.tab-4",
+    "Go to tab 4",
+    "Show the fourth tab of the focused group",
+    &[Requirement::Views],
+);
+pub static TAB_5: Command = builtin(
+    "kirin.tab-5",
+    "Go to tab 5",
+    "Show the fifth tab of the focused group",
+    &[Requirement::Views],
+);
+pub static TAB_6: Command = builtin(
+    "kirin.tab-6",
+    "Go to tab 6",
+    "Show the sixth tab of the focused group",
+    &[Requirement::Views],
+);
+pub static TAB_7: Command = builtin(
+    "kirin.tab-7",
+    "Go to tab 7",
+    "Show the seventh tab of the focused group",
+    &[Requirement::Views],
+);
+pub static TAB_8: Command = builtin(
+    "kirin.tab-8",
+    "Go to tab 8",
+    "Show the eighth tab of the focused group",
+    &[Requirement::Views],
+);
+pub static TAB_9: Command = builtin(
+    "kirin.tab-9",
+    "Go to last tab",
+    "Show the last tab of the focused group",
+    &[Requirement::Views],
+);
+pub static SHOW_LOGS: Command = builtin(
+    "kirin.show-logs",
+    "Show logs",
+    "Open the folder with Kirin's log and crash reports",
+    &[],
+)
+.for_application();
+pub static ABOUT: Command = builtin(
+    "kirin.about",
+    "About Kirin",
+    "Application version and backend information",
+    &[],
+)
+.for_application();
+pub static SHORTCUTS: Command = builtin(
+    "kirin.shortcuts",
+    "Keyboard shortcuts",
+    "Every keyboard shortcut, by menu",
+    &[],
+)
+.for_application();
+pub static MEMORY_BLOCKS: Command = builtin(
+    "kirin.memory-blocks",
+    "Memory regions…",
+    "View and edit the program's memory regions",
+    &[Requirement::Knowledge],
+);
+pub static STRINGS: Command = builtin(
+    "kirin.strings",
+    "Strings…",
+    "List every string in the program, filterable and sortable",
+    &[Requirement::Program],
+);
+pub static TYPES: Command = builtin(
+    "kirin.types",
+    "Types…",
+    "Define and edit the program's structures, unions, enumerations and typedefs",
+    &[Requirement::Knowledge],
+);
+pub static PREFERENCES: Command = builtin(
+    "kirin.preferences",
+    "Preferences",
+    "Configure application display preferences",
+    &[],
+)
+.for_application();
+pub static DISASSEMBLE: Command = builtin(
+    "kirin.disassemble",
+    "Disassemble",
+    "Decode code from the cursor along its flow, or interpret the selected bytes as code",
+    &[Requirement::Knowledge],
+);
+pub static DISASSEMBLE_ARM: Command = builtin(
+    "kirin.disassemble-arm",
+    "Disassemble as ARM",
+    "Decode ARM code from the cursor along its flow",
+    &[Requirement::ArmRawImage, Requirement::Knowledge],
+);
+pub static DISASSEMBLE_THUMB: Command = builtin(
+    "kirin.disassemble-thumb",
+    "Disassemble as Thumb",
+    "Decode Thumb code from the cursor along its flow",
+    &[Requirement::ArmRawImage, Requirement::Knowledge],
+);
+pub static DEFINE_DATA: Command = builtin(
+    "kirin.define-data",
+    "Change type…",
+    "Set the type of the data at the cursor or selection: integers, pointers, strings, arrays or your types",
+    &[Requirement::Knowledge],
+);
+pub static NEXT_UNCLASSIFIED: Command = builtin(
+    "kirin.next-unclassified",
+    "Next unclassified bytes",
+    "Jump to the next bytes that are neither code nor data",
+    &[Requirement::Program],
+);
+pub static NEXT_DATA: Command = builtin(
+    "kirin.next-data",
+    "Next data",
+    "Jump to the next defined data item",
+    &[Requirement::Program],
+);
+pub static NEXT_CODE: Command = builtin(
+    "kirin.next-code",
+    "Next code",
+    "Jump to the start of the next run of instructions",
+    &[Requirement::Program],
+);
+pub static CREATE_FUNCTION: Command = builtin(
+    "kirin.create-function",
+    "Create function",
+    "Start a function at the cursor, disassembling along its flow",
+    &[Requirement::Knowledge],
+);
+pub static EDIT_FUNCTION: Command = builtin(
+    "kirin.edit-function",
+    "Edit function…",
+    "Change the name, signature, end, return behaviour or instruction set of the function at the cursor",
+    &[Requirement::Knowledge],
+);
+pub static DELETE_FUNCTION: Command = builtin(
+    "kirin.delete-function",
+    "Delete function",
+    "Remove the function at the cursor; its code stays",
+    &[Requirement::Knowledge],
+);
+pub static DEFINE_CYCLE: Command = builtin(
+    "kirin.define-cycle",
+    "Define integer",
+    "Define an integer at the cursor; again to cycle u8, u16, u32 and u64",
+    &[Requirement::Knowledge],
+);
+pub static DEFINE_CYCLE_BACK: Command = builtin(
+    "kirin.define-cycle-back",
+    "Define integer (smaller)",
+    "Cycle the integer at the cursor through u64, u32, u16 and u8",
+    &[Requirement::Knowledge],
+);
+pub static DEFINE_STRING: Command = builtin(
+    "kirin.define-string",
+    "Define string",
+    "Define an ASCII string at the cursor, ending at its terminator",
+    &[Requirement::Knowledge],
+);
+pub static DEFINE_ARRAY: Command = builtin(
+    "kirin.define-array",
+    "Define array…",
+    "Make an array of the item at the cursor, sized to the selection or the next item",
+    &[Requirement::Knowledge],
+);
+pub static UNDEFINE: Command = builtin(
+    "kirin.undefine",
+    "Undefine",
+    "Remove code or data interpretation from the selection; bytes are kept",
+    &[Requirement::Knowledge],
+);
+pub static RESTORE_CLASSIFICATION: Command = builtin(
+    "kirin.restore-classification",
+    "Restore automatic analysis",
+    "Remove manual code or data classification from the selection",
+    &[Requirement::Knowledge],
+);
+pub static REFERENCES: Command = builtin(
+    "kirin.references",
+    "Show references…",
+    "Choose an incoming or outgoing reference at the selection",
+    &[Requirement::Program],
+);
+pub static FUNCTION_START: Command = builtin(
+    "kirin.function-start",
+    "Go to function start",
+    "Jump to the containing function entry",
+    &[Requirement::Program],
+);
+pub static NEXT_FUNCTION: Command = builtin(
+    "kirin.next-function",
+    "Next function",
+    "Jump to the next function by address",
+    &[Requirement::Program],
+);
+pub static PREVIOUS_FUNCTION: Command = builtin(
+    "kirin.previous-function",
+    "Previous function",
+    "Jump to the function before the containing function",
+    &[Requirement::Program],
+);
+pub static NEXT_BLOCK: Command = builtin(
+    "kirin.next-block",
+    "Next basic block",
+    "Jump to the next block in the containing function",
+    &[Requirement::Program],
+);
+pub static PREVIOUS_BLOCK: Command = builtin(
+    "kirin.previous-block",
+    "Previous basic block",
+    "Jump to the previous block in the containing function",
+    &[Requirement::Program],
+);
+pub static FOLLOW_TARGET: Command = builtin(
+    "kirin.follow-target",
+    "Follow target",
+    "Follow the direct reference at the selected instruction",
+    &[Requirement::Program],
+);
+pub static BACK: Command = builtin(
+    "kirin.back",
+    "Back",
+    "Return to the previous navigation location",
+    &[Requirement::Program],
+);
+pub static FORWARD: Command = builtin(
+    "kirin.forward",
+    "Forward",
+    "Return to the next navigation location",
+    &[Requirement::Program],
+);
+pub static OPEN_PROJECT: Command = builtin(
+    "kirin.open-project",
+    "Open project…",
+    "Open a saved Kirin project",
+    &[],
+)
+.for_application();
+pub static IMPORT: Command = builtin(
+    "kirin.import",
+    "Import binary…",
+    "Analyze an executable, object file or headerless firmware image, in this window's project or a new one",
+    &[],
+)
+.for_application();
+pub static NEW_WINDOW: Command = builtin(
+    "kirin.new-window",
+    "New window",
+    "Open another window, for another project",
+    &[],
+)
+.for_application();
+pub static CLOSE_WINDOW: Command = builtin(
+    "kirin.close-window",
+    "Close window",
+    "Close this window and its project, asking about unsaved changes",
+    &[],
+);
+pub static SAVE: Command = builtin(
+    "kirin.save",
+    "Save project",
+    "Save this window's project",
+    &[Requirement::Program],
+);
+pub static SAVE_AS: Command = builtin(
+    "kirin.save-as",
+    "Save project as…",
+    "Save the active program's project to a new file",
+    &[Requirement::Program],
+);
+pub static EXPORT_FLIRT: Command = builtin(
+    "kirin.export-flirt",
+    "Export FLIRT signatures…",
+    "Write the active program's named functions as a FLIRT .sig file",
+    &[Requirement::Program],
+);
+pub static EXPORT_FID: Command = builtin(
+    "kirin.export-fid",
+    "Export Function ID database…",
+    "Write the active program's named functions as a Function ID .fid database",
+    &[Requirement::Program],
+);
+pub static CLOSE_PROJECT: Command = builtin(
+    "kirin.close-project",
+    "Close project",
+    "Close this window's project, keeping the window open",
+    &[Requirement::Program],
+);
+pub static IMPORT_RAW: Command = builtin(
+    "kirin.import-raw",
+    "Import as raw binary…",
+    "Choose the processor, load address and memory regions yourself, even for a file with headers",
+    &[],
+)
+.for_application();
+pub static CANCEL_ANALYSIS: Command = builtin(
+    "kirin.cancel-analysis",
+    "Cancel analysis",
+    "Stop analyzing the current program, or importing the pending file",
+    &[Requirement::ImportOrAnalysis],
+);
+pub static ANALYZE: Command = builtin(
+    "kirin.analyze",
+    "Analyze program…",
+    "Choose how to analyze the current program (debug info, library signatures, discovery) and run its analysis",
+    &[Requirement::Program],
+);
+pub static MOVE_PANEL: Command = builtin(
+    "kirin.move-panel",
+    "Move panel…",
+    "Join another panel's tab group or split left, right, above, or below it",
+    &[Requirement::MovablePanel],
+)
+.for_main_window();
+pub static DETACH_PANEL: Command = builtin(
+    "kirin.detach-panel",
+    "Detach panel",
+    "Move the focused panel into a window of its own, or a detached one back to its main window",
+    &[Requirement::Views],
+);
+pub static RESET_LAYOUT: Command = builtin(
+    "kirin.reset-layout",
+    "Reset layout",
+    "Restore the default panels and keep the previous layout for recovery",
+    &[Requirement::Views],
+)
+.for_main_window()
+.discarding_edits();
+pub static RESTORE_LAYOUT: Command = builtin(
+    "kirin.restore-layout",
+    "Restore previous layout",
+    "Undo the last layout reset",
+    &[Requirement::PreviousLayout],
+)
+.for_main_window()
+.discarding_edits();
+pub static SHOW_DECOMPILER: Command = builtin(
+    "kirin.show-decompiler",
+    "Show decompiler",
+    "Show and focus the decompiler, which shows the cursor's function; opens one when the window has none",
+    &[Requirement::Program],
+)
+.for_main_window();
+pub static DECOMPILER: Command = builtin(
+    "kirin.decompiler",
+    "Decompiler",
+    "Add a decompiler panel following the active program view",
+    &[Requirement::Views],
+)
+.for_main_window();
+pub static FIND: Command = builtin(
+    "kirin.find",
+    "Go to or find in program…",
+    "Go to an address, symbol or offset (name+10, +20), or find functions, strings and annotations",
+    &[Requirement::Program],
+);
+pub static COMMANDS: Command = builtin(
+    "kirin.commands",
+    "Command palette…",
+    "Search available commands and their shortcuts",
+    &[],
+);
+pub static COPY_ADDRESS: Command = builtin(
+    "kirin.copy-address",
+    "Copy address",
+    "Copy the selected virtual address",
+    &[Requirement::Program],
+);
+pub static INVENTORY: Command = builtin(
+    "kirin.inventory",
+    "Inventory",
+    "Add an Inventory panel: functions, data, types and memory regions",
+    &[Requirement::Views],
+)
+.for_main_window();
+pub static CONTEXT: Command = builtin(
+    "kirin.context",
+    "Context",
+    "Add a Context panel: the selection's details",
+    &[Requirement::Views],
+)
+.for_main_window();
+pub static REFERENCES_PANEL: Command = builtin(
+    "kirin.references-panel",
+    "References",
+    "Add a References panel: what refers to the selection and what it refers to",
+    &[Requirement::Views],
+)
+.for_main_window();
+pub static PROGRAM_VIEW: Command = builtin(
+    "kirin.program-view",
+    "Program view",
+    "Add another view of the active program, with its own selection, history and viewport",
+    &[Requirement::Program],
+)
+.for_main_window();
+pub static QUIT: Command = builtin(
+    "kirin.quit",
+    "Quit",
+    "Close Kirin, asking about unsaved projects",
+    &[],
+)
+.for_application()
+.discarding_edits();
+pub static EDIT_NAME: Command = builtin(
+    "kirin.edit-name",
+    "Rename…",
+    "Name the selected address. Analysis names are kept",
+    &[Requirement::Knowledge],
+);
+pub static EDIT_COMMENT: Command = builtin(
+    "kirin.edit-comment",
+    "Edit comment…",
+    "Edit the user comment at the selected address",
+    &[Requirement::Knowledge],
+);
+pub static EDIT_FUNCTION_COMMENT: Command = builtin(
+    "kirin.edit-function-comment",
+    "Edit function comment…",
+    "Edit the comment describing the containing function",
+    &[Requirement::InFunction, Requirement::Knowledge],
+);
+pub static TOGGLE_FULLSCREEN: Command = builtin(
+    "kirin.toggle-fullscreen",
+    "Fullscreen",
+    "Fill the screen with this window, or return it to its size",
+    &[],
+);
+pub static TOGGLE_GRAPH: Command = builtin(
+    "kirin.toggle-graph",
+    "Graph view",
+    "Switch the program view between its linear listing and the function's graph",
+    &[Requirement::Program],
+);
+pub static UNDO_KNOWLEDGE: Command = builtin(
+    "kirin.undo-knowledge",
+    "Undo project edit",
+    "Undo the last project edit, including labels, comments and range changes",
+    &[Requirement::Knowledge, Requirement::Undo],
+);
+pub static REDO_KNOWLEDGE: Command = builtin(
+    "kirin.redo-knowledge",
+    "Redo project edit",
+    "Restore the last undone project edit",
+    &[Requirement::Knowledge, Requirement::Redo],
+);
+
+/// Every built-in command.
+pub static BUILTINS: &[&Command] = &[
+    &NEXT_TAB,
+    &PREVIOUS_TAB,
+    &CLOSE_TAB,
+    &TAB_1,
+    &TAB_2,
+    &TAB_3,
+    &TAB_4,
+    &TAB_5,
+    &TAB_6,
+    &TAB_7,
+    &TAB_8,
+    &TAB_9,
+    &SHOW_LOGS,
+    &ABOUT,
+    &SHORTCUTS,
+    &MEMORY_BLOCKS,
+    &STRINGS,
+    &TYPES,
+    &PREFERENCES,
+    &DISASSEMBLE,
+    &DISASSEMBLE_ARM,
+    &DISASSEMBLE_THUMB,
+    &DEFINE_DATA,
+    &NEXT_UNCLASSIFIED,
+    &NEXT_DATA,
+    &NEXT_CODE,
+    &CREATE_FUNCTION,
+    &EDIT_FUNCTION,
+    &DELETE_FUNCTION,
+    &DEFINE_CYCLE,
+    &DEFINE_CYCLE_BACK,
+    &DEFINE_STRING,
+    &DEFINE_ARRAY,
+    &UNDEFINE,
+    &RESTORE_CLASSIFICATION,
+    &REFERENCES,
+    &FUNCTION_START,
+    &NEXT_FUNCTION,
+    &PREVIOUS_FUNCTION,
+    &NEXT_BLOCK,
+    &PREVIOUS_BLOCK,
+    &FOLLOW_TARGET,
+    &BACK,
+    &FORWARD,
+    &OPEN_PROJECT,
+    &IMPORT,
+    &NEW_WINDOW,
+    &CLOSE_WINDOW,
+    &SAVE,
+    &SAVE_AS,
+    &EXPORT_FLIRT,
+    &EXPORT_FID,
+    &CLOSE_PROJECT,
+    &IMPORT_RAW,
+    &CANCEL_ANALYSIS,
+    &ANALYZE,
+    &MOVE_PANEL,
+    &DETACH_PANEL,
+    &RESET_LAYOUT,
+    &RESTORE_LAYOUT,
+    &SHOW_DECOMPILER,
+    &DECOMPILER,
+    &FIND,
+    &COMMANDS,
+    &COPY_ADDRESS,
+    &INVENTORY,
+    &CONTEXT,
+    &REFERENCES_PANEL,
+    &PROGRAM_VIEW,
+    &QUIT,
+    &EDIT_NAME,
+    &EDIT_COMMENT,
+    &EDIT_FUNCTION_COMMENT,
+    &TOGGLE_FULLSCREEN,
+    &TOGGLE_GRAPH,
+    &UNDO_KNOWLEDGE,
+    &REDO_KNOWLEDGE,
+];
+
+//
 // MARK: Menus
 //
-/// Menu of command IDs.
+/// Menu of commands.
 ///
 /// The application decides how menus are organized, and desktop hosts render them with
 /// their own widgets.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Menu {
     pub title: &'static str,
-    pub commands: &'static [&'static str],
+    pub entries: &'static [Entry],
+}
+
+/// Entry of a [`Menu`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum Entry {
+    Command(&'static Command),
+
+    /// Line between two groups of commands.
+    Separator,
+
+    /// Submenu, whose items drop its title from their labels.
+    ///
+    /// For example, "Export FLIRT signatures…" reads "FLIRT signatures…" under Export. The
+    /// palette and shortcut editor keep the full label.
+    Submenu(&'static Menu),
 }
 
 impl Menu {
-    /// Returns the command IDs of the menu and its submenus in order, without separators.
-    pub fn ids(&self) -> Vec<&'static str> {
-        self.commands
+    /// Returns the commands of the menu and its submenus in order.
+    pub fn commands(&self) -> Vec<&'static Command> {
+        self.entries
             .iter()
-            .flat_map(|&entry| match submenu(entry) {
-                Some(menu) => menu.ids(),
-                None if entry.is_empty() => vec![],
-                None => vec![entry],
+            .flat_map(|entry| match entry {
+                Entry::Command(command) => vec![*command],
+                Entry::Separator => vec![],
+                Entry::Submenu(menu) => menu.commands(),
             })
             .collect()
     }
 }
 
-/// Returns the submenu that an entry such as `">Export"` names.
-pub fn submenu(entry: &str) -> Option<&'static Menu> {
-    let title = entry.strip_prefix('>')?;
-    SUBMENUS.iter().find(|menu| menu.title == title)
-}
-
-/// Submenus, which a menu places with a `">Title"` entry.
-///
-/// Submenu items drop the submenu title from their labels, so "Export FLIRT signatures…"
-/// reads "FLIRT signatures…" under Export. The palette and shortcut editor keep the full
-/// label.
-pub const SUBMENUS: &[Menu] = &[Menu {
+/// Export submenu of the File menu.
+pub static EXPORT_MENU: Menu = Menu {
     title: "Export",
-    commands: &["kirin.export-flirt", "kirin.export-fid"],
-}];
+    entries: &[Entry::Command(&EXPORT_FLIRT), Entry::Command(&EXPORT_FID)],
+};
 
-/// Top-level menus, which also determine the commands in the command palette.
-///
-/// Empty IDs separate command groups, and `">Title"` places a submenu.
-pub const MENUS: &[Menu] = &[
+/// Top-level menus, in the order the menubar shows them.
+pub static MENUS: &[Menu] = &[
     Menu {
         title: "File",
-        commands: &[
-            "kirin.new-window",
-            "kirin.open-project",
-            "kirin.import",
-            "",
-            "kirin.save",
-            "kirin.save-as",
-            "kirin.close-project",
-            "",
-            ">Export",
-            "",
-            "kirin.close-tab",
-            "kirin.close-window",
-            "kirin.quit",
+        entries: &[
+            Entry::Command(&NEW_WINDOW),
+            Entry::Command(&OPEN_PROJECT),
+            Entry::Command(&IMPORT),
+            Entry::Separator,
+            Entry::Command(&SAVE),
+            Entry::Command(&SAVE_AS),
+            Entry::Command(&CLOSE_PROJECT),
+            Entry::Separator,
+            Entry::Submenu(&EXPORT_MENU),
+            Entry::Separator,
+            Entry::Command(&CLOSE_TAB),
+            Entry::Command(&CLOSE_WINDOW),
+            Entry::Command(&QUIT),
         ],
     },
     Menu {
         title: "Edit",
-        commands: &[
-            "kirin.undo-knowledge",
-            "kirin.redo-knowledge",
-            "",
-            "kirin.edit-name",
-            "kirin.edit-comment",
-            "",
-            "kirin.copy-address",
-            "",
-            "kirin.preferences",
+        entries: &[
+            Entry::Command(&UNDO_KNOWLEDGE),
+            Entry::Command(&REDO_KNOWLEDGE),
+            Entry::Separator,
+            Entry::Command(&EDIT_NAME),
+            Entry::Command(&EDIT_COMMENT),
+            Entry::Separator,
+            Entry::Command(&COPY_ADDRESS),
+            Entry::Separator,
+            Entry::Command(&PREFERENCES),
         ],
     },
     Menu {
         title: "View",
-        commands: &[
-            "kirin.program-view",
-            "kirin.inventory",
-            "kirin.context",
-            "kirin.references-panel",
-            "kirin.decompiler",
-            "",
-            "kirin.toggle-graph",
-            "kirin.toggle-fullscreen",
-            "",
-            "kirin.memory-blocks",
-            "kirin.types",
-            "kirin.strings",
-            "",
-            "kirin.move-panel",
-            "kirin.detach-panel",
-            "kirin.reset-layout",
-            "kirin.restore-layout",
-            "kirin.next-tab",
-            "kirin.previous-tab",
-            "",
-            "kirin.commands",
+        entries: &[
+            Entry::Command(&PROGRAM_VIEW),
+            Entry::Command(&INVENTORY),
+            Entry::Command(&CONTEXT),
+            Entry::Command(&REFERENCES_PANEL),
+            Entry::Command(&DECOMPILER),
+            Entry::Separator,
+            Entry::Command(&TOGGLE_GRAPH),
+            Entry::Command(&TOGGLE_FULLSCREEN),
+            Entry::Separator,
+            Entry::Command(&MEMORY_BLOCKS),
+            Entry::Command(&TYPES),
+            Entry::Command(&STRINGS),
+            Entry::Separator,
+            Entry::Command(&MOVE_PANEL),
+            Entry::Command(&DETACH_PANEL),
+            Entry::Command(&RESET_LAYOUT),
+            Entry::Command(&RESTORE_LAYOUT),
+            Entry::Command(&NEXT_TAB),
+            Entry::Command(&PREVIOUS_TAB),
+            Entry::Separator,
+            Entry::Command(&COMMANDS),
         ],
     },
     Menu {
         title: "Navigate",
-        commands: &[
-            "kirin.back",
-            "kirin.forward",
-            "",
-            "kirin.find",
-            "",
-            "kirin.references",
-            "kirin.follow-target",
-            "kirin.show-decompiler",
-            "",
-            "kirin.function-start",
-            "kirin.next-function",
-            "kirin.previous-function",
-            "kirin.next-block",
-            "kirin.previous-block",
-            "",
-            "kirin.next-unclassified",
-            "kirin.next-data",
-            "kirin.next-code",
+        entries: &[
+            Entry::Command(&BACK),
+            Entry::Command(&FORWARD),
+            Entry::Separator,
+            Entry::Command(&FIND),
+            Entry::Separator,
+            Entry::Command(&REFERENCES),
+            Entry::Command(&FOLLOW_TARGET),
+            Entry::Command(&SHOW_DECOMPILER),
+            Entry::Separator,
+            Entry::Command(&FUNCTION_START),
+            Entry::Command(&NEXT_FUNCTION),
+            Entry::Command(&PREVIOUS_FUNCTION),
+            Entry::Command(&NEXT_BLOCK),
+            Entry::Command(&PREVIOUS_BLOCK),
+            Entry::Separator,
+            Entry::Command(&NEXT_UNCLASSIFIED),
+            Entry::Command(&NEXT_DATA),
+            Entry::Command(&NEXT_CODE),
         ],
     },
     Menu {
         title: "Analysis",
-        commands: &[
-            "kirin.analyze",
-            "kirin.cancel-analysis",
-            "",
-            "kirin.disassemble",
-            "kirin.disassemble-arm",
-            "kirin.disassemble-thumb",
-            "kirin.define-cycle",
-            "kirin.define-string",
-            "kirin.define-array",
-            "kirin.define-data",
-            "kirin.undefine",
-            "kirin.restore-classification",
-            "",
-            "kirin.create-function",
-            "kirin.edit-function",
-            "kirin.edit-function-comment",
-            "kirin.delete-function",
+        entries: &[
+            Entry::Command(&ANALYZE),
+            Entry::Command(&CANCEL_ANALYSIS),
+            Entry::Separator,
+            Entry::Command(&DISASSEMBLE),
+            Entry::Command(&DISASSEMBLE_ARM),
+            Entry::Command(&DISASSEMBLE_THUMB),
+            Entry::Command(&DEFINE_CYCLE),
+            Entry::Command(&DEFINE_STRING),
+            Entry::Command(&DEFINE_ARRAY),
+            Entry::Command(&DEFINE_DATA),
+            Entry::Command(&UNDEFINE),
+            Entry::Command(&RESTORE_CLASSIFICATION),
+            Entry::Separator,
+            Entry::Command(&CREATE_FUNCTION),
+            Entry::Command(&EDIT_FUNCTION),
+            Entry::Command(&EDIT_FUNCTION_COMMENT),
+            Entry::Command(&DELETE_FUNCTION),
         ],
     },
     Menu {
         title: "Help",
-        commands: &["kirin.shortcuts", "kirin.show-logs", "", "kirin.about"],
+        entries: &[
+            Entry::Command(&SHORTCUTS),
+            Entry::Command(&SHOW_LOGS),
+            Entry::Separator,
+            Entry::Command(&ABOUT),
+        ],
     },
 ];
 
@@ -232,518 +885,47 @@ pub fn listing_keys() -> Vec<(String, &'static str)> {
     ]
 }
 
-//
-// MARK: Builtins
-//
-/// Returns a registry of every built-in command.
-pub fn builtins() -> Registry {
-    let mut registry = Registry::default();
+#[cfg(test)]
+mod tests {
+    use super::{BUILTINS, EXPORT_MENU, Entry, MENUS};
 
-    // Shortcuts are defined only in `keybindings::DEFAULTS`.
-    for (id, label, description, capability) in [
-        (
-            "kirin.next-tab",
-            "Next tab",
-            "Show the next tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.previous-tab",
-            "Previous tab",
-            "Show the previous tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.close-tab",
-            "Close tab",
-            "Close the focused group's tab, asking about unsaved changes when it is a project's last view",
-            Some("layout"),
-        ),
-        (
-            "kirin.tab-1",
-            "Go to tab 1",
-            "Show the first tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.tab-2",
-            "Go to tab 2",
-            "Show the second tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.tab-3",
-            "Go to tab 3",
-            "Show the third tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.tab-4",
-            "Go to tab 4",
-            "Show the fourth tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.tab-5",
-            "Go to tab 5",
-            "Show the fifth tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.tab-6",
-            "Go to tab 6",
-            "Show the sixth tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.tab-7",
-            "Go to tab 7",
-            "Show the seventh tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.tab-8",
-            "Go to tab 8",
-            "Show the eighth tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.tab-9",
-            "Go to last tab",
-            "Show the last tab of the focused group",
-            Some("layout"),
-        ),
-        (
-            "kirin.show-logs",
-            "Show logs",
-            "Open the folder with Kirin's log and crash reports",
-            None,
-        ),
-        (
-            "kirin.about",
-            "About Kirin",
-            "Application version and backend information",
-            None,
-        ),
-        (
-            "kirin.shortcuts",
-            "Keyboard shortcuts",
-            "Every keyboard shortcut, by menu",
-            None,
-        ),
-        (
-            "kirin.memory-blocks",
-            "Memory regions…",
-            "View and edit the program's memory regions",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.strings",
-            "Strings…",
-            "List every string in the program, filterable and sortable",
-            Some("program"),
-        ),
-        (
-            "kirin.types",
-            "Types…",
-            "Define and edit the program's structures, unions, enumerations and typedefs",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.preferences",
-            "Preferences",
-            "Configure application display preferences",
-            None,
-        ),
-        (
-            "kirin.disassemble",
-            "Disassemble",
-            "Decode code from the cursor along its flow, or interpret the selected bytes as code",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.disassemble-arm",
-            "Disassemble as ARM",
-            "Decode ARM code from the cursor along its flow",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.disassemble-thumb",
-            "Disassemble as Thumb",
-            "Decode Thumb code from the cursor along its flow",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.define-data",
-            "Change type…",
-            "Set the type of the data at the cursor or selection: integers, pointers, strings, arrays or your types",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.next-unclassified",
-            "Next unclassified bytes",
-            "Jump to the next bytes that are neither code nor data",
-            Some("program"),
-        ),
-        (
-            "kirin.next-data",
-            "Next data",
-            "Jump to the next defined data item",
-            Some("program"),
-        ),
-        (
-            "kirin.next-code",
-            "Next code",
-            "Jump to the start of the next run of instructions",
-            Some("program"),
-        ),
-        (
-            "kirin.create-function",
-            "Create function",
-            "Start a function at the cursor, disassembling along its flow",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.edit-function",
-            "Edit function…",
-            "Change the name, signature, end, return behaviour or instruction set of the function at the cursor",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.delete-function",
-            "Delete function",
-            "Remove the function at the cursor; its code stays",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.define-cycle",
-            "Define integer",
-            "Define an integer at the cursor; again to cycle u8, u16, u32 and u64",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.define-cycle-back",
-            "Define integer (smaller)",
-            "Cycle the integer at the cursor through u64, u32, u16 and u8",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.define-string",
-            "Define string",
-            "Define an ASCII string at the cursor, ending at its terminator",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.define-array",
-            "Define array…",
-            "Make an array of the item at the cursor, sized to the selection or the next item",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.undefine",
-            "Undefine",
-            "Remove code or data interpretation from the selection; bytes are kept",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.restore-classification",
-            "Restore automatic analysis",
-            "Remove manual code or data classification from the selection",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.references",
-            "Show references…",
-            "Choose an incoming or outgoing reference at the selection",
-            Some("program"),
-        ),
-        (
-            "kirin.function-start",
-            "Go to function start",
-            "Jump to the containing function entry",
-            Some("program"),
-        ),
-        (
-            "kirin.next-function",
-            "Next function",
-            "Jump to the next function by address",
-            Some("program"),
-        ),
-        (
-            "kirin.previous-function",
-            "Previous function",
-            "Jump to the function before the containing function",
-            Some("program"),
-        ),
-        (
-            "kirin.next-block",
-            "Next basic block",
-            "Jump to the next block in the containing function",
-            Some("program"),
-        ),
-        (
-            "kirin.previous-block",
-            "Previous basic block",
-            "Jump to the previous block in the containing function",
-            Some("program"),
-        ),
-        (
-            "kirin.follow-target",
-            "Follow target",
-            "Follow the direct reference at the selected instruction",
-            Some("program"),
-        ),
-        (
-            "kirin.back",
-            "Back",
-            "Return to the previous navigation location",
-            Some("program"),
-        ),
-        (
-            "kirin.forward",
-            "Forward",
-            "Return to the next navigation location",
-            Some("program"),
-        ),
-        (
-            "kirin.open-project",
-            "Open project…",
-            "Open a saved Kirin project",
-            None,
-        ),
-        (
-            "kirin.import",
-            "Import binary…",
-            "Analyze an executable, object file or headerless firmware image, in this window's project or a new one",
-            None,
-        ),
-        (
-            "kirin.new-window",
-            "New window",
-            "Open another window, for another project",
-            None,
-        ),
-        (
-            "kirin.close-window",
-            "Close window",
-            "Close this window and its project, asking about unsaved changes",
-            None,
-        ),
-        (
-            "kirin.save",
-            "Save project",
-            "Save this window's project",
-            Some("program"),
-        ),
-        (
-            "kirin.save-as",
-            "Save project as…",
-            "Save the active program's project to a new file",
-            Some("program"),
-        ),
-        (
-            "kirin.export-flirt",
-            "Export FLIRT signatures…",
-            "Write the active program's named functions as a FLIRT .sig file",
-            Some("program"),
-        ),
-        (
-            "kirin.export-fid",
-            "Export Function ID database…",
-            "Write the active program's named functions as a Function ID .fid database",
-            Some("program"),
-        ),
-        (
-            "kirin.close-project",
-            "Close project",
-            "Close this window's project, keeping the window open",
-            Some("program"),
-        ),
-        (
-            "kirin.import-raw",
-            "Import as raw binary…",
-            "Choose the processor, load address and memory regions yourself, even for a file with headers",
-            None,
-        ),
-        (
-            "kirin.cancel-analysis",
-            "Cancel analysis",
-            "Stop analyzing the current program, or importing the pending file",
-            Some("analysis"),
-        ),
-        (
-            "kirin.analyze",
-            "Analyze program…",
-            "Choose how to analyze the current program (debug info, library signatures, discovery) and run its analysis",
-            Some("program"),
-        ),
-        (
-            "kirin.move-panel",
-            "Move panel…",
-            "Join another panel's tab group or split left, right, above, or below it",
-            Some("movable-panel"),
-        ),
-        (
-            "kirin.detach-panel",
-            "Detach panel",
-            "Move the focused panel into a window of its own, or a detached one back to its main window",
-            Some("layout"),
-        ),
-        (
-            "kirin.reset-layout",
-            "Reset layout",
-            "Restore the default panels and keep the previous layout for recovery",
-            Some("layout"),
-        ),
-        (
-            "kirin.restore-layout",
-            "Restore previous layout",
-            "Undo the last layout reset",
-            Some("previous-layout"),
-        ),
-        (
-            "kirin.show-decompiler",
-            "Show decompiler",
-            "Show and focus the decompiler, which shows the cursor's function; opens one when the window has none",
-            Some("program"),
-        ),
-        (
-            "kirin.decompiler",
-            "Decompiler",
-            "Add a decompiler panel following the active program view",
-            Some("layout"),
-        ),
-        (
-            "kirin.find",
-            "Go to or find in program…",
-            "Go to an address, symbol or offset (name+10, +20), or find functions, strings and annotations",
-            Some("program"),
-        ),
-        (
-            "kirin.commands",
-            "Command palette…",
-            "Search available commands and their shortcuts",
-            None,
-        ),
-        (
-            "kirin.copy-address",
-            "Copy address",
-            "Copy the selected virtual address",
-            Some("program"),
-        ),
-        (
-            "kirin.inventory",
-            "Inventory",
-            "Add an Inventory panel: functions, data, types and memory regions",
-            Some("layout"),
-        ),
-        (
-            "kirin.context",
-            "Context",
-            "Add a Context panel: the selection's details",
-            Some("layout"),
-        ),
-        (
-            "kirin.references-panel",
-            "References",
-            "Add a References panel: what refers to the selection and what it refers to",
-            Some("layout"),
-        ),
-        (
-            "kirin.program-view",
-            "Program view",
-            "Add another view of the active program, with its own selection, history and viewport",
-            Some("program"),
-        ),
-        (
-            "kirin.quit",
-            "Quit",
-            "Close Kirin, asking about unsaved projects",
-            None,
-        ),
-        (
-            "kirin.edit-name",
-            "Rename…",
-            "Name the selected address. Analysis names are kept",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.edit-comment",
-            "Edit comment…",
-            "Edit the user comment at the selected address",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.edit-function-comment",
-            "Edit function comment…",
-            "Edit the comment describing the containing function",
-            Some("knowledge"),
-        ),
-        (
-            "kirin.toggle-fullscreen",
-            "Fullscreen",
-            "Fill the screen with this window, or return it to its size",
-            None,
-        ),
-        (
-            "kirin.toggle-graph",
-            "Graph view",
-            "Switch the program view between its linear listing and the function's graph",
-            Some("program"),
-        ),
-        (
-            "kirin.undo-knowledge",
-            "Undo project edit",
-            "Undo the last project edit, including labels, comments and range changes",
-            Some("undo-knowledge"),
-        ),
-        (
-            "kirin.redo-knowledge",
-            "Redo project edit",
-            "Restore the last undone project edit",
-            Some("redo-knowledge"),
-        ),
-    ] {
-        registry
-            .register_command(Command {
-                id: id.into(),
-                label: label.into(),
-                description: description.into(),
-                required_capabilities: capability.into_iter().map(str::to_owned).collect(),
-            })
-            .expect("unique built-in command ID");
+    #[test]
+    fn builtin_ids_are_namespaced_and_unique() {
+        let mut seen = std::collections::BTreeSet::new();
+        for command in BUILTINS {
+            assert!(command.id.starts_with("kirin."), "{}", command.id);
+            assert!(seen.insert(&command.id), "Repeated command {}", command.id);
+        }
     }
 
-    registry
-}
-
-#[cfg(test)]
-mod menu_tests {
     #[test]
-    fn menus_reference_registered_commands_once_and_have_clean_groups() {
-        let registry = super::builtins();
+    fn menus_list_builtins_once_and_have_clean_groups() {
         let mut seen = std::collections::BTreeSet::new();
 
-        for menu in super::MENUS {
-            assert!(!menu.commands.is_empty());
-            assert_ne!(menu.commands.first(), Some(&""));
-            assert_ne!(menu.commands.last(), Some(&""));
-            assert!(!menu.commands.windows(2).any(|pair| pair == ["", ""]));
+        for menu in MENUS {
+            let separator = |entry: Option<&Entry>| matches!(entry, Some(Entry::Separator));
+            assert!(!menu.entries.is_empty());
+            assert!(!separator(menu.entries.first()));
+            assert!(!separator(menu.entries.last()));
+            assert!(
+                !menu
+                    .entries
+                    .windows(2)
+                    .any(|pair| separator(Some(&pair[0])) && separator(Some(&pair[1])))
+            );
 
-            for entry in menu.commands.iter().filter(|e| e.starts_with('>')) {
+            for command in menu.commands() {
                 assert!(
-                    super::submenu(entry).is_some(),
-                    "{} names {entry}",
-                    menu.title
+                    BUILTINS.contains(&command),
+                    "{} lists {}",
+                    menu.title,
+                    command.id
                 );
-            }
-            for id in menu.ids() {
                 assert!(
-                    registry.commands.contains_key(id),
-                    "{} references {id}",
-                    menu.title
+                    seen.insert(&command.id),
+                    "Repeated menu command {}",
+                    command.id
                 );
-                assert!(seen.insert(id), "Repeated menu command {id}");
             }
         }
     }
@@ -752,12 +934,12 @@ mod menu_tests {
     // slow to scan.
     #[test]
     fn menus_stay_short_enough_not_to_scroll() {
-        for menu in super::MENUS.iter().chain(super::SUBMENUS) {
+        for menu in MENUS.iter().chain([&EXPORT_MENU]) {
             assert!(
-                menu.commands.len() <= 24,
+                menu.entries.len() <= 24,
                 "{} has {} entries",
                 menu.title,
-                menu.commands.len()
+                menu.entries.len()
             );
         }
     }

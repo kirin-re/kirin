@@ -9,6 +9,7 @@ pub(crate) mod toolbar;
 
 use crate::state::App;
 use crate::widgets::dialogs::{Anchor, Rect};
+use kirin_app::commands;
 use kirin_app::navigation::{Binding, PanelId};
 use zgui::prelude::*;
 
@@ -33,7 +34,7 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
     model.here.set_value(try_use_window());
     let create_key = move || {
         app.keymap
-            .label("kirin.create-function")
+            .label(&commands::CREATE_FUNCTION.id)
             .map_or_else(String::new, |key| format!(" ({key})"))
     };
     let closed_notice = move || {

@@ -3,6 +3,7 @@
 
 use crate::widgets::alerts::{AlertStripProps, Tone};
 use crate::widgets::{IconProps, icons};
+use kirin_app::commands;
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
@@ -18,7 +19,7 @@ pub fn Banners(workspace: Workspace) -> impl IntoView {
                     Button(
                         size = ButtonSize::Xs,
                         variant = ButtonVariant::Outline,
-                        on:click = move |_| crate::workspace::dispatch::run(workspace.frame, "kirin.cancel-analysis")
+                        on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::CANCEL_ANALYSIS.id)
                     ) {"Cancel"}
                 }
             }.into_view())}}

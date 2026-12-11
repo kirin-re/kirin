@@ -8,8 +8,6 @@ use crate::state::keys::Scopes;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
-use crate::state::commands::APPLICATION;
-
 /// Returns true if the event is Escape without modifiers.
 pub fn is_escape(ev: &EventCx<'_, events::KeyDown>) -> bool {
     ev.key == Key::Named(NamedKey::Escape) && !held(ev.modifiers)
@@ -62,10 +60,8 @@ pub(super) fn app_command(app: App, ev: &mut EventCx<'_, events::KeyDown>, _here
     let Some(command) = app.keymap.resolve(&chords, Scopes::default()) else {
         return;
     };
-    if !APPLICATION.contains(&command.as_str()) {
-        return;
+    if crate::workspace::shell::run_app_command(&command) {
+        ev.stop_propagation();
+        ev.prevent_default();
     }
-    ev.stop_propagation();
-    ev.prevent_default();
-    crate::workspace::shell::run_app_command(&command);
 }

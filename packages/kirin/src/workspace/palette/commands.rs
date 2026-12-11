@@ -4,6 +4,7 @@
 //! right now are listed last, with the reason.
 
 use crate::state::App;
+use kirin_app::commands;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::listbox::Listbox;
@@ -17,7 +18,7 @@ use crate::workspace::workspaces::Workspaces;
 /// One command row, as the palette lists it.
 #[derive(Clone)]
 struct Row {
-    id: &'static str,
+    id: String,
     label: String,
     description: String,
     key: Option<String>,
@@ -30,19 +31,17 @@ fn rows(frame: Frame) -> Vec<Row> {
         return Vec::new();
     };
     let here = frame.handle();
-    let mut rows: Vec<Row> = availability::registry()
+    let mut rows: Vec<Row> = app
         .commands
-        .values()
-        .filter(|c| c.id != "kirin.commands" && availability::applies(workspace, &c.id))
-        .map(|command| {
-            let id: &'static str = command.id.as_str();
-            Row {
-                id,
-                label: availability::label(workspace, id),
-                description: command.description.clone(),
-                key: app.keymap.label(id),
-                reason: availability::reason(workspace, id, here.clone()),
-            }
+        .all()
+        .into_iter()
+        .filter(|c| c.id != commands::COMMANDS.id && availability::applies(workspace, &c.id))
+        .map(|command| Row {
+            label: availability::label(workspace, &command.id),
+            description: command.description.into_owned(),
+            key: app.keymap.label(&command.id),
+            reason: availability::reason(workspace, &command.id, here.clone()),
+            id: command.id.into_owned(),
         })
         .collect();
     rows.sort_by_key(|row| row.label.to_lowercase());
@@ -103,7 +102,7 @@ fn Groups(frame: Frame, rows: Vec<Row>, recent: Vec<String>) -> impl IntoView {
             for row in rows {
                 if row.reason.is_some() {
                     unavailable.push(row.clone());
-                } else if empty && recent.with_value(|r| r.iter().any(|id| id == row.id)) {
+                } else if empty && recent.with_value(|r| r.contains(&row.id)) {
                     first.push(row.clone());
                 } else {
                     rest.push(row.clone());
@@ -111,7 +110,7 @@ fn Groups(frame: Frame, rows: Vec<Row>, recent: Vec<String>) -> impl IntoView {
             }
         });
         recent.with_value(|recent| {
-            first.sort_by_key(|row| recent.iter().position(|id| id == row.id));
+            first.sort_by_key(|row| recent.iter().position(|id| *id == row.id));
         });
         let group = |label: &'static str, rows: Vec<Row>| {
             (!rows.is_empty()).then(|| {
@@ -138,7 +137,7 @@ fn Groups(frame: Frame, rows: Vec<Row>, recent: Vec<String>) -> impl IntoView {
 
 #[component]
 fn Item(frame: Frame, row: Row) -> impl IntoView {
-    let id = row.id;
+    let id = row.id.clone();
     let text = search_text(&row);
     let disabled = row.reason.is_some();
     let detail = row
@@ -149,15 +148,15 @@ fn Item(frame: Frame, row: Row) -> impl IntoView {
     let select = UnsyncCallback::new(move |()| {
         let app = App::get();
         app.commands.recent.update(|recent| {
-            recent.retain(|r| r != id);
-            recent.insert(0, id.to_owned());
+            recent.retain(|r| *r != id);
+            recent.insert(0, id.clone());
             recent.truncate(5);
         });
         super::close(frame);
-        crate::workspace::dispatch::run(frame, id);
+        crate::workspace::dispatch::run(frame, &id);
     });
     view! {
-        CommandItem(value = id, text = text, disabled = disabled, on_select = select) {
+        CommandItem(value = row.id.clone(), text = text, disabled = disabled, on_select = select) {
             text(class = "kirin-command__label") {{row.label.clone()}}
             text(class = "kirin-command__detail kirin-ellipsis") {{detail.clone()}}
             {key.clone().map(|key| view! { Kbd(class = "kirin-command__key") {{key}} }.into_view())}

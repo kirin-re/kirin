@@ -58,7 +58,7 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
 
 ## Commands, keys and menus
 
-- **Commands** are defined once in `kirin_app::commands` (titles and menus). Each screen module registers the handlers it implements with `app.commands.register` or `register_with_state`. Menus, the command palette, keys and toolbar buttons all run commands through `kirin/src/workspace/dispatch.rs`.
+- **Commands** are defined once in `kirin_app::commands`, as statics such as `commands::SAVE` with their titles, menus and `Requirement`s. Code names a command through its static, never by an ID string. Each screen module registers the handler it implements with `app.commands.register` or `register_with_state`; the state closure covers only conditions that the requirements cannot state. `kirin/src/workspace/availability.rs` checks requirements and handler state, and menus, the command palette, keys and toolbar buttons all run commands through `kirin/src/workspace/dispatch.rs`.
 - **Shortcuts** are defined once in `kirin_app::keybindings::DEFAULTS`. Menus, tooltips, the palette and the shortcuts editor read the effective table (`app.keymap`), which includes user overrides. Never write a shortcut string by hand.
 - **Menus** list only the items that apply where the menu opens. An item that applies but cannot run now is disabled and states its reason. Delete items use the `destructive` style of zgui-ui. A menu holds at most 20 entries, separators included.
 - **The listing context menu** (`kirin/src/panels/program/menu.rs`) groups its items with separators: navigation, copying, naming and comments, classification, then a Function submenu.

@@ -26,6 +26,7 @@ mod type_completion;
 mod view;
 mod zoom;
 
+use kirin_app::commands;
 use std::rc::Rc;
 
 use crate::state::App;
@@ -67,11 +68,11 @@ pub fn register(app: App) {
         },
     );
     app.commands
-        .register("kirin.decompiler", move |invocation| {
+        .register(&commands::DECOMPILER, move |invocation| {
             add(app, invocation);
         });
     app.commands
-        .register("kirin.show-decompiler", move |invocation| {
+        .register(&commands::SHOW_DECOMPILER, move |invocation| {
             show(app, invocation)
         });
 }

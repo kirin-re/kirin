@@ -1,5 +1,6 @@
 //! Registers the sidebar panel kinds and their commands, and shows references for other panels.
 
+use kirin_app::commands;
 use std::rc::Rc;
 
 use crate::state::App;
@@ -21,16 +22,16 @@ pub fn register(app: App) {
         app.panels.register_kind(role.kind(), kind(app, role));
     }
     for (id, role) in [
-        ("kirin.inventory", Role::Inventory),
-        ("kirin.context", Role::Context),
-        ("kirin.references-panel", Role::References),
+        (&commands::INVENTORY, Role::Inventory),
+        (&commands::CONTEXT, Role::Context),
+        (&commands::REFERENCES_PANEL, Role::References),
     ] {
         app.commands.register(id, move |invocation| {
             add_panel(app, role, invocation.window);
         });
     }
     app.commands.register_with_state(
-        "kirin.strings",
+        &commands::STRINGS,
         move |invocation| {
             if let Some(context) = app.hub.active_context(invocation.window) {
                 crate::windows::strings::open(app, context);
@@ -39,7 +40,7 @@ pub fn register(app: App) {
         move |invocation| availability(app, invocation),
     );
     app.commands.register_with_state(
-        "kirin.references",
+        &commands::REFERENCES,
         move |invocation| reveal_references(app, invocation.window),
         move |invocation| availability(app, invocation),
     );

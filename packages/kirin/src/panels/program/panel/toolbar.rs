@@ -6,6 +6,7 @@
 
 use crate::state::keys::Scopes;
 use crate::widgets::icons;
+use kirin_app::commands;
 use kirin_app::navigation::Presentation;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
@@ -27,9 +28,9 @@ fn with_key(label: &str, key: Option<String>) -> String {
 fn HistoryButton(model: ProgramModel, back: bool) -> impl IntoView {
     let app = model.app;
     let (label, command, icon) = if back {
-        ("Previous location", "kirin.back", icons::CHEVRON_LEFT)
+        ("Previous location", &commands::BACK.id, icons::CHEVRON_LEFT)
     } else {
-        ("Next location", "kirin.forward", icons::CHEVRON_RIGHT)
+        ("Next location", &commands::FORWARD.id, icons::CHEVRON_RIGHT)
     };
     let disabled = move || {
         model.view.with(|v| {
@@ -109,7 +110,7 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
         model.change_presentation(mode);
         model.focus();
     };
-    let key = move || app.keymap.label("kirin.toggle-graph");
+    let key = move || app.keymap.label(&commands::TOGGLE_GRAPH.id);
     let graph_tip = move || {
         if graph_available.get() {
             with_key("Show this function’s control flow", key())

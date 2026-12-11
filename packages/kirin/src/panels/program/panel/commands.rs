@@ -6,6 +6,7 @@
 
 use crate::state::App;
 use crate::state::commands::{CommandState, Invocation};
+use kirin_app::commands::{self, Command};
 use kirin_app::navigation::Presentation;
 use kirin_app::program_view::Jump;
 use zgui::prelude::*;
@@ -26,12 +27,12 @@ pub fn active(app: App, invocation: &Invocation) -> Option<ProgramModel> {
 
 fn register_view(
     app: App,
-    id: &'static str,
+    command: &Command,
     run: impl Fn(ProgramModel, &Invocation) + 'static,
     state: impl Fn(ProgramModel) -> Result<(), String> + 'static,
 ) {
     app.commands.register_with_state(
-        id,
+        command,
         move |invocation| {
             if let Some(model) = active(app, invocation) {
                 run(model, invocation);
@@ -46,19 +47,19 @@ fn register_view(
 }
 
 pub(super) fn register(app: App) {
-    for (id, jump) in [
-        ("kirin.function-start", Jump::FunctionStart),
-        ("kirin.next-function", Jump::NextFunction),
-        ("kirin.previous-function", Jump::PreviousFunction),
-        ("kirin.next-block", Jump::NextBlock),
-        ("kirin.previous-block", Jump::PreviousBlock),
-        ("kirin.next-unclassified", Jump::NextUnclassified),
-        ("kirin.next-data", Jump::NextData),
-        ("kirin.next-code", Jump::NextCode),
+    for (command, jump) in [
+        (&commands::FUNCTION_START, Jump::FunctionStart),
+        (&commands::NEXT_FUNCTION, Jump::NextFunction),
+        (&commands::PREVIOUS_FUNCTION, Jump::PreviousFunction),
+        (&commands::NEXT_BLOCK, Jump::NextBlock),
+        (&commands::PREVIOUS_BLOCK, Jump::PreviousBlock),
+        (&commands::NEXT_UNCLASSIFIED, Jump::NextUnclassified),
+        (&commands::NEXT_DATA, Jump::NextData),
+        (&commands::NEXT_CODE, Jump::NextCode),
     ] {
         register_view(
             app,
-            id,
+            command,
             move |model, _| model.jump(jump),
             move |model| {
                 model
@@ -69,7 +70,7 @@ pub(super) fn register(app: App) {
     }
     register_view(
         app,
-        "kirin.follow-target",
+        &commands::FOLLOW_TARGET,
         |model, _| model.follow_at(model.selected_address()),
         |model| {
             model.view.with(|v| {
@@ -91,10 +92,10 @@ pub(super) fn register(app: App) {
             })
         },
     );
-    for (id, back) in [("kirin.back", true), ("kirin.forward", false)] {
+    for (command, back) in [(&commands::BACK, true), (&commands::FORWARD, false)] {
         register_view(
             app,
-            id,
+            command,
             move |model, _| model.history(back),
             move |model| {
                 let available = model.view.with(|v| {
@@ -113,7 +114,7 @@ pub(super) fn register(app: App) {
         );
     }
     app.commands.register_with_state(
-        "kirin.toggle-graph",
+        &commands::TOGGLE_GRAPH,
         move |invocation| {
             if let Some(model) = active(app, invocation) {
                 let mode = match model.presentation.get_untracked() {
@@ -144,7 +145,7 @@ pub(super) fn register(app: App) {
         },
     );
     app.commands.register_with_state(
-        "kirin.program-view",
+        &commands::PROGRAM_VIEW,
         move |invocation| {
             let source = app
                 .hub

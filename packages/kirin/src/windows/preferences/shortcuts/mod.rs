@@ -8,11 +8,8 @@
 mod fixed;
 mod row;
 
-use std::rc::Rc;
-
 use crate::state::App;
 use kirin_app::commands;
-use kirin_app::commands::Registry;
 use kirin_app::keybindings::{self, Keybindings, display};
 use zgui::prelude::*;
 
@@ -52,7 +49,7 @@ impl State {
     /// Assigns `key` to the command being recorded.
     ///
     /// Notes what the key was taken from and which panel keys it shadows.
-    fn recorded(self, app: App, registry: &Registry, key: Option<String>) {
+    fn recorded(self, app: App, key: Option<String>) {
         let Some(command) = self.recording.get_untracked() else {
             return;
         };
@@ -67,9 +64,9 @@ impl State {
                 let shown =
                     keybindings::normalize(&key).map_or_else(|| key.clone(), |key| display(&key));
                 for other in taken {
-                    let label = registry
+                    let label = app
                         .commands
-                        .get(&other)
+                        .command(&other)
                         .map_or(other.clone(), |c| c.label.trim_end_matches('…').into());
                     notes.push(format!("{shown} was removed from {label}."));
                 }
@@ -125,22 +122,21 @@ fn modifier_only(key: &Key) -> bool {
 }
 
 /// Returns the menus' commands, each menu a section, then the commands in no menu.
-fn sections(registry: &Registry) -> Vec<(&'static str, Vec<String>)> {
+fn sections(app: App) -> Vec<(&'static str, Vec<String>)> {
     let mut sections: Vec<(&'static str, Vec<String>)> = commands::MENUS
         .iter()
         .map(|menu| {
-            (
-                menu.title,
-                menu.ids().into_iter().map(str::to_owned).collect(),
-            )
+            let ids = menu.commands().into_iter().map(|c| c.id.to_string());
+            (menu.title, ids.collect())
         })
         .collect();
     let in_menus: Vec<String> = sections.iter().flat_map(|(_, ids)| ids.clone()).collect();
-    let others = registry
+    let others = app
         .commands
-        .keys()
+        .all()
+        .into_iter()
+        .map(|command| command.id.into_owned())
         .filter(|id| !in_menus.contains(id))
-        .cloned()
         .collect();
     sections.push(("Other commands", others));
     sections
@@ -158,9 +154,9 @@ fn matches(command: &kirin_app::commands::Command, keys: &[String], query: &str)
 }
 
 /// Creates the rows of a section's commands.
-fn command_rows(registry: &Registry, ids: &[String], state: State) -> Vec<AnyView> {
+fn command_rows(app: App, ids: &[String], state: State) -> Vec<AnyView> {
     ids.iter()
-        .filter_map(|id| registry.commands.get(id).cloned())
+        .filter_map(|id| app.commands.command(id))
         .map(|command| AnyView::new(view! { row::CommandRow(command = command, state = state) }))
         .collect()
 }
@@ -169,7 +165,6 @@ fn command_rows(registry: &Registry, ids: &[String], state: State) -> Vec<AnyVie
 pub fn ShortcutsPane() -> impl IntoView {
     install_stylesheet("kirin-shortcuts", include_str!("shortcuts.css"));
     let app = App::get();
-    let registry = Rc::new(commands::builtins());
     let startup = app
         .startup_problems
         .with_value(|p| p.iter().find(|p| p.contains("keybindings")).cloned());
@@ -194,7 +189,6 @@ pub fn ShortcutsPane() -> impl IntoView {
     on_cleanup_local(move || drop(hold));
 
     let record = {
-        let registry = Rc::clone(&registry);
         move |ev: &mut EventCx<'_, events::KeyDown>| {
             if state.recording.with_untracked(Option::is_none) || modifier_only(&ev.key) {
                 return;
@@ -204,24 +198,22 @@ pub fn ShortcutsPane() -> impl IntoView {
             ev.prevent_default();
             let cancel = is_escape(ev);
             let key = crate::state::keys::chords(ev).into_iter().next();
-            state.recorded(app, &registry, (!cancel).then_some(key).flatten());
+            state.recorded(app, (!cancel).then_some(key).flatten());
         }
     };
     let shown = {
-        let registry = Rc::clone(&registry);
         Signal::derive_local(move || {
             let query = query.get().trim().to_lowercase();
             let bindings = app.keymap.overrides.get();
-            sections(&registry)
+            sections(app)
                 .into_iter()
                 .map(|(title, ids)| {
                     let ids: Vec<String> = ids
                         .into_iter()
                         .filter(|id| {
-                            registry
-                                .commands
-                                .get(id)
-                                .is_some_and(|c| matches(c, &bindings.keys(id), &query))
+                            app.commands
+                                .command(id)
+                                .is_some_and(|c| matches(&c, &bindings.keys(id), &query))
                         })
                         .collect();
                     (title, ids)
@@ -247,7 +239,6 @@ pub fn ShortcutsPane() -> impl IntoView {
         state.notice.set(None);
         state.recording.set(None);
     };
-    let row_registry = Rc::clone(&registry);
     let saved_to = format!("Saved to {}", keybindings::path().display());
     view! {
         column(
@@ -275,7 +266,7 @@ pub fn ShortcutsPane() -> impl IntoView {
             for section in move || shown.get(), key = |section: &(&'static str, Vec<String>)| section.0 {
                 column(class = "kirin-shortcuts__section") {
                     text(class = "kirin-shortcuts__heading") {{section.0}}
-                    {command_rows(&row_registry, &section.1, state)}
+                    {command_rows(app, &section.1, state)}
                 }
             }
             if move || fixed_rows.with(|rows| !rows.is_empty()) {

@@ -13,6 +13,7 @@
 //! Program listing keys that are not commands, such as cursor motion, zoom and copy,
 //! cannot be rebound. They are listed in [`crate::commands::listing_keys`].
 
+use crate::commands::{self, Command};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -34,72 +35,76 @@ pub enum Scope {
 /// Built-in bindings as `(command, key, scope)` tuples.
 ///
 /// A command may have several bindings.
-pub const DEFAULTS: &[(&str, &str, Scope)] = &[
-    ("kirin.new-window", "secondary-shift-n", Scope::Global),
-    ("kirin.close-window", "secondary-shift-w", Scope::Global),
-    ("kirin.open-project", "secondary-o", Scope::Global),
-    ("kirin.import", "secondary-i", Scope::Global),
-    ("kirin.save", "secondary-s", Scope::Global),
-    ("kirin.save-as", "secondary-shift-s", Scope::Global),
-    ("kirin.preferences", "secondary-,", Scope::Global),
-    ("kirin.quit", "secondary-q", Scope::Global),
-    ("kirin.commands", "secondary-shift-p", Scope::Global),
-    ("kirin.toggle-fullscreen", "f11", Scope::Global),
-    ("kirin.find", "secondary-p", Scope::Global),
-    ("kirin.next-tab", "ctrl-tab", Scope::Global),
-    ("kirin.next-tab", "ctrl-pagedown", Scope::Global),
-    ("kirin.previous-tab", "ctrl-shift-tab", Scope::Global),
-    ("kirin.previous-tab", "ctrl-pageup", Scope::Global),
-    ("kirin.close-tab", "secondary-w", Scope::Workspace),
-    ("kirin.tab-1", "alt-1", Scope::Global),
-    ("kirin.tab-2", "alt-2", Scope::Global),
-    ("kirin.tab-3", "alt-3", Scope::Global),
-    ("kirin.tab-4", "alt-4", Scope::Global),
-    ("kirin.tab-5", "alt-5", Scope::Global),
-    ("kirin.tab-6", "alt-6", Scope::Global),
-    ("kirin.tab-7", "alt-7", Scope::Global),
-    ("kirin.tab-8", "alt-8", Scope::Global),
-    ("kirin.tab-9", "alt-9", Scope::Global),
-    ("kirin.find", "g", Scope::Program),
-    ("kirin.undo-knowledge", "secondary-z", Scope::Workspace),
+pub static DEFAULTS: &[(&Command, &str, Scope)] = &[
+    (&commands::NEW_WINDOW, "secondary-shift-n", Scope::Global),
+    (&commands::CLOSE_WINDOW, "secondary-shift-w", Scope::Global),
+    (&commands::OPEN_PROJECT, "secondary-o", Scope::Global),
+    (&commands::IMPORT, "secondary-i", Scope::Global),
+    (&commands::SAVE, "secondary-s", Scope::Global),
+    (&commands::SAVE_AS, "secondary-shift-s", Scope::Global),
+    (&commands::PREFERENCES, "secondary-,", Scope::Global),
+    (&commands::QUIT, "secondary-q", Scope::Global),
+    (&commands::COMMANDS, "secondary-shift-p", Scope::Global),
+    (&commands::TOGGLE_FULLSCREEN, "f11", Scope::Global),
+    (&commands::FIND, "secondary-p", Scope::Global),
+    (&commands::NEXT_TAB, "ctrl-tab", Scope::Global),
+    (&commands::NEXT_TAB, "ctrl-pagedown", Scope::Global),
+    (&commands::PREVIOUS_TAB, "ctrl-shift-tab", Scope::Global),
+    (&commands::PREVIOUS_TAB, "ctrl-pageup", Scope::Global),
+    (&commands::CLOSE_TAB, "secondary-w", Scope::Workspace),
+    (&commands::TAB_1, "alt-1", Scope::Global),
+    (&commands::TAB_2, "alt-2", Scope::Global),
+    (&commands::TAB_3, "alt-3", Scope::Global),
+    (&commands::TAB_4, "alt-4", Scope::Global),
+    (&commands::TAB_5, "alt-5", Scope::Global),
+    (&commands::TAB_6, "alt-6", Scope::Global),
+    (&commands::TAB_7, "alt-7", Scope::Global),
+    (&commands::TAB_8, "alt-8", Scope::Global),
+    (&commands::TAB_9, "alt-9", Scope::Global),
+    (&commands::FIND, "g", Scope::Program),
+    (&commands::UNDO_KNOWLEDGE, "secondary-z", Scope::Workspace),
     (
-        "kirin.redo-knowledge",
+        &commands::REDO_KNOWLEDGE,
         "secondary-shift-z",
         Scope::Workspace,
     ),
-    ("kirin.redo-knowledge", "secondary-y", Scope::Workspace),
-    ("kirin.references", "x", Scope::Program),
-    ("kirin.strings", "shift-f12", Scope::Workspace),
-    ("kirin.disassemble", "c", Scope::Program),
-    ("kirin.undefine", "u", Scope::Program),
-    ("kirin.edit-name", "n", Scope::Program),
-    ("kirin.edit-comment", ";", Scope::Program),
-    ("kirin.define-cycle", "d", Scope::Program),
-    ("kirin.define-cycle-back", "shift-d", Scope::Program),
-    ("kirin.define-string", "a", Scope::Program),
-    ("kirin.define-array", "*", Scope::Program),
-    ("kirin.define-array", "shift-8", Scope::Program),
-    ("kirin.define-data", "y", Scope::Program),
-    ("kirin.create-function", "p", Scope::Program),
-    ("kirin.edit-function", "alt-p", Scope::Program),
-    ("kirin.next-unclassified", "secondary-u", Scope::Program),
-    ("kirin.next-data", "secondary-alt-d", Scope::Program),
-    ("kirin.next-code", "secondary-alt-c", Scope::Program),
-    ("kirin.function-start", "alt-home", Scope::Program),
-    ("kirin.next-function", "secondary-alt-down", Scope::Program),
+    (&commands::REDO_KNOWLEDGE, "secondary-y", Scope::Workspace),
+    (&commands::REFERENCES, "x", Scope::Program),
+    (&commands::STRINGS, "shift-f12", Scope::Workspace),
+    (&commands::DISASSEMBLE, "c", Scope::Program),
+    (&commands::UNDEFINE, "u", Scope::Program),
+    (&commands::EDIT_NAME, "n", Scope::Program),
+    (&commands::EDIT_COMMENT, ";", Scope::Program),
+    (&commands::DEFINE_CYCLE, "d", Scope::Program),
+    (&commands::DEFINE_CYCLE_BACK, "shift-d", Scope::Program),
+    (&commands::DEFINE_STRING, "a", Scope::Program),
+    (&commands::DEFINE_ARRAY, "*", Scope::Program),
+    (&commands::DEFINE_ARRAY, "shift-8", Scope::Program),
+    (&commands::DEFINE_DATA, "y", Scope::Program),
+    (&commands::CREATE_FUNCTION, "p", Scope::Program),
+    (&commands::EDIT_FUNCTION, "alt-p", Scope::Program),
+    (&commands::NEXT_UNCLASSIFIED, "secondary-u", Scope::Program),
+    (&commands::NEXT_DATA, "secondary-alt-d", Scope::Program),
+    (&commands::NEXT_CODE, "secondary-alt-c", Scope::Program),
+    (&commands::FUNCTION_START, "alt-home", Scope::Program),
     (
-        "kirin.previous-function",
+        &commands::NEXT_FUNCTION,
+        "secondary-alt-down",
+        Scope::Program,
+    ),
+    (
+        &commands::PREVIOUS_FUNCTION,
         "secondary-alt-up",
         Scope::Program,
     ),
-    ("kirin.back", "alt-left", Scope::Program),
-    ("kirin.forward", "alt-right", Scope::Program),
-    ("kirin.follow-target", "enter", Scope::Program),
-    ("kirin.next-block", "alt-down", Scope::Program),
-    ("kirin.previous-block", "alt-up", Scope::Program),
-    ("kirin.show-decompiler", "tab", Scope::Program),
-    ("kirin.show-decompiler", "f5", Scope::Program),
-    ("kirin.toggle-graph", "space", Scope::Program),
+    (&commands::BACK, "alt-left", Scope::Program),
+    (&commands::FORWARD, "alt-right", Scope::Program),
+    (&commands::FOLLOW_TARGET, "enter", Scope::Program),
+    (&commands::NEXT_BLOCK, "alt-down", Scope::Program),
+    (&commands::PREVIOUS_BLOCK, "alt-up", Scope::Program),
+    (&commands::SHOW_DECOMPILER, "tab", Scope::Program),
+    (&commands::SHOW_DECOMPILER, "f5", Scope::Program),
+    (&commands::TOGGLE_GRAPH, "space", Scope::Program),
 ];
 
 /// Binding in effect after applying the user overrides, with a normalized key.
@@ -159,7 +164,7 @@ impl Keybindings {
     /// Commands with defaults come first, in [`DEFAULTS`] order, followed by commands that
     /// exist only in the overrides. Keys that cannot be parsed are skipped.
     pub fn effective(&self) -> Vec<Binding> {
-        let mut commands: Vec<&str> = DEFAULTS.iter().map(|(command, ..)| *command).collect();
+        let mut commands: Vec<&str> = DEFAULTS.iter().map(|(command, ..)| &*command.id).collect();
         commands.extend(self.overrides.keys().map(String::as_str));
         let mut seen = std::collections::BTreeSet::new();
         commands.retain(|command| seen.insert(*command));
@@ -261,7 +266,7 @@ impl Keybindings {
 fn defaults(command: &str) -> Vec<String> {
     DEFAULTS
         .iter()
-        .filter(|(id, ..)| *id == command)
+        .filter(|(default, ..)| default.id == command)
         .filter_map(|(_, key, _)| normalize(key))
         .collect()
 }
@@ -274,7 +279,7 @@ fn defaults(command: &str) -> Vec<String> {
 pub fn scope(command: &str, key: &str) -> Scope {
     let base = DEFAULTS
         .iter()
-        .find(|(id, ..)| *id == command)
+        .find(|(default, ..)| default.id == command)
         .map_or(Scope::Workspace, |(_, _, scope)| *scope);
     match parse(key) {
         Some((modifiers, key))
@@ -494,10 +499,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_normalized_and_name_registered_commands() {
-        let registry = crate::commands::builtins();
-
-        for (command, key, _) in DEFAULTS {
+    fn defaults_are_normalized() {
+        for (_, key, _) in DEFAULTS {
             // Spelled as normalized, but for `secondary`, which becomes
             // this platform's key.
             let platform = key.replace("secondary-", &format!("{SECONDARY}-"));
@@ -506,7 +509,6 @@ mod tests {
             if !key.contains("secondary") {
                 assert_eq!(normalize(key).as_deref(), Some(*key), "{key}");
             }
-            assert!(registry.commands.contains_key(*command), "{command}");
         }
     }
 

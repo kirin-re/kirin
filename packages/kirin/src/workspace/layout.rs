@@ -250,12 +250,3 @@ pub fn restore(workspace: Workspace) {
     }
     workspace.previous.set(None);
 }
-
-/// Adds a new panel of `role`, or tells the user that this build lacks it.
-pub fn open(workspace: Workspace, role: Role) {
-    if add(workspace, role).is_none() {
-        workspace
-            .frame
-            .toast(Tone::Info, "This panel is not available in this build yet.");
-    }
-}

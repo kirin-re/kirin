@@ -190,6 +190,19 @@ impl Workspaces {
         frames
     }
 
+    /// Returns the window that `invocation` was asked in.
+    ///
+    /// That is a detached window of its main window, or the main window itself.
+    pub fn asked_in(self, invocation: &crate::state::commands::Invocation) -> Option<Frame> {
+        let here = invocation.here.as_ref().map(WindowHandle::id);
+        here.and_then(|id| {
+            self.frames()
+                .into_iter()
+                .find(|f| f.window_id() == Some(id))
+        })
+        .or_else(|| self.workspace_untracked(invocation.window).map(|w| w.frame))
+    }
+
     /// Returns the window whose dock holds `panel`.
     pub fn frame_of(self, panel: PanelId) -> Option<Frame> {
         self.frames().into_iter().find(|f| f.dock.contains(panel))

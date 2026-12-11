@@ -112,12 +112,10 @@ fn global_keys(
     else {
         return;
     };
-    if !crate::state::commands::APPLICATION.contains(&id.as_str()) {
-        return;
+    if crate::workspace::shell::run_app_command(&id) {
+        event.prevent_default();
+        event.stop_propagation();
     }
-    event.prevent_default();
-    event.stop_propagation();
-    crate::workspace::shell::run_app_command(&id);
 }
 
 impl Default for DialogWindows {

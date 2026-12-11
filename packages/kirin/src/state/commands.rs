@@ -1,30 +1,17 @@
 //! The command registry.
 //!
-//! Menus, the palette, key bindings and toolbar buttons all run commands through it by string id,
-//! such as `kirin.save`. Titles, menu placement and default keys are defined in `kirin_app`, and
-//! each screen module registers handlers for the commands it implements.
+//! Each entry pairs a command, as `kirin_app::commands` describes it, with the handler that runs
+//! it. Menus, the palette, key bindings and toolbar buttons look commands up here by ID, such as
+//! `kirin.save`, and run them through `crate::workspace::dispatch`.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use kirin_app::commands::Command;
 use zgui::prelude::*;
 
 use crate::state::hub::WindowKey;
-
-/// Commands that also run from windows without a workspace, such as Preferences and forms.
-///
-/// They run for the main window that was focused last.
-pub const APPLICATION: &[&str] = &[
-    "kirin.new-window",
-    "kirin.open-project",
-    "kirin.import",
-    "kirin.import-raw",
-    "kirin.preferences",
-    "kirin.quit",
-    "kirin.about",
-    "kirin.shortcuts",
-    "kirin.show-logs",
-];
 
 /// Where a command was asked for.
 #[derive(Clone)]
@@ -78,14 +65,15 @@ type Run = Rc<dyn Fn(&Invocation)>;
 type State = Rc<dyn Fn(&Invocation) -> CommandState>;
 
 #[derive(Clone)]
-struct Handler {
+struct Entry {
+    command: Command,
     run: Run,
     state: Option<State>,
 }
 
 #[derive(Copy, Clone)]
 pub struct Commands {
-    handlers: StoredValue<HashMap<&'static str, Handler>, LocalStorage>,
+    entries: StoredValue<BTreeMap<Cow<'static, str>, Entry>, LocalStorage>,
     /// Commands run from the palette this session, most recent first.
     pub recent: RwSignal<Vec<String>, LocalStorage>,
 }
@@ -93,51 +81,70 @@ pub struct Commands {
 impl Commands {
     pub fn new() -> Self {
         Self {
-            handlers: StoredValue::new_local(HashMap::new()),
+            entries: StoredValue::new_local(BTreeMap::new()),
             recent: RwSignal::new_local(Vec::new()),
         }
     }
 
-    /// Registers what running `id` does. Always available.
-    pub fn register(self, id: &'static str, run: impl Fn(&Invocation) + 'static) {
-        self.insert(id, Rc::new(run), None);
+    /// Registers `command` with what running it does. It has no conditions beyond its
+    /// requirements.
+    pub fn register(self, command: &Command, run: impl Fn(&Invocation) + 'static) {
+        self.insert(command, Rc::new(run), None);
     }
 
-    /// Registers `id` with a closure that reports whether it can run and whether it is checked.
+    /// Registers `command` with a closure that reports whether it can run and whether it is
+    /// checked.
     ///
-    /// The state closure may read signals, because menus read it inside tracked closures.
+    /// The state closure may read signals, because menus read it inside tracked closures. It is
+    /// asked only once the requirements of the command hold.
     pub fn register_with_state(
         self,
-        id: &'static str,
+        command: &Command,
         run: impl Fn(&Invocation) + 'static,
         state: impl Fn(&Invocation) -> CommandState + 'static,
     ) {
-        self.insert(id, Rc::new(run), Some(Rc::new(state)));
+        self.insert(command, Rc::new(run), Some(Rc::new(state)));
     }
 
-    fn insert(self, id: &'static str, run: Run, state: Option<State>) {
-        self.handlers.update_value(|h| {
-            h.insert(id, Handler { run, state });
+    // Panics if the command is already registered, because the second handler would silently
+    // replace the first.
+    fn insert(self, command: &Command, run: Run, state: Option<State>) {
+        self.entries.update_value(|entries| {
+            let entry = Entry {
+                command: command.clone(),
+                run,
+                state,
+            };
+            let replaced = entries.insert(command.id.clone(), entry);
+            assert!(replaced.is_none(), "{} is registered twice", command.id);
         });
     }
 
-    fn handler(self, id: &str) -> Option<Handler> {
-        self.handlers
-            .try_with_value(|h| h.get(id).cloned())
+    fn entry(self, id: &str) -> Option<Entry> {
+        self.entries
+            .try_with_value(|e| e.get(id).cloned())
             .flatten()
     }
 
-    /// Returns true if a handler is registered for `id`.
-    pub fn exists(self, id: &str) -> bool {
-        self.handler(id).is_some()
+    /// Returns the registered command with ID `id`.
+    pub fn command(self, id: &str) -> Option<Command> {
+        self.entry(id).map(|entry| entry.command)
     }
 
-    /// Returns whether `id` can run for `invocation` and, for toggles, whether it is on.
+    /// Returns every registered command, ordered by ID.
+    pub fn all(self) -> Vec<Command> {
+        self.entries
+            .with_value(|e| e.values().map(|entry| entry.command.clone()).collect())
+    }
+
+    /// Returns what the handler of `id` reports about running it for `invocation`.
     ///
-    /// Reading this inside a reactive scope subscribes to changes, so menus update while open.
+    /// The requirements of the command are not checked here, but in
+    /// `crate::workspace::availability`. Reading this inside a reactive scope subscribes to
+    /// changes, so menus update while open.
     pub fn state(self, id: &str, invocation: &Invocation) -> CommandState {
-        match self.handler(id) {
-            Some(Handler {
+        match self.entry(id) {
+            Some(Entry {
                 state: Some(state), ..
             }) => state(invocation),
             Some(_) => CommandState::READY,
@@ -145,24 +152,15 @@ impl Commands {
         }
     }
 
-    /// Runs `id` for `invocation`.
+    /// Calls the handler of `id` for `invocation`, without checking whether it can run.
     ///
-    /// Safe to call from listeners and tasks, but not from tracked closures.
-    ///
-    /// # Errors
-    ///
-    /// Returns why the command cannot run now, for the caller to show.
-    pub fn run(self, id: &str, invocation: &Invocation) -> Result<(), String> {
+    /// `crate::workspace::dispatch::run` checks first and is what callers use.
+    pub fn call(self, id: &str, invocation: &Invocation) {
         // A command reads state as a snapshot: it runs once, now, not when that state changes.
         let _zone = zgui::reactive::enter_non_reactive_zone();
-        let handler = self
-            .handler(id)
-            .ok_or_else(|| format!("Unknown command {id}"))?;
-        if let Some(state) = &handler.state {
-            state(invocation).enabled?;
+        if let Some(entry) = self.entry(id) {
+            (entry.run)(invocation);
         }
-        (handler.run)(invocation);
-        Ok(())
     }
 }
 
