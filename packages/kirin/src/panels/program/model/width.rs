@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::state::reactive::Shared;
-use kirin_app::program_view::linear::{WidthHint, WidthRequest};
+use kirin_app::program_view::linear::text::{WidthHint, WidthRequest};
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 

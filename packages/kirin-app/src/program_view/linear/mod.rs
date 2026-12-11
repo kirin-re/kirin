@@ -1,623 +1,1500 @@
-//! Row text and width estimates for the linear listing.
+//! The linear presentation of a program view, built on its listing.
 //!
-//! Width estimates read program items and listing runs rather than rows, so sparse
-//! ranges are never materialized.
+//! The listing has one row per heading, instruction, data line or field. It is indexed by
+//! span, so that large images list without a row per byte. The submodules build on it:
+//!
+//! - `text` formats rows and estimates column widths, using `bytes` for byte columns.
+//! - `scroll` maps exact row numbers to a virtualized viewport.
+//! - `cursor`, `sticky`, `branch_arrows`, `minimap`, `preview` and `copy` provide the
+//!   cursor, headings, arrows, overview, hover previews and copied text.
 
+pub mod branch_arrows;
+pub mod bytes;
+pub mod copy;
+pub mod cursor;
+pub mod minimap;
+pub mod preview;
 pub mod scroll;
+pub mod sticky;
+pub mod text;
 
-use crate::knowledge::{Knowledge, Property, annotation_preview};
-use kirin_core::program::{Listing, ListingKind, Program};
+mod build;
+mod rows;
 
-/// Estimated layout extents of a listing.
-#[derive(Clone, Copy, Default)]
-pub struct WidthHint {
-    /// Estimated width of the widest row text, in character cells.
-    pub text_columns: usize,
+pub use rows::{Fill, Fold, FoldKind, ItemKind, Row};
 
-    /// If true, the listing has unclassified or unmapped rows that show raw bytes.
-    pub raw_rows: bool,
+use kirin_core::data::DataLayout;
+use kirin_core::program::{AnalysisObject, Instructions, Program, ReferenceKind};
+use rows::{InstructionRun, Span, data_span};
+use std::ops::Range;
 
-    /// If true, some region ends above 4 GiB, so addresses need 16 hex digits.
-    pub wide_addresses: bool,
+//
+// MARK: Listing
+//
+/// Indexes spans instead of allocating one row per byte of a mapped image.
+#[derive(Clone, Debug)]
+pub struct Listing {
+    spans: Vec<(u64, Span)>,
+    rows: u64,
 }
 
-/// Returns the number of character cells `text` occupies.
-pub(crate) fn columns(text: &str) -> usize {
-    // Reserve two cells for non-ASCII glyphs, including wide CJK and emoji labels.
-    text.chars()
-        .map(|ch| if ch.is_ascii() { 1 } else { 2 })
-        .sum()
+/// Category of a semantic run in a listing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListingKind {
+    Function,
+    Instruction,
+    Data,
+    Undefined,
+    Unmapped,
 }
 
-/// Cancellable listing-width estimation, meant to run on a worker.
-#[derive(Clone, Default)]
-pub struct WidthRequest {
-    cancellation: kirin_analysis::Cancellation,
-}
-
-impl WidthRequest {
-    /// Cancels the estimate.
-    pub fn cancel(&self) {
-        self.cancellation.cancel();
-    }
-
-    /// Estimates the width of `listing`, including comment widths if `comments` is true.
-    ///
-    /// Returns `None` if the request was cancelled, so no partial estimate is published.
-    pub fn run(
-        &self,
-        program: &Program,
-        listing: &Listing,
-        knowledge: Option<&Knowledge>,
-        comments: bool,
-    ) -> Option<WidthHint> {
-        let hint = estimate_width(program, listing, knowledge, comments, &self.cancellation);
-        (!self.cancellation.is_cancelled()).then_some(hint)
-    }
-}
-
-/// Estimates the width of `listing` without cancellation.
-pub fn width_hint(
-    program: &Program,
-    listing: &Listing,
-    knowledge: Option<&Knowledge>,
-    comments: bool,
-) -> WidthHint {
-    WidthRequest::default()
-        .run(program, listing, knowledge, comments)
-        .unwrap()
-}
-
-fn estimate_width(
-    program: &Program,
-    listing: &Listing,
-    knowledge: Option<&Knowledge>,
-    comments: bool,
-    cancellation: &kirin_analysis::Cancellation,
-) -> WidthHint {
-    let mut symbol = program
-        .functions
-        .iter()
-        .take_while(|_| !cancellation.is_cancelled())
-        .map(|f| columns(&f.name))
-        .chain(
-            program
-                .data
-                .iter()
-                .take_while(|_| !cancellation.is_cancelled())
-                .map(|d| columns(&d.label)),
-        )
-        .max()
-        .unwrap_or(0);
-    let mut user_label = 0;
-    let mut comment = 0;
-    if let Some(knowledge) = knowledge {
-        for (_, property, text) in knowledge
-            .annotations(program)
-            .take_while(|_| !cancellation.is_cancelled())
-        {
-            match property {
-                Property::Name => {
-                    user_label = user_label.max(columns(text) + 2);
-                    symbol = symbol.max(columns(text));
+impl Listing {
+    /// Iterates over semantic runs, without expanding large undecoded spans into individual rows.
+    pub fn runs(&self) -> impl Iterator<Item = (u64, u64, ListingKind)> + '_ {
+        self.spans.iter().map(|(start, span)| {
+            let kind = match span {
+                Span::Instructions(_) | Span::Padding { code: Some(_), .. } => {
+                    ListingKind::Instruction
                 }
-                Property::Comment | Property::FunctionComment if comments => {
-                    comment = comment.max(columns(&annotation_preview(text)) + 4)
+                Span::Undefined { .. } | Span::Padding { .. } => ListingKind::Undefined,
+                Span::Array { .. } | Span::Composite { .. } => ListingKind::Data,
+                Span::Single(row) => match row {
+                    Row::Function { .. } => ListingKind::Function,
+                    Row::Label { .. } | Row::Instruction { .. } => ListingKind::Instruction,
+                    Row::Data { .. }
+                    | Row::Item { .. }
+                    | Row::Elements { .. }
+                    | Row::Field { .. } => ListingKind::Data,
+                    Row::Undefined { .. } | Row::Gap { .. } | Row::Padding { .. } => {
+                        ListingKind::Undefined
+                    }
+
+                    // A one-row break between regions, blank like a gap.
+                    Row::Unmapped { .. } | Row::Region { .. } => ListingKind::Unmapped,
+                },
+            };
+            (*start, span.rows(), kind)
+        })
+    }
+
+    /// Returns the number of rows in the listing.
+    pub fn len(&self) -> u64 {
+        self.rows
+    }
+
+    /// Returns `true` if the listing has no rows.
+    pub fn is_empty(&self) -> bool {
+        self.rows == 0
+    }
+
+    /// Returns the row at `index`.
+    pub fn row(&self, index: u64) -> Option<Row> {
+        if index >= self.rows {
+            return None;
+        }
+        let span_index = self
+            .spans
+            .partition_point(|(start, _)| *start <= index)
+            .checked_sub(1)?;
+        let (start, span) = &self.spans[span_index];
+        Some(span.row(index - start))
+    }
+
+    /// Adds or removes the label row above the instruction at `address`.
+    ///
+    /// Splits the run of instructions that holds the address, so nothing else is rebuilt.
+    /// Returns `true` if a row was added or removed. An address with no instruction
+    /// gets no label row.
+    pub fn set_label(&mut self, address: u64, shown: bool) -> bool {
+        let first = self
+            .spans
+            .partition_point(|(_, span)| span.address() < address);
+
+        // Region and run headings at the address come before its label row.
+        let at_address =
+            (first..self.spans.len()).take_while(|&index| self.spans[index].1.address() == address);
+        let label = at_address
+            .clone()
+            .find(|&index| matches!(self.spans[index].1, Span::Single(Row::Label { .. })));
+
+        match (label, shown) {
+            (Some(index), false) => {
+                self.spans.remove(index);
+                for (start, _) in &mut self.spans[index..] {
+                    *start -= 1;
+                }
+                self.rows -= 1;
+                true
+            }
+            (None, true) => {
+                let code = at_address
+                    .clone()
+                    .find(|&index| matches!(self.spans[index].1, Span::Instructions(_)));
+                let Some(index) = code.or_else(|| self.split_instructions(first, address)) else {
+                    return false;
+                };
+                let row = self.spans[index].0;
+                self.spans
+                    .insert(index, (row, Span::Single(Row::Label { address })));
+                for (start, _) in &mut self.spans[index + 1..] {
+                    *start += 1;
+                }
+                self.rows += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // Splits the run of instructions before span `index` so that the instruction at
+    // `address` starts a run, and returns the index of that run.
+    fn split_instructions(&mut self, index: usize, address: u64) -> Option<usize> {
+        let before = index.checked_sub(1)?;
+        let (start, Span::Instructions(run)) = &mut self.spans[before] else {
+            return None;
+        };
+        let offset = run
+            .instructions()
+            .binary_search_by_key(&address, |i| i.address)
+            .ok()?;
+        let row = *start + offset as u64;
+        let split = run.range.start + offset;
+        let rest = InstructionRun {
+            code: run.code.clone(),
+            range: split..run.range.end,
+        };
+        run.range.end = split;
+        self.spans.insert(index, (row, Span::Instructions(rest)));
+        Some(index)
+    }
+
+    /// Returns the fold that row `index` opens and closes.
+    ///
+    /// A collapsed padding row, the first row of expanded padding and the heading of an
+    /// array or user-typed item each control a fold. Other rows return `None`.
+    pub fn fold(&self, index: u64) -> Option<Fold> {
+        if index >= self.rows {
+            return None;
+        }
+        let (start, span) = &self.spans[self
+            .spans
+            .partition_point(|(start, _)| *start <= index)
+            .checked_sub(1)?];
+        if index != *start {
+            return None;
+        }
+        match span {
+            Span::Padding {
+                start, expanded, ..
+            } => Some(Fold {
+                kind: FoldKind::Padding,
+                start: *start,
+                expanded: *expanded,
+            }),
+            Span::Array {
+                address, collapsed, ..
+            }
+            | Span::Composite {
+                address, collapsed, ..
+            } => Some(Fold {
+                kind: FoldKind::Item,
+                start: *address,
+                expanded: !collapsed,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Returns the rows in `range`, truncated at the end of the listing.
+    pub fn page(&self, range: Range<u64>) -> Vec<Row> {
+        (range.start..range.end.min(self.rows))
+            .filter_map(|i| self.row(i))
+            .collect()
+    }
+
+    /// Returns the heading row of the memory region that starts at `address`.
+    pub fn region_heading(&self, address: u64) -> Option<u64> {
+        let first = self
+            .spans
+            .partition_point(|(_, span)| span.address() < address);
+        self.spans[first..]
+            .iter()
+            .take_while(|(_, span)| span.address() == address)
+            .find_map(|(index, span)| {
+                matches!(span, Span::Single(Row::Region { .. })).then_some(*index)
+            })
+    }
+
+    /// Returns the index of the row that shows `address`.
+    pub fn row_for_address(&self, address: u64) -> Option<u64> {
+        // Spans are built in address order. Lower-bound preserves the function
+        // heading at an exact entry; the preceding instruction/data span owns
+        // interior bytes. No additional address index or row expansion is needed.
+        let next = self
+            .spans
+            .partition_point(|(_, span)| span.address() < address);
+
+        let candidate = if self
+            .spans
+            .get(next)
+            .is_some_and(|(_, span)| span.address() == address)
+        {
+            next
+        } else {
+            next.checked_sub(1)?
+        };
+
+        // Region, run and label headings are not byte positions: an address at their
+        // start belongs to what follows them (a function heading is kept).
+        let mut candidate = candidate;
+
+        while let Some((
+            _,
+            Span::Single(
+                Row::Region { start, .. } | Row::Gap { start, .. } | Row::Label { address: start },
+            ),
+        )) = self.spans.get(candidate)
+            && *start == address
+        {
+            candidate += 1;
+        }
+        let (index, span) = self.spans.get(candidate)?;
+
+        match span {
+            Span::Instructions(run) => {
+                let code = run.instructions();
+                let offset = code
+                    .partition_point(|i| i.address <= address)
+                    .checked_sub(1)?;
+                let instruction = &code[offset];
+                (address - instruction.address < instruction.bytes.len() as u64)
+                    .then_some(index + offset as u64)
+            }
+            Span::Undefined { start, length } if address - start < *length => {
+                Some(index + address / 16 - start / 16)
+            }
+            Span::Array {
+                collapsed,
+                address: start,
+                element,
+                count,
+                layout,
+                rows,
+                ..
+            } if address - start < count * element.size(*layout) => Some(match collapsed {
+                // The array's start is its heading, as a composite's is.
+                true => *index,
+                false if address == *start => *index,
+                false => index + 1 + rows.row((address - start) / element.size(*layout)),
+            }),
+            Span::Composite {
+                collapsed,
+                address: start,
+                count,
+                element,
+                lines,
+                ..
+            } if address - start < count * element => Some(match collapsed {
+                // The item's start is its heading, as an entry is its function's.
+                true => *index,
+                false if address == *start => *index,
+                false => {
+                    let item = (address - start) / element;
+                    let within = (address - start) % element;
+
+                    // The deepest line holding the byte: lines are in byte
+                    // order with a record's line before its fields.
+                    let mut line = lines.partition_point(|line| line.offset <= within);
+
+                    while line > 0 && lines[line - 1].offset + lines[line - 1].size.max(1) <= within
+                    {
+                        line -= 1;
+                    }
+                    let line = line.saturating_sub(1) as u64;
+                    let several = u64::from(*count > 1);
+                    index + 1 + item * Span::per_element(*count, lines.len()) + several + line
+                }
+            }),
+            Span::Padding {
+                start,
+                end,
+                expanded,
+                code,
+                ..
+            } if address < *end => Some(match (expanded, code) {
+                (false, _) => *index,
+                (true, Some(code)) => {
+                    index + code.partition_point(|row| row.address() <= address) as u64 - 1
+                }
+                (true, None) => index + (address - start) / 16,
+            }),
+            Span::Single(Row::Unmapped { .. }) => None,
+            Span::Single(row) if row.address() == address => Some(*index),
+            Span::Single(row @ (Row::Instruction { .. } | Row::Data { .. }))
+                if address - row.address() < row.byte_len() =>
+            {
+                Some(*index)
+            }
+            _ => None,
+        }
+    }
+
+    /// Returns the heading row and byte range of the unclassified run containing `address`.
+    pub fn gap_at(&self, address: u64) -> Option<(u64, Range<u64>)> {
+        let mut index = self
+            .spans
+            .partition_point(|(_, span)| span.address() <= address);
+
+        while index > 0 {
+            index -= 1;
+
+            match &self.spans[index] {
+                (row, Span::Single(Row::Gap { start, end })) => {
+                    return (*start <= address && address < *end).then_some((*row, *start..*end));
+                }
+                (_, Span::Undefined { .. } | Span::Padding { code: None, .. }) => {}
+                _ => return None,
+            }
+        }
+
+        None
+    }
+
+    /// Returns the byte range and expansion state of the padding run containing `address`.
+    pub fn padding_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
+        let index = self
+            .spans
+            .partition_point(|(_, span)| span.address() <= address)
+            .checked_sub(1)?;
+        match &self.spans[index].1 {
+            Span::Padding {
+                start,
+                end,
+                expanded,
+                ..
+            } if address < *end => Some((*start..*end, *expanded)),
+            _ => None,
+        }
+    }
+
+    /// Returns the byte range and expansion state of the fold of `kind` that contains
+    /// `address`.
+    pub fn fold_at(&self, kind: FoldKind, address: u64) -> Option<(Range<u64>, bool)> {
+        match kind {
+            FoldKind::Item => self.item_at(address),
+            FoldKind::Padding => self.padding_at(address),
+        }
+    }
+
+    /// Expands or collapses the padding run starting at `start`.
+    ///
+    /// Shifts subsequent spans' row offsets in place and returns `true` if the state changed.
+    pub fn set_padding_expanded(&mut self, start: u64, expand: bool) -> bool {
+        self.reshape(start, |span| match span {
+            Span::Padding { expanded, .. } if *expanded != expand => {
+                *expanded = expand;
+                true
+            }
+            _ => false,
+        })
+    }
+
+    /// Returns the byte range and expansion state of the array or user-typed item that
+    /// contains `address`.
+    pub fn item_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
+        let index = self
+            .spans
+            .partition_point(|(_, span)| span.address() <= address)
+            .checked_sub(1)?;
+
+        match &self.spans[index].1 {
+            Span::Array {
+                collapsed,
+                address: start,
+                element,
+                count,
+                layout,
+                ..
+            } if address - start < count * element.size(*layout) => {
+                Some((*start..start + count * element.size(*layout), !collapsed))
+            }
+            Span::Composite {
+                collapsed,
+                address: start,
+                count,
+                element,
+                ..
+            } if address - start < count * element => {
+                Some((*start..start + count * element, !collapsed))
+            }
+            _ => None,
+        }
+    }
+
+    /// Expands or collapses the array or user-typed item starting at `start`, like padding.
+    pub fn set_item_expanded(&mut self, start: u64, expand: bool) -> bool {
+        self.reshape(start, |span| match span {
+            Span::Array { collapsed, .. } | Span::Composite { collapsed, .. }
+                if *collapsed == expand =>
+            {
+                *collapsed = !expand;
+                true
+            }
+            _ => false,
+        })
+    }
+
+    /// Restores view expansion choices in one pass.
+    ///
+    /// Repeated single-item reshapes would shift the same suffix once for each saved choice.
+    pub fn restore_expansion(
+        &mut self,
+        padding: &std::collections::BTreeSet<u64>,
+        items: &std::collections::BTreeSet<u64>,
+    ) -> bool {
+        let mut changed = false;
+        let mut rows = 0;
+
+        for (row, span) in &mut self.spans {
+            match span {
+                Span::Padding {
+                    start, expanded, ..
+                } => {
+                    let desired = padding.contains(start);
+                    changed |= *expanded != desired;
+                    *expanded = desired;
+                }
+                Span::Array {
+                    address, collapsed, ..
+                }
+                | Span::Composite {
+                    address, collapsed, ..
+                } => {
+                    let desired = items.contains(address);
+                    changed |= *collapsed != desired;
+                    *collapsed = desired;
                 }
                 _ => {}
             }
+            *row = rows;
+            rows += span.rows();
         }
+        self.rows = rows;
+
+        changed
     }
-    let code = program
-        .instructions
-        .iter()
-        .take_while(|_| !cancellation.is_cancelled())
-        .map(|i| {
-            let operand = columns(&i.operands);
-            i.mnemonic.chars().count().max(10)
-                + 1
-                + if i.target.is_some() {
-                    operand.max(symbol + 20)
-                } else {
-                    operand
+
+    // Applies `change` to the first span at `start` it accepts, then moves the
+    // later spans by the change in its row count.
+    //
+    // Nothing else is rebuilt.
+    fn reshape(&mut self, start: u64, mut change: impl FnMut(&mut Span) -> bool) -> bool {
+        let first = self
+            .spans
+            .partition_point(|(_, span)| span.address() < start);
+        let mut index = first;
+
+        while index < self.spans.len() && self.spans[index].1.address() == start {
+            let before = self.spans[index].1.rows();
+            if change(&mut self.spans[index].1) {
+                let after = self.spans[index].1.rows();
+
+                for (row, _) in &mut self.spans[index + 1..] {
+                    *row = *row + after - before;
                 }
-        })
-        .max()
-        .unwrap_or(0);
-    let data = program
-        .data
-        .iter()
-        .take_while(|_| !cancellation.is_cancelled())
-        .map(|d| {
-            symbol
-                + 2
-                + match d.kind {
-                    kirin_core::data::DataType::Array { element, .. } => {
-                        array_row_columns(element, program.layout)
-                    }
-                    kirin_core::data::DataType::Scalar(kirin_core::data::Scalar::Pointer) => {
-                        columns(&d.display) + symbol + 4
-                    }
-                    _ => columns(&d.display),
-                }
-        })
-        .max()
-        .unwrap_or(0);
-    let references = program
-        .instructions
-        .iter()
-        .take_while(|_| !cancellation.is_cancelled())
-        .map(|i| usize::from(i.target.is_some()) + i.memory_references.len())
-        .sum::<usize>();
-    let xrefs = if references > 0 {
-        references.to_string().len() + 10
-    } else {
-        0
-    };
-    WidthHint {
-        wide_addresses: program
-            .regions
-            .iter()
-            .take_while(|_| !cancellation.is_cancelled())
-            .any(|r| r.end().unwrap_or(r.start) > u32::MAX as u64),
-        text_columns: code.max(data).max(symbol + 1) + user_label + comment + xrefs + 6,
-        raw_rows: listing
-            .runs()
-            .take_while(|_| !cancellation.is_cancelled())
-            .any(|(_, _, kind)| matches!(kind, ListingKind::Undefined | ListingKind::Unmapped)),
-    }
-}
-
-// Returns the widest text of a single array row, without rendering every element.
-fn array_row_columns(
-    element: kirin_core::data::Scalar,
-    layout: kirin_core::data::DataLayout,
-) -> usize {
-    use kirin_core::data::Scalar;
-    let size = element.size(layout) as usize;
-    let value = match element {
-        Scalar::Unsigned(_) | Scalar::Pointer => 2 + 2 * size,
-        Scalar::Signed(_) => [4, 6, 11, 20][size.trailing_zeros().min(3) as usize],
-        Scalar::Float(_) => 24,
-    };
-    let per_row = element.per_row(layout) as usize;
-    6 + per_row * (value + 2)
-}
-
-/// Returns the text of a data row.
-///
-/// A pointer into mapped memory also names its destination.
-pub fn data_text(
-    program: &Program,
-    knowledge: Option<&Knowledge>,
-    display: &str,
-    target: Option<u64>,
-) -> String {
-    // Null is a sentinel even when an image maps its headers at zero.
-    match target.filter(|t| *t != 0 && program.regions.iter().any(|r| r.contains(*t))) {
-        Some(target) => format!(
-            "{display}  ; → {}",
-            crate::symbols::destination(program, knowledge, target)
-        ),
-        None => display.to_owned(),
-    }
-}
-
-/// Returns the comment shown on `row`.
-///
-/// Function headings show the function comment, and their entry instructions show the
-/// address comment. A field row shows the comment from its type.
-pub fn row_comment<'a>(
-    program: &Program,
-    row: &'a kirin_core::program::Row,
-    knowledge: Option<&'a Knowledge>,
-) -> Option<&'a str> {
-    // A field's comment belongs to its type, not to the address.
-    if let kirin_core::program::Row::Field { comment, .. } = row {
-        return (!comment.is_empty()).then_some(comment.as_str());
-    }
-    let property = if matches!(row, kirin_core::program::Row::Function { .. }) {
-        Property::FunctionComment
-    } else {
-        Property::Comment
-    };
-    knowledge?.value(&program.location(row.address()), property)
-}
-
-/// Returns the line of a composite field row in aligned name, type and value columns.
-///
-/// The name is the last part of the field path, indented by nesting level. A pointer value
-/// also names its destination. A gap has no name.
-///
-/// # Panics
-///
-/// Panics if `row` is not a [`Row::Field`](kirin_core::program::Row::Field).
-pub fn field_line(
-    program: &Program,
-    knowledge: Option<&Knowledge>,
-    row: &kirin_core::program::Row,
-) -> crate::program_view::assembly::Line {
-    let kirin_core::program::Row::Field {
-        depth,
-        path,
-        type_text,
-        value,
-        target,
-        columns,
-        ..
-    } = row
-    else {
-        panic!("field_line takes a field row");
-    };
-    crate::program_view::assembly::field(
-        usize::from(*depth),
-        kirin_core::types::path_name(path),
-        type_text,
-        &data_text(program, knowledge, value, *target),
-        (usize::from(columns.0), usize::from(columns.1)),
-    )
-}
-
-/// Returns the line of an array row: the element index, then the values in columns.
-///
-/// A repeated run reads `[16]–[47]` and `0x00 × 32`. A pointer value also names its
-/// destination.
-///
-/// # Panics
-///
-/// Panics if `row` is not a [`Row::Elements`](kirin_core::program::Row::Elements).
-pub fn elements_line(
-    program: &Program,
-    knowledge: Option<&Knowledge>,
-    row: &kirin_core::program::Row,
-) -> crate::program_view::assembly::Line {
-    let kirin_core::program::Row::Elements {
-        first,
-        count,
-        total,
-        values,
-        repeated,
-        target,
-        ..
-    } = row
-    else {
-        panic!("elements_line takes an array row");
-    };
-    let width = format!("[{}]", total.saturating_sub(1)).len();
-    let (index, values) = if *repeated {
-        (
-            format!("[{first}]–[{}]", first + count - 1),
-            format!("{} × {count}", values[0]),
-        )
-    } else {
-        (format!("[{first}]"), values.join("  "))
-    };
-    crate::program_view::assembly::elements(
-        &index,
-        width,
-        &data_text(program, knowledge, &values, *target),
-    )
-}
-
-/// Returns the name shown on the label row at `address`.
-///
-/// # Returns
-///
-/// Returns the user name or loader label, with `false`. An address with neither gets its
-/// automatic `loc_` name, with `true`.
-pub fn label_name(
-    program: &Program,
-    knowledge: Option<&Knowledge>,
-    address: u64,
-) -> (String, bool) {
-    match crate::symbols::label(program, knowledge, address) {
-        Some(name) => (name.to_owned(), false),
-        None => (crate::symbols::local_label(address), true),
-    }
-}
-
-/// Returns where control reaches a label from, such as `from 4010ab, 4010b5, +3`.
-///
-/// Returns `None` if nothing refers to `address`.
-pub fn label_sources(references: &crate::references::Index, address: u64) -> Option<String> {
-    const SHOWN: usize = 3;
-    let incoming = references.incoming(address);
-    if incoming.is_empty() {
-        return None;
-    }
-    let mut text = incoming
-        .iter()
-        .take(SHOWN)
-        .map(|reference| format!("{:x}", reference.source))
-        .collect::<Vec<_>>()
-        .join(", ");
-    if incoming.len() > SHOWN {
-        text.push_str(&format!(", +{}", incoming.len() - SHOWN));
-    }
-    Some(format!("from {text}"))
-}
-
-/// Returns the tag that an item heading shows in the byte column, such as `ARRAY`.
-pub fn item_tag(kind: kirin_core::program::ItemKind) -> &'static str {
-    use kirin_core::program::ItemKind;
-
-    match kind {
-        ItemKind::Array => "ARRAY",
-        ItemKind::Structure => "STRUCTURE",
-        ItemKind::Union => "UNION",
-    }
-}
-
-/// Returns the type and size shown on an item heading, such as `u32[16] · 64 bytes`.
-pub fn item_facts(title: &str, length: u64) -> String {
-    format!("{title} · {}", crate::text::byte_size(length))
-}
-
-/// Returns the heading text of a memory region.
-pub fn region_text(name: &str, permissions: &str, start: u64, end: u64) -> String {
-    format!(
-        "REGION {name}  {permissions}  0x{start:x}–0x{end:x} · {}",
-        crate::text::byte_size(end - start)
-    )
-}
-
-/// Returns the heading text of an unclassified run.
-pub fn gap_text(start: u64, end: u64) -> String {
-    format!(
-        "UNCLASSIFIED 0x{start:x}–0x{end:x} · {}",
-        crate::text::byte_size(end - start)
-    )
-}
-
-/// Returns the text of a collapsed padding row.
-pub fn padding_text(start: u64, end: u64, fill: &kirin_core::program::Fill) -> String {
-    use kirin_core::program::Fill;
-
-    match fill {
-        Fill::Byte(byte) => format!(
-            "Padding: {byte:02x} × {}",
-            crate::text::byte_size(end - start)
-        ),
-        Fill::Code { mnemonic, count } => {
-            format!(
-                "Padding: {mnemonic} × {count} · {}",
-                crate::text::byte_size(end - start)
-            )
-        }
-    }
-}
-
-/// Returns the selectable text runs of `row` in document order: label, body, and comment.
-///
-/// Virtualized character copying uses the same runs, so rows that are not painted
-/// remain copyable.
-pub fn selection_parts(
-    program: &Program,
-    row: &kirin_core::program::Row,
-    knowledge: Option<&Knowledge>,
-    comments: bool,
-) -> [Option<String>; 3] {
-    use kirin_core::program::Row;
-    let address = row.address();
-    let name = crate::symbols::name(program, knowledge, address);
-    let label = crate::symbols::label(program, knowledge, address)
-        // Instructions and items have rows that name them. Unclassified bytes show their
-        // label inline.
-        .filter(|_| {
-            matches!(
-                row,
-                Row::Undefined { .. }
-                    | Row::Unmapped { .. }
-                    | Row::Gap { .. }
-                    | Row::Region { .. }
-                    | Row::Padding { .. }
-            )
-        })
-        .filter(|_| !program.functions.starting_at(address).is_some())
-        .map(|label| crate::program_view::assembly::label(label).text);
-    let body = match row {
-        Row::Function { name: original, .. }
-        | Row::Item {
-            label: original, ..
-        } => crate::program_view::assembly::label(name.unwrap_or(original)).text,
-        Row::Instruction {
-            mnemonic,
-            operands,
-            target,
-            ..
-        } => format!(
-            "{mnemonic:<10} {}",
-            crate::symbols::operands(program, knowledge, address, operands, *target)
-        ),
-        Row::Data {
-            label,
-            display,
-            target,
-            ..
-        } => {
-            crate::program_view::assembly::data(
-                name.unwrap_or(label),
-                &data_text(program, knowledge, display, *target),
-            )
-            .text
-        }
-
-        // The bytes are separate cells, so the text is only a warning.
-        Row::Undefined { start, end } => {
-            let bytes = crate::program_view::bytes::row(program, *start, end - start);
-            if bytes.unavailable == 0 {
-                String::new()
-            } else {
-                format!("{} of {} bytes unavailable", bytes.unavailable, end - start)
+                self.rows = self.rows + after - before;
+                return true;
             }
+            index += 1;
         }
-        Row::Unmapped { start, end } => format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
-        // These rows are rendered in the byte column, level with the hex around them.
-        Row::Gap { .. } | Row::Padding { .. } | Row::Region { .. } => String::new(),
-        Row::Field { .. } => field_line(program, knowledge, row).text,
-        Row::Elements { .. } => elements_line(program, knowledge, row).text,
-        Row::Label { address } => {
-            crate::program_view::assembly::label(&label_name(program, knowledge, *address).0).text
+
+        false
+    }
+
+    fn push(&mut self, span: Span) {
+        let count = span.rows();
+        self.spans.push((self.rows, span));
+        self.rows += count;
+    }
+
+    // Appends instruction `index` of `code`, extending the run before it when it continues
+    // that run. A listing reads all its instructions from a single list.
+    fn push_instruction(&mut self, code: &Instructions, index: usize) {
+        if let Some((_, Span::Instructions(run))) = self.spans.last_mut()
+            && run.range.end == index
+        {
+            run.range.end += 1;
+        } else {
+            self.spans.push((
+                self.rows,
+                Span::Instructions(InstructionRun {
+                    code: code.clone(),
+                    range: index..index + 1,
+                }),
+            ));
         }
-    };
-    let comment = comments
-        .then(|| row_comment(program, row, knowledge))
-        .flatten()
-        .map(|text| format!("  ; {}", annotation_preview(text)));
-    [label, Some(body), comment]
+        self.rows += 1;
+    }
+
+    fn push_object(
+        &mut self,
+        object: AnalysisObject,
+        code: &Instructions,
+        layout: DataLayout,
+        types: &std::sync::Arc<kirin_core::types::TypeTable>,
+    ) {
+        match object {
+            AnalysisObject::Instruction(index, _) => self.push_instruction(code, index),
+            AnalysisObject::Data(data) => self.push(data_span(data, layout, types)),
+        }
+    }
+}
+
+/// Returns `true` if the instruction at `address` gets a label row in the listing.
+///
+/// Branch targets, loader labels and user names get one, unless a function heading
+/// already names the address. [`Listing::set_label`] keeps a listing in step with this
+/// after the user names change.
+pub fn has_label_row(program: &Program, address: u64) -> bool {
+    let named = program.labels.contains_key(&address)
+        || program.user_labels.contains(&address)
+        || branch_targets(program).any(|target| target == address);
+    named && program.functions.starting_at(address).is_none()
+}
+
+// Returns the targets of branches, which get label rows.
+fn branch_targets(program: &Program) -> impl Iterator<Item = u64> + '_ {
+    program
+        .instructions
+        .iter()
+        .filter(|instruction| {
+            matches!(
+                instruction.reference_kind,
+                ReferenceKind::Branch | ReferenceKind::ConditionalBranch
+            )
+        })
+        .filter_map(|instruction| instruction.target)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, width_hint};
-    #[test]
-    fn cancelled_width_requests_publish_no_partial_estimate() {
-        let program = kirin_core::program::sample();
-        let listing = program.listing().unwrap();
-        let expected = width_hint(&program, &listing, None, true);
-        let request = super::WidthRequest::default();
-        let actual = request.run(&program, &listing, None, true).unwrap();
-        assert_eq!(actual.text_columns, expected.text_columns);
-        assert_eq!(actual.raw_rows, expected.raw_rows);
-        assert!(!actual.wide_addresses);
-        let mut high = program.clone();
-        high.regions[0].start = u32::MAX as u64;
-        assert!(
-            request
-                .run(&high, &listing, None, true)
-                .unwrap()
-                .wide_addresses
-        );
-        request.clone().cancel();
-        assert!(request.run(&program, &listing, None, true).is_none());
-    }
+    use super::*;
+    use kirin_core::data::{DataType, Scalar};
+    use kirin_core::program::{DefinedData, Instruction, MemoryBlock, Region, sample};
+    use rows::{ElementRows, instruction_row, undefined_rows};
 
     #[test]
-    fn function_comments_stay_on_headings_and_copy_with_the_function() {
-        use super::*;
-        use kirin_core::{Selection, program::Row};
-        let program = kirin_core::program::sample();
-        let listing = program.listing().unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "kirin-function-heading-{}.kirin",
-            crate::scratch::unique()
-        ));
-        let knowledge = Knowledge::load_at(&program, None, path.clone())
-            .unwrap()
-            .edit(
-                0,
-                &program,
-                program.location(0x1000),
-                Property::FunctionComment,
-                "Describe the whole function\nIncluding both branches".into(),
-            )
-            .unwrap()
-            .edit(
-                1,
-                &program,
-                program.location(0x1000),
-                Property::Comment,
-                "Save the frame".into(),
-            )
-            .unwrap();
-        let heading = Row::Function {
-            address: 0x1000,
-            name: "main".into(),
+    fn unclassified_rows_align_to_sixteen_byte_lines() {
+        let span = Span::Undefined {
+            start: 0x1003,
+            length: 0x30,
         };
-        let index = listing.row_for_address(0x1000).unwrap();
-        let instruction = (index..listing.len())
-            .filter_map(|index| listing.row(index))
-            .find(|row| {
-                matches!(
-                    row,
-                    Row::Instruction {
-                        address: 0x1000,
-                        ..
-                    }
-                )
+        assert_eq!(span.rows(), 4);
+        let rows: Vec<_> = (0..4)
+            .map(|i| match span.row(i) {
+                Row::Undefined { start, end } => (start, end),
+                _ => unreachable!(),
             })
-            .unwrap();
-
+            .collect();
         assert_eq!(
-            row_comment(&program, &heading, Some(&knowledge)),
-            Some("Describe the whole function\nIncluding both branches")
+            rows,
+            [
+                (0x1003, 0x1010),
+                (0x1010, 0x1020),
+                (0x1020, 0x1030),
+                (0x1030, 0x1033)
+            ]
         );
-        assert_eq!(
-            row_comment(&program, &instruction, Some(&knowledge)),
-            Some("Save the frame")
-        );
-        assert!(
-            selection_parts(&program, &heading, Some(&knowledge), true)[2]
-                .as_ref()
-                .unwrap()
-                .contains("Describe the whole function")
-        );
-        assert!(selection_parts(&program, &heading, Some(&knowledge), false)[2].is_none());
-        assert!(
-            width_hint(&program, &listing, Some(&knowledge), true).text_columns
-                > width_hint(&program, &listing, Some(&knowledge), false).text_columns
-        );
-
-        let copied = crate::program_view::copy::selected_rows(
-            &program,
-            &listing,
-            &Selection::Range {
-                start: program.location(0x1000),
-                length: 1,
-            },
-            Some(&knowledge),
-        )
-        .unwrap();
-        let lines: Vec<_> = copied.lines().collect();
-        assert!(lines[0].contains("FUNCTION main  ; Describe the whole function"));
-        assert!(!lines[0].contains("Save the frame"));
-        assert!(lines[1].contains("; Save the frame"));
-        let graph = crate::program_view::graph::Graph::layout_with_knowledge(
-            &program,
-            &program.functions[0],
-            Some(&knowledge),
-        );
-        let plain = crate::program_view::graph::Graph::layout(&program, &program.functions[0]);
-        let entry = graph.node_at(0x1000).unwrap();
-
-        assert!(
-            entry
-                .function_comment
-                .as_ref()
-                .unwrap()
-                .contains("Describe the whole function")
-        );
-        assert_eq!(
-            entry.lines[0].offset,
-            crate::program_view::graph::BLOCK_HEADER_HEIGHT
-                + crate::program_view::graph::INSTRUCTION_HEIGHT
-        );
-        assert_eq!(
-            entry.size[1],
-            plain.node_at(0x1000).unwrap().size[1] + crate::program_view::graph::INSTRUCTION_HEIGHT
-        );
-        assert!(entry.lines[0].assembly.text.contains("Save the frame"));
-        assert!(
-            graph
-                .nodes
-                .iter()
-                .filter(|node| node.start != 0x1000)
-                .all(|node| node.function_comment.is_none())
-        );
-
-        std::fs::remove_file(path).unwrap();
+        let mut listing = Listing {
+            spans: vec![],
+            rows: 0,
+        };
+        listing.push(span);
+        assert_eq!(listing.row_for_address(0x1003), Some(0));
+        assert_eq!(listing.row_for_address(0x100f), Some(0));
+        assert_eq!(listing.row_for_address(0x1010), Some(1));
+        assert_eq!(listing.row_for_address(0x1032), Some(3));
+        assert_eq!(listing.row_for_address(0x1033), None);
+        assert_eq!(undefined_rows(0x1000, 0x10), 1);
+        assert_eq!(undefined_rows(0x100f, 2), 2);
+        assert_eq!(undefined_rows(u64::MAX - 15, 16), 1);
     }
 
     #[test]
-    fn long_labels_and_sparse_memory_have_bounded_width_work() {
-        let mut program = kirin_core::program::sample();
-        program.functions[1].name = "関数".repeat(200);
-        program.regions.last_mut().unwrap().length = 1 << 40;
-        let listing = program.listing().unwrap();
-        let hint = width_hint(&program, &listing, None, true);
-        assert!(listing.len() > 1_000_000_000);
-        assert!(hint.raw_rows);
-        assert!(hint.text_columns >= columns(&program.functions[1].name));
-        assert!(hint.text_columns < 2000);
+    fn long_unclassified_runs_get_a_heading_and_padding_collapses() {
+        let mut program = sample();
+        program.instructions.clear();
+        program.data.clear();
+        program.functions.clear();
+        let mut bytes = vec![0; 0x80];
+        bytes[..0x13].fill(0xaa);
+        program.memory = vec![MemoryBlock {
+            start: 0x1000,
+            length: 0x80,
+            file_offset: 0,
+            source: None,
+            bytes: bytes.into(),
+        }];
+        let mut listing = Listing::new(&program).unwrap();
+        let rows = listing.page(0..6);
+        assert!(matches!(rows[0], Row::Region { start: 0x1000, .. }));
+        assert!(matches!(
+            rows[1],
+            Row::Gap {
+                start: 0x1000,
+                end: 0x1080
+            }
+        ));
+        assert!(matches!(rows[2], Row::Undefined { start: 0x1000, .. }));
+        assert!(matches!(rows[3], Row::Undefined { start: 0x1010, .. }));
+        assert!(matches!(
+            rows[4],
+            Row::Padding {
+                start: 0x1020,
+                end: 0x1080,
+                fill: Fill::Byte(0)
+            }
+        ));
+
+        // The heading is not a byte position; padding holds all its bytes.
+        assert_eq!(listing.row_for_address(0x1000), Some(2));
+        assert_eq!(listing.row_for_address(0x107f), Some(4));
+        assert_eq!(listing.region_heading(0x1000), Some(0));
+        assert_eq!(listing.region_heading(0x1010), None);
+        let total = listing.len();
+        assert!(listing.set_padding_expanded(0x1020, true));
+        assert!(!listing.set_padding_expanded(0x1020, true));
+        assert_eq!(listing.len(), total + 5);
+        assert_eq!(listing.row_for_address(0x1030), Some(5));
+        assert!(matches!(
+            listing.row(9).unwrap(),
+            Row::Undefined {
+                start: 0x1070,
+                end: 0x1080
+            }
+        ));
+
+        // Spans after the run moved by the same number of rows.
+        assert_eq!(
+            listing.row_for_address(0x2000).map(|row| row - 5),
+            Listing::new(&program).unwrap().row_for_address(0x2000)
+        );
+        assert!(listing.set_padding_expanded(0x1020, false));
+        assert_eq!(listing.len(), total);
+        assert_eq!(listing.padding_at(0x1050), Some((0x1020..0x1080, false)));
+        assert_eq!(listing.gap_at(0x1050), Some((1, 0x1000..0x1080)));
+        assert_eq!(listing.gap_at(0x1000), Some((1, 0x1000..0x1080)));
+        assert_eq!(listing.padding_at(0x101f), None);
+    }
+
+    #[test]
+    fn filler_between_functions_collapses_and_expands_to_its_instructions() {
+        let mut program = sample();
+        let template = program.instructions[0].clone();
+
+        for (address, mnemonic, length) in [
+            (0x1013, "INT3", 1u8),
+            (0x1014, "INT3", 1),
+            (0x1015, "NOP", 3),
+        ] {
+            program.instructions.push(Instruction {
+                address,
+                bytes: vec![0xcc; length as usize].into(),
+                mnemonic: mnemonic.into(),
+                operands: "".into(),
+                target: None,
+                filler: true,
+                ..template.clone()
+            });
+        }
+        program.instructions.sort_by_key(|i| i.address);
+        let mut listing = Listing::new(&program).unwrap();
+        let row = listing.row_for_address(0x1016).unwrap();
+        assert_eq!(
+            listing.row(row).unwrap(),
+            Row::Padding {
+                start: 0x1013,
+                end: 0x1018,
+                fill: Fill::Code {
+                    mnemonic: "int3/nop".into(),
+                    count: 3
+                }
+            }
+        );
+        assert_eq!(listing.row_for_address(0x1013), Some(row));
+        let total = listing.len();
+        assert!(listing.set_padding_expanded(0x1013, true));
+        assert_eq!(listing.len(), total + 2);
+        assert_eq!(listing.row_for_address(0x1016), Some(row + 2));
+        assert!(matches!(
+            listing.row(row + 1).unwrap(),
+            Row::Instruction {
+                address: 0x1014,
+                ..
+            }
+        ));
+
+        // Filler inside a function stays as it is.
+        program.functions[0].end = 0x1018;
+        let listing = Listing::new(&program).unwrap();
+        assert!(matches!(
+            listing
+                .row(listing.row_for_address(0x1014).unwrap())
+                .unwrap(),
+            Row::Instruction { .. }
+        ));
+    }
+
+    #[test]
+    fn batch_expansion_matches_individual_changes_and_restores_defaults() {
+        let mut original = Listing {
+            spans: Vec::new(),
+            rows: 0,
+        };
+        let mut padding = std::collections::BTreeSet::new();
+        let mut arrays = std::collections::BTreeSet::new();
+
+        for index in 0..512u64 {
+            let start = 0x1000 + index * 0x100;
+            original.push(Span::Padding {
+                start,
+                end: start + 0x80,
+                fill: Fill::Byte(0),
+                expanded: false,
+                code: None,
+            });
+            original.push(Span::Array {
+                collapsed: false,
+                address: start + 0x80,
+                label: "array".into(),
+                element: Scalar::Unsigned(1),
+                count: 128,
+                layout: sample().layout,
+                bytes: vec![7; 128].into(),
+                rows: ElementRows::new(&[7; 128], 1, 16),
+                width: 4,
+            });
+            if index % 3 != 0 {
+                padding.insert(start);
+            }
+            if index % 2 == 0 {
+                arrays.insert(start + 0x80);
+            }
+        }
+        original.push(Span::Undefined {
+            start: 0x21000,
+            length: 1 << 40,
+        });
+        let mut individual = original.clone();
+
+        for start in &padding {
+            assert!(individual.set_padding_expanded(*start, true));
+        }
+
+        for start in &arrays {
+            assert!(individual.set_item_expanded(*start, false));
+        }
+
+        // Removed or reclassified items have no effect.
+        padding.insert(0x1001);
+        arrays.insert(u64::MAX);
+        let mut batch = original.clone();
+        assert!(batch.restore_expansion(&padding, &arrays));
+        assert!(!batch.restore_expansion(&padding, &arrays));
+        assert_eq!(batch.len(), individual.len());
+
+        for (row, span) in &individual.spans {
+            assert_eq!(batch.row(*row), individual.row(*row));
+            assert_eq!(
+                batch.row_for_address(span.address()),
+                individual.row_for_address(span.address())
+            );
+            let last = row + span.rows() - 1;
+            assert_eq!(batch.row(last), individual.row(last));
+        }
+        assert!(batch.restore_expansion(&Default::default(), &Default::default()));
+        assert_eq!(batch.len(), original.len());
+
+        for (row, _) in &original.spans {
+            assert_eq!(batch.row(*row), original.row(*row));
+        }
+    }
+
+    #[test]
+    fn branch_targets_get_a_label_row_above_their_instruction() {
+        let program = sample();
+        let listing = Listing::new(&program).unwrap();
+        let target = listing.row_for_address(0x1012).unwrap();
+        assert!(matches!(
+            listing.row(target).unwrap(),
+            Row::Instruction {
+                address: 0x1012,
+                ..
+            }
+        ));
+        assert_eq!(
+            listing.row(target - 1),
+            Some(Row::Label { address: 0x1012 })
+        );
+
+        // A function entry keeps its function heading only.
+        let entry = listing.row_for_address(0x1000).unwrap();
+        assert!(matches!(listing.row(entry).unwrap(), Row::Function { .. }));
+        assert!(
+            !(0..listing.len())
+                .any(|index| listing.row(index) == Some(Row::Label { address: 0x1000 }))
+        );
+    }
+
+    #[test]
+    fn naming_an_instruction_edits_the_listing_as_a_rebuild_would() {
+        let mut program = sample();
+        let mut listing = Listing::new(&program).unwrap();
+        let addresses: Vec<u64> = program
+            .instructions
+            .iter()
+            .map(|instruction| instruction.address)
+            .collect();
+        let rows = |listing: &Listing| listing.page(0..listing.len());
+
+        for &address in &addresses {
+            for named in [true, false] {
+                if named {
+                    program.user_labels.insert(address);
+                } else {
+                    program.user_labels.remove(&address);
+                }
+                listing.set_label(address, has_label_row(&program, address));
+                assert_eq!(
+                    rows(&listing),
+                    rows(&Listing::new(&program).unwrap()),
+                    "{address:#x}"
+                );
+                for &other in &addresses {
+                    assert_eq!(
+                        listing.row_for_address(other),
+                        Listing::new(&program).unwrap().row_for_address(other)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn arrays_collapse_to_one_row_and_expand_back() {
+        let mut program = sample();
+        program.data.push(DefinedData {
+            address: 0x1020,
+            bytes: (0..32).collect(),
+            label: "table".into(),
+            display: String::new(),
+            kind: DataType::Array {
+                element: Scalar::Unsigned(1),
+                count: 32,
+            },
+        });
+        let mut listing = Listing::new(&program).unwrap();
+        let heading = listing.row_for_address(0x1020).unwrap();
+        assert!(matches!(
+            listing.row(heading).unwrap(),
+            Row::Item { kind: ItemKind::Array, length: 32, ref title, collapsed: false, .. }
+                if title == "u8[32]"
+        ));
+        assert_eq!(listing.row_for_address(0x1021), Some(heading + 1));
+        assert_eq!(listing.row_for_address(0x1030), Some(heading + 2));
+        assert!(matches!(
+            listing.row(heading + 2).unwrap(),
+            Row::Elements { first: 16, count: 16, ref values, repeated: false, .. }
+                if values[0] == "0x10" && values.len() == 16
+        ));
+        assert_eq!(listing.item_at(0x1031), Some((0x1020..0x1040, true)));
+        let total = listing.len();
+        assert!(listing.set_item_expanded(0x1020, false));
+        assert!(!listing.set_item_expanded(0x1020, false));
+        assert_eq!(listing.len(), total - 2);
+        assert_eq!(listing.row_for_address(0x1030), Some(heading));
+        assert!(matches!(
+            listing.row(heading).unwrap(),
+            Row::Item {
+                length: 32,
+                collapsed: true,
+                ..
+            }
+        ));
+        assert!(listing.set_item_expanded(0x1020, true));
+        assert_eq!(listing.len(), total);
+    }
+
+    #[test]
+    fn arrays_show_lines_of_one_repeated_value_as_one_row() {
+        let mut program = sample();
+        let mut bytes: Vec<u8> = (0..16).collect();
+        bytes.extend([0; 32]);
+        bytes.extend([9; 8]);
+        program.data.push(DefinedData {
+            address: 0x1048,
+            bytes,
+            label: "table".into(),
+            display: String::new(),
+            kind: DataType::Array {
+                element: Scalar::Unsigned(1),
+                count: 56,
+            },
+        });
+        let listing = Listing::new(&program).unwrap();
+        let heading = listing.row_for_address(0x1048).unwrap();
+        let rows: Vec<_> = (heading + 1..heading + 4)
+            .map(|index| match listing.row(index).unwrap() {
+                Row::Elements {
+                    first,
+                    count,
+                    values,
+                    repeated,
+                    ..
+                } => format!(
+                    "{first}+{count}{}:{}",
+                    if repeated { "×" } else { "" },
+                    values[0]
+                ),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+
+        // A single uniform line stays a line of its own.
+        assert_eq!(rows, ["0+16:0x00", "16+32×:0x00", "48+8:0x09"]);
+        assert_eq!(listing.row_for_address(0x1048 + 40), Some(heading + 2));
+        assert_eq!(listing.row_for_address(0x1048 + 49), Some(heading + 3));
+        assert!(!matches!(
+            listing.row(heading + 4),
+            Some(Row::Elements { .. })
+        ));
+    }
+
+    #[test]
+    fn runs_off_line_boundaries_fold_and_cut_their_neighbouring_lines_short() {
+        // 5 distinct bytes, 40 zeros, then 20 distinct bytes, shown 16 to a line.
+        let mut bytes: Vec<u8> = (1..=5).collect();
+        bytes.extend([0; 40]);
+        bytes.extend(100..120);
+        let rows = ElementRows::new(&bytes, 1, 16);
+        let shown: Vec<_> = (0..rows.len()).map(|row| rows.elements(row)).collect();
+
+        assert_eq!(
+            shown,
+            [
+                (0, 5, false),
+                (5, 40, true),
+                (45, 3, false),
+                (48, 16, false),
+                (64, 1, false)
+            ]
+        );
+        for (row, (first, count, _)) in shown.into_iter().enumerate() {
+            assert_eq!(rows.row(first), row as u64);
+            assert_eq!(rows.row(first + count - 1), row as u64);
+        }
+    }
+
+    #[test]
+    fn composite_items_list_their_fields_map_addresses_and_collapse() {
+        use kirin_core::types::{Field, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable};
+        let mut program = sample();
+
+        // "Hello, Kirin!\0" as two 7-byte { u8 tag; char text[6]; } records.
+        let mut types = TypeTable::default();
+        types.insert(
+            TypeId(1),
+            TypeDef {
+                name: "Pair".into(),
+                kind: TypeKind::Struct {
+                    size: 7,
+                    fields: vec![
+                        Field {
+                            offset: 0,
+                            name: "tag".into(),
+                            ty: TypeExpr::Scalar(Scalar::Unsigned(1)),
+                            comment: String::new(),
+                            bits: None,
+                        },
+                        Field {
+                            offset: 1,
+                            name: "text".into(),
+                            ty: TypeExpr::Array(Box::new(TypeExpr::Char), 6),
+                            comment: String::new(),
+                            bits: None,
+                        },
+                    ],
+                },
+                comment: String::new(),
+                provenance: Default::default(),
+            },
+        );
+        program.types = std::sync::Arc::new(types);
+        let greeting = program
+            .data
+            .iter_mut()
+            .find(|d| d.label == "greeting")
+            .unwrap();
+        greeting.kind = DataType::Typed {
+            id: TypeId(1),
+            count: 2,
+        };
+        let plain = Listing::new(&sample()).unwrap().len();
+        let mut listing = Listing::new(&program).unwrap();
+
+        // Heading, then two elements of an element row and two field rows.
+        assert_eq!(listing.len(), plain + 6);
+        let heading = listing.row_for_address(0x2000).unwrap();
+        assert!(matches!(
+            listing.row(heading).unwrap(),
+            Row::Item { kind: ItemKind::Array, ref title, length: 14, .. }
+                if title == "struct Pair[2]"
+        ));
+        let rows: Vec<_> = (heading + 1..heading + 7)
+            .map(|index| match listing.row(index).unwrap() {
+                Row::Field { path, value, .. } => format!("{path}={value}"),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "[0]={ 0x48, \"ello, \" }",
+                "[0].tag=0x48",
+                "[0].text=\"ello, \"",
+                "[1]={ 0x4b, \"irin!\" }",
+                "[1].tag=0x4b",
+                "[1].text=\"irin!\""
+            ]
+        );
+        assert_eq!(listing.row_for_address(0x2003), Some(heading + 3));
+        assert_eq!(listing.row_for_address(0x2007), Some(heading + 5));
+        assert_eq!(listing.item_at(0x2008), Some((0x2000..0x200e, true)));
+        assert!(listing.set_item_expanded(0x2000, false));
+        assert_eq!(listing.len(), plain);
+        assert_eq!(listing.row_for_address(0x2009), Some(heading));
+        assert!(matches!(
+            listing.row(heading).unwrap(),
+            Row::Item {
+                collapsed: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn large_typed_tables_list_without_materializing_rows() {
+        use kirin_core::types::{Field, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable};
+        let entry = TypeDef {
+            name: "Entry".into(),
+            kind: TypeKind::Struct {
+                size: 0x10,
+                fields: vec![
+                    Field {
+                        offset: 0,
+                        name: "id".into(),
+                        ty: TypeExpr::Scalar(Scalar::Unsigned(4)),
+                        comment: String::new(),
+                        bits: None,
+                    },
+                    Field {
+                        offset: 4,
+                        name: "flags".into(),
+                        ty: TypeExpr::Scalar(Scalar::Unsigned(2)),
+                        comment: String::new(),
+                        bits: None,
+                    },
+                    Field {
+                        offset: 8,
+                        name: "handler".into(),
+                        ty: TypeExpr::Pointer(Box::new(TypeExpr::Void)),
+                        comment: "called on match".into(),
+                        bits: None,
+                    },
+                ],
+            },
+            comment: String::new(),
+            provenance: Default::default(),
+        };
+        let table = |count: u32| {
+            let mut program = sample();
+            let mut types = TypeTable::default();
+            types.insert(TypeId(1), entry.clone());
+            program.types = std::sync::Arc::new(types);
+            let length = 0x10 * count as usize;
+            let bytes: Vec<u8> = (0..count)
+                .flat_map(|i| {
+                    let mut record = [0u8; 0x10];
+                    record[..4].copy_from_slice(&i.to_le_bytes());
+                    record[4..6].copy_from_slice(&((i % 7) as u16).to_le_bytes());
+                    record[8..].copy_from_slice(&(0x1000u64 + u64::from(i)).to_le_bytes());
+                    record
+                })
+                .collect();
+            program.memory.push(MemoryBlock {
+                start: 0x100000,
+                length: length as u64,
+                file_offset: 0,
+                source: None,
+                bytes: bytes.clone().into(),
+            });
+            program.regions.push(Region {
+                start: 0x100000,
+                length: length as u64,
+                ..program.regions[0].clone()
+            });
+            program.data.push(DefinedData {
+                address: 0x100000,
+                bytes,
+                label: "entries".into(),
+                display: String::new(),
+                kind: DataType::Typed {
+                    id: TypeId(1),
+                    count,
+                },
+            });
+            program
+        };
+        let program = table(12);
+        let listing = Listing::new(&program).unwrap();
+        let heading = listing.row_for_address(0x100000).unwrap();
+
+        // Element row, then id, flags, an undefined gap and handler.
+        let fields: Vec<_> = (heading + 1..heading + 6)
+            .map(|index| match listing.row(index).unwrap() {
+                Row::Field {
+                    path,
+                    value,
+                    comment,
+                    ..
+                } => format!("{path}={value}{comment}"),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(fields[0], "[0]={ 0x0, 0x0, 0x1000 }");
+        assert_eq!(fields[1], "[0].id=0x0");
+        assert_eq!(fields[2], "[0].flags=0x0");
+        assert!(
+            fields[4].starts_with("[0].handler=0x1000called on match"),
+            "{fields:?}"
+        );
+        let last = listing.row_for_address(0x100000 + 11 * 0x10 + 4).unwrap();
+        assert!(matches!(
+            listing.row(last).unwrap(),
+            Row::Field { ref path, ref value, .. } if path == "[11].flags" && value == "0x4"
+        ));
+
+        let program = table(100_000);
+        let started = std::time::Instant::now();
+        let listing = Listing::new(&program).unwrap();
+        let heading = listing.row_for_address(0x100000).unwrap();
+        let middle = listing
+            .row_for_address(0x100000 + 54_321 * 0x10 + 8)
+            .unwrap();
+        assert!(matches!(
+            listing.row(middle).unwrap(),
+            Row::Field { ref path, .. } if path == "[54321].handler"
+        ));
+        assert!(listing.len() > heading + 100_000 * 5);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn instruction_runs_preserve_navigation_and_share_the_instruction_list() {
+        let mut instructions = Vec::new();
+        let mut address = 0x1000;
+        for index in 0..20_000 {
+            let length = 1 + index % 15;
+            instructions.push(Instruction {
+                address,
+                bytes: vec![0x90; length as usize].as_slice().into(),
+                mnemonic: "mov".into(),
+                operands: "rax, rbx".into(),
+                target: (index % 31 == 0).then_some(0x1000),
+                reference_kind: ReferenceKind::Unknown,
+                memory_references: Default::default(),
+                filler: false,
+            });
+            address += length;
+        }
+        let code = Instructions::from(instructions);
+        let mut listing = Listing {
+            spans: Vec::new(),
+            rows: 0,
+        };
+        let mut expected = Vec::new();
+        let mut entries = Vec::new();
+
+        for (index, instruction) in code.iter().enumerate() {
+            if index % 7001 == 0 {
+                let heading = Row::Function {
+                    address: instruction.address,
+                    name: format!("function_{index}"),
+                };
+                entries.push((instruction.address, expected.len() as u64));
+                listing.push(Span::Single(heading.clone()));
+                expected.push(heading);
+            }
+            let row_index = expected.len() as u64;
+            listing.push_instruction(&code, index);
+            expected.push(instruction_row(instruction));
+
+            for byte in instruction.address..instruction.address + instruction.bytes.len() as u64 {
+                let wanted = entries
+                    .iter()
+                    .find(|(entry, _)| *entry == byte)
+                    .map_or(row_index, |(_, row)| *row);
+                assert_eq!(listing.row_for_address(byte), Some(wanted));
+            }
+        }
+        assert_eq!(listing.len(), expected.len() as u64);
+
+        for (index, expected) in expected.iter().enumerate() {
+            assert_eq!(
+                format!("{:?}", listing.row(index as u64).unwrap()),
+                format!("{expected:?}")
+            );
+        }
+        assert_eq!(listing.row_for_address(address), None);
+        assert!(listing.spans.iter().all(|(_, span)| match span {
+            Span::Instructions(run) => run.code.as_ptr() == code.as_ptr(),
+            _ => true,
+        }));
+        assert!(listing.spans.len() < 20);
+    }
+
+    #[test]
+    fn interior_bytes_resolve_to_their_listing_object() {
+        let listing = Listing::new(&sample()).unwrap();
+        assert_eq!(
+            listing.row_for_address(0x100d),
+            listing.row_for_address(0x1009)
+        );
+        assert_eq!(
+            listing.row_for_address(0x2005),
+            listing.row_for_address(0x2000)
+        );
+        assert_ne!(
+            listing.row_for_address(0x100e),
+            listing.row_for_address(0x1009)
+        );
+        assert_eq!(listing.row_for_address(0x1800), None);
+    }
+
+    #[test]
+    fn listing_crosses_functions_data_and_unmapped_space() {
+        let program = sample();
+        let listing = Listing::new(&program).unwrap();
+        let rows = listing.page(0..listing.len());
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r, Row::Function { name, .. } if name == "helper"))
+        );
+        assert!(rows.iter().any(|r| matches!(
+            r,
+            Row::Unmapped {
+                start: 0x1080,
+                end: 0x2000
+            }
+        )));
+        assert!(rows.iter().any(|r| matches!(
+            r,
+            Row::Data {
+                address: 0x2000,
+                ..
+            }
+        )));
+        assert!(program.function_at(0x2000).is_none());
+        assert!(listing.row_for_address(0x1800).is_none());
+    }
+
+    #[test]
+    fn listing_and_snapshots_share_instruction_text_without_aliasing_edits() {
+        use std::sync::Arc;
+        let program = sample();
+        let listing = Listing::new(&program).unwrap();
+        let mut replacement = program.clone();
+        let original = &program.instructions[1];
+        assert!(Arc::ptr_eq(
+            &original.operands,
+            &replacement.instructions[1].operands
+        ));
+        let row = listing
+            .row(listing.row_for_address(original.address).unwrap())
+            .unwrap();
+        let Row::Instruction {
+            mnemonic, operands, ..
+        } = row
+        else {
+            panic!("Expected instruction");
+        };
+        assert!(Arc::ptr_eq(&mnemonic, &original.mnemonic));
+        assert!(Arc::ptr_eq(&operands, &original.operands));
+        replacement.instructions[1].operands = "replacement".into();
+        assert_eq!(&*operands, &*original.operands);
+        assert_ne!(replacement.instructions[1].operands, original.operands);
+    }
+
+    #[test]
+    fn address_lookup_preserves_headings_interiors_and_region_boundaries() {
+        let program = sample();
+        let listing = Listing::new(&program).unwrap();
+        assert!(matches!(
+            listing.row(listing.row_for_address(0x1040).unwrap()),
+            Some(Row::Function { .. })
+        ));
+        assert!(matches!(
+            listing.row(listing.row_for_address(0x1041).unwrap()),
+            Some(Row::Instruction {
+                address: 0x1040,
+                ..
+            })
+        ));
+        assert!(matches!(
+            listing.row(listing.row_for_address(0x2001).unwrap()),
+            Some(Row::Data {
+                address: 0x2000,
+                ..
+            })
+        ));
+
+        for address in [0, 0xfff, 0x1080, 0x1fff, 0x2040, u64::MAX] {
+            assert_eq!(listing.row_for_address(address), None, "{address:x}");
+        }
+
+        // Check every byte in the small fixture against the visible row contract.
+        let rows = listing.page(0..listing.len());
+
+        for address in 0xfff..0x2041 {
+            let expected = rows
+                .iter()
+                .position(|row| match row {
+                    Row::Unmapped { .. } => false,
+                    Row::Function { address: entry, .. } => address == *entry,
+                    _ => address >= row.address() && address - row.address() < row.byte_len(),
+                })
+                .map(|index| index as u64);
+            assert_eq!(listing.row_for_address(address), expected, "{address:x}");
+        }
+    }
+
+    #[test]
+    fn named_block_splits_preserve_crossing_instructions_and_backing() {
+        let mut program = sample();
+        let text = program.regions.remove(0);
+
+        for (start, end) in [(0x1000, 0x1002), (0x1002, 0x1003), (0x1003, 0x1080)] {
+            program.regions.push(Region {
+                name: format!("part_{start:x}"),
+                start,
+                length: end - start,
+                ..text.clone()
+            });
+        }
+
+        // A single backing allocation need not split merely for display names.
+        program.memory.push(MemoryBlock {
+            start: 0x1000,
+            length: 0x80,
+            file_offset: 0,
+            source: None,
+            bytes: vec![0x90; 0x80].into(),
+        });
+
+        // Listing accepts unordered metadata and resolves it in address order.
+        let listing = Listing::new(&program).unwrap();
+
+        for address in 0x1001..0x1004 {
+            let row = listing
+                .row(listing.row_for_address(address).unwrap())
+                .unwrap();
+            assert!(matches!(
+                row,
+                Row::Instruction {
+                    address: 0x1001,
+                    length: 3,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(
+            listing
+                .page(0..listing.len())
+                .iter()
+                .filter(|row| matches!(row, Row::Instruction { .. }))
+                .count(),
+            program.instructions.len()
+        );
+        let mut overlap = program.clone();
+        overlap.instructions[2].address = 0x1002;
+        assert!(Listing::new(&overlap).is_err());
+
+        // A hole in actual mapped coverage is still invalid for an instruction
+        // and for the backing block; names alone were the permissible boundary.
+        program.regions.retain(|region| region.start != 0x1002);
+        assert!(Listing::new(&program).is_err());
+        program.memory.clear();
+        assert!(Listing::new(&program).is_err());
+    }
+
+    #[test]
+    fn huge_undecoded_region_is_indexed_without_per_row_allocation() {
+        let mut program = sample();
+        program.instructions.clear();
+        program.data.clear();
+        program.functions.clear();
+        program.regions = vec![Region {
+            name: "large".into(),
+            start: 0x1000,
+            length: 1 << 40,
+            readable: true,
+            writable: false,
+            executable: false,
+        }];
+        let listing = Listing::new(&program).unwrap();
+
+        // The region's heading, the run's heading, then its lines.
+        assert_eq!(listing.spans.len(), 3);
+        assert_eq!(listing.len(), (1 << 36) + 2);
+        let index = listing.row_for_address(0x1000 + (1 << 39)).unwrap();
+        assert_eq!(listing.row(index).unwrap().address(), 0x1000 + (1 << 39));
+
+        // A terabyte of zero fill collapses without being read.
+        program.memory = vec![MemoryBlock {
+            start: 0x1000,
+            length: 1 << 40,
+            file_offset: 0,
+            source: None,
+            bytes: vec![1; 16].into(),
+        }];
+        let mut listing = Listing::new(&program).unwrap();
+        assert_eq!(listing.len(), 4);
+        assert_eq!(listing.row_for_address(0x1000 + (1 << 39)), Some(3));
+        assert!(listing.set_padding_expanded(0x1010, true));
+        assert_eq!(listing.len(), 2 + (1 << 36));
+    }
+
+    #[test]
+    fn unmapped_objects_are_not_listed() {
+        let mut program = sample();
+        let unmapped = program
+            .regions
+            .iter()
+            .map(|region| region.end().unwrap())
+            .max()
+            .unwrap()
+            + 0x100;
+        let mut stray = program.instructions[0].clone();
+        stray.address = unmapped;
+        program.instructions.push(stray);
+        let listing = Listing::new(&program).unwrap();
+        assert!(
+            (0..listing.len())
+                .all(|row| listing.row(row).map(|row| row.address()) != Some(unmapped))
+        );
     }
 }

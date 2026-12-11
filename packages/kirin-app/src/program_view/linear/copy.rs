@@ -1,14 +1,12 @@
 //! Formats listing selections into plain text for copying.
 
+use crate::program_view::linear::{Listing, Row};
 use crate::{
     knowledge::{Knowledge, Property},
-    program_view::bytes,
+    program_view::linear::bytes,
     symbols,
 };
-use kirin_core::{
-    Selection,
-    program::{Listing, Program, Row},
-};
+use kirin_core::{Selection, program::Program};
 
 /// Returns the selected bytes in address order, for copying.
 ///
@@ -84,7 +82,7 @@ pub fn selected_rows(
                 address
             };
             let name = knowledge.and_then(|k| k.value(&program.location(address), Property::Name));
-            let comment = crate::program_view::linear::row_comment(program, &row, knowledge)
+            let comment = crate::program_view::linear::text::row_comment(program, &row, knowledge)
                 .map(crate::knowledge::annotation_preview);
             let text = match row {
                 Row::Function { name: original, .. } => {
@@ -115,29 +113,32 @@ pub fn selected_rows(
                 Row::Unmapped { .. } => "unmapped".into(),
                 Row::Label { address } => {
                     let (label, _) =
-                        crate::program_view::linear::label_name(program, knowledge, address);
+                        crate::program_view::linear::text::label_name(program, knowledge, address);
                     format!("{label}:")
                 }
                 Row::Item { kind, label, .. } => format!(
                     "{} {}",
-                    crate::program_view::linear::item_tag(kind),
+                    crate::program_view::linear::text::item_tag(kind),
                     name.unwrap_or(&label)
                 ),
                 field @ Row::Field { .. } => {
-                    crate::program_view::linear::field_line(program, knowledge, &field).text
+                    crate::program_view::linear::text::field_line(program, knowledge, &field).text
                 }
                 elements @ Row::Elements { .. } => {
-                    crate::program_view::linear::elements_line(program, knowledge, &elements).text
+                    crate::program_view::linear::text::elements_line(program, knowledge, &elements)
+                        .text
                 }
-                Row::Gap { start, end } => crate::program_view::linear::gap_text(start, end),
+                Row::Gap { start, end } => crate::program_view::linear::text::gap_text(start, end),
                 Row::Region {
                     start,
                     end,
                     name,
                     permissions,
-                } => crate::program_view::linear::region_text(&name, &permissions, start, end),
+                } => {
+                    crate::program_view::linear::text::region_text(&name, &permissions, start, end)
+                }
                 Row::Padding { start, end, fill } => {
-                    crate::program_view::linear::padding_text(start, end, &fill)
+                    crate::program_view::linear::text::padding_text(start, end, &fill)
                 }
             };
             let line = match comment {
@@ -156,6 +157,7 @@ pub fn selected_rows(
 #[cfg(test)]
 mod tests {
     use super::selected_rows;
+    use crate::program_view::linear::Listing;
     use kirin_core::{Selection, program::sample};
     #[test]
     fn byte_copy_omits_gaps_and_rejects_unknown_foreign_or_oversized_ranges() {
@@ -204,7 +206,7 @@ mod tests {
     #[test]
     fn disjoint_selection_does_not_copy_intervening_rows() {
         let program = sample();
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let selection = Selection::from_ranges(
             program.location(0x1001),
             vec![0x1001..0x1004, 0x1045..0x1046],
@@ -219,7 +221,7 @@ mod tests {
     #[test]
     fn whole_function_includes_heading_and_final_instruction_but_not_other_rows() {
         let program = sample();
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let selection = Selection::Range {
             start: program.location(0x1040),
             length: 6,
@@ -244,7 +246,7 @@ mod tests {
     #[test]
     fn raw_selection_clips_to_its_bounds_and_preserves_unknown_bytes() {
         let program = sample();
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let selection = Selection::Range {
             start: program.location(0x2011),
             length: 3,
@@ -280,6 +282,8 @@ mod tests {
             start: program.location(0x2000),
             length: 1 << 40,
         };
-        assert!(selected_rows(&program, &program.listing().unwrap(), &selection, None).is_none());
+        assert!(
+            selected_rows(&program, &Listing::new(&program).unwrap(), &selection, None).is_none()
+        );
     }
 }

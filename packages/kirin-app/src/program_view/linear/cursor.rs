@@ -4,7 +4,8 @@
 //! its column between rows, like a hex editor cursor. Elsewhere it moves item by item.
 //! Selections snap outward to whole items.
 
-use kirin_core::program::{Listing, Program, Row};
+use crate::program_view::linear::{Listing, Row};
+use kirin_core::program::Program;
 use std::ops::Range;
 
 /// Cursor motion in the listing.
@@ -286,7 +287,7 @@ mod tests {
     #[test]
     fn bytes_move_like_a_hex_editor_and_items_move_whole() {
         let program = program();
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let go = |from, motion| moved(&listing, &program, from, motion);
         assert_eq!(go(0x1000, Move::Right), Some(0x1003));
         assert_eq!(go(0x1003, Move::Left), Some(0x1000));
@@ -339,7 +340,7 @@ mod tests {
             name_source: Default::default(),
         }]
         .into();
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         assert_eq!(moved(&listing, &program, 0x1000, Move::Down), Some(0x1003));
         assert_eq!(moved(&listing, &program, 0x1003, Move::Up), Some(0x1000));
     }
@@ -358,7 +359,7 @@ mod tests {
             },
         });
         program.data.sort_by_key(|data| data.address);
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let go = |from, motion| moved(&listing, &program, from, motion);
         assert_eq!(go(0x1003, Move::Down), Some(0x1023));
         assert_eq!(go(0x1023, Move::Up), Some(0x1003));

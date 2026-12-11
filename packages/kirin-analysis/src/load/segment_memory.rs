@@ -726,7 +726,7 @@ mod tests {
                         ..block.file_offset as usize + block.bytes.len()]
                 );
             }
-            program.listing().unwrap();
+            program.check().unwrap();
         }
     }
 }

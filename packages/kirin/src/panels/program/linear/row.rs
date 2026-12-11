@@ -10,7 +10,7 @@ use std::rc::Rc;
 use crate::panels::program::graph::Links;
 use crate::panels::program::graph::assembly_style::AssemblyTextProps;
 use crate::panels::program::graph::text_selection::SelectableTextProps;
-use kirin_app::program_view::assembly::{Kind, Line};
+use kirin_app::assembly::{Kind, Line};
 use zgui::prelude::*;
 
 use crate::panels::program::Boxed;

@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use kirin_app::program_view::assembly::{Kind, Line};
+use kirin_app::assembly::{Kind, Line};
 use zgui::geom::{Css, CssPx, Device, DevicePx, Point, Rect, Size};
 use zgui::prelude::*;
 

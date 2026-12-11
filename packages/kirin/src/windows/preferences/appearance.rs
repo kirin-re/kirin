@@ -4,7 +4,7 @@
 use crate::state::App;
 use crate::theme::{self, FOLLOW_SYSTEM};
 use crate::widgets::{IconProps, icons};
-use kirin_app::program_view::assembly::{self, Kind};
+use kirin_app::assembly::{self, Kind};
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;

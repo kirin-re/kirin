@@ -20,9 +20,10 @@ use crate::state::hub::WindowKey;
 use crate::state::reactive::Shared;
 use kirin_app::navigation::{PanelId, Presentation};
 use kirin_app::program_view::ProgramView;
+use kirin_app::program_view::linear::Listing;
 use kirin_app::references::Index as References;
 use kirin_core::Selection;
-use kirin_core::program::{Listing, Program};
+use kirin_core::program::Program;
 use zgui::prelude::*;
 use zgui::view::TimeoutHandle;
 

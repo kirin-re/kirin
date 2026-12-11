@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use kirin_app::program_view::assembly;
+use kirin_app::assembly;
 use kirin_app::program_view::graph::{BLOCK_HEADER_HEIGHT, INSTRUCTION_HEIGHT};
 use zgui::prelude::*;
 

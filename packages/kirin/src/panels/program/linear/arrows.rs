@@ -6,7 +6,7 @@
 use std::borrow::Borrow;
 use std::ops::Range;
 
-use kirin_app::program_view::branch_arrows::{self, Arrow, Index, Segment};
+use kirin_app::program_view::linear::branch_arrows::{self, Arrow, Index, Segment};
 use zgui::canvas::{Brush, ShapeBuilder};
 use zgui::elements::kurbo::{BezPath, Rect, Shape as _};
 
@@ -243,7 +243,7 @@ pub fn slot_of(range: &Range<u64>, row: u64) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirin_app::program_view::branch_arrows::Branch;
+    use kirin_app::program_view::linear::branch_arrows::Branch;
 
     fn piece(slot: usize, from: u64, to: u64, segment: Segment) -> Piece {
         Piece {

@@ -201,7 +201,7 @@ pub fn Details(
             &instruction.operands,
             instruction.target,
         );
-        let line = kirin_app::program_view::assembly::instruction(
+        let line = kirin_app::assembly::instruction(
             &program.architecture,
             &instruction.mnemonic,
             &operands,

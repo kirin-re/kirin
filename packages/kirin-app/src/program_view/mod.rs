@@ -2,26 +2,16 @@
 //!
 //! A program view has two presentations:
 //!
-//! - The listing is built from `linear`, `cursor`, `sticky`, `branch_arrows`, `minimap`,
-//!   `preview`, and `copy`. Row text comes from `assembly` and `bytes`.
-//! - The control-flow graph is built in `graph`.
+//! - `linear` holds the listing of the program and everything shown around it: the cursor,
+//!   sticky headings, branch arrows, minimap, previews and copying.
+//! - `graph` lays out the control-flow graph of a function.
 
-pub mod assembly;
-pub mod branch_arrows;
-pub mod bytes;
-pub mod copy;
-pub mod cursor;
 pub mod graph;
 pub mod linear;
-pub mod minimap;
-pub mod preview;
-pub mod sticky;
 
 use crate::navigation::{Navigation, Presentation};
-use kirin_core::{
-    Selection,
-    program::{FoldKind, Listing, Program},
-};
+use kirin_core::{Selection, program::Program};
+use linear::{FoldKind, Listing, has_label_row};
 use std::sync::Arc;
 
 /// Navigation jump relative to the selected address.
@@ -57,7 +47,7 @@ pub struct ProgramView {
     pub address_digits: usize,
     pub references: Arc<crate::references::Index>,
     pub listing: Arc<Listing>,
-    pub overview: Arc<crate::program_view::minimap::Overview>,
+    pub overview: Arc<crate::program_view::linear::minimap::Overview>,
     pub navigation: Navigation,
 
     /// Starts of the padding runs the user expanded. This is view state only.
@@ -92,7 +82,7 @@ impl ProgramView {
         let (listing, references) = std::thread::scope(|scope| {
             let references = (program.instructions.len() >= PARALLEL_SNAPSHOT)
                 .then(|| scope.spawn(|| crate::references::Index::new(&program)));
-            let listing = program.listing();
+            let listing = Listing::new(&program);
             let references = match references {
                 Some(thread) => thread.join().expect("references index panicked"),
                 None => crate::references::Index::new(&program),
@@ -106,7 +96,7 @@ impl ProgramView {
             .ok_or("Program has no mapped content")?
             .address();
         let navigation = Navigation::new(program.location(first));
-        let overview = Arc::new(crate::program_view::minimap::Overview::new(
+        let overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
             &listing,
             &program.regions,
         ));
@@ -149,7 +139,7 @@ impl ProgramView {
         } else {
             Arc::make_mut(&mut self.collapsed_items).insert(range.start);
         }
-        self.overview = Arc::new(crate::program_view::minimap::Overview::new(
+        self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
             &self.listing,
             &self.program.regions,
         ));
@@ -171,7 +161,7 @@ impl ProgramView {
         } else {
             Arc::make_mut(&mut self.expanded_padding).remove(&range.start);
         }
-        self.overview = Arc::new(crate::program_view::minimap::Overview::new(
+        self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
             &self.listing,
             &self.program.regions,
         ));
@@ -193,12 +183,12 @@ impl ProgramView {
         let mut listing = (*self.listing).clone();
         let mut edited = false;
         for address in changed {
-            edited |= listing.set_label(address, program.has_label_row(address));
+            edited |= listing.set_label(address, has_label_row(&program, address));
         }
         let mut view = self.clone();
         view.program = Arc::new(program);
         if edited {
-            view.overview = Arc::new(crate::program_view::minimap::Overview::new(
+            view.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
                 &listing,
                 &view.program.regions,
             ));
@@ -237,7 +227,7 @@ impl ProgramView {
         if Arc::make_mut(&mut self.listing)
             .restore_expansion(&self.expanded_padding, &self.collapsed_items)
         {
-            self.overview = Arc::new(crate::program_view::minimap::Overview::new(
+            self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
                 &self.listing,
                 &self.program.regions,
             ));
@@ -280,7 +270,7 @@ impl ProgramView {
                 .collect(),
         );
 
-        self.overview = Arc::new(crate::program_view::minimap::Overview::new(
+        self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
             &self.listing,
             &self.program.regions,
         ));
@@ -517,9 +507,12 @@ impl ProgramView {
                     Some(&(_, _, found)) => found,
                     None => {
                         let found = if jump == Jump::NextCode {
-                            crate::program_view::cursor::next_code(&self.program, address)
+                            crate::program_view::linear::cursor::next_code(&self.program, address)
                         } else {
-                            crate::program_view::cursor::next_unclassified(&self.program, address)
+                            crate::program_view::linear::cursor::next_unclassified(
+                                &self.program,
+                                address,
+                            )
                         };
                         if walks.len() >= 8 {
                             walks.remove(0);
@@ -529,7 +522,9 @@ impl ProgramView {
                     }
                 }
             }
-            Jump::NextData => crate::program_view::cursor::next_data(&self.program, address),
+            Jump::NextData => {
+                crate::program_view::linear::cursor::next_data(&self.program, address)
+            }
             Jump::Target => {
                 let targets = self.references.targets(&self.program, address);
                 if targets.len() > 1 {

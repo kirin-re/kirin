@@ -218,7 +218,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
             .any(|r| r.executable && r.start >= 0x400000)
     );
     assert!(analysis.notes.is_empty(), "{:?}", analysis.notes);
-    assert!(program.listing().is_ok());
+    assert!(program.check().is_ok());
     let output = Engine::discover()
         .decompile(
             &analysis.input,
@@ -331,7 +331,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
             .blocks
             .is_empty()
     );
-    assert!(updated.listing().is_ok());
+    assert!(updated.check().is_ok());
 
     // Manual decoding does not require a symbol, function record, or DWARF.
     let mut unclassified = original.clone();
@@ -348,7 +348,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     assert!(manual.function_at(distant.start).is_none());
     assert_eq!(manual.instructions.last().unwrap().mnemonic.as_ref(), "RET");
     assert_eq!(manual.instructions.len(), original.instructions.len() + 2);
-    assert!(manual.listing().is_ok());
+    assert!(manual.check().is_ok());
 
     // Adjacent ranges decode in one call, each as it decodes alone.
     let mut both = unclassified.clone();
@@ -978,8 +978,6 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
             .unwrap()
             .0;
     }
-    let listing = program.listing().unwrap();
-
     // Each function ends after its last reachable instruction, and the alignment
     // filler up to the next function is decoded but belongs to no function.
     for (name, next) in [("_start", "helper"), ("helper", "table")] {
@@ -1006,12 +1004,11 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
                 .iter()
                 .all(|i| i.filler && program.function_at(i.address).is_none())
         );
-        if padding.len() >= 2 {
-            assert_eq!(
-                listing.padding_at(function.end).unwrap().0,
-                function.end..start(&program, next)
-            );
-        }
+        // The filler covers the whole gap, so the listing shows it as one padding run.
+        let covered = padding.iter().try_fold(function.end, |at, i| {
+            (i.address == at).then(|| at + i.bytes.len() as u64)
+        });
+        assert_eq!(covered, Some(start(&program, next)));
     }
 
     // Data after the reachable code keeps the function's extent up to the next entry.

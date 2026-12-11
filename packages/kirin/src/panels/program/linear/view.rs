@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::widgets::dialogs::{Anchor, Rect};
-use kirin_core::program::Row;
+use kirin_app::program_view::linear::Row;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 use zgui::view::IntervalHandle;

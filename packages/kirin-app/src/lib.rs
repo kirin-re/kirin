@@ -14,6 +14,8 @@
 //!   and resolve what they refer to.
 //! - Table rows: `inventory`, `strings` and `reference_listing` build rows for panels
 //!   and windows.
+//! - Text: `assembly` splits engine assembly text into syntax tokens, and `text` formats
+//!   numbers, sizes, paths and times.
 //! - Tests: `scratch` creates unique temporary file names.
 //!
 //! # Module folders
@@ -27,6 +29,7 @@
 //! - `memory`: the memory map, including region edits and the memory overview.
 
 pub mod analysis;
+pub mod assembly;
 pub mod classification;
 pub mod commands;
 pub mod context;

@@ -1,5 +1,6 @@
 //! Compare repeated expansion changes with one batched restore on synthetic arrays.
 
+use kirin_app::program_view::linear::Listing;
 use kirin_core::{
     data::{DataType, Scalar},
     program::{DefinedData, Region},
@@ -35,7 +36,7 @@ fn main() {
         });
     }
 
-    let original = program.listing().unwrap();
+    let original = Listing::new(&program).unwrap();
     let arrays: BTreeSet<_> = program.data.iter().map(|d| d.address).collect();
     let mut individual = original.clone();
     let start = Instant::now();

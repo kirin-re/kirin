@@ -5,7 +5,7 @@
 use kirin_app::context::ProgramContext;
 use kirin_app::navigation::{Navigation, Presentation};
 use kirin_app::program_view::Jump;
-use kirin_app::program_view::cursor::{Move, moved, span};
+use kirin_app::program_view::linear::cursor::{Move, moved, span};
 use kirin_core::Selection;
 use zgui::prelude::*;
 
@@ -60,7 +60,9 @@ impl ProgramModel {
             v.listing
                 .row_for_address(v.navigation.current.viewport.linear_top)
                 .map(|row| {
-                    kirin_app::program_view::sticky::restored_top(&v.program, &v.listing, row)
+                    kirin_app::program_view::linear::sticky::restored_top(
+                        &v.program, &v.listing, row,
+                    )
                 })
         });
         match row {
@@ -86,8 +88,9 @@ impl ProgramModel {
             if let Some(heading) = v.listing.region_heading(address) {
                 return Some(heading);
             }
-            let covered = kirin_app::program_view::sticky::heading(&v.program, &v.listing, row)
-                .is_some_and(|(heading, _)| heading < row);
+            let covered =
+                kirin_app::program_view::linear::sticky::heading(&v.program, &v.listing, row)
+                    .is_some_and(|(heading, _)| heading < row);
             Some(row.saturating_sub(u64::from(covered)))
         });
         match row {
@@ -309,7 +312,7 @@ impl ProgramModel {
             let viewport = self.viewport_now();
             let under_heading = Position::at(row).distance_from(viewport.top) < 1.0
                 && self.view.with_untracked(|v| {
-                    kirin_app::program_view::sticky::heading(&v.program, &v.listing, row)
+                    kirin_app::program_view::linear::sticky::heading(&v.program, &v.listing, row)
                         .is_some_and(|(heading, _)| heading < row)
                 });
             let top = if under_heading {

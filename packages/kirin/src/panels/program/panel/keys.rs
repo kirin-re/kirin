@@ -109,7 +109,7 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
         let comments = app.prefs.values.with_untracked(|p| p.linear_comments);
         model.text.copy_text(|order| {
             let row = listing.row(order / 3)?;
-            kirin_app::program_view::linear::selection_parts(
+            kirin_app::program_view::linear::text::selection_parts(
                 &program,
                 &row,
                 knowledge.as_deref(),
@@ -123,7 +123,7 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
         Err(_) => return app.toasts.show(here, Tone::Warning, TOO_LARGE),
         _ => {}
     }
-    let text = kirin_app::program_view::copy::selected_rows(
+    let text = kirin_app::program_view::linear::copy::selected_rows(
         &program,
         &listing,
         &selection,

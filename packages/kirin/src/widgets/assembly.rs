@@ -1,6 +1,6 @@
 //! Shows an instruction in the same colours as the listing.
 
-use kirin_app::program_view::assembly::{Kind, Line};
+use kirin_app::assembly::{Kind, Line};
 use zgui::prelude::*;
 
 /// Returns the class that colors tokens of `kind`.
@@ -56,8 +56,7 @@ mod tests {
 
     #[test]
     fn runs_cover_the_line_in_order() {
-        let line =
-            kirin_app::program_view::assembly::instruction("x86-64", "mov", "rax, 0x10", false);
+        let line = kirin_app::assembly::instruction("x86-64", "mov", "rax, 0x10", false);
         let text: String = runs(&line).into_iter().map(|(run, _)| run).collect();
         assert_eq!(text, line.text);
         assert_eq!(runs(&line)[0], ("mov".to_owned(), Some(Kind::Mnemonic)));

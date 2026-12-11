@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::state::reactive::Shared;
-use kirin_app::program_view::minimap::{Bin, Overview, scroll_row, thumb};
+use kirin_app::program_view::linear::minimap::{Bin, Overview, scroll_row, thumb};
 use zgui::canvas::{Brush, ShapeBuilder};
 use zgui::elements::kurbo::{BezPath, Rect, Shape as _};
 use zgui::prelude::*;

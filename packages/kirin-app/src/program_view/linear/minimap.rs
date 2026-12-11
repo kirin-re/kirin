@@ -1,6 +1,6 @@
 //! Downsampled listing overview for the scrollbar minimap.
 
-use kirin_core::program::{Listing, ListingKind};
+use crate::program_view::linear::{Listing, ListingKind};
 
 /// Kinds of listing rows that fall into a minimap bin.
 #[derive(Clone, Copy, Default)]
@@ -171,7 +171,7 @@ mod tests {
         text.start += 1;
         text.length -= 1;
         program.regions.insert(1, text);
-        let map = Overview::new(&program.listing().unwrap(), &program.regions);
+        let map = Overview::new(&Listing::new(&program).unwrap(), &program.regions);
         let labels = map.labels(100., 100.);
         assert!(labels.iter().any(|(_, name)| *name == ".text"));
         assert!(!labels.iter().any(|(_, name)| *name == "padding"));
@@ -183,7 +183,7 @@ mod tests {
     fn overview_retains_tiny_functions_and_sparse_ranges_in_bounded_storage() {
         let mut program = kirin_core::program::sample();
         program.regions.last_mut().unwrap().length = 1 << 40;
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let map = Overview::new(&listing, &program.regions);
         assert_eq!(map.bins.len(), 2048);
         assert_eq!(map.regions.len(), program.regions.len());

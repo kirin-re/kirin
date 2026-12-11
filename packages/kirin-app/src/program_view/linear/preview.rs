@@ -4,10 +4,11 @@
 //! that refer to an item. Each line carries its address, so the preview card can
 //! navigate there, and assembly tokens, so it reads like the listing.
 
+use crate::assembly::{self, Kind};
 use crate::knowledge::Knowledge;
-use crate::program_view::assembly::{self, Kind};
+use crate::program_view::linear::{Listing, Row};
 use crate::references::Index;
-use kirin_core::program::{Listing, Program, Row};
+use kirin_core::program::Program;
 
 /// Hover preview with a title and its lines.
 #[derive(Clone, Debug)]
@@ -61,7 +62,7 @@ fn push_kind(out: &mut assembly::Line, text: &str, kind: Kind) {
 // Returns a listing row with the same tokens as the listing, without its address.
 fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> assembly::Line {
     let [label, _, comment] =
-        crate::program_view::linear::selection_parts(program, row, knowledge, true);
+        crate::program_view::linear::text::selection_parts(program, row, knowledge, true);
     let name = crate::symbols::name(program, knowledge, row.address());
     let mut out = assembly::Line {
         text: String::new(),
@@ -93,19 +94,20 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
             ..
         } => assembly::data(
             name.unwrap_or(label),
-            &crate::program_view::linear::data_text(program, knowledge, display, *target),
+            &crate::program_view::linear::text::data_text(program, knowledge, display, *target),
         ),
         Row::Undefined { start, end } => {
-            let bytes = crate::program_view::bytes::row(program, *start, end - start);
+            let bytes = crate::program_view::linear::bytes::row(program, *start, end - start);
             assembly::instruction("", "", &bytes.hex, false)
         }
         Row::Padding { start, end, fill } => assembly::Line {
-            text: crate::program_view::linear::padding_text(*start, *end, fill),
+            text: crate::program_view::linear::text::padding_text(*start, *end, fill),
             tokens: Vec::new(),
         },
         other => {
-            let [_, body, _] =
-                crate::program_view::linear::selection_parts(program, other, knowledge, false);
+            let [_, body, _] = crate::program_view::linear::text::selection_parts(
+                program, other, knowledge, false,
+            );
             assembly::Line {
                 text: body.unwrap_or_default(),
                 tokens: Vec::new(),
@@ -284,7 +286,7 @@ mod tests {
     #[test]
     fn target_previews_stay_inside_the_function_and_name_it() {
         let program = kirin_core::program::sample();
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let helper = program
             .functions
             .iter()
@@ -330,7 +332,7 @@ mod tests {
     fn reference_previews_list_sources_and_count_the_rest() {
         let program = kirin_core::program::sample();
         let index = Index::new(&program);
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let helper = program
             .functions
             .iter()

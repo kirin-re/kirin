@@ -316,7 +316,7 @@ mod tests {
             ]
         );
         assert_eq!(program.memory.len(), 1);
-        program.listing().unwrap();
+        program.check().unwrap();
 
         // Loaded only: nothing is classified until analysis.
         assert!(program.analysis.is_none() && program.functions.is_empty());

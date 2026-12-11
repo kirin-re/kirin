@@ -7,9 +7,9 @@
 use crate::state::App;
 use crate::state::commands::Invocation;
 use kirin_app::commands;
+use kirin_app::program_view::linear::{FoldKind, Row};
 use kirin_core::Selection;
 use kirin_core::data::{DataType, Encoding, Scalar};
-use kirin_core::program::{FoldKind, Row};
 use zgui::prelude::*;
 
 use crate::panels::program::Boxed;
@@ -88,8 +88,8 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
             length,
         }
     };
-    let bytes =
-        kirin_app::program_view::copy::selected_bytes(program, &byte_selection).map(|bytes| {
+    let bytes = kirin_app::program_view::linear::copy::selected_bytes(program, &byte_selection)
+        .map(|bytes| {
             bytes
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
@@ -120,7 +120,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
         })
         .or_else(|| data.map(|d| format!("{}: {}", d.label, d.display)));
     let copy_rows = if range {
-        let rows = kirin_app::program_view::copy::selected_rows(
+        let rows = kirin_app::program_view::linear::copy::selected_rows(
             program,
             &listing,
             &context.selection,
@@ -143,7 +143,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
         match listing.row(listing.row_for_address(range.start)?)? {
             Row::Item { kind, .. } => Some((
                 expanded,
-                kirin_app::program_view::linear::item_tag(kind).to_lowercase(),
+                kirin_app::program_view::linear::text::item_tag(kind).to_lowercase(),
             )),
             _ => None,
         }
@@ -192,7 +192,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
         defined,
         overridden,
         starts_here: function_start
-            == Some(kirin_app::program_view::cursor::item_span(program, address).start),
+            == Some(kirin_app::program_view::linear::cursor::item_span(program, address).start),
         modes: program
             .raw_image
             .as_ref()
@@ -212,7 +212,7 @@ fn classification_ranges(
         Some(ranges) => ranges,
         None => {
             let address = context.address();
-            vec![kirin_app::program_view::cursor::item_span(
+            vec![kirin_app::program_view::linear::cursor::item_span(
                 &context.program,
                 address,
             )]

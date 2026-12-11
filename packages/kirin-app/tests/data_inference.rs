@@ -1,6 +1,7 @@
 //! Automatic data typing on installed binaries. Prints what was inferred so
 //! changes to the heuristics can be compared; asserts only structural facts.
 
+use kirin_app::program_view::linear::Listing;
 use kirin_core::data::{DataType, Scalar};
 
 #[test]
@@ -17,7 +18,7 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
         let started = std::time::Instant::now();
         kirin_app::analysis::data::infer(&mut program);
         let seconds = started.elapsed().as_secs_f64();
-        program.listing().unwrap();
+        Listing::new(&program).unwrap();
         let mut kinds = std::collections::BTreeMap::<String, usize>::new();
         for item in &program.data {
             let kind = match item.kind {
@@ -140,7 +141,7 @@ fn raw_images_type_data_from_instruction_references() {
     // As raw open does: Kuna has no string inventory without object metadata.
     program.evidence.strings = kirin_app::analysis::data::scan_strings(&program);
     kirin_app::analysis::data::infer(&mut program);
-    program.listing().unwrap();
+    Listing::new(&program).unwrap();
     let data: Vec<_> = program
         .data
         .iter()

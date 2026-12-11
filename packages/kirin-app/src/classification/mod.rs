@@ -393,6 +393,7 @@ fn clear(program: &mut Program, range: &Range<u64>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::program_view::linear::Listing;
     use kirin_core::program::MemoryBlock;
     #[test]
     fn define_cycles_integer_sizes_and_arrays_fill_to_the_next_item() {
@@ -497,8 +498,9 @@ mod tests {
 
     #[test]
     fn named_instructions_get_label_rows_without_composing_again() {
+        use crate::program_view::linear::Row;
         use crate::{knowledge::Property, program_view::ProgramView};
-        use kirin_core::{data::Scalar, program::Row};
+        use kirin_core::data::Scalar;
         let (program, knowledge, _database) = fixture();
         let baseline = ProgramView::new(program).unwrap();
         let request = ClassificationRequest::default();
@@ -948,7 +950,7 @@ mod tests {
         assert_eq!(calls, vec![0x2000..0x2001]);
         assert_eq!(notes, ["decoder diagnostic"]);
         assert_eq!(composed.byte_at(0x2002), baseline.byte_at(0x2002));
-        assert!(composed.listing().is_ok());
+        assert!(Listing::new(&composed).is_ok());
     }
 
     #[test]
@@ -1136,10 +1138,8 @@ mod tests {
 
     #[test]
     fn arrays_are_one_object_and_list_rows_of_elements() {
-        use kirin_core::{
-            data::{DataType, Scalar},
-            program::Row,
-        };
+        use crate::program_view::linear::Row;
+        use kirin_core::data::{DataType, Scalar};
 
         let (baseline, initial, _database) = typed();
         let array = DataType::Array {
@@ -1178,7 +1178,7 @@ mod tests {
             .unwrap();
         let program = without_engine(&baseline, &document);
         assert_eq!(program.data.iter().filter(|d| d.kind == array).count(), 1);
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let heading = listing.row_for_address(0x2018).unwrap();
         assert_eq!(listing.row_for_address(0x2020), Some(heading + 1));
 
@@ -1205,10 +1205,8 @@ mod tests {
 
     #[test]
     fn pointer_arrays_list_one_element_per_row_with_targets() {
-        use kirin_core::{
-            data::{DataType, Scalar},
-            program::Row,
-        };
+        use crate::program_view::linear::Row;
+        use kirin_core::data::{DataType, Scalar};
 
         let (baseline, initial, _database) = typed();
         let document = initial
@@ -1223,7 +1221,7 @@ mod tests {
             )
             .unwrap();
         let program = without_engine(&baseline, &document);
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let heading = listing.row_for_address(0x2010).unwrap();
         let first = heading + 1;
         assert_eq!(listing.row_for_address(0x2018), Some(first + 1));
@@ -1243,7 +1241,7 @@ mod tests {
         let index = crate::references::Index::new(&program);
         assert!(index.targets(&program, 0x2018).is_empty());
         assert_eq!(index.targets(&program, 0x2010)[0].target, 0x1009);
-        let text = crate::program_view::linear::selection_parts(
+        let text = crate::program_view::linear::text::selection_parts(
             &program,
             &listing.row(first).unwrap(),
             None,

@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use kirin_core::program::Row;
+use kirin_app::program_view::linear::Row;
 use zgui::prelude::*;
 
 use super::content::Shape;
@@ -29,13 +29,17 @@ pub fn Sticky(listing: Listing) -> impl IntoView {
         let source = listing.source.get();
         // Only a heading row is pinned: a function the listing shows no heading for yet (its
         // bytes not decoded) has none to pin.
-        kirin_app::program_view::sticky::heading(&source.program, &source.listing, top.row())
-            .filter(|(heading, _)| {
-                matches!(
-                    source.listing.row(*heading),
-                    Some(Row::Function { .. } | Row::Gap { .. } | Row::Region { .. })
-                )
-            })
+        kirin_app::program_view::linear::sticky::heading(
+            &source.program,
+            &source.listing,
+            top.row(),
+        )
+        .filter(|(heading, _)| {
+            matches!(
+                source.listing.row(*heading),
+                Some(Row::Function { .. } | Row::Gap { .. } | Row::Region { .. })
+            )
+        })
     });
     let push = move || {
         let Some((_, end)) = pinned.get() else {

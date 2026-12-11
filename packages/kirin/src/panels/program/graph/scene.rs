@@ -8,7 +8,7 @@
 
 use std::ops::Range;
 
-use kirin_app::program_view::assembly::{Kind, Line};
+use kirin_app::assembly::{Kind, Line};
 use kirin_app::program_view::graph::{BLOCK_HEADER_HEIGHT, Graph, INSTRUCTION_HEIGHT};
 use kirin_core::Selection;
 use kirin_core::program::Program;

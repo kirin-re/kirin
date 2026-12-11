@@ -288,7 +288,7 @@ fn cell(model: ReferenceTable, position: usize, column: usize) -> AnyView {
             .filter(|&length| row.instruction.is_char_boundary(length))
             .map(|length| {
                 let (mnemonic, operands) = row.instruction.split_at(length);
-                kirin_app::program_view::assembly::instruction(
+                kirin_app::assembly::instruction(
                     &architecture,
                     mnemonic,
                     operands.trim_start(),

@@ -85,7 +85,7 @@ impl Reference {
 /// million references and each program snapshot rebuilds the index.
 #[derive(Default)]
 pub struct Index {
-    pub branches: crate::program_view::branch_arrows::Index,
+    pub branches: crate::program_view::linear::branch_arrows::Index,
     incoming: Vec<Reference>,
     outgoing: Vec<Reference>,
 }
@@ -95,7 +95,7 @@ impl Index {
     /// `program`.
     pub fn new(program: &Program) -> Self {
         let mut index = Self {
-            branches: crate::program_view::branch_arrows::Index::new(program),
+            branches: crate::program_view::linear::branch_arrows::Index::new(program),
             incoming: Vec::new(),
             outgoing: Vec::with_capacity(program.instructions.len()),
         };

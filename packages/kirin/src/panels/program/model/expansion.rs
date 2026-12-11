@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use kirin_core::program::FoldKind;
+use kirin_app::program_view::linear::FoldKind;
 use zgui::prelude::*;
 
 use super::ProgramModel;

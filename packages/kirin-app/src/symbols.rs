@@ -286,7 +286,7 @@ fn literal(text: &str) -> Option<(std::ops::Range<usize>, u64)> {
 /// arrow. Nothing is clickable unless `target` is non-null and mapped.
 pub fn data_reference_ranges(
     program: &Program,
-    line: &crate::program_view::assembly::Line,
+    line: &crate::assembly::Line,
     target: u64,
 ) -> Vec<(std::ops::Range<usize>, u64)> {
     if target == 0 || !program.regions.iter().any(|r| r.contains(target)) {
@@ -297,7 +297,7 @@ pub fn data_reference_ranges(
         .tokens
         .iter()
         .filter(|(range, kind)| {
-            *kind == crate::program_view::assembly::Kind::Number
+            *kind == crate::assembly::Kind::Number
                 && numeric_address(&line.text[range.clone()]) == Some(target)
         })
         .map(|(range, _)| (range.clone(), target))
@@ -327,7 +327,7 @@ pub fn reference_ranges(
     program: &Program,
     knowledge: Option<&Knowledge>,
     instruction: &kirin_core::program::Instruction,
-    line: &crate::program_view::assembly::Line,
+    line: &crate::assembly::Line,
 ) -> Vec<(std::ops::Range<usize>, u64)> {
     let (displayed, named) = named_operands(
         program,
@@ -356,10 +356,7 @@ pub fn reference_ranges(
         .map(|(range, target)| (start + range.start..start + range.end, target))
         .collect();
     ranges.extend(line.tokens.iter().filter_map(|(range, kind)| {
-        if range.start < start
-            || range.end > end
-            || *kind != crate::program_view::assembly::Kind::Number
-        {
+        if range.start < start || range.end > end || *kind != crate::assembly::Kind::Number {
             return None;
         }
         let target = numeric_address(&line.text[range.clone()])?;
@@ -430,7 +427,7 @@ mod tests {
     #[test]
     fn pointer_rows_link_their_value_and_destination_when_mapped() {
         let program = kirin_core::program::sample();
-        let line = crate::program_view::assembly::data("dat_10", "ptr 0x1000  ; → main");
+        let line = crate::assembly::data("dat_10", "ptr 0x1000  ; → main");
         let ranges = data_reference_ranges(&program, &line, 0x1000);
         let texts: Vec<_> = ranges.iter().map(|(r, _)| &line.text[r.clone()]).collect();
         assert_eq!(texts, ["0x1000", "main"]);
@@ -489,7 +486,7 @@ mod tests {
         program.instructions[index].reference_kind = ReferenceKind::Call;
         assert_eq!(shown(&program), "qword ptr [write]");
         let instruction = &program.instructions[index];
-        let line = crate::program_view::assembly::instruction(
+        let line = crate::assembly::instruction(
             &program.architecture,
             &instruction.mnemonic,
             &shown(&program),
@@ -512,7 +509,7 @@ mod tests {
             .unwrap()
             .clone();
         let render = |instruction: &kirin_core::program::Instruction| {
-            crate::program_view::assembly::instruction(
+            crate::assembly::instruction(
                 &program.architecture,
                 &instruction.mnemonic,
                 &named_operands(

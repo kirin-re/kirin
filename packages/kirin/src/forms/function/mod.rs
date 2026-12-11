@@ -56,7 +56,8 @@ pub(crate) fn commit(
 /// `source` is the file the engine reads, and `at` is the window toasts go to.
 pub fn create(app: App, context: ProgramContext, source: Option<PathBuf>, at: Option<WindowId>) {
     let program = Arc::clone(&context.program);
-    let start = kirin_app::program_view::cursor::item_span(&program, context.address()).start;
+    let start =
+        kirin_app::program_view::linear::cursor::item_span(&program, context.address()).start;
     if program.functions.starting_at(start).is_some() {
         app.toasts.show(
             at,

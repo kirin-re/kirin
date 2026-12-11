@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use kirin_app::program_view::assembly::{Kind, Line};
+use kirin_app::assembly::{Kind, Line};
 use zgui::prelude::*;
 
 /// Every kind, in declaration order (`kind as usize` indexes it).

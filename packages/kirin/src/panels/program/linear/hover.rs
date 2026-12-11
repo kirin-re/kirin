@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use kirin_app::program_view::preview;
+use kirin_app::program_view::linear::preview;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
@@ -243,7 +243,7 @@ pub fn PreviewCard(model: ProgramModel, node: NodeRef) -> impl IntoView {
     view! { {card} }
 }
 
-fn split(line: &kirin_app::program_view::assembly::Line) -> Vec<AnyView> {
+fn split(line: &kirin_app::assembly::Line) -> Vec<AnyView> {
     super::content::line_spans(line)
         .into_iter()
         .map(|Span { text, kind, .. }| {

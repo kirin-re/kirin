@@ -62,7 +62,7 @@ fn edge(listing: Listing) -> impl IntoView {
                 p.active
                     && !matches!(
                         p.segment,
-                        kirin_app::program_view::branch_arrows::Segment::Through
+                        kirin_app::program_view::linear::branch_arrows::Segment::Through
                     )
             }) {
                 let top = frame.first_top + piece.slot as f32 * frame.row_height;

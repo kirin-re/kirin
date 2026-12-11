@@ -3,7 +3,8 @@
 //! The heading of a function, array, composite item or unclassified run behaves like CSS
 //! `position: sticky` inside the rows of its section.
 
-use kirin_core::program::{Listing, Program};
+use crate::program_view::linear::Listing;
+use kirin_core::program::Program;
 
 /// Returns the heading row and end address of the section containing `address`.
 ///
@@ -100,7 +101,7 @@ mod tests {
             bytes: Default::default(),
         }];
 
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let last = listing.len() - 1;
         assert!(heading(&program, &listing, last).is_some());
         assert_eq!(restored_top(&program, &listing, last), last - 1);
@@ -125,7 +126,7 @@ mod tests {
             executable: false,
         };
         program.regions = vec![region(0x1000, 0x80), region(0x2000, 1 << 40)];
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         assert!(listing.row_for_address(0x1080).is_none());
         let started = std::time::Instant::now();
         assert_eq!(heading(&program, &listing, 3), Some((1, 10)));
@@ -149,7 +150,7 @@ mod tests {
                 count: 48,
             },
         });
-        let mut listing = program.listing().unwrap();
+        let mut listing = Listing::new(&program).unwrap();
         let heading_row = listing.row_for_address(0x1048).unwrap();
         let last = listing.row_for_address(0x1048 + 47).unwrap();
 
@@ -169,7 +170,7 @@ mod tests {
     #[test]
     fn pins_inside_the_function_and_releases_after_it() {
         let program = kirin_core::program::sample();
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
         let main = program.functions.iter().find(|f| f.name == "main").unwrap();
         let heading_row = listing.row_for_address(main.start).unwrap();
         let end = (heading_row..listing.len())
@@ -208,12 +209,12 @@ mod tests {
             bytes: bytes.into(),
         }];
 
-        let listing = program.listing().unwrap();
+        let listing = Listing::new(&program).unwrap();
 
         // Row 0 is the region heading, row 1 the run heading, and rows 2..=9 the run lines.
         assert!(matches!(
             listing.row(1),
-            Some(kirin_core::program::Row::Gap { .. })
+            Some(crate::program_view::linear::Row::Gap { .. })
         ));
         assert_eq!(heading(&program, &listing, 3), Some((1, 10)));
         assert_eq!(heading(&program, &listing, 9), Some((1, 10)));

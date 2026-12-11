@@ -1,5 +1,6 @@
 //! Synthetic dense-listing benchmark. No engine or GUI; reports its own Linux RSS.
 
+use kirin_app::program_view::linear::Listing;
 use kirin_core::program::{Instruction, Region, sample};
 use std::{hint::black_box, time::Instant};
 fn main() {
@@ -46,7 +47,7 @@ fn main() {
         })
         .collect();
     let started = Instant::now();
-    let listing = program.listing().unwrap();
+    let listing = Listing::new(&program).unwrap();
     println!(
         "instructions={count} regions={region_count} build_ms={:.3}",
         started.elapsed().as_secs_f64() * 1000.

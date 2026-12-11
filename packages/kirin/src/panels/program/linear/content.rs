@@ -5,11 +5,12 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use kirin_app::assembly::{self, Kind, Line};
 use kirin_app::knowledge::Knowledge;
-use kirin_app::program_view::assembly::{self, Kind, Line};
-use kirin_app::program_view::linear;
+use kirin_app::program_view::linear::text;
+use kirin_app::program_view::linear::{Fold, Listing, Row};
 use kirin_app::references::Index as References;
-use kirin_core::program::{Fold, Listing, Program, Row};
+use kirin_core::program::Program;
 
 /// Number of bytes a code or data row's byte column previews.
 pub const BYTE_PREVIEW: u64 = 6;
@@ -286,8 +287,12 @@ fn closes_section(source: &Source, row: &Row, index: u64) -> bool {
     let next = source.listing.row(index + 1);
     !starts(row)
         && !next.as_ref().is_some_and(starts)
-        && kirin_app::program_view::sticky::section(&source.program, &source.listing, row.address())
-            .is_some_and(|(_, end)| next.as_ref().is_none_or(|next| next.address() >= end))
+        && kirin_app::program_view::linear::sticky::section(
+            &source.program,
+            &source.listing,
+            row.address(),
+        )
+        .is_some_and(|(_, end)| next.as_ref().is_none_or(|next| next.address() >= end))
 }
 
 /// Returns the syntax-coloured text of a row, with its links.
@@ -319,7 +324,7 @@ fn body(source: &Source, row: &Row) -> Option<Body> {
             return unlinked(assembly::label(name.unwrap_or(original)));
         }
         Row::Label { address } => {
-            let (name, _) = linear::label_name(program, knowledge, *address);
+            let (name, _) = text::label_name(program, knowledge, *address);
             return unlinked(assembly::label(&name));
         }
         Row::Data {
@@ -330,12 +335,12 @@ fn body(source: &Source, row: &Row) -> Option<Body> {
         } => (
             assembly::data(
                 name.unwrap_or(label),
-                &linear::data_text(program, knowledge, display, *target),
+                &text::data_text(program, knowledge, display, *target),
             ),
             *target,
         ),
-        Row::Field { target, .. } => (linear::field_line(program, knowledge, row), *target),
-        Row::Elements { target, .. } => (linear::elements_line(program, knowledge, row), *target),
+        Row::Field { target, .. } => (text::field_line(program, knowledge, row), *target),
+        Row::Elements { target, .. } => (text::elements_line(program, knowledge, row), *target),
         _ => return None,
     };
     let links = match data_target {
@@ -402,14 +407,14 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
     let knowledge = source.knowledge.as_deref();
     let address = row.address();
     let byte_count = row.byte_len();
-    let parts = linear::selection_parts(program, row, knowledge, source.comments);
+    let parts = text::selection_parts(program, row, knowledge, source.comments);
     let shape = match row {
         Row::Function { .. } => Shape::Function,
         Row::Item { collapsed, .. } => Shape::Item {
             collapsed: *collapsed,
         },
         Row::Label { address } => Shape::Label {
-            automatic: linear::label_name(program, knowledge, *address).1,
+            automatic: text::label_name(program, knowledge, *address).1,
         },
         Row::Instruction { .. } => Shape::Instruction,
         Row::Data { .. } => Shape::Data,
@@ -437,19 +442,22 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
     };
     let bytes = match row {
         Row::Function { .. } => "FUNCTION".to_owned(),
-        Row::Item { kind, .. } => linear::item_tag(*kind).to_owned(),
-        Row::Gap { start, end } => linear::gap_text(*start, *end),
+        Row::Item { kind, .. } => text::item_tag(*kind).to_owned(),
+        Row::Gap { start, end } => text::gap_text(*start, *end),
         Row::Region {
             start,
             end,
             name,
             permissions,
-        } => linear::region_text(name, permissions, *start, *end),
-        Row::Padding { start, end, fill } => linear::padding_text(*start, *end, fill),
+        } => text::region_text(name, permissions, *start, *end),
+        Row::Padding { start, end, fill } => text::padding_text(*start, *end, fill),
         Row::Undefined { .. } | Row::Unmapped { .. } | Row::Label { .. } => String::new(),
         _ => {
-            let preview =
-                kirin_app::program_view::bytes::row(program, address, byte_count.min(BYTE_PREVIEW));
+            let preview = kirin_app::program_view::linear::bytes::row(
+                program,
+                address,
+                byte_count.min(BYTE_PREVIEW),
+            );
             let mut text = preview.hex;
             if byte_count > BYTE_PREVIEW {
                 text.push_str(" …");
@@ -465,7 +473,7 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
             let text = match row {
                 Row::Undefined { start, end } => {
                     let unavailable =
-                        kirin_app::program_view::bytes::row(program, *start, end - start)
+                        kirin_app::program_view::linear::bytes::row(program, *start, end - start)
                             .unavailable;
                     (unavailable > 0)
                         .then(|| format!("{unavailable} of {} bytes unavailable", end - start))
@@ -480,8 +488,8 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
     };
     let facts = match row {
         Row::Function { .. } => function_facts(source, address),
-        Row::Item { title, length, .. } => Some(linear::item_facts(title, *length)),
-        Row::Label { address } => linear::label_sources(references, *address),
+        Row::Item { title, length, .. } => Some(text::item_facts(title, *length)),
+        Row::Label { address } => text::label_sources(references, *address),
         _ => None,
     };
     let region = matches!(row, Row::Region { .. });
