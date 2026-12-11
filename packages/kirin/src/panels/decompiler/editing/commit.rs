@@ -78,14 +78,16 @@ impl Decompiler {
             }
         ) {
             decompile::fields::new_comment_text(edit.draft.value()).to_owned()
-        } else if matches!(
-            target,
-            EditTarget::Comment {
-                delimited: true,
-                ..
-            }
-        ) {
-            decompile::fields::block_comment_text(edit.draft.value()).to_owned()
+        } else if let EditTarget::Comment {
+            delimited, column, ..
+        } = target
+        {
+            let text = if delimited {
+                decompile::fields::block_comment_text(edit.draft.value())
+            } else {
+                edit.draft.value()
+            };
+            decompile::fields::unindent_comment(text, column)
         } else {
             edit.draft.value().to_owned()
         };

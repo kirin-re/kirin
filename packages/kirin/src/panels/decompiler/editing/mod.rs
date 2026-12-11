@@ -66,6 +66,9 @@ enum EditTarget {
         address: u64,
         introduced: bool,
         delimited: bool,
+        /// Column at which the comment opens, to which its continuation lines are indented.
+        /// Zero for a new comment.
+        column: usize,
         local: Option<LocalCommentTarget>,
         function: bool,
     },
@@ -351,13 +354,16 @@ impl Decompiler {
         let baseline = (*self.baseline.get_untracked()?).clone();
         let source = self.source()?;
         let target = if let Some(comment) = comment {
+            let column = decompile::fields::comment_column(&result.code, comment.range.clone());
+            let shown =
+                decompile::fields::unindent_comment(&result.code[comment.range.clone()], column);
             // Escaped delimiter text remains editable through the program comment editor until
             // a raw-text overlay can preserve its original spelling.
             let local_comment = if let CommentKind::Local { selector } = &comment.kind {
                 let records = knowledge.local_comments(&baseline.function).ok()?;
                 let record = records.iter().find(|record| &record.selector == selector)?;
                 let index = record.resolve(&baseline)?;
-                if record.text != result.code[comment.range.clone()] {
+                if record.text != shown {
                     return None;
                 }
                 Some(LocalCommentTarget {
@@ -371,7 +377,7 @@ impl Decompiler {
                     Property::Comment
                 };
                 if knowledge.value(&context.program.location(comment.address), property)
-                    != Some(&result.code[comment.range.clone()])
+                    != Some(&shown)
                 {
                     return None;
                 }
@@ -381,6 +387,7 @@ impl Decompiler {
                 address: comment.address,
                 introduced: false,
                 delimited: range != comment.range,
+                column,
                 local: local_comment,
                 function: comment.kind == CommentKind::Function,
             }
@@ -407,6 +414,7 @@ impl Decompiler {
                     .unwrap_or(baseline.function.virtual_address),
                 introduced: true,
                 delimited: false,
+                column: 0,
                 function: false,
                 local: Some(LocalCommentTarget { variable, selector }),
             }
@@ -426,6 +434,7 @@ impl Decompiler {
                 address,
                 introduced: true,
                 delimited: false,
+                column: 0,
                 local: None,
                 function: new_function,
             }

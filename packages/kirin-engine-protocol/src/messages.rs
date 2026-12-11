@@ -3,10 +3,7 @@
 use crate::{Input, Op};
 use kirin_core::{
     data::{DataSymbol, Encoding},
-    decompiler::{
-        CallSite, Constant, Declaration, EngineType, LineMapping, Split, TokenKind, UnionEdge,
-        UnionField, Variable,
-    },
+    decompiler::{CommentSpan, EngineType, LineMapping, Split, Token, UnionField, Variable},
     program::{InstructionReference, LoadFixup, WalkedInstruction, WalkedTable},
     types::EngineTypes,
 };
@@ -356,23 +353,18 @@ pub struct DecompiledFunction {
 
     /// Byte ranges of the instructions the function decoded.
     pub ranges: Vec<(u64, u64)>,
-    pub warnings: Vec<Warning>,
+
+    /// Analysis warnings, each with its line and address when known.
+    pub warnings: Vec<String>,
     pub line_mappings: Vec<LineMapping>,
     pub variables: Vec<Variable>,
     pub types: Vec<EngineType>,
 
-    /// Verified token map of `code`. Empty with `tokens_error` if it could not be verified.
+    /// Token map of `code`, or empty if it could not be verified.
     pub tokens: Vec<Token>,
-    pub tokens_error: Option<String>,
-}
 
-/// Analysis warning the code carries as a comment.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Warning {
-    pub kind: String,
-    pub message: String,
-    pub line: Option<usize>,
-    pub address: Option<u64>,
+    /// Text of each comment the request placed, in request order.
+    pub comments: Vec<CommentSpan>,
 }
 
 /// Outcome of one directive.
@@ -386,35 +378,6 @@ pub struct DirectiveOutcome {
 
     /// If true, the directive stopped the decompile.
     pub fatal: bool,
-}
-
-/// Token of decompiled code: one-based line, UTF-16 column and length.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Token {
-    pub line: usize,
-    pub column: usize,
-    pub length: usize,
-    pub kind: TokenKind,
-    pub text: String,
-    pub address: Option<u64>,
-    pub callee: Option<u64>,
-
-    /// Index into [`DecompiledFunction::variables`].
-    pub variable: Option<usize>,
-    pub declaration: Option<Declaration>,
-
-    /// Type name, or for a field the type that owns it.
-    pub ty: Option<String>,
-
-    /// For a field, its byte offset in a structure or its ordinal in a union.
-    pub field: Option<i64>,
-
-    /// Address of the global data the token names.
-    pub global: Option<u64>,
-    pub split: Option<Split>,
-    pub facet: Option<UnionEdge>,
-    pub constant: Option<Constant>,
-    pub call: Option<CallSite>,
 }
 
 //

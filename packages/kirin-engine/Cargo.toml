@@ -10,14 +10,14 @@ publish = false
 [dependencies]
 kirin-core.workspace = true
 kirin-engine-protocol.workspace = true
-kirin-specs = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.3" }
-kuna-analysis = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.3" }
-kuna-base = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.3" }
-kuna-cli = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.3" }
-kuna-console = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.3" }
-kuna-decomp = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.3" }
-kuna-num = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.3" }
-kuna-sleigh = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.3" }
+kirin-specs = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.4" }
+kuna-analysis = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.4" }
+kuna-base = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.4" }
+kuna-cli = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.4" }
+kuna-console = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.4" }
+kuna-decomp = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.4" }
+kuna-num = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.4" }
+kuna-sleigh = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1017.4" }
 flirt-sig = { version = "=0.2.1", default-features = false }
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "pe", "macho", "coff", "std", "archive"] }
 

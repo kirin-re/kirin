@@ -120,8 +120,14 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     assert_eq!(output.display.comments.len(), 1);
     let comment = &output.display.comments[0];
     assert_eq!(comment.address, function.start);
+    // The second line is indented to the comment's column, and reads back without it.
+    assert!(
+        output.display.code[comment.range.clone()].contains("\n "),
+        "{}",
+        output.display.code
+    );
     assert_eq!(
-        &output.display.code[comment.range.clone()],
+        shown_comment(&output.display, 0),
         "Check input\nKeep both paths"
     );
     assert_eq!(
@@ -466,7 +472,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
         .unwrap();
 
     assert_eq!(
-        &output.display.code[output.display.comments[0].range.clone()],
+        shown_comment(&output.display, 0),
         "Loop index\nCounts iterations"
     );
     assert!(
@@ -491,7 +497,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
 
     assert!(output.display.code.contains("index"));
     assert_eq!(
-        &output.display.code[output.display.comments[0].range.clone()],
+        shown_comment(&output.display, 0),
         "Loop index\nCounts iterations"
     );
 
@@ -501,7 +507,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
         .unwrap();
 
     assert_eq!(
-        &output.display.code[output.display.comments[0].range.clone()],
+        shown_comment(&output.display, 0),
         "Loop index\nCounts iterations"
     );
 
@@ -778,4 +784,11 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
     assert_eq!(fields.len(), 2);
     assert!(fields.iter().all(|local| local.selector == field.selector
         && &reedited.display.code[local.range.clone()] == "input::改訂"));
+}
+
+// Returns the text the comment editor reads back from the comment at `index` of `output`.
+fn shown_comment(output: &kirin_core::decompiler::DecompilerOutput, index: usize) -> String {
+    let range = output.comments[index].range.clone();
+    let column = kirin_app::decompile::fields::comment_column(&output.code, range.clone());
+    kirin_app::decompile::fields::unindent_comment(&output.code[range], column)
 }

@@ -1,18 +1,32 @@
 //! A decompiled function as the engine renders it, converted to Kirin's types.
 
 use super::{Marks, TokenMarks};
-use kirin_core::decompiler::{Declaration, EngineType, LineMapping, TokenKind, Variable};
-use kirin_engine_protocol::{DecompiledFunction, Token, Warning};
+use kirin_core::decompiler::{
+    CommentSpan, Declaration, EngineType, LineMapping, Token, TokenKind, Variable,
+};
+use kirin_engine_protocol::DecompiledFunction;
 use kuna_console::inspect::FuncDetail;
 use kuna_console::project::FuncResult;
+use kuna_decomp::kuna_srcmap::CodeToken;
 use kuna_decomp::prettyprint;
 
 /// Converts the engine's result, or returns its error.
 ///
+/// `comments` holds the address and text of each comment the request placed.
+///
+/// # Errors
+///
+/// Returns the engine's error, or an error if a placed comment is not in the code or the
+/// token map that locates it could not be verified.
+///
 /// # Panics
 ///
 /// Panics if the result was rendered without its token map.
-pub fn convert(result: FuncResult, marks: &Marks) -> Result<DecompiledFunction, String> {
+pub fn convert(
+    result: FuncResult,
+    marks: &Marks,
+    comments: &[(u64, String)],
+) -> Result<DecompiledFunction, String> {
     if let Some(error) = result.error {
         return Err(error);
     }
@@ -21,19 +35,37 @@ pub fn convert(result: FuncResult, marks: &Marks) -> Result<DecompiledFunction, 
         .detail
         .expect("Kirin's decompiles ask for the token map");
     let token_marks = marks.tokens(result.byte_address);
+    let starts = line_starts(&code);
+    if let Some(error) = detail
+        .tokens_error
+        .as_ref()
+        .filter(|_| !comments.is_empty())
+    {
+        return Err(format!("the placed comments cannot be located: {error}"));
+    }
+    let comments = comments
+        .iter()
+        .map(|(address, text)| comment_span(&code, &starts, &detail.tokens, *address, text))
+        .collect::<Result<_, _>>()?;
     Ok(DecompiledFunction {
         name: result.name,
+        tokens: tokens(&code, &starts, &detail, token_marks),
+        comments,
         code,
         ranges: result.ranges,
         warnings: result
             .warnings
             .iter()
-            .map(|warning| Warning {
-                kind: warning.kind(),
-                message: warning.message(),
+            .map(|warning| {
+                let mut text = format!("{}: {}", warning.kind(), warning.message());
                 // Line 0 is a warning the printer never placed on a line of the code.
-                line: Some(warning.line).filter(|&line| line > 0),
-                address: warning.address,
+                if warning.line > 0 {
+                    text.push_str(&format!(" · line {}", warning.line));
+                }
+                if let Some(address) = warning.address {
+                    text.push_str(&format!(" · 0x{address:x}"));
+                }
+                text
             })
             .collect(),
         line_mappings: result
@@ -67,12 +99,39 @@ pub fn convert(result: FuncResult, marks: &Marks) -> Result<DecompiledFunction, 
                 size: ty.size as u64,
             })
             .collect(),
-        tokens: tokens(&detail, token_marks),
-        tokens_error: detail.tokens_error.clone(),
     })
 }
 
-fn tokens(detail: &FuncDetail, marks: Option<Vec<TokenMarks>>) -> Vec<Token> {
+// Returns the byte offset at which each line of `code` starts.
+fn line_starts(code: &str) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(code.match_indices('\n').map(|(i, _)| i + 1))
+        .collect()
+}
+
+// Returns the byte range of `token` in `code`.
+fn byte_range(code: &str, starts: &[usize], token: &CodeToken) -> std::ops::Range<usize> {
+    let start = starts[token.line - 1];
+    // The token's UTF-16 column as a byte offset of its line.
+    let mut units = 0;
+    let (column, _) = code[start..]
+        .char_indices()
+        .find(|(_, c)| {
+            let at = units == token.col;
+            units += c.len_utf16();
+            at
+        })
+        .expect("Kuna verifies that every token reads its text on its line");
+    start + column..start + column + token.text.len()
+}
+
+// Returns the tokens as byte ranges of `code`.
+fn tokens(
+    code: &str,
+    starts: &[usize],
+    detail: &FuncDetail,
+    marks: Option<Vec<TokenMarks>>,
+) -> Vec<Token> {
     let mut marks = marks.map(Vec::into_iter);
     detail
         .tokens
@@ -87,11 +146,8 @@ fn tokens(detail: &FuncDetail, marks: Option<Vec<TokenMarks>>) -> Vec<Token> {
                 None => TokenMarks::default(),
             };
             Token {
-                line: token.line,
-                column: token.col,
-                length: token.len,
+                range: byte_range(code, starts, token),
                 kind: kind(token.kind),
-                text: token.text.clone(),
                 address: token.address,
                 callee: token.callee,
                 variable: token.var,
@@ -100,12 +156,52 @@ fn tokens(detail: &FuncDetail, marks: Option<Vec<TokenMarks>>) -> Vec<Token> {
                 field: token.field_ident,
                 global: global.map(|index| detail.globals[index].address),
                 split: marks.split,
-                facet: marks.facet,
+                union_edge: marks.facet,
                 constant: marks.constant,
                 call: marks.call,
             }
         })
         .collect()
+}
+
+// Returns the span of the text of the comment at `address` in `code`.
+//
+// The printer gives each line of a comment a token at the comment's address: the first
+// opens with `/* ` and the last closes with ` */`.
+fn comment_span(
+    code: &str,
+    starts: &[usize],
+    tokens: &[CodeToken],
+    address: u64,
+    text: &str,
+) -> Result<CommentSpan, String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let first = format!(
+        "/* {}{}",
+        lines[0],
+        if lines.len() == 1 { " */" } else { "" }
+    );
+    let at = tokens
+        .iter()
+        .position(|token| {
+            token.kind == prettyprint::TokenKind::Comment
+                && token.address == Some(address)
+                && token.text == first
+        })
+        .ok_or_else(|| format!("the comment at 0x{address:x} is not in the code"))?;
+    // An empty line of the text has no token, so the last line is found by its text.
+    let last = format!("{} */", lines[lines.len() - 1]);
+    let last = tokens[at..]
+        .iter()
+        .find(|token| token.address == Some(address) && token.text.ends_with(&last))
+        .expect("the printer closes every comment it opens");
+    let first = byte_range(code, starts, &tokens[at]);
+    let last = byte_range(code, starts, last);
+    Ok(CommentSpan {
+        address,
+        range: first.start + "/* ".len()..last.end - " */".len(),
+        kind: Default::default(),
+    })
 }
 
 fn kind(kind: prettyprint::TokenKind) -> TokenKind {

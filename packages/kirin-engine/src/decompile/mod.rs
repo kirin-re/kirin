@@ -57,7 +57,9 @@ impl Session {
         kirin_observer::install(Some(installer.clone()));
         let prog = load.program(Purpose::Decompile);
         kirin_observer::install(None);
-        let prog = prog?;
+        let mut prog = prog?;
+        // Kirin takes the types a function names as records, not as the C printed above it.
+        prog.arch_mut().print_mut().options.struct_defs_records_only = true;
         let refused = installer.finish(prog.arch());
         let language = prog.arch().print().get_name().to_owned();
         let session = Session {
@@ -79,6 +81,13 @@ impl Session {
     pub fn decompile(&mut self, request: &Decompile) -> Result<Decompiled, String> {
         let program = kuna_cli::kirin::parse_directives(&request.program)?;
         let function = kuna_cli::kirin::parse_directives(&request.function)?;
+        let comments: Vec<(u64, String)> = function
+            .iter()
+            .filter_map(|directive| match &directive.body {
+                Body::Comment { addr, text, .. } => Some((*addr, text.clone())),
+                _ => None,
+            })
+            .collect();
         let prog = &mut self.prog;
         let mut outcomes = Vec::new();
         if !program.is_empty() {
@@ -114,7 +123,7 @@ impl Session {
             directives: outcomes.into_iter().map(outcome).collect(),
             splits: marks.split_outcomes(),
             facets: marks.facet_outcomes(),
-            function: function::convert(result, &marks),
+            function: function::convert(result, &marks, &comments),
         })
     }
 

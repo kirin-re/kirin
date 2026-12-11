@@ -91,49 +91,49 @@ pub struct Token {
     pub kind: TokenKind,
 
     /// Address of the instruction the token stands for.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub address: Option<u64>,
 
     /// Entry address of the called function, on its name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub callee: Option<u64>,
 
     /// Index into [`DecompilerOutput::variables`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub variable: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub declaration: Option<Declaration>,
 
     /// Type name for a type token, or owning type name for a field token.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub ty: Option<String>,
 
     /// Field identity within its owner type.
     ///
     /// Holds the byte offset for a structure field and the member position for a union.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub field: Option<i64>,
 
     /// Address of the global data object named by a variable token.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub global: Option<u64>,
 
     /// Split that separates the value of this variable token into a variable of its own.
     ///
     /// Present only when the variable merged values that could stand apart.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub split: Option<Split>,
 
     /// Edge whose field can be forced, on a field token of a union.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub union_edge: Option<UnionEdge>,
 
     /// Constant printed by this token, on an integer constant.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub constant: Option<Constant>,
 
     /// Call expression that this token belongs to, recorded on every token of the call.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub call: Option<CallSite>,
 }
 
@@ -392,7 +392,7 @@ pub struct Variable {
     pub addresses: Vec<u64>,
 
     /// Engine type of the variable, such as `struct_2 *`.
-    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    #[serde(default, rename = "type")]
     pub ty: Option<String>,
 }
 

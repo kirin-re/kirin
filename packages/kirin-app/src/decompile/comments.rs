@@ -69,11 +69,15 @@ pub(super) fn apply_locals(
             .chars()
             .take_while(|c| *c == ' ' || *c == '\t')
             .collect();
-        let prefix = if follows_line_comment && body.contains('\n') {
-            format!("\n{indent}/* ")
+        let (prefix, column) = if follows_line_comment && body.contains('\n') {
+            (format!("\n{indent}/* "), indent.len())
         } else {
-            " /* ".into()
+            (
+                " /* ".to_owned(),
+                result.code[line_start..position].chars().count() + 1,
+            )
         };
+        let body = super::fields::indent_comment(&body, column);
         let text = format!("{prefix}{body} */");
         let line = result.code[..position]
             .bytes()
@@ -231,6 +235,12 @@ mod tests {
             )
             .unwrap();
 
+        // Returns the text the editor reads back from the comment at `index`.
+        let shown = |result: &DecompilerOutput, index: usize| {
+            let range = result.comments[index].range.clone();
+            let column = super::super::fields::comment_column(&result.code, range.clone());
+            super::super::fields::unindent_comment(&result.code[range], column)
+        };
         for storage in ["/* rax */", "// rax"] {
             let mut result = baseline.clone();
             result.code = result
@@ -242,7 +252,7 @@ mod tests {
             apply_locals(&mut result, &baseline, &knowledge).unwrap();
             assert!(result.code.contains(storage));
             assert_eq!(result.comments.len(), 1);
-            assert_eq!(&result.code[result.comments[0].range.clone()], "Total\nλ");
+            assert_eq!(shown(&result, 0), "Total\nλ");
             assert_eq!(
                 result.comments[0].kind,
                 CommentKind::Local {
@@ -267,7 +277,7 @@ mod tests {
                 Some(result.comments[0].range.clone())
             );
             prepend_function(&mut result, "Header");
-            assert_eq!(&result.code[result.comments[1].range.clone()], "Total\nλ");
+            assert_eq!(shown(&result, 1), "Total\nλ");
         }
 
         let mut renumbered = baseline.clone();
@@ -275,10 +285,7 @@ mod tests {
         renumbered.variables[0].name = "v3".into();
         let mut renumbered = crate::decompile::c_tokens(renumbered);
         apply_locals(&mut renumbered, &baseline, &knowledge).unwrap();
-        assert_eq!(
-            &renumbered.code[renumbered.comments[0].range.clone()],
-            "Total\nλ"
-        );
+        assert_eq!(shown(&renumbered, 0), "Total\nλ");
 
         let mut changed = baseline.clone();
         changed.variables[0].addresses = vec![0x1040];

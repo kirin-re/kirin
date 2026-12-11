@@ -77,6 +77,39 @@ pub fn comment_edit_range(result: &DecompilerOutput, body: Range<usize>) -> Rang
     }
 }
 
+/// Returns the column at which the comment whose text spans `body` opens in `code`.
+///
+/// The continuation lines of a rendered comment are indented to this column.
+pub fn comment_column(code: &str, body: Range<usize>) -> usize {
+    let open = body.start.saturating_sub("/* ".len());
+    let line_start = code[..open].rfind('\n').map_or(0, |index| index + 1);
+    code[line_start..open].chars().count()
+}
+
+/// Returns `text` with each continuation line indented to `column`.
+pub fn indent_comment(text: &str, column: usize) -> String {
+    text.replace('\n', &format!("\n{}", " ".repeat(column)))
+}
+
+/// Returns the text of a rendered comment without the indent of its continuation lines.
+///
+/// Removes up to `column` spaces from each, so a line typed without the indent keeps
+/// its text.
+pub fn unindent_comment(text: &str, column: usize) -> String {
+    text.split('\n')
+        .enumerate()
+        .map(|(index, line)| {
+            let spaces = line.len() - line.trim_start_matches(' ').len();
+            if index == 0 {
+                line
+            } else {
+                &line[spaces.min(column)..]
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Recovers the body when editing a rendered block comment.
 ///
 /// A deleted delimiter stays deleted in the draft, and saving regenerates the
@@ -818,6 +851,20 @@ mod comment_delimiter_tests {
         ] {
             assert_eq!(block_comment_text(rendered), expected);
         }
+    }
+
+    #[test]
+    fn indented_comment_lines_read_back_as_their_saved_text() {
+        let text = "Check input\n  nested\n\nλ last";
+        let code = format!("  x = 1;\n    /* {} */\n", indent_comment(text, 4));
+        let start = code.find("Check").unwrap();
+        let body = start..code.find(" */").unwrap();
+        assert_eq!(comment_column(&code, body.clone()), 4);
+        assert_eq!(unindent_comment(&code[body], 4), text);
+
+        // A line typed while editing has no indent and keeps its text, while spaces short
+        // of the indent are taken as indent.
+        assert_eq!(unindent_comment("a\nb\n  c", 4), "a\nb\nc");
     }
 
     #[test]
