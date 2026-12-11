@@ -180,7 +180,7 @@ pub fn source(image: &str) -> Option<PathBuf> {
         .or_else(|| {
             app.hub
                 .projects
-                .with_untracked(|p| p.get(image).and_then(|s| s.sources.get(image).cloned()))
+                .with_untracked(|p| p.get(image).and_then(|s| s.program(image)?.source.clone()))
         })
 }
 
@@ -418,7 +418,7 @@ pub(crate) fn refresh(app: App, image: &str, priority: Option<u64>) {
         let Some(source) = app
             .hub
             .projects
-            .with_untracked(|p| p.get(image).and_then(|s| s.sources.get(image).cloned()))
+            .with_untracked(|p| p.get(image).and_then(|s| s.program(image)?.source.clone()))
         else {
             return;
         };

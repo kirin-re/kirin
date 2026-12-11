@@ -100,7 +100,7 @@ impl Model {
             return None;
         }
         let image = self.image();
-        let find = |p: &crate::state::hub::Projects| p.get(&image)?.sources.get(&image).cloned();
+        let find = |p: &crate::state::hub::Projects| p.get(&image)?.program(&image)?.source.clone();
         let path = if tracked {
             self.app.hub.projects.with(find)
         } else {

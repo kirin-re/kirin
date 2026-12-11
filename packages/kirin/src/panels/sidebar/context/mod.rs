@@ -23,7 +23,7 @@ pub fn ContextView(companion: Companion) -> impl IntoView {
         let error = app
             .hub
             .projects
-            .with(|p| p.get(&context.program.image).and_then(|s| s.error.clone()));
+            .with(|p| p.get(&context.program.image).and_then(|s| s.failure()));
         Some(Shown {
             key: DetailsKey {
                 error,

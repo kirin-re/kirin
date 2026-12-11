@@ -340,7 +340,7 @@ pub fn Details(
     let error = app
         .hub
         .projects
-        .with_untracked(|p| p.get(&image).and_then(|s| s.error.clone()));
+        .with_untracked(|p| p.get(&image).and_then(|s| s.failure()));
     if let Some(error) = error {
         parts.push(AnyView::new(view! {
             AlertStrip(tone = Tone::Error, message = error, density = Density::Compact)

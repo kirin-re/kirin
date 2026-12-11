@@ -31,7 +31,7 @@ pub fn detail(id: PanelId) -> Option<String> {
         .with(|c| c.get(&id).map(|c| c.program.name.clone()))?;
     app.hub.projects.with(|projects| {
         let project = projects.get(&image)?;
-        if project.images.len() > 1 {
+        if project.programs.len() > 1 {
             Some(format!("in {}", project.title()))
         } else if project.title() != name {
             Some(name)
@@ -68,7 +68,7 @@ pub fn window_title(workspace: Workspace) -> String {
         .with(|projects| {
             let project = projects.get(&context.program.image)?;
             let mut title = project.title();
-            if project.images.len() > 1 {
+            if project.programs.len() > 1 {
                 title = format!("{title} › {}", context.program.name);
             }
             if project.modified() {

@@ -284,9 +284,10 @@ fn show(workspace: Workspace, prepared: Vec<PreparedProgram>, project: Option<Pa
 fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedProgram>) {
     let state = App::get().hub.projects.with_untracked(|p| {
         p.get(&project)
-            .map(|state| (state.document.clone(), state.file.clone(), state.busy))
+            .filter(|state| state.status != crate::state::hub::ProjectStatus::Busy)
+            .map(|state| (state.document.clone(), state.file.clone()))
     });
-    let Some((Some(document), file, false)) = state else {
+    let Some((Some(document), file)) = state else {
         workspace
             .frame
             .toast(Tone::Info, crate::forms::import::target::BUSY);

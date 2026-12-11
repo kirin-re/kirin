@@ -71,19 +71,7 @@ pub fn ask(
 
 /// Returns how the project records an imported program.
 pub fn project_program(prepared: &PreparedProgram) -> ProjectProgram {
-    let program = &prepared.view.program;
-    ProjectProgram {
-        image: program.image.clone(),
-        name: program.name.clone(),
-        source: prepared.source.clone(),
-        raw: program.raw_image.clone(),
-        analysis: program.analysis.clone(),
-        manual: false,
-        member: program
-            .member
-            .as_ref()
-            .map(|member| member.selector.clone()),
-    }
+    ProjectProgram::new(&prepared.view.program, Some(prepared.source.clone()))
 }
 
 /// Adds the imported programs to the project `document` describes, embedding their files.

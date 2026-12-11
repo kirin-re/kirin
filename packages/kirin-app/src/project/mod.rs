@@ -517,8 +517,9 @@ pub struct ProjectProgram {
 
     /// Path that holds the source bytes for the engine.
     ///
-    /// This is the original file if it is unchanged, or otherwise an unpacked copy.
-    pub source: PathBuf,
+    /// This is the original file if it is unchanged, or otherwise an unpacked copy. It is
+    /// `None` only for the built-in sample program, which has no file.
+    pub source: Option<PathBuf>,
 
     /// Import settings for a source without an executable header.
     pub raw: Option<RawImage>,
@@ -531,6 +532,26 @@ pub struct ProjectProgram {
 
     /// If true, the program is labeled by hand and left unanalyzed on purpose.
     pub manual: bool,
+}
+
+impl ProjectProgram {
+    /// Describes `program`, read from `source`, as a project records it before any edit.
+    ///
+    /// The name is the program name, and the program is not labeled by hand.
+    pub fn new(program: &Program, source: Option<PathBuf>) -> Self {
+        Self {
+            image: program.image.clone(),
+            name: program.name.clone(),
+            source,
+            raw: program.raw_image.clone(),
+            member: program
+                .member
+                .as_ref()
+                .map(|member| member.selector.clone()),
+            analysis: program.analysis.clone(),
+            manual: false,
+        }
+    }
 }
 
 /// Project file opened into a working copy, ready to be analyzed.
@@ -653,10 +674,12 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
                 Ok(ProjectProgram {
                     image: image.id.clone(),
                     name,
-                    source: located
-                        .get(primary)
-                        .cloned()
-                        .ok_or("The project is missing a program's source")?,
+                    source: Some(
+                        located
+                            .get(primary)
+                            .cloned()
+                            .ok_or("The project is missing a program's source")?,
+                    ),
                     raw: raws.get(&image.id).cloned(),
                     analysis: analyses.images.get(&image.id).cloned(),
                     manual: analyses.manual.contains(&image.id),
@@ -958,7 +981,7 @@ mod tests {
         // Reopened while the original binary is unchanged: it is used.
         let opened = open_in(&dirs, &file).unwrap();
         assert_eq!(opened.programs[0].image, program.image);
-        assert_eq!(opened.programs[0].source, binary);
+        assert_eq!(opened.programs[0].source.as_ref(), Some(&binary));
         assert!(opened.programs[0].raw.is_none());
         assert_eq!(
             opened.knowledge.value(&location, Property::Name),
@@ -991,10 +1014,12 @@ mod tests {
         assert!(
             moved.programs[0]
                 .source
+                .as_ref()
+                .unwrap()
                 .starts_with(dir.0.join("cache/kirin/sources"))
         );
         assert_eq!(
-            std::fs::read(&moved.programs[0].source).unwrap(),
+            std::fs::read(moved.programs[0].source.as_ref().unwrap()).unwrap(),
             b"\x7fELF pretend binary"
         );
 
@@ -1003,7 +1028,7 @@ mod tests {
         // A changed original is not trusted either.
         std::fs::write(&binary, b"different").unwrap();
         let changed = open_in(&dirs, &file).unwrap();
-        assert_ne!(changed.programs[0].source, binary);
+        assert_ne!(changed.programs[0].source.as_ref(), Some(&binary));
         discard(&changed.knowledge);
 
         // Not a project: refused, and no working copy is left behind.

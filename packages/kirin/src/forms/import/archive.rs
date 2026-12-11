@@ -108,21 +108,11 @@ pub fn project_programs(programs: &[PreparedProgram]) -> Vec<ProjectProgram> {
         .iter()
         .zip(names)
         .map(|(p, name)| ProjectProgram {
-            image: p.view.program.image.clone(),
             name: match &p.view.program.member {
                 Some(_) => p.view.program.name.clone(),
                 None => name,
             },
-            source: p.source.clone(),
-            raw: None,
-            analysis: p.view.program.analysis.clone(),
-            manual: false,
-            member: p
-                .view
-                .program
-                .member
-                .as_ref()
-                .map(|member| member.selector.clone()),
+            ..ProjectProgram::new(&p.view.program, Some(p.source.clone()))
         })
         .collect()
 }

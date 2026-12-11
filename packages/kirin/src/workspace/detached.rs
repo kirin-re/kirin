@@ -274,7 +274,7 @@ pub fn close(frame: Frame) {
             let project = projects.get(image)?;
             let elsewhere = app.hub.contexts.with_untracked(|c| {
                 c.iter().any(|(id, context)| {
-                    !panels.contains(id) && project.images.contains(&context.program.image)
+                    !panels.contains(id) && project.program(&context.program.image).is_some()
                 })
             });
             (!elsewhere && project.modified()).then(|| (image.clone(), project.title()))

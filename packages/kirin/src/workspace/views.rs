@@ -70,18 +70,7 @@ pub fn show_program(workspace: Workspace, image: &str) {
     }
     let found = app.hub.projects.with_untracked(|projects| {
         let project = projects.get(image)?;
-        Some((
-            kirin_app::project::ProjectProgram {
-                image: image.to_owned(),
-                name: project.names.get(image).cloned().unwrap_or_default(),
-                source: project.sources.get(image)?.clone(),
-                raw: None,
-                member: project.members.get(image).cloned(),
-                analysis: project.analyses.get(image).cloned(),
-                manual: project.manual.contains(image),
-            },
-            project.file.clone(),
-        ))
+        Some((project.program(image)?.clone(), project.file.clone()))
     });
     let Some((program, file)) = found else {
         return;

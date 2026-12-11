@@ -102,8 +102,10 @@ fn title(app: App, id: PanelId) -> (String, Option<String>) {
         .projects
         .with(|projects| match projects.get(&image) {
             None => (name, None),
-            Some(project) if project.images.len() > 1 => {
-                let member = project.names.get(&image).cloned().unwrap_or(name);
+            Some(project) if project.programs.len() > 1 => {
+                let member = project
+                    .program(&image)
+                    .map_or(name, |program| program.name.clone());
                 let tooltip = format!("{} › {member}", project.title());
                 (member, Some(tooltip))
             }

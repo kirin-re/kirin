@@ -12,7 +12,7 @@ use kirin_app::navigation::{PanelId, Sources};
 use kirin_app::program_view::ProgramView;
 use zgui::prelude::*;
 
-pub use self::projects::{Projects, State as Project};
+pub use self::projects::{Projects, State as Project, Status as ProjectStatus};
 use crate::state::reactive::Channel;
 
 /// Identifier of a main window, under which program views, projects and the session register.

@@ -356,8 +356,8 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
 pub fn label_by_hand(image: String) {
     let hub = App::get().hub;
     hub.projects.update(|p| {
-        if let Some(state) = p.get_mut(&image) {
-            state.manual.insert(image.clone());
+        if let Some(program) = p.get_mut(&image).and_then(|s| s.program_mut(&image)) {
+            program.manual = true;
         }
     });
     tasks::run(async move {
@@ -381,7 +381,8 @@ pub fn offered(program: &Program) -> bool {
     program.analysis.is_none()
         && !App::get().hub.projects.with(|p| {
             p.get(&program.image)
-                .is_some_and(|state| state.manual.contains(&program.image))
+                .and_then(|state| state.program(&program.image))
+                .is_some_and(|recorded| recorded.manual)
         })
 }
 
@@ -395,11 +396,11 @@ async fn record(image: String, program: Arc<Program>) {
     };
     let hub = App::get().hub;
     hub.projects.update(|p| {
-        if let Some(state) = p.get_mut(&image) {
+        if let Some(recorded) = p.get_mut(&image).and_then(|s| s.program_mut(&image)) {
             if let Some(options) = &program.analysis {
-                state.analyses.insert(image.clone(), options.clone());
+                recorded.analysis = Some(options.clone());
             }
-            state.manual.remove(&image);
+            recorded.manual = false;
         }
     });
     let edit = crate::project::knowledge::edit(&image, move || {

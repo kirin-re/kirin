@@ -13,7 +13,6 @@ use kirin_app::analysis::open::OpenRequest;
 use kirin_app::identity;
 use kirin_app::navigation::{Navigation, PanelId};
 use kirin_app::program_view::ProgramView;
-use kirin_app::project::ProjectProgram;
 use kirin_core::analysis::AnalysisOptions;
 use serde_json::{Value, json};
 use zgui::prelude::*;
@@ -102,15 +101,7 @@ fn prepare(app: App, value: &Value) -> Result<Prepared, String> {
                 let project = p
                     .get(image)
                     .filter(|project| project.file.as_ref() == Some(&file))?;
-                Some(ProjectProgram {
-                    image: image.to_owned(),
-                    name: project.names.get(image).cloned().unwrap_or_default(),
-                    source: project.sources.get(image)?.clone(),
-                    raw: None,
-                    member: project.members.get(image).cloned(),
-                    analysis: project.analyses.get(image).cloned(),
-                    manual: project.manual.contains(image),
-                })
+                project.program(image).cloned()
             });
             let (program, installed) = match open {
                 Some(program) => (program, false),
@@ -146,7 +137,7 @@ fn prepare(app: App, value: &Value) -> Result<Prepared, String> {
                 Ok((opened, pending)) => (
                     opened.program,
                     opened.notes,
-                    Some(program.source.clone()),
+                    program.source.clone(),
                     pending,
                 ),
                 Err(error) => {

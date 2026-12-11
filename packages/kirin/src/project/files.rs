@@ -388,7 +388,7 @@ pub fn views_of(image: &str) -> Vec<PanelId> {
     let hub = App::get().hub;
     let images = hub.projects.with_untracked(|p| {
         p.get(image)
-            .map_or_else(|| vec![image.to_owned()], |project| project.images.clone())
+            .map_or_else(|| vec![image.to_owned()], |project| project.images())
     });
     hub.contexts.with_untracked(|c| {
         c.iter()
@@ -407,7 +407,7 @@ pub fn still_open(image: &str) -> bool {
     let hub = App::get().hub;
     let images = hub
         .projects
-        .with_untracked(|p| p.get(image).map(|project| project.images.clone()));
+        .with_untracked(|p| p.get(image).map(|project| project.images()));
     let Some(images) = images else {
         return true;
     };
@@ -429,7 +429,7 @@ pub fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
         .with_untracked(|c| c.get(&panel).map(|context| context.program.image.clone()))?;
     let (images, modified, title) = hub.projects.with_untracked(|p| {
         p.get(&image)
-            .map(|project| (project.images.clone(), project.modified(), project.title()))
+            .map(|project| (project.images(), project.modified(), project.title()))
     })?;
     let others = hub.contexts.with_untracked(|c| {
         c.iter()

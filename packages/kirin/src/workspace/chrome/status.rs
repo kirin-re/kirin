@@ -41,7 +41,8 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
             .projects
             .with(|p| {
                 p.get(&context.program.image)
-                    .and_then(|p| p.names.get(&context.program.image).cloned())
+                    .and_then(|p| p.program(&context.program.image))
+                    .map(|program| program.name.clone())
             })
             .unwrap_or_else(|| context.program.name.clone());
         Some(Shown {
@@ -56,9 +57,7 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
     // The project's files and names: the picker is built again when they change.
     let members = Memo::new(move |_| {
         let image = shown.with(|s| s.as_ref().map(|s| s.image.clone()))?;
-        app.hub
-            .projects
-            .with(|p| p.get(&image).map(|p| (p.images.clone(), p.names.clone())))
+        app.hub.projects.with(|p| p.get(&image).map(files))
     });
     view! {
         row(class = "kirin-statusbar") {
@@ -77,6 +76,15 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
     }
 }
 
+// Returns the image and display name of each program of `project`, in project order.
+fn files(project: &crate::state::hub::Project) -> Vec<(String, String)> {
+    project
+        .programs
+        .iter()
+        .map(|program| (program.image.clone(), program.name.clone()))
+        .collect()
+}
+
 /// Shows the name of the active program. In a multi-file project, it is a menu of the project's
 /// files.
 #[component]
@@ -87,22 +95,10 @@ fn ProgramSegment(
     name: String,
 ) -> impl IntoView {
     let app = App::get();
-    let files: Vec<(String, String)> = app.hub.projects.with_untracked(|p| {
-        p.get(&image)
-            .map(|project| {
-                project
-                    .images
-                    .iter()
-                    .map(|i| {
-                        (
-                            i.clone(),
-                            project.names.get(i).cloned().unwrap_or_else(|| i.clone()),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    });
+    let files: Vec<(String, String)> = app
+        .hub
+        .projects
+        .with_untracked(|p| p.get(&image).map(files).unwrap_or_default());
     if files.len() <= 1 {
         return crate::Boxed::boxed(view! {
             text(class = "kirin-status-segment kirin-status-program kirin-ellipsis") {{name}}

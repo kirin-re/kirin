@@ -19,6 +19,9 @@ pub fn source_identity(path: &Path) -> Result<String, String> {
 /// A member of a static library, as listed by the engine.
 pub use kirin_analysis::archive::Member;
 
+// Error for a project program with no file, which only the built-in sample is.
+const NO_SOURCE: &str = "This program has no file to open";
+
 /// Kuna build of the engine this build of Kirin uses, such as `kirin-v1.1016.1`.
 pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
 
@@ -363,17 +366,18 @@ impl OpenRequest {
     ///
     /// # Errors
     ///
-    /// Returns an error if opening fails or the source is now interpreted as a different
-    /// program.
+    /// Returns an error if the program has no file, opening fails, or the source is now
+    /// interpreted as a different program.
     pub fn run_program(
         &self,
         program: &crate::project::ProjectProgram,
     ) -> Result<OpenedProgram, String> {
         let options = program.analysis.as_ref();
+        let source = program.source.as_deref().ok_or(NO_SOURCE)?;
         let opened = match (&program.member, &program.raw) {
-            (Some(selector), _) => self.open_member(&program.source, selector, options)?,
-            (None, Some(raw)) => self.run_raw(&program.source, raw, options)?,
-            (None, None) => self.open(&program.source, options)?,
+            (Some(selector), _) => self.open_member(source, selector, options)?,
+            (None, Some(raw)) => self.run_raw(source, raw, options)?,
+            (None, None) => self.open(source, options)?,
         };
         if opened.program.image != program.image {
             return Err("The project's file is interpreted differently now; it cannot be opened with this version of Kirin".into());
@@ -391,8 +395,8 @@ impl OpenRequest {
     ///
     /// # Errors
     ///
-    /// Returns an error if opening fails or the source is now interpreted as a different
-    /// program.
+    /// Returns an error if the program has no file, opening fails, or the source is now
+    /// interpreted as a different program.
     pub fn load_program(
         &self,
         program: &crate::project::ProjectProgram,
@@ -400,10 +404,11 @@ impl OpenRequest {
         let (opened, pending) = match (&program.raw, &program.analysis) {
             (Some(_), _) | (None, None) => (self.run_program(program)?, None),
             (None, Some(options)) => {
-                match self.cached(&program.image, &program.source, Some(options))? {
+                let source = program.source.as_deref().ok_or(NO_SOURCE)?;
+                match self.cached(&program.image, source, Some(options))? {
                     Some(cached) => (cached, None),
                     None => {
-                        let loaded = self.loaded(&program.source, program.member.as_deref())?;
+                        let loaded = self.loaded(source, program.member.as_deref())?;
                         (loaded, Some(options.clone()))
                     }
                 }

@@ -9,12 +9,11 @@
 //! in listeners. Tracked code should read `app.hub.projects` or
 //! [`crate::state::hub::Hub::knowledge`].
 
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::state::hub::{Project, WindowKey};
+use crate::state::hub::{Project, ProjectStatus, WindowKey};
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::Knowledge;
 use kirin_app::project::ProjectProgram;
@@ -43,29 +42,18 @@ pub fn ready(image: &str) -> bool {
     if crate::project::cleanup::quitting() {
         return false;
     }
-    hub().projects.with(|p| {
-        p.get(image)
-            .is_some_and(|s| s.document.is_some() && !s.busy && s.error.is_none())
-    })
+    hub()
+        .projects
+        .with(|p| p.get(image).is_some_and(|s| s.blocker().is_none()))
 }
 
 /// Explains why the project holding `image` cannot accept an edit now. This read is tracked.
 ///
 /// Returns `None` when the project is loaded, idle and has no error.
 pub fn edit_blocker(image: &str) -> Option<String> {
-    hub().projects.with(|projects| {
-        let Some(state) = projects.get(image) else {
-            return Some("Annotations are loading".into());
-        };
-        if let Some(error) = &state.error {
-            Some(error.clone())
-        } else if state.busy {
-            Some("Project storage is busy".into())
-        } else if state.document.is_none() {
-            Some("Annotations are unavailable".into())
-        } else {
-            None
-        }
+    hub().projects.with(|projects| match projects.get(image) {
+        Some(state) => state.blocker(),
+        None => Some("Annotations are loading".into()),
     })
 }
 
@@ -73,10 +61,10 @@ pub fn edit_blocker(image: &str) -> Option<String> {
 pub fn ready_now(image: &str) -> bool {
     let core = App::get();
     !core.cleanup.quitting.get_untracked()
-        && core.hub.projects.with_untracked(|p| {
-            p.get(image)
-                .is_some_and(|s| s.document.is_some() && !s.busy && s.error.is_none())
-        })
+        && core
+            .hub
+            .projects
+            .with_untracked(|p| p.get(image).is_some_and(|s| s.blocker().is_none()))
 }
 
 /// Returns the knowledge of the project holding `image` if the project can accept an edit.
@@ -88,7 +76,11 @@ pub fn document(image: &str) -> Option<Arc<Knowledge>> {
 pub fn set_busy(image: &str, busy: bool) {
     hub().projects.update(|p| {
         if let Some(state) = p.get_mut(image) {
-            state.busy = busy;
+            state.status = if busy {
+                ProjectStatus::Busy
+            } else {
+                ProjectStatus::Ready
+            };
         }
     });
 }
@@ -106,28 +98,16 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
     }
     let image = program.image.clone();
     hub.projects.update(|p| {
-        p.insert(
-            image.clone(),
-            Project {
-                window,
-                names: BTreeMap::from([(image.clone(), program.name.clone())]),
-                analyses: program
-                    .analysis
-                    .iter()
-                    .map(|options| (image.clone(), options.clone()))
-                    .collect(),
-                manual: Default::default(),
-                images: vec![image.clone()],
-                sources: source
-                    .iter()
-                    .map(|path| (image.clone(), path.clone()))
-                    .collect(),
-                busy: true,
-                name: program.name.clone(),
-                source: source.clone(),
-                ..Project::default()
-            },
-        );
+        p.insert(Project {
+            window,
+            programs: vec![ProjectProgram::new(&program, source.clone())],
+            document: None,
+            status: ProjectStatus::Busy,
+            file: None,
+            saved: 0,
+            name: program.name.clone(),
+            source: source.clone(),
+        });
     });
     tasks::run(async move {
         let result = zgui::reactive::blocking(move || {
@@ -141,13 +121,13 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
                 closed = result.ok();
                 return;
             };
-            state.busy = false;
             match result {
                 Ok(document) => {
                     state.saved = document.revision();
                     state.document = Some(Arc::new(document));
+                    state.status = ProjectStatus::Ready;
                 }
-                Err(error) => state.error = Some(error),
+                Err(error) => state.status = ProjectStatus::Failed(error),
             }
         });
         if let Some(document) = closed {
@@ -167,10 +147,7 @@ pub fn install(
     file: Option<PathBuf>,
     window: WindowKey,
 ) {
-    let Some((image, source)) = programs
-        .first()
-        .map(|program| (program.image.clone(), program.source.clone()))
-    else {
+    let Some(source) = programs.first().map(|program| program.source.clone()) else {
         crate::project::cleanup::discard(Arc::new(document));
         return;
     };
@@ -181,40 +158,16 @@ pub fn install(
                 replaced.push(old);
             }
         }
-        p.insert(
-            image,
-            Project {
-                window,
-                images: programs.iter().map(|p| p.image.clone()).collect(),
-                sources: programs
-                    .iter()
-                    .map(|p| (p.image.clone(), p.source.clone()))
-                    .collect(),
-                members: programs
-                    .iter()
-                    .filter_map(|p| Some((p.image.clone(), p.member.clone()?)))
-                    .collect(),
-                names: programs
-                    .iter()
-                    .map(|p| (p.image.clone(), p.name.clone()))
-                    .collect(),
-                analyses: programs
-                    .iter()
-                    .filter_map(|p| Some((p.image.clone(), p.analysis.clone()?)))
-                    .collect(),
-                manual: programs
-                    .iter()
-                    .filter(|p| p.manual)
-                    .map(|p| p.image.clone())
-                    .collect(),
-                saved: document.revision(),
-                document: Some(Arc::new(document)),
-                file,
-                name,
-                source: Some(source),
-                ..Project::default()
-            },
-        );
+        p.insert(Project {
+            window,
+            programs,
+            saved: document.revision(),
+            document: Some(Arc::new(document)),
+            status: ProjectStatus::Ready,
+            file,
+            name,
+            source,
+        });
     });
     for old in replaced {
         crate::project::cleanup::discard(old);
@@ -232,26 +185,12 @@ pub fn add_programs(project: &str, programs: Vec<ProjectProgram>, document: Know
             return;
         };
         for program in programs {
-            if !state.images.contains(&program.image) {
-                state.images.push(program.image.clone());
-            }
-            state
-                .sources
-                .insert(program.image.clone(), program.source.clone());
-            state
-                .names
-                .insert(program.image.clone(), program.name.clone());
-            if let Some(options) = program.analysis {
-                state.analyses.insert(program.image.clone(), options);
-            }
-            if program.manual {
-                state.manual.insert(program.image.clone());
-            }
-            if let Some(member) = program.member {
-                state.members.insert(program.image, member);
+            match state.program_mut(&program.image) {
+                Some(recorded) => *recorded = program,
+                None => state.programs.push(program),
             }
         }
-        state.busy = false;
+        state.status = ProjectStatus::Ready;
         state.document = Some(Arc::new(document));
     });
     if let Some(document) = orphan {
@@ -266,7 +205,7 @@ pub fn close(image: &str) {
     let mut removed = None;
     hub().projects.update(|p| removed = p.remove(image));
     if let Some(state) = removed {
-        let images = state.images.clone();
+        let images = state.images();
         // Stopping servers waits for their processes.
         tasks::run(async move {
             zgui::reactive::blocking(move || kirin_app::decompile::release(&images)).await;
@@ -333,10 +272,9 @@ where
         hub().projects.update(|p| {
             // A project closed during the edit drops its result.
             if let Some(state) = p.get_mut(&image) {
-                state.busy = false;
+                state.status = ProjectStatus::Ready;
                 if let Some(document) = document {
                     state.document = Some(document);
-                    state.error = None;
                 }
             }
         });
@@ -383,7 +321,7 @@ pub fn change(
         if let Err(error) = edit.await {
             hub().projects.update(|p| {
                 if let Some(state) = p.get_mut(&image) {
-                    state.error = Some(error);
+                    state.status = ProjectStatus::Failed(error);
                 }
             });
         }
