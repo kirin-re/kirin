@@ -47,6 +47,17 @@ impl Region {
     }
 }
 
+/// Section of a relocatable object at the address the engine placed it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObjectSection {
+    /// Index of the section in the object file.
+    pub index: usize,
+    pub start: u64,
+
+    /// Length of the section in memory, which the engine caps for a section the file lacks.
+    pub length: u64,
+}
+
 /// Loaded virtual memory: file-backed bytes followed by an implicit zero-filled tail.
 ///
 /// Addresses that no block covers are unavailable, not zero.
@@ -374,9 +385,12 @@ pub struct Program {
     #[serde(default)]
     pub labels: std::collections::BTreeMap<u64, String>,
 
-    /// If true, this is a relocatable object that Kirin laid out and the engine relocated.
+    /// Where the engine placed each section of a relocatable object, sorted by address.
+    ///
+    /// A relocatable object has no addresses of its own. Its memory is read from the file at
+    /// these places. Empty for every other program.
     #[serde(default)]
-    pub relocatable: bool,
+    pub object_sections: Vec<ObjectSection>,
 
     /// If true, code reaches its data only through PC-relative addresses.
     ///
@@ -816,7 +830,7 @@ pub fn sample() -> Program {
             ],
             vec![],
         ),
-        relocatable: false,
+        object_sections: vec![],
         position_independent: false,
         labels: Default::default(),
         analysis: None,

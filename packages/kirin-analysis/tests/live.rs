@@ -1363,7 +1363,7 @@ fn an_object_without_functions_still_has_its_relocations_applied() {
         .analyze_initial(&object, &Cancellation::default())
         .unwrap()
         .program;
-    assert!(program.relocatable);
+    assert!(!program.object_sections.is_empty());
     let label = |name: &str| {
         program
             .labels
@@ -1387,6 +1387,56 @@ fn an_object_without_functions_still_has_its_relocations_applied() {
     assert_eq!(
         word(&Engine::loaded_memory(&object, &program).unwrap()),
         spin
+    );
+}
+
+#[test]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
+fn an_object_reads_external_data_where_the_engine_placed_it() {
+    let fixture = fixture();
+    let source = fixture.0.join("counter.c");
+    std::fs::write(
+        &source,
+        "extern int counter;\nint read_counter(void) { return counter; }\n",
+    )
+    .unwrap();
+    let object = fixture.0.join("counter.o");
+    assert!(
+        Command::new("cc")
+            .args(["-c", "-O1", "-fno-pic"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&object)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let program = Engine::discover()
+        .analyze_initial(&object, &Cancellation::default())
+        .unwrap()
+        .program;
+
+    // Only a relocation references `counter`. Its import has the address that the relocated
+    // load reads, inside the region of external symbols.
+    let counter = program
+        .linkage
+        .imports
+        .iter()
+        .find(|import| import.name == "counter")
+        .and_then(|import| import.address)
+        .expect("the referenced external has an address");
+    assert!(
+        program
+            .regions
+            .iter()
+            .any(|region| region.name == "External symbols" && region.contains(counter))
+    );
+    assert!(
+        program
+            .instructions
+            .iter()
+            .any(|i| i.memory_references.iter().any(|r| r.address == counter)),
+        "the load reads {counter:#x}"
     );
 }
 
@@ -1538,8 +1588,8 @@ fn object_without_function_symbols_decodes_its_first_label() {
     );
 
     // Relocated code names its data by absolute address, as a raw image's,
-    // and its call reaches the external where Kirin placed it.
-    assert!(program.relocatable);
+    // and its call reaches the external where the engine placed it.
+    assert!(!program.object_sections.is_empty());
     assert!(program.instructions.iter().any(|i| {
         i.memory_references
             .iter()

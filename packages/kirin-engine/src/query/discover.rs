@@ -1,6 +1,6 @@
 //! Discovery: the functions of a program and the facts its load established.
 
-use kirin_engine_protocol::{Discovery, Function, Input, ObjectLocation};
+use kirin_engine_protocol::{Discovery, Function, Input};
 
 /// Loads `input` as `kuna functions` does and lists its functions.
 ///
@@ -19,13 +19,6 @@ pub fn run(input: &Input, lanes: Option<usize>) -> Result<Discovery, String> {
             name: entry.name.clone(),
             address: prog.output_code_offset(entry.addr.get_offset()),
             size: entry.size,
-            object_location: entry
-                .object_location
-                .as_ref()
-                .map(|location| ObjectLocation {
-                    section_index: location.section_index,
-                    offset: location.offset,
-                }),
         })
         .collect();
     Ok(Discovery {

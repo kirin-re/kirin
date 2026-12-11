@@ -28,7 +28,9 @@ pub fn run() -> ExitCode {
 
 fn answer(query: Query) -> Result<Reply, String> {
     match query {
-        Query::Discover { input, lanes } => discover::run(&input, lanes).map(Reply::Discovered),
+        Query::Discover { input, lanes } => {
+            discover::run(&input, lanes).map(|discovery| Reply::Discovered(Box::new(discovery)))
+        }
         Query::Strings { input } => strings::run(&input).map(Reply::Strings),
         Query::Demangle { names } => Ok(Reply::Demangled(
             names

@@ -120,7 +120,7 @@ pub(crate) fn inspect(
         .expect("a validated raw image has an executable region")
         .address;
     Ok(Program {
-        relocatable: false,
+        object_sections: vec![],
         position_independent: false,
         labels: Default::default(),
         // A raw image is only loaded, like any other import. Analysis follows when the user

@@ -82,6 +82,7 @@ Discovery also returns what the engine learned while loading the program (`LoadF
 - **Unwind extents.** The single-function extents of `.eh_frame`, `.pdata` and the Go function table join cold fragments to their functions (`load::unwind`).
 - **Data pointers.** The words the relocations list become `DataEvidence::pointers`. `DataEvidence::relocated` is set when the list is complete, which a fixed-address executable never is.
 - **Functions that never return.** The import stubs of `exit` and the like start out `noreturn`, which decoding alone cannot tell from a stub's jump.
+- **Object layout.** A relocatable object has no addresses of its own. The engine reports where Kuna placed each section and each external symbol that a relocation references (`LoadFacts::object`). Kirin reads the object from the file at those addresses, so a relocatable object always opens through discovery, and `Program::object_sections` keeps the placement to restore memory for a cached analysis.
 
 ## The engine's side
 

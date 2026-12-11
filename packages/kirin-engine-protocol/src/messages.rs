@@ -4,7 +4,7 @@ use crate::{Input, Op};
 use kirin_core::{
     data::{DataSymbol, Encoding},
     decompiler::{CommentSpan, EngineType, LineMapping, Split, Token, UnionField, Variable},
-    program::{InstructionReference, LoadFixup, WalkedInstruction, WalkedTable},
+    program::{InstructionReference, LoadFixup, ObjectSection, WalkedInstruction, WalkedTable},
     types::EngineTypes,
 };
 use serde::{Deserialize, Serialize};
@@ -57,7 +57,7 @@ pub enum Query {
 /// Answer of a one-off run, in the variant of its [`Query`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Reply {
-    Discovered(Discovery),
+    Discovered(Box<Discovery>),
     Strings(Vec<FoundString>),
 
     /// Each name demangled, or `None` where the name is not mangled.
@@ -89,16 +89,6 @@ pub struct Function {
     pub name: String,
     pub address: u64,
     pub size: u64,
-
-    /// For a relocatable object, where the function is in its section.
-    pub object_location: Option<ObjectLocation>,
-}
-
-/// Place in a section of a relocatable object.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ObjectLocation {
-    pub section_index: usize,
-    pub offset: u64,
 }
 
 /// What the loader did to the file, and facts it read from metadata.
@@ -119,6 +109,26 @@ pub struct LoadFacts {
 
     /// Extents of single functions, from unwind or debug metadata, sorted.
     pub function_bodies: Vec<(u64, u64)>,
+
+    /// Where the loader placed a relocatable object, which has no addresses of its own.
+    ///
+    /// `None` for every other program.
+    pub object: Option<ObjectLayout>,
+}
+
+/// Addresses the loader gave the sections and external symbols of a relocatable object.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObjectLayout {
+    /// Placed sections, sorted by address.
+    pub sections: Vec<ObjectSection>,
+
+    /// `(symbol index, address)` of each external symbol that a relocation references.
+    ///
+    /// COMMON symbols are included, at the addresses of their storage.
+    pub externals: Vec<(usize, u64)>,
+
+    /// Address range of the external symbol slots, which hold no bytes.
+    pub external_range: Option<std::ops::Range<u64>>,
 }
 
 /// Data slot holding a pointer.

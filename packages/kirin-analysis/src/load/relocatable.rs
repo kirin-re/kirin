@@ -1,179 +1,181 @@
-//! Lays out relocatable objects (ELF `.o`, COFF `.obj`), standalone or in a static library.
+//! Reads relocatable objects (ELF `.o`, COFF `.obj`), standalone or in a static library.
 //!
-//! The sections of a relocatable object have no addresses. The engine loads them into a
-//! layout of its own and applies their relocations. Kirin mirrors that layout and checks it
-//! against where the engine reports each function on every load. The applied relocations
-//! come with function discovery as load fixups (`load::fixups`).
+//! The sections of a relocatable object have no addresses. The engine places them, and the
+//! external symbols that their relocations reference, when it loads the object, and reports
+//! where in its load facts (`ObjectLayout`). Kirin reads the sections, symbols and bytes from
+//! the file at those addresses. The relocations the engine applied come as load fixups
+//! (`load::fixups`).
 //!
-//! The engine layout is the same on every architecture it loads:
-//!
-//! - Loaded sections with a nonzero size are placed from `BASE` in section order, each at
-//!   its own alignment. For ELF these are allocated sections. For COFF these are all
-//!   sections except discardable, removed and informational ones.
-//! - Zero-filled sections such as `.bss` take their space too.
-//! - External symbols follow at the next 4 KiB boundary plus 4 KiB, 16 bytes apart. They
-//!   have addresses but no bytes.
-//!
-//! Mach-O objects load at other addresses and are refused.
+//! Only ELF and COFF objects are read.
 
 use crate::{Error, Result};
 use kirin_core::{
     bytes::Bytes,
     data::{DataEvidence, DataSymbol},
     linkage::{Export, Import, Linkage, SymbolKind},
-    program::{MemoryBlock, Region},
+    program::{MemoryBlock, ObjectSection, Program, Region},
 };
-use kirin_engine_protocol::ObjectLocation;
-use object::{Object, ObjectSection, ObjectSymbol, SectionFlags, SectionIndex, SymbolSection};
-
-/// Address at which the engine places the first section of a relocatable object.
-pub const BASE: u64 = 0x40_0000;
-
-/// Section placed by the engine, identified by its index in the object.
-#[derive(Clone, Debug)]
-pub(crate) struct Placed {
-    pub index: usize,
-    pub start: u64,
-}
-
-/// Addresses at which the engine places each loaded section of a relocatable object.
-#[derive(Clone, Debug)]
-pub(crate) struct Layout {
-    pub sections: Vec<Placed>,
-
-    /// End address of the last section.
-    pub end: u64,
-
-    /// If true, the engine places externals without listing them, so Kirin assigns their
-    /// addresses itself.
-    ///
-    /// This holds for COFF objects, and for ELF objects when discovery lists no functions.
-    pub unlisted_externals: bool,
-}
-
-impl Layout {
-    /// Returns the start address of the section with object index `index`, if it is placed.
-    pub fn start_of(&self, index: usize) -> Option<u64> {
-        self.sections
-            .iter()
-            .find(|placed| placed.index == index)
-            .map(|placed| placed.start)
-    }
-}
+use kirin_engine_protocol::ObjectLayout;
+use object::{Object, ObjectSection as _, ObjectSymbol, SectionFlags, SectionIndex, SymbolSection};
+use sha2::{Digest, Sha256};
+use std::path::Path;
 
 pub(crate) fn is_relocatable(object: &object::File) -> bool {
     object.kind() == object::ObjectKind::Relocatable
 }
 
-// Returns `(writable, executable)` if the engine loads `section`, or `None` if it does not.
-fn placement(section: &object::Section) -> Option<(bool, bool)> {
-    if section.size() == 0 {
-        return None;
-    }
-    match section.flags() {
-        SectionFlags::Elf { sh_flags } => {
-            let flag = |bit: u32| sh_flags & u64::from(bit) != 0;
-            flag(object::elf::SHF_ALLOC).then(|| {
-                (
-                    flag(object::elf::SHF_WRITE),
-                    flag(object::elf::SHF_EXECINSTR),
-                )
-            })
-        }
-        SectionFlags::Coff { characteristics } => {
-            use object::pe::*;
-            let flag = |bit: u32| characteristics & bit != 0;
-            (!flag(IMAGE_SCN_MEM_DISCARDABLE | IMAGE_SCN_LNK_REMOVE | IMAGE_SCN_LNK_INFO)).then(
-                || {
-                    (
-                        flag(IMAGE_SCN_MEM_WRITE),
-                        flag(IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_CNT_CODE),
-                    )
-                },
-            )
-        }
-        _ => None,
-    }
-}
-
-fn allocated(section: &object::Section) -> bool {
-    placement(section).is_some()
-}
-
-/// Computes the layout the engine gives `object`.
+/// Checks that Kirin can read the relocatable `object`.
 ///
 /// # Errors
 ///
-/// Returns `Error::Unsupported` for formats other than ELF and COFF, for objects without
-/// loaded sections, and for sections that overflow the address space.
-pub(crate) fn layout(object: &object::File) -> Result<Layout> {
-    if !matches!(
-        object.format(),
-        object::BinaryFormat::Elf | object::BinaryFormat::Coff
-    ) {
-        return Err(Error::Unsupported(format!(
-            "{:?} object files are not supported yet; ELF and COFF objects load",
-            object.format()
-        )));
+/// Returns `Error::Unsupported` for formats other than ELF and COFF.
+pub(crate) fn check_format(object: &object::File) -> Result<()> {
+    match object.format() {
+        object::BinaryFormat::Elf | object::BinaryFormat::Coff => Ok(()),
+        format => Err(Error::Unsupported(format!(
+            "{format:?} object files are not supported yet; ELF and COFF objects load"
+        ))),
     }
-    let mut at = BASE;
-    let mut sections = Vec::new();
+}
 
-    for section in object.sections().filter(allocated) {
-        let align = section.align().max(1);
-        at = at
-            .checked_next_multiple_of(align)
-            .and_then(|start| start.checked_add(section.size()).map(|end| (start, end)))
-            .map(|(start, end)| {
-                sections.push(Placed {
-                    index: section.index().0,
-                    start,
-                });
-                end
-            })
-            .ok_or_else(|| {
-                Error::Unsupported("Object sections overflow the address space".into())
-            })?;
-    }
+/// Returns the start address of the section with object index `index`, if the engine placed it.
+pub(crate) fn start_of(sections: &[ObjectSection], index: usize) -> Option<u64> {
+    sections
+        .iter()
+        .find(|section| section.index == index)
+        .map(|section| section.start)
+}
 
-    if sections.is_empty() {
+/// Reads the relocatable `object` at the addresses of `layout` into a program without analysis.
+///
+/// The memory holds the file bytes before relocation. `offset` is where `bytes` start in the
+/// source file, which is nonzero for an archive member.
+///
+/// # Errors
+///
+/// Returns `Error::Unsupported` if the engine placed no sections, or if a placed section is
+/// compressed or lies outside the object.
+pub(crate) fn program(
+    path: &Path,
+    bytes: &Bytes,
+    offset: u64,
+    object: &object::File,
+    layout: &ObjectLayout,
+) -> Result<Program> {
+    if layout.sections.is_empty() {
         return Err(Error::Unsupported(
             "This object file has no allocated sections".into(),
         ));
     }
-    Ok(Layout {
-        sections,
-        end: at,
-        unlisted_externals: object.format() == object::BinaryFormat::Coff,
-    })
+    let (regions, memory) = sections(object, bytes, offset, &layout.sections)?;
+    let (evidence, linkage) = symbols(object, layout);
+    let entry = regions
+        .iter()
+        .find(|region| region.executable)
+        .unwrap_or(&regions[0])
+        .start;
+    let mut program = Program {
+        object_sections: layout.sections.clone(),
+        position_independent: false,
+        labels: Default::default(),
+        analysis: None,
+        library_functions: Default::default(),
+        identified: Default::default(),
+        user_labels: Default::default(),
+        peripheral_registers: Default::default(),
+        seeds: Default::default(),
+        inner_entries: Default::default(),
+        types: Default::default(),
+        debug: Default::default(),
+        raw_image: None,
+        member: None,
+        image: format!("sha256:{:x}", Sha256::digest(&**bytes)),
+        name: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        address_space: "ram".into(),
+        architecture: format!("{:?}", object.architecture()),
+        entry,
+        language: None,
+        layout: kirin_core::data::DataLayout {
+            pointer_bytes: if object.is_64() { 8 } else { 4 },
+            big_endian: !object.is_little_endian(),
+        },
+        revision: 1,
+        analysis_exclusions: vec![],
+        regions,
+        overlays: vec![],
+        memory,
+        load_fixups: vec![],
+        evidence,
+        linkage,
+        functions: vec![].into(),
+        instructions: Default::default(),
+        references: Default::default(),
+        data: vec![],
+    };
+
+    // External symbols have addresses but no bytes. A region without bytes covers them, so
+    // references to externals lead somewhere, like the Ghidra EXTERNAL block.
+    if let Some(range) = &layout.external_range {
+        program.regions.push(Region {
+            name: "External symbols".into(),
+            start: range.start,
+            length: range.end - range.start,
+            readable: false,
+            writable: false,
+            executable: false,
+        });
+    }
+    program.check().map_err(|e| Error::Unsupported(e.into()))?;
+    Ok(program)
 }
 
-/// Returns the regions, placeholder memory, data symbols and linkage of a relocatable object.
-///
-/// The placeholder memory holds the file bytes before relocation. `offset` is where `bytes`
-/// start in the source file, which is nonzero for an archive member.
-pub(crate) fn inspect(
+// Returns `(writable, executable)` for a section of an ELF or COFF object.
+fn permissions(section: &object::Section) -> (bool, bool) {
+    match section.flags() {
+        SectionFlags::Elf { sh_flags } => {
+            let flag = |bit: u32| sh_flags & u64::from(bit) != 0;
+            (
+                flag(object::elf::SHF_WRITE),
+                flag(object::elf::SHF_EXECINSTR),
+            )
+        }
+        SectionFlags::Coff { characteristics } => {
+            use object::pe::*;
+            let flag = |bit: u32| characteristics & bit != 0;
+            (
+                flag(IMAGE_SCN_MEM_WRITE),
+                flag(IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_CNT_CODE),
+            )
+        }
+        flags => unreachable!("check_format admits only ELF and COFF objects, not {flags:?}"),
+    }
+}
+
+// Returns the region and the memory of each placed section.
+fn sections(
     object: &object::File,
     bytes: &Bytes,
     offset: u64,
-    layout: &Layout,
-) -> Result<(Vec<Region>, Vec<MemoryBlock>, DataEvidence, Linkage)> {
+    placed: &[ObjectSection],
+) -> Result<(Vec<Region>, Vec<MemoryBlock>)> {
     let mut regions = Vec::new();
     let mut memory = Vec::new();
 
-    for placed in &layout.sections {
+    for placed in placed {
         let section = object
             .section_by_index(SectionIndex(placed.index))
             .map_err(|e| Error::Unsupported(e.to_string()))?;
-        let Some((writable, executable)) = placement(&section) else {
-            continue;
-        };
         if matches!(section.flags(), SectionFlags::Elf { sh_flags } if sh_flags & u64::from(object::elf::SHF_COMPRESSED) != 0)
         {
             return Err(Error::Unsupported(
                 "Compressed allocated ELF sections are not supported".into(),
             ));
         }
+        let (writable, executable) = permissions(&section);
         let name = section
             .name()
             .ok()
@@ -182,13 +184,14 @@ pub(crate) fn inspect(
         regions.push(Region {
             name,
             start: placed.start,
-            length: section.size(),
+            length: placed.length,
             readable: true,
             writable,
             executable,
         });
 
-        // NOBITS sections such as `.bss` read as zero, so their block has no bytes.
+        // NOBITS sections such as `.bss` read as zero, so their block has no bytes. The
+        // engine loads no more of a section than its length.
         let (file_offset, file_size) = match section.kind() {
             object::SectionKind::UninitializedData | object::SectionKind::UninitializedTls => {
                 (0, 0)
@@ -197,17 +200,25 @@ pub(crate) fn inspect(
         };
         let window = usize::try_from(file_offset)
             .ok()
-            .zip(usize::try_from(file_size).ok())
+            .zip(usize::try_from(file_size.min(placed.length)).ok())
             .and_then(|(start, size)| bytes.slice(start..start.checked_add(size)?))
             .ok_or_else(|| Error::Unsupported("Section bytes lie outside the object".into()))?;
         memory.push(MemoryBlock {
             start: placed.start,
-            length: section.size(),
+            length: placed.length,
             file_offset: offset + file_offset,
             source: None,
             bytes: window,
         });
     }
+    Ok((regions, memory))
+}
+
+// Returns the data symbols and the linkage of `object` at the addresses of `layout`.
+//
+// Each import gets the address at which the engine placed its external symbol. An import that
+// no relocation references has none.
+fn symbols(object: &object::File, layout: &ObjectLayout) -> (DataEvidence, Linkage) {
     let thumb = object.architecture() == object::Architecture::Arm;
     let address = |symbol: &object::Symbol| {
         let SymbolSection::Section(index) = symbol.section() else {
@@ -218,8 +229,10 @@ pub(crate) fn inspect(
         } else {
             symbol.address()
         };
-        layout.start_of(index.0)?.checked_add(value)
+        start_of(&layout.sections, index.0)?.checked_add(value)
     };
+    let externals: std::collections::HashMap<usize, u64> =
+        layout.externals.iter().copied().collect();
     let mut evidence = DataEvidence::default();
     let mut linkage = Linkage::default();
 
@@ -246,7 +259,7 @@ pub(crate) fn inspect(
                     slot: None,
                     stub: None,
                     demangled: None,
-                    address: None,
+                    address: externals.get(&symbol.index().0).copied(),
                 });
             }
             continue;
@@ -262,7 +275,7 @@ pub(crate) fn inspect(
             });
         }
 
-        if symbol.is_global() && !symbol.is_undefined() {
+        if symbol.is_global() {
             linkage.exports.push(Export {
                 name: name.to_owned(),
                 address: at,
@@ -276,105 +289,5 @@ pub(crate) fn inspect(
         .exports
         .sort_by(|a, b| a.address.cmp(&b.address).then_with(|| a.name.cmp(&b.name)));
 
-    Ok((regions, memory, evidence, linkage))
+    (evidence, linkage)
 }
-
-/// Checks `layout` against where the engine put each function and assigns external addresses.
-///
-/// Each import gets the address at which the engine placed its external symbol.
-///
-/// # Errors
-///
-/// Returns `Error::Protocol` if a function is not where the layout predicts, which means
-/// the engine lays out this object differently than Kirin expects.
-pub(crate) fn reconcile(
-    layout: &Layout,
-    thumb: bool,
-    functions: &[(String, u64, Option<ObjectLocation>)],
-    linkage: &mut Linkage,
-) -> Result<()> {
-    for (name, address, location) in functions {
-        match location {
-            Some(location) => {
-                let offset = if thumb {
-                    location.offset & !1
-                } else {
-                    location.offset
-                };
-                let expected = layout
-                    .start_of(location.section_index)
-                    .and_then(|start| start.checked_add(offset));
-
-                if expected != Some(*address) {
-                    return Err(Error::Protocol(format!(
-                        "The engine placed {name} at 0x{address:x}, where Kirin expected {}; this object's layout is not supported",
-                        expected.map_or_else(|| "no section".into(), |at| format!("0x{at:x}"))
-                    )));
-                }
-            }
-            None if layout.unlisted_externals => {}
-            None => {
-                if let Some(import) = linkage
-                    .imports
-                    .iter_mut()
-                    .find(|import| &import.name == name && import.address.is_none())
-                {
-                    import.address = Some(*address);
-                    if import.kind == SymbolKind::Unknown {
-                        import.kind = SymbolKind::Function;
-                    }
-                }
-            }
-        }
-    }
-
-    if layout.unlisted_externals
-        && let Some(start) = externals_start(layout)
-    {
-        // The engine places unlisted externals in symbol table order.
-        for (index, import) in linkage
-            .imports
-            .iter_mut()
-            .filter(|import| import.address.is_none())
-            .enumerate()
-        {
-            import.address = start.checked_add(index as u64 * EXTERNAL_STRIDE);
-        }
-    }
-
-    Ok(())
-}
-
-// Returns the address of the first external symbol, which the engine places past the
-// sections at the next 4 KiB boundary plus 4 KiB.
-fn externals_start(layout: &Layout) -> Option<u64> {
-    layout
-        .end
-        .checked_next_multiple_of(0x1000)?
-        .checked_add(0x1000)
-}
-
-/// Adds a region without bytes that covers the external symbols the engine placed.
-///
-/// References to externals then lead somewhere, like the Ghidra EXTERNAL block.
-pub(crate) fn add_externals(program: &mut kirin_core::program::Program) {
-    let addresses = program
-        .linkage
-        .imports
-        .iter()
-        .filter_map(|import| import.address);
-    let (Some(start), Some(last)) = (addresses.clone().min(), addresses.max()) else {
-        return;
-    };
-    program.regions.push(Region {
-        name: "External symbols".into(),
-        start,
-        length: last - start + EXTERNAL_STRIDE,
-        readable: false,
-        writable: false,
-        executable: false,
-    });
-}
-
-/// Distance in bytes between consecutive external symbols placed by the engine.
-const EXTERNAL_STRIDE: u64 = 0x10;

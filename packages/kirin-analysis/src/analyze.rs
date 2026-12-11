@@ -8,11 +8,15 @@ use crate::{
     Cancellation, Engine, Error, Result,
     decode::{self, flow},
     engine::input,
-    load::{container, load_object, raw_image, relocatable, unwind},
+    load::{Object, container, fixups, raw_image, unwind},
     source,
 };
-use kirin_core::program::{Function, Program};
-use kirin_engine_protocol::{LoadFacts, PointerCoverage, Query, Reply};
+use kirin_core::{
+    analysis::Lanes,
+    linkage::SymbolKind,
+    program::{Function, Program},
+};
+use kirin_engine_protocol::{Discovery, Input, LoadFacts, PointerCoverage, Query, Reply};
 use std::path::{Path, PathBuf};
 
 /// Program opened by one of the `Engine` analysis entry points.
@@ -130,7 +134,7 @@ impl Engine {
     ) -> Result<Analysis> {
         let input = input.canonicalize()?;
         let source = source::open(&input, cancel)?;
-        let (mut program, mut layout) = match raw {
+        let (mut program, discovery) = match raw {
             Some(raw) => {
                 // A raw image runs no engine discovery or decoding when it opens. Analysis
                 // grows in the background from its entry, if it has one, and from where the
@@ -146,44 +150,44 @@ impl Engine {
                 });
             }
             None => {
-                let mut loaded = load_object(&input, &source, member)?;
+                let object = Object::read(&source, member)?;
+
+                // A relocatable object has no addresses until the engine places it, so its
+                // discovery runs before the program is read.
+                let discovery = if object.is_relocatable() {
+                    let lanes = options.map_or(Lanes::Automatic, |options| options.lanes);
+                    Some(self.inventory(input::container(&input, member), lanes, cancel)?)
+                } else {
+                    None
+                };
+                let layout = discovery
+                    .as_ref()
+                    .and_then(|discovery| discovery.load_facts.object.as_ref());
+                let mut program = object.load(&input, layout)?;
                 let macho = matches!(
                     object::FileKind::parse(&*source.bytes),
                     Ok(object::FileKind::MachO32 | object::FileKind::MachO64)
                 );
 
-                match self.demangle_names(&mut loaded.0, macho, cancel) {
+                match self.demangle_names(&mut program, macho, cancel) {
                     Err(Error::Cancelled) => return Err(Error::Cancelled),
-                    Err(error) => loaded
-                        .0
+                    Err(error) => program
                         .linkage
                         .notes
                         .push(format!("Names could not be demangled: {error}")),
                     Ok(()) => {}
                 }
 
-                loaded
+                (program, discovery)
             }
         };
 
         let Some(options) = options else {
-            return self.loaded(input, source, program, layout, cancel);
+            return self.loaded(input, source, program, discovery);
         };
-        let engine = input::for_program(&input, &program, cancel)?;
-
-        // Engine discovery runs on parallel lanes and produces the same inventory as a serial
-        // run. Lanes roughly halve discovery time on large Rust binaries and cost little where
-        // the engine reads functions from metadata, such as the Go pclntab or most ELF files.
-        // Lanes take memory, so an automatic run stopped by the memory watchdog is retried
-        // on one lane.
-        let lanes = match options.lanes {
-            kirin_core::analysis::Lanes::Automatic => None,
-            kirin_core::analysis::Lanes::Fixed(count) => Some(count.max(1)),
-        };
-        let inventory = |lanes| self.discovery(engine.clone(), lanes, cancel, false);
-        let inventory = match inventory(lanes) {
-            Err(Error::Memory { .. }) if lanes.is_none() => inventory(Some(1)),
-            result => result,
+        let mut inventory = match discovery {
+            Some(discovery) => discovery,
+            None => self.inventory(input::container(&input, member), options.lanes, cancel)?,
         };
         let mut notes = Vec::new();
 
@@ -192,7 +196,6 @@ impl Engine {
         // labels and no functions. Only the first label of each code section is decoded,
         // because a later label may name data instead of code.
         let mut unknown = false;
-        let mut inventory = inventory?;
         let facts = std::mem::take(&mut inventory.load_facts);
         if inventory
             .error
@@ -200,30 +203,22 @@ impl Engine {
             .is_some_and(|error| error.contains("no functions discovered"))
         {
             unknown = true;
-
-            // The engine lists the externals of an ELF object as functions. Without that
-            // list, the engine places them the way it places COFF externals.
-            if let Some(layout) = &mut layout {
-                layout.unlisted_externals = true;
-            }
             inventory.error = None;
             inventory.functions.clear();
         }
 
-        if let Some(layout) = &layout {
-            let functions: Vec<_> = inventory
-                .functions
-                .iter()
-                .map(|f| (f.name.clone(), f.address, f.object_location))
-                .collect();
-            relocatable::reconcile(
-                layout,
-                program.architecture == "Arm",
-                &functions,
-                &mut program.linkage,
-            )?;
-            relocatable::add_externals(&mut program);
-            program.relocatable = true;
+        // The engine lists each external of a relocatable object that code calls as a
+        // function at the address it placed the external.
+        if !program.object_sections.is_empty() {
+            let functions: std::collections::HashSet<u64> =
+                inventory.functions.iter().map(|f| f.address).collect();
+            for import in &mut program.linkage.imports {
+                if import.kind == SymbolKind::Unknown
+                    && import.address.is_some_and(|at| functions.contains(&at))
+                {
+                    import.kind = SymbolKind::Function;
+                }
+            }
         }
 
         if raw.is_none() && !unknown {
@@ -281,7 +276,7 @@ impl Engine {
             }
         }
 
-        if layout.is_none() {
+        if program.object_sections.is_empty() {
             unwind::join_fragments(&mut program, &facts.function_bodies);
         }
         self.set_analysis_options(&mut program, options, cancel)?;
@@ -402,6 +397,7 @@ impl Engine {
             }
         }
         if !initial && raw.is_none() {
+            let engine = input::container(&input, member);
             match self.query(&Query::Strings { input: engine }, cancel, false) {
                 Ok(Reply::Strings(strings)) => container::add_strings(&mut program, strings)?,
                 Ok(_) => return Err(crate::engine::unexpected()),
@@ -446,20 +442,37 @@ impl Engine {
         })
     }
 
+    // Runs function discovery on `engine` with the lanes `lanes` chooses.
+    //
+    // Engine discovery runs on parallel lanes and produces the same inventory as a serial run.
+    // Lanes roughly halve discovery time on large Rust binaries and cost little where the
+    // engine reads functions from metadata, such as the Go pclntab or most ELF files. Lanes
+    // take memory, so an automatic run stopped by the memory watchdog is retried on one lane.
+    fn inventory(&self, engine: Input, lanes: Lanes, cancel: &Cancellation) -> Result<Discovery> {
+        let lanes = match lanes {
+            Lanes::Automatic => None,
+            Lanes::Fixed(count) => Some(count.max(1)),
+        };
+        let discovery = |lanes| self.discovery(engine.clone(), lanes, cancel, false);
+        match discovery(lanes) {
+            Err(Error::Memory { .. }) if lanes.is_none() => discovery(Some(1)),
+            result => result,
+        }
+    }
+
     // Finishes a program loaded without analysis. A relocatable object gets the bytes the
-    // engine relocated, and labels keep every loader symbol in mapped memory.
+    // engine relocated in `discovery`, and labels keep every loader symbol in mapped memory.
     fn loaded(
         &self,
         input: PathBuf,
         source: source::Source,
         mut program: Program,
-        layout: Option<relocatable::Layout>,
-        cancel: &Cancellation,
+        discovery: Option<Discovery>,
     ) -> Result<Analysis> {
         let mut notes = Vec::new();
-        if layout.is_some() {
-            self.relocate(&input, &mut program, cancel)?;
-            program.relocatable = true;
+        if let Some(discovery) = discovery {
+            program.load_fixups = discovery.load_facts.fixups;
+            fixups::apply(&mut program.memory, &program.load_fixups);
         }
         if !program.overlays.is_empty() {
             notes.push(format!("{} alternative ELF mappings preserved in overlay address spaces; automatic analysis uses the primary load mapping", program.overlays.len()));

@@ -7,16 +7,12 @@ use object::{Object, ObjectSegment, SegmentFlags};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-/// Reads the container in `bytes` into a program without analysis.
+/// Reads the linked container in `bytes` into a program without analysis.
 ///
-/// `bytes` start at `offset` in the source file, which is nonzero for an archive member.
 /// Memory blocks are windows into `bytes`, not copies.
-pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<Program> {
+pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
     let object = object::File::parse(&**bytes)
         .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
-    if crate::load::relocatable::is_relocatable(&object) {
-        return relocatable(path, bytes, offset, &object);
-    }
     let mut regions = Vec::new();
     let mut overlays = Vec::new();
     let mut memory = Vec::new();
@@ -99,7 +95,7 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<Program> {
         _ => object.entry(),
     };
     let program = Program {
-        relocatable: false,
+        object_sections: vec![],
         position_independent: object.format() == object::BinaryFormat::Elf
             && object.kind() == object::ObjectKind::Dynamic,
         labels: Default::default(),
@@ -148,64 +144,6 @@ pub fn inspect_at(path: &Path, bytes: &Bytes, offset: u64) -> Result<Program> {
         ));
     }
     program.check().map_err(|e| Error::Unsupported(e.into()))?;
-    Ok(program)
-}
-
-// Reads a relocatable object in the engine layout. Its bytes are the file bytes until the
-// engine-relocated bytes replace them.
-fn relocatable(path: &Path, bytes: &Bytes, offset: u64, object: &object::File) -> Result<Program> {
-    let layout = crate::load::relocatable::layout(object)?;
-    let (regions, memory, evidence, linkage) =
-        crate::load::relocatable::inspect(object, bytes, offset, &layout)?;
-    let pointer_bytes = if object.is_64() { 8 } else { 4 };
-    let entry = regions
-        .iter()
-        .find(|region| region.executable)
-        .map_or(crate::load::relocatable::BASE, |region| region.start);
-    let program = Program {
-        relocatable: false,
-        position_independent: false,
-        labels: Default::default(),
-        analysis: None,
-        library_functions: Default::default(),
-        identified: Default::default(),
-        user_labels: Default::default(),
-        peripheral_registers: Default::default(),
-        seeds: Default::default(),
-        inner_entries: Default::default(),
-        types: Default::default(),
-        debug: Default::default(),
-        raw_image: None,
-        member: None,
-        image: format!("sha256:{:x}", Sha256::digest(&**bytes)),
-        name: path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
-        address_space: "ram".into(),
-        architecture: format!("{:?}", object.architecture()),
-        entry,
-        language: None,
-        layout: kirin_core::data::DataLayout {
-            pointer_bytes: pointer_bytes as u8,
-            big_endian: !object.is_little_endian(),
-        },
-        revision: 1,
-        analysis_exclusions: vec![],
-        regions,
-        overlays: vec![],
-        memory,
-        load_fixups: vec![],
-        evidence,
-        linkage,
-        functions: vec![].into(),
-        instructions: Default::default(),
-        references: Default::default(),
-        data: vec![],
-    };
-    program.check().map_err(|e| Error::Unsupported(e.into()))?;
-
     Ok(program)
 }
 

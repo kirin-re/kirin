@@ -19,15 +19,16 @@ pub(crate) fn for_program(
     program: &kirin_core::program::Program,
     cancel: &Cancellation,
 ) -> Result<Input> {
-    let mut input = Input::file(source);
     let Some(raw) = &program.raw_image else {
-        // The engine selects the member of a static library itself.
-        input.member = program
-            .member
-            .as_ref()
-            .map(|member| member.selector.clone());
-        return Ok(input);
+        return Ok(container(
+            source,
+            program
+                .member
+                .as_ref()
+                .map(|member| member.selector.as_str()),
+        ));
     };
+    let mut input = Input::file(source);
     let length = std::fs::metadata(source)?.len();
     raw.validate_with(length, &crate::source::registered_length)
         .map_err(|e| Error::Unsupported(e.into()))?;
@@ -35,6 +36,15 @@ pub(crate) fn for_program(
     input.memory_map = Some(map);
     input.isa = isa;
     Ok(input)
+}
+
+/// Returns the engine input for the object in `source`, or its member `member`.
+///
+/// The engine selects the member of a static library itself.
+pub(crate) fn container(source: &Path, member: Option<&str>) -> Input {
+    let mut input = Input::file(source);
+    input.member = member.map(str::to_owned);
+    input
 }
 
 /// Returns the engine input for decoding the code of `program`.
@@ -57,7 +67,7 @@ pub(crate) fn decode_input(
         Some(target)
             if program.raw_image.is_none()
                 && program.member.is_none()
-                && !program.relocatable
+                && program.object_sections.is_empty()
 
                 // ARM mapping symbols, which select ARM or Thumb, exist only in the file.
                 && !program.arm32() =>

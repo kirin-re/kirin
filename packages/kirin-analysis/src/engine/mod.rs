@@ -107,7 +107,7 @@ impl Engine {
         background: bool,
     ) -> Result<Discovery> {
         match self.query(&Query::Discover { input, lanes }, cancel, background)? {
-            Reply::Discovered(discovery) => Ok(discovery),
+            Reply::Discovered(discovery) => Ok(*discovery),
             _ => Err(unexpected()),
         }
     }

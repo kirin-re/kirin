@@ -2,7 +2,7 @@
 //!
 //! - `container`, `segment_memory`, `linkage` and `data_evidence`: the memory map, symbols,
 //!   imports and exports of an object.
-//! - `relocatable`: the layout of a relocatable object.
+//! - `relocatable`: a relocatable object at the addresses the engine placed it.
 //! - `archive`: the members of a static library.
 //! - `raw_image`: the regions of a raw image.
 //! - `unwind`: joins function fragments that unwind extents describe.
@@ -20,8 +20,12 @@ mod data_evidence;
 mod linkage;
 mod segment_memory;
 
-use crate::{Cancellation, Engine, Error, Result, engine::input, source};
-use kirin_core::program::Program;
+use crate::{Cancellation, Engine, Error, Result, source};
+use kirin_core::{
+    bytes::Bytes,
+    program::{ArchiveMember, ObjectSection, Program},
+};
+use kirin_engine_protocol::ObjectLayout;
 use std::path::Path;
 
 impl Engine {
@@ -73,13 +77,18 @@ impl Engine {
         input: &Path,
         program: &Program,
     ) -> Result<Vec<kirin_core::program::MemoryBlock>> {
-        let cancel = Cancellation::default();
-        let source = source::open(input, &cancel)?;
-        let (mut loaded, _) = load_object(
-            input,
+        let source = source::open(input, &Cancellation::default())?;
+        let object = Object::read(
             &source,
             program.member.as_ref().map(|m| m.selector.as_str()),
         )?;
+
+        // Memory depends only on where the sections are, which the program keeps.
+        let layout = ObjectLayout {
+            sections: program.object_sections.clone(),
+            ..ObjectLayout::default()
+        };
+        let mut loaded = object.load(input, Some(&layout))?;
 
         if loaded.image != program.image {
             return Err(Error::Engine("Source image changed".into()));
@@ -88,24 +97,6 @@ impl Engine {
         fixups::apply(&mut loaded.memory, &program.load_fixups);
 
         Ok(loaded.memory)
-    }
-
-    /// Applies the relocations of a relocatable object or member, as the engine applies them.
-    ///
-    /// Analysis gets them with function discovery. A program that is only loaded runs
-    /// discovery for them alone. On a 35 MB object that takes half the time of reading the
-    /// relocated bytes (`kuna read`).
-    pub(crate) fn relocate(
-        &self,
-        input: &Path,
-        program: &mut Program,
-        cancel: &Cancellation,
-    ) -> Result<()> {
-        let engine = input::for_program(input, program, cancel)?;
-        let discovery = self.discovery(engine, None, cancel, false)?;
-        program.load_fixups = discovery.load_facts.fixups;
-        fixups::apply(&mut program.memory, &program.load_fixups);
-        Ok(())
     }
 
     /// Returns `true` if `input` starts with the header of a known container format.
@@ -123,55 +114,101 @@ impl Engine {
     }
 }
 
-/// Loads the object in `source`, or its member `member` when `source` is a static library.
-///
-/// Returns the program, its entry address and, for a relocatable object, the engine layout.
-///
-/// # Errors
-///
-/// Returns `Error::Unsupported` for a static library without `member`.
-pub(crate) fn load_object(
-    input: &Path,
-    source: &source::Source,
-    member: Option<&str>,
-) -> Result<(Program, Option<relocatable::Layout>)> {
-    let (bytes, offset) = match member {
-        Some(selector) => archive::member_bytes(&source.bytes, selector)?,
-        None if archive::is_archive(&source.bytes) => {
-            return Err(Error::Unsupported(
-                "This is a static library; import it to choose its members".into(),
-            ));
-        }
-        None => (source.bytes.clone(), 0),
-    };
-    let mut program = container::inspect_at(input, &bytes, offset)?;
-    let object = object::File::parse(&*bytes)
-        .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
-    let layout = relocatable::is_relocatable(&object)
-        .then(|| relocatable::layout(&object))
-        .transpose()?;
+/// Object file or archive member, read from its source but not yet loaded.
+pub(crate) struct Object {
+    bytes: Bytes,
 
-    if let Some(selector) = member {
-        let member = kirin_core::program::ArchiveMember {
-            archive: source.identity.clone(),
-            selector: selector.into(),
+    /// Offset of `bytes` in the source file, which is nonzero for an archive member.
+    offset: u64,
+    member: Option<ArchiveMember>,
+    relocatable: bool,
+}
+
+impl Object {
+    /// Reads the object in `source`, or its member `member` when `source` is a static library.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Unsupported` for a static library without `member`, for a container
+    /// that the object reader does not know, and for a relocatable object Kirin cannot read.
+    pub(crate) fn read(source: &source::Source, member: Option<&str>) -> Result<Self> {
+        let (bytes, offset) = match member {
+            Some(selector) => archive::member_bytes(&source.bytes, selector)?,
+            None if archive::is_archive(&source.bytes) => {
+                return Err(Error::Unsupported(
+                    "This is a static library; import it to choose its members".into(),
+                ));
+            }
+            None => (source.bytes.clone(), 0),
         };
-        program.image = archive::identity(&member);
-        program.name = selector.into();
-        program.member = Some(member);
+        let object = parse(&bytes)?;
+        let relocatable = relocatable::is_relocatable(&object);
+        if relocatable {
+            relocatable::check_format(&object)?;
+        }
+        Ok(Self {
+            member: member.map(|selector| ArchiveMember {
+                archive: source.identity.clone(),
+                selector: selector.into(),
+            }),
+            bytes,
+            offset,
+            relocatable,
+        })
     }
-    program.labels = labels(&object, layout.as_ref());
 
-    Ok((program, layout))
+    /// Returns `true` if the object is relocatable, so it has no addresses until the engine
+    /// places it.
+    pub(crate) fn is_relocatable(&self) -> bool {
+        self.relocatable
+    }
+
+    /// Loads the object, read from `input`, into a program without analysis.
+    ///
+    /// A relocatable object takes its addresses from `layout`, which the engine reports when
+    /// it loads the object. Other objects have addresses of their own and ignore it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Protocol` for a relocatable object without `layout`, and
+    /// `Error::Unsupported` if the container cannot be read.
+    pub(crate) fn load(&self, input: &Path, layout: Option<&ObjectLayout>) -> Result<Program> {
+        let object = parse(&self.bytes)?;
+        let mut program = match (self.relocatable, layout) {
+            (false, _) => container::inspect(input, &self.bytes)?,
+            (true, Some(layout)) => {
+                relocatable::program(input, &self.bytes, self.offset, &object, layout)?
+            }
+            (true, None) => {
+                return Err(Error::Protocol(
+                    "The engine did not report where it placed this object".into(),
+                ));
+            }
+        };
+        if let Some(member) = &self.member {
+            program.image = archive::identity(member);
+            program.name = member.selector.clone();
+            program.member = Some(member.clone());
+        }
+        program.labels = labels(&object, &program.object_sections);
+        Ok(program)
+    }
+}
+
+fn parse(bytes: &Bytes) -> Result<object::File<'_>> {
+    object::File::parse(&**bytes)
+        .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))
 }
 
 // Returns every named symbol of the object at its address.
 //
 // These labels come from plain symbols, in addition to the names of functions and data. A
 // global name wins over a local name at the same address.
+//
+// `sections` places the sections of a relocatable object, and is empty for other objects.
 fn labels(
     object: &object::File,
-    layout: Option<&relocatable::Layout>,
+    sections: &[ObjectSection],
 ) -> std::collections::BTreeMap<u64, String> {
     use object::{Object, ObjectSymbol, SymbolKind};
     let arm = object.architecture() == object::Architecture::Arm;
@@ -188,12 +225,13 @@ fn labels(
         {
             continue;
         }
-        let address = match layout {
-            Some(layout) => match layout.start_of(index.0) {
+        let address = if sections.is_empty() {
+            symbol.address()
+        } else {
+            match relocatable::start_of(sections, index.0) {
                 Some(start) => start.saturating_add(symbol.address()),
                 None => continue,
-            },
-            None => symbol.address(),
+            }
         };
         let address = if arm && symbol.kind() == SymbolKind::Text {
             address & !1

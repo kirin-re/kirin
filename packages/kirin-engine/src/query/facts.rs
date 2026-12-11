@@ -5,14 +5,15 @@
 //!   file content. Otherwise they are the slots that the image's fixup metadata names.
 //! - Data pointers are the slots that pointer-relocation metadata lists.
 //! - `noreturn` and `function_bodies` are what the load-time passes recorded.
+//! - `object` is where Kuna placed the sections and external symbols of a relocatable object.
 
-use kirin_core::program::LoadFixup;
-use kirin_engine_protocol::{DataPointer, LoadFacts, PointerCoverage};
+use kirin_core::program::{LoadFixup, ObjectSection};
+use kirin_engine_protocol::{DataPointer, LoadFacts, ObjectLayout, PointerCoverage};
 use kuna_analysis::loader::kuna_dataptrs::{Coverage, data_pointers};
 use kuna_analysis::loader::kuna_dynrelocs::fixup_sites;
 use kuna_cli::kirin::Load;
 use kuna_console::engine::ConsoleProgram;
-use object::{Object, ObjectSection, ObjectSegment};
+use object::{Object, ObjectSection as _, ObjectSegment};
 
 /// Returns the load facts of `prog`, which `load` loaded.
 ///
@@ -21,6 +22,7 @@ pub fn of(prog: &ConsoleProgram, load: &Load, memory_map: bool) -> LoadFacts {
     let mut facts = LoadFacts {
         noreturn: noreturn(prog),
         function_bodies: prog.arch().kuna_function_bodies.clone(),
+        object: object_layout(prog),
         ..LoadFacts::default()
     };
     if memory_map {
@@ -86,6 +88,28 @@ pub fn of(prog: &ConsoleProgram, load: &Load, memory_map: bool) -> LoadFacts {
         Coverage::None => PointerCoverage::None,
     };
     facts
+}
+
+// Returns where Kuna laid out a relocatable object, or `None` for a linked image.
+fn object_layout(prog: &ConsoleProgram) -> Option<ObjectLayout> {
+    let mut sections: Vec<_> = prog
+        .kirin_object_sections()
+        .map(|(index, start, length)| ObjectSection {
+            index,
+            start,
+            length,
+        })
+        .collect();
+    if sections.is_empty() {
+        return None;
+    }
+    sections.sort_by_key(|section| section.start);
+    let externs = prog.kirin_object_externs();
+    Some(ObjectLayout {
+        sections,
+        externals: externs.symbols.clone(),
+        external_range: externs.range.map(|(start, end)| start..end),
+    })
 }
 
 // Returns the runs of bytes in which each laid-out section of a relocatable object differs
