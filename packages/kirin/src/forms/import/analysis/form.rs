@@ -317,7 +317,7 @@ impl Form {
         self.applies(dwarf, pdb, self.entry(), self.chose_file.get())
     }
 
-    fn applicable_now(self) -> bool {
+    fn applicable_untracked(self) -> bool {
         let (dwarf, pdb) = self.options.with_untracked(|o| (o.dwarf, o.pdb));
         let entry = self.entry_untracked();
         self.applies(dwarf, pdb, entry, self.chose_file.get_untracked())
@@ -342,7 +342,7 @@ impl Form {
 
     /// Applies the signature and lane options to the analyzed program.
     pub fn apply(self) {
-        if !self.applicable_now() {
+        if !self.applicable_untracked() {
             return;
         }
         match self.choice() {

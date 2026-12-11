@@ -166,7 +166,7 @@ impl Manager {
             .with(|c| c.values().any(|context| context.program.image == image))
     }
 
-    fn source_open_now(self) -> bool {
+    fn source_open_untracked(self) -> bool {
         let image = self.image();
         self.app
             .hub
@@ -193,7 +193,7 @@ impl Manager {
     }
 
     /// Returns the baseline without tracking.
-    fn baseline_now(self) -> Option<Arc<Program>> {
+    fn baseline_untracked(self) -> Option<Arc<Program>> {
         let image = self.image();
         self.app
             .hub
@@ -226,7 +226,7 @@ impl Manager {
         if document.revision() == self.revision.get_value() {
             return;
         }
-        let Some(baseline) = self.baseline_now() else {
+        let Some(baseline) = self.baseline_untracked() else {
             return;
         };
         self.revision.set_value(document.revision());
@@ -246,8 +246,8 @@ impl Manager {
             return;
         }
         let image = self.image();
-        let open = self.source_open_now();
-        let (Some(baseline), true) = (self.baseline_now(), open) else {
+        let open = self.source_open_untracked();
+        let (Some(baseline), true) = (self.baseline_untracked(), open) else {
             self.editor
                 .finished(Err("Reopen the program to edit its memory regions.".into()));
             return;
@@ -279,7 +279,7 @@ impl Manager {
     /// Asks for a file and embeds it in the project, then offers it.
     fn add_file(self) {
         let image = self.image();
-        if self.busy.get_untracked() || !crate::project::knowledge::ready_now(&image) {
+        if self.busy.get_untracked() || !crate::project::knowledge::ready_untracked(&image) {
             return;
         }
         spawn_local(async move {
@@ -303,7 +303,7 @@ impl Manager {
         let Some(document) = self.document() else {
             return;
         };
-        if !crate::project::knowledge::ready_now(&image) {
+        if !crate::project::knowledge::ready_untracked(&image) {
             return;
         }
         self.busy.set(true);

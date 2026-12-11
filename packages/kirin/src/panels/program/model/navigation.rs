@@ -67,7 +67,7 @@ impl ProgramModel {
         });
         match row {
             Some(row) => {
-                let top = self.viewport_now().reveal(row, Reveal::Top);
+                let top = self.viewport_untracked().reveal(row, Reveal::Top);
                 self.scroll.update(|s| s.set(top));
             }
             None => self.scroll.update(|s| s.wait_for_row()),
@@ -95,7 +95,7 @@ impl ProgramModel {
         });
         match row {
             Some(row) => {
-                let top = self.viewport_now().reveal(row, Reveal::Top);
+                let top = self.viewport_untracked().reveal(row, Reveal::Top);
                 self.scroll.update(|s| s.set(top));
             }
             None => self.scroll.update(|s| s.wait_for_row()),
@@ -258,7 +258,11 @@ impl ProgramModel {
     pub fn move_cursor(self, motion: Motion, extend: bool) {
         let selected = self.selected_address();
         let (anchor, head) = self.anchor.get_untracked().unwrap_or((selected, selected));
-        let page = self.viewport_now().whole_rows().saturating_sub(1).max(1);
+        let page = self
+            .viewport_untracked()
+            .whole_rows()
+            .saturating_sub(1)
+            .max(1);
         let motion = match motion {
             Motion::Left => Move::Left,
             Motion::Right => Move::Right,
@@ -309,7 +313,7 @@ impl ProgramModel {
         if let Some(row) = row {
             // The sticky heading covers the top row's band: a cursor moving into it scrolls so
             // it lands just below the heading.
-            let viewport = self.viewport_now();
+            let viewport = self.viewport_untracked();
             let under_heading = Position::at(row).distance_from(viewport.top) < 1.0
                 && self.view.with_untracked(|v| {
                     kirin_app::program_view::linear::sticky::heading(&v.program, &v.listing, row)

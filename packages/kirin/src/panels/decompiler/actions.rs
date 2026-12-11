@@ -28,7 +28,7 @@ use crate::project::knowledge;
 impl Decompiler {
     /// Returns the local printed at `offset`, as the unannotated result knows it.
     pub(crate) fn local_at(self, offset: usize) -> Option<(Variable, String)> {
-        if !self.editable_now()
+        if !self.editable_untracked()
             || self.saving.get_untracked()
             || self.edit.with_untracked(Option::is_some)
             || self.source_closed.get_untracked()
@@ -46,7 +46,7 @@ impl Decompiler {
     }
 
     pub(crate) fn can_edit_knowledge(self) -> bool {
-        self.editable_now()
+        self.editable_untracked()
             && !self.saving.get_untracked()
             && self.edit.with_untracked(Option::is_none)
             && !self.source_closed.get_untracked()
@@ -155,7 +155,7 @@ impl Decompiler {
     ///
     /// Names are locals, the function, globals and members.
     pub(crate) fn identifier_at(self, offset: usize) -> Option<Range<usize>> {
-        if !self.editable_now()
+        if !self.editable_untracked()
             || self.saving.get_untracked()
             || self.edit.with_untracked(Option::is_some)
             || self.source_closed.get_untracked()
@@ -194,7 +194,7 @@ impl Decompiler {
     pub(crate) fn link_at(self, offset: usize) -> Option<Reference> {
         if self.edit.with_untracked(Option::is_some)
             || self.saving.get_untracked()
-            || !self.current_now()
+            || !self.current_untracked()
             || self.source_closed.get_untracked()
         {
             return None;

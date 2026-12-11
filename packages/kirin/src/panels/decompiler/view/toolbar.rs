@@ -104,7 +104,7 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
                                 text(class = "kirin-decompiler__count") {{move || suggestions.get().to_string()}}
                             }
                             DropdownMenuContent {
-                                {menu::render(model.suggestions_menu(model.suggestions_now()))}
+                                {menu::render(model.suggestions_menu(model.suggestions_untracked()))}
                             }
                         }
                     }
@@ -167,7 +167,7 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
 impl Decompiler {
     /// Copies the shown function, or the text of the open draft if there is one.
     pub(crate) fn copy_function(self) {
-        if !self.current_now() {
+        if !self.current_untracked() {
             return;
         }
         let text = self

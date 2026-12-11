@@ -77,17 +77,17 @@ fn GridCell(
         (Key::Gap(_), Column::Type) => Some("undefined"),
         _ => None,
     };
-    let key_now = move || {
+    let key_untracked = move || {
         shape.with_untracked(|s| {
             s.as_ref()
                 .and_then(|s| s.rows.get(index))
                 .map_or(Key::New, |r| r.key)
         })
     };
-    let editing_now = move || {
+    let editing_untracked = move || {
         model.grid.editing.get_untracked()
             == Some(Cursor {
-                key: key_now(),
+                key: key_untracked(),
                 column,
             })
     };
@@ -115,10 +115,10 @@ fn GridCell(
             class:mono = mono,
             a11y:role = Role::Cell,
             on:pointer_down = move |ev| {
-                if editing_now() {
+                if editing_untracked() {
                     return;
                 }
-                let key = key_now();
+                let key = key_untracked();
                 match ev.button {
                     Some(PointerButton::Primary) => {
                         let again = model.grid.cursor.get_untracked() == Some(Cursor { key, column });
@@ -140,7 +140,7 @@ fn GridCell(
                 }
             },
             on:double_click = move |_| {
-                if !editing_now() {
+                if !editing_untracked() {
                     model.start_edit(None);
                 }
             }

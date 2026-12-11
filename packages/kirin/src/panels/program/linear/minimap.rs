@@ -147,7 +147,7 @@ pub fn Minimap(model: ProgramModel, viewport: Memo<Viewport>) -> impl IntoView {
             .view
             .with_untracked(|v| v.listing.row_for_address(v.selected_address()));
         if let Some(row) = row {
-            model.scroll_to(model.viewport_now().reveal(row, Reveal::Nearest));
+            model.scroll_to(model.viewport_untracked().reveal(row, Reveal::Nearest));
         }
     };
     let app = model.app;

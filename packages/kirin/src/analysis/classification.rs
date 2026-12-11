@@ -97,7 +97,7 @@ pub fn running(image: &str) -> bool {
 }
 
 /// Returns true while the classification of `image` is being prepared, without tracking.
-pub fn running_now(image: &str) -> bool {
+pub fn running_untracked(image: &str) -> bool {
     service().running.with_untracked(|r| r.contains(image))
 }
 
@@ -143,7 +143,7 @@ pub async fn project(
     let still = service().results.with_untracked(|r| {
         r.get(&image)
             .is_some_and(|result| expected.ptr_eq(&Arc::downgrade(&result.0)))
-    }) && !running_now(&image)
+    }) && !running_untracked(&image)
         && baseline_revision(&image) == baseline
         && crate::project::knowledge::snapshot(&image).map(|k| k.revision()) == knowledge
         && still_current();

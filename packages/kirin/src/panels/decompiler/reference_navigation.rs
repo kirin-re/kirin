@@ -87,7 +87,7 @@ impl Decompiler {
     fn token_link(self, offset: usize) -> Option<Result<Reference, lookup::Token>> {
         if self.edit.with_untracked(Option::is_some)
             || self.saving.get_untracked()
-            || !self.current_now()
+            || !self.current_untracked()
             || self.source_closed.get_untracked()
         {
             return None;

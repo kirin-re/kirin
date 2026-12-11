@@ -303,7 +303,7 @@ impl Decompiler {
     }
 
     /// Returns the same answer as [`Self::is_current`] without tracking, for listeners.
-    pub(crate) fn current_now(self) -> bool {
+    pub(crate) fn current_untracked(self) -> bool {
         let valid = self.valid.get_untracked() && !self.pending.get_untracked();
         let key = self.key.get_untracked();
         valid
@@ -315,8 +315,8 @@ impl Decompiler {
     }
 
     /// Returns the same answer as [`Self::editable`] without tracking, for listeners.
-    pub(crate) fn editable_now(self) -> bool {
-        self.current_now() && self.preview.with_untracked(Option::is_none)
+    pub(crate) fn editable_untracked(self) -> bool {
+        self.current_untracked() && self.preview.with_untracked(Option::is_none)
     }
 
     /// Returns true if the panel is pinned to a snapshot instead of following a view. This read is

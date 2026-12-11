@@ -73,7 +73,7 @@ impl Decompiler {
     }
 
     /// Returns the cached suggestions without tracking.
-    pub(crate) fn suggestions_now(self) -> Vec<Suggestion> {
+    pub(crate) fn suggestions_untracked(self) -> Vec<Suggestion> {
         self.inner
             .with_value(|inner| inner.suggested.suggestions.clone())
     }

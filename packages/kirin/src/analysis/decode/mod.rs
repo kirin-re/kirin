@@ -511,7 +511,7 @@ fn start(app: App, image: String, source: PathBuf) {
             }
             let prepared = (|| {
                 if analysis.progress().paused
-                    || crate::analysis::classification::running_now(&image)
+                    || crate::analysis::classification::running_untracked(&image)
                 {
                     return None;
                 }

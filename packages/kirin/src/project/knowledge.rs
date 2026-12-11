@@ -58,7 +58,7 @@ pub fn edit_blocker(image: &str) -> Option<String> {
 }
 
 /// Returns the same answer as [`ready`] without tracking, for listeners and tasks.
-pub fn ready_now(image: &str) -> bool {
+pub fn ready_untracked(image: &str) -> bool {
     let core = App::get();
     !core.cleanup.quitting.get_untracked()
         && core
@@ -69,7 +69,7 @@ pub fn ready_now(image: &str) -> bool {
 
 /// Returns the knowledge of the project holding `image` if the project can accept an edit.
 pub fn document(image: &str) -> Option<Arc<Knowledge>> {
-    ready_now(image).then(|| snapshot(image)).flatten()
+    ready_untracked(image).then(|| snapshot(image)).flatten()
 }
 
 /// Marks the project holding `image` as busy while an edit is being saved, or clears the mark.

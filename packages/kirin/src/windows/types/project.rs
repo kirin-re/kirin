@@ -27,8 +27,8 @@ pub fn ready(image: &str) -> bool {
 }
 
 /// Returns true if the project holding `image` can accept an edit now, without tracking.
-pub fn ready_now(image: &str) -> bool {
-    knowledge::ready_now(image)
+pub fn ready_untracked(image: &str) -> bool {
+    knowledge::ready_untracked(image)
 }
 
 /// Returns the program that edits are applied over. This read is tracked.

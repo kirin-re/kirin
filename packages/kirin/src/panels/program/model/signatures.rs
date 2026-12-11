@@ -32,7 +32,7 @@ pub(super) fn start(model: ProgramModel) {
         let Some(requested) = requested else {
             return;
         };
-        let program = model.program_now();
+        let program = model.program_untracked();
         let Some(knowledge) = crate::project::knowledge::snapshot(&program.image) else {
             return;
         };

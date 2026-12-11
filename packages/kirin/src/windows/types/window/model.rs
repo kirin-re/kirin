@@ -212,7 +212,7 @@ impl Model {
     }
 
     fn ready_untracked(self) -> bool {
-        project::ready_now(&self.image()) && !self.busy.get_untracked()
+        project::ready_untracked(&self.image()) && !self.busy.get_untracked()
     }
 
     /// Returns the selected type.

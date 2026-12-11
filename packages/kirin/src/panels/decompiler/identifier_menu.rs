@@ -32,7 +32,7 @@ impl Decompiler {
             .selection
             .with_untracked(|(range, _)| !range.is_empty());
         let editable = !self.saving.get_untracked()
-            && (self.editable_now() || self.edit.with_untracked(Option::is_some));
+            && (self.editable_untracked() || self.edit.with_untracked(Option::is_some));
         let local = self.local_at(offset);
         let target = local
             .as_ref()

@@ -20,7 +20,7 @@ pub fn start(context: Context, category: Category, address: u64) {
         return;
     };
     let image = program.program.image.clone();
-    if !crate::project::knowledge::ready_now(&image) {
+    if !crate::project::knowledge::ready_untracked(&image) {
         toast(
             context,
             Tone::Warning,

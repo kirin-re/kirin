@@ -163,7 +163,7 @@ pub fn running(image: &str) -> bool {
     runs().with(|r| matches!(r.get(image), Some(Run::Running { .. })))
 }
 
-fn running_now(image: &str) -> bool {
+fn running_untracked(image: &str) -> bool {
     runs().with_untracked(|r| matches!(r.get(image), Some(Run::Running { .. })))
 }
 
@@ -188,7 +188,7 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
         let program = baseline(&target.image)
             .filter(|program| program.revision >= target.program.revision)
             .unwrap_or_else(|| target.program.clone());
-        if running_now(&target.image) {
+        if running_untracked(&target.image) {
             continue;
         }
         let request = OpenRequest::default();
@@ -284,7 +284,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
         let Some(program) = baseline(&target.image) else {
             continue;
         };
-        if program.analysis.is_none() || running_now(&target.image) {
+        if program.analysis.is_none() || running_untracked(&target.image) {
             continue;
         }
         let notes = hub

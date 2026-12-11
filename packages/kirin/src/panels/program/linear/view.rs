@@ -126,7 +126,7 @@ fn autoscroll(listing: Listing, pointer: (f32, f32)) {
     } else {
         return;
     };
-    let viewport = model.viewport_now();
+    let viewport = model.viewport_untracked();
     let (top, next, edge) = drag_rows(viewport.top.row(), viewport.whole_rows(), viewport.rows, up);
     let row = model.view.with_untracked(|v| v.listing.row(edge));
     match row {
@@ -211,7 +211,7 @@ fn form_anchor(listing: Listing) -> Option<Anchor> {
     let row = model
         .view
         .with_untracked(|v| v.listing.row_for_address(v.selected_address()))?;
-    let height = model.row_height_now();
+    let height = model.row_height_untracked();
     let item = viewport
         .y_of(row)
         .filter(|y| *y >= 0.0 && *y + height <= area.height)
@@ -298,7 +298,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         }
         if model.reveal_pending.get() {
             model.reveal_pending.set(false);
-            let viewport = model.viewport_now();
+            let viewport = model.viewport_untracked();
             let selected = model
                 .view
                 .with_untracked(|v| v.listing.row_for_address(v.selected_address()).unwrap_or(0));
@@ -450,7 +450,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
     let on_wheel = move |ev: &mut EventCx<'_, events::Wheel>| {
         hover::dismiss(model);
         ev.prevent_default();
-        let viewport = model.viewport_now();
+        let viewport = model.viewport_untracked();
         let line = viewport.row_height * crate::widgets::wheel::ROWS_PER_LINE;
         let delta = ev.delta.to_pixels(zgui::geom::CssPx(line));
         let (mut dx, mut dy) = (delta.width.0, delta.height.0);

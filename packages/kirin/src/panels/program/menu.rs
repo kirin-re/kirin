@@ -571,7 +571,7 @@ fn function_items(
         items.push(
             view! {
                 ActionItem(label = "Retry function decoding", action = action(move || {
-                    crate::analysis::decode::retry_decoding(&model.program_now(), address)
+                    crate::analysis::decode::retry_decoding(&model.program_untracked(), address)
                 }))
             }
             .boxed(),

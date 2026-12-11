@@ -167,7 +167,7 @@ pub fn PreviewCard(model: ProgramModel, node: NodeRef) -> impl IntoView {
     });
     let card = move || {
         let hover = shown.get()?;
-        let program = model.program_now();
+        let program = model.program_untracked();
         let knowledge = crate::project::knowledge::snapshot(&program.image);
         let (listing, references) = model
             .view

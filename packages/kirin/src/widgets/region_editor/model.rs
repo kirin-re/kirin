@@ -461,13 +461,14 @@ impl RegionEditor {
         self.layout.with(|l| merged(l, index))
     }
 
-    fn mergeable_now(self) -> Option<Block> {
+    fn mergeable_untracked(self) -> Option<Block> {
         let index = self.selected.get_untracked()?;
         self.layout.with_untracked(|l| merged(l, index))
     }
 
     pub(super) fn merge(self) {
-        let (Some(index), Some(merged)) = (self.selected.get_untracked(), self.mergeable_now())
+        let (Some(index), Some(merged)) =
+            (self.selected.get_untracked(), self.mergeable_untracked())
         else {
             return;
         };

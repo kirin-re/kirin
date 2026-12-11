@@ -12,6 +12,8 @@ The interface is assembled from three layers. Each layer covers what the layer a
 
 Each screen module registers its panel kinds, commands and windows in a `register(app)` function, which `main` calls at startup. Modules call each other directly.
 
+A read that a view tracks, such as `running(image)`, has an `_untracked` counterpart for listeners, tasks and event handlers, as zgui's own reads do (`get_untracked`). A name ending in `_now` acts at once, such as `zoom_now`, and is not a read.
+
 ## Shared parts
 
 | Part | Provides | Used by |

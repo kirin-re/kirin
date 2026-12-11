@@ -109,9 +109,9 @@ impl ProgramModel {
         if let Some((x, y)) = anchor {
             return (x.max(0.0), y);
         }
-        let height = f64::from(self.row_height_now());
+        let height = f64::from(self.row_height_untracked());
         let screen = f64::from(self.geometry.get_untracked().height);
-        let viewport = self.viewport_now();
+        let viewport = self.viewport_untracked();
         let y = self
             .view
             .with_untracked(|v| v.listing.row_for_address(v.selected_address()))
@@ -136,10 +136,10 @@ impl ProgramModel {
         let Some(Some((_, y))) = self.zoom_gesture.try_get_untracked() else {
             return;
         };
-        let before = self.row_height_now();
+        let before = self.row_height_untracked();
         self.zoom_gesture.set(None);
         // Rows laid out again snap to whole device pixels, so their height can change a little.
-        self.keep_still(y, before, self.row_height_now());
+        self.keep_still(y, before, self.row_height_untracked());
     }
 
     /// Shows the listing at `scale`, keeping `anchor` still.
@@ -149,10 +149,10 @@ impl ProgramModel {
         if scale == old_scale {
             return;
         }
-        let old_height = self.row_height_now();
+        let old_height = self.row_height_untracked();
         self.view
             .update(|v| v.navigation.current.viewport.linear_scale = scale);
-        self.keep_still(anchor_y, old_height, self.row_height_now());
+        self.keep_still(anchor_y, old_height, self.row_height_untracked());
         // Content widths scale with the zoom: keep the column under the anchor where it was.
         let old_left = self.left.get_untracked().max(0.0);
         self.left
@@ -167,7 +167,7 @@ impl ProgramModel {
         }
         let (y, old_height, new_height) =
             (f64::from(y), f64::from(old_height), f64::from(new_height));
-        let viewport = self.viewport_now();
+        let viewport = self.viewport_untracked();
         let top = viewport
             .top
             .advance(y / old_height - y / new_height, viewport.rows);

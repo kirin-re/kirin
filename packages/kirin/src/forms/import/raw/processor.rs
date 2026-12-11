@@ -98,7 +98,7 @@ fn TargetRow(wizard: Wizard, row: usize) -> impl IntoView {
             .unwrap_or_default()
     };
     let selected = move || index().is_some_and(|i| wizard.target.get() == Some(i));
-    let index_now = move || wizard.matches.with_untracked(|m| m.get(row).copied());
+    let index_untracked = move || wizard.matches.with_untracked(|m| m.get(row).copied());
     view! {
         control(
             class = "kirin-list-row ki-pick-row",
@@ -107,12 +107,12 @@ fn TargetRow(wizard: Wizard, row: usize) -> impl IntoView {
             a11y:role = {Role::ListItem},
             a11y:selected = selected,
             on:click = move |_| {
-                if let Some(i) = index_now() {
+                if let Some(i) = index_untracked() {
                     wizard.choose(i);
                 }
             },
             on:double_click = move |_| {
-                if let Some(i) = index_now() {
+                if let Some(i) = index_untracked() {
                     wizard.choose(i);
                     wizard.next();
                 }

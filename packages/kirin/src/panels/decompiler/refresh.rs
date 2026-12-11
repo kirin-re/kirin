@@ -403,7 +403,7 @@ impl Decompiler {
     pub(crate) fn sync_to_program(self, app: App, text_selection: std::ops::Range<usize>) {
         if self.edit.with_untracked(Option::is_some)
             || !self.focused.get_untracked()
-            || !self.current_now()
+            || !self.current_untracked()
             || self.source_closed.get_untracked()
             || self.pinned()
         {

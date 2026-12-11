@@ -225,7 +225,7 @@ impl ProgramModel {
     }
 
     /// Returns the view's current program without tracking.
-    pub fn program_now(self) -> Arc<Program> {
+    pub fn program_untracked(self) -> Arc<Program> {
         self.view.with_untracked(|v| Arc::clone(&v.program))
     }
 
@@ -240,7 +240,7 @@ impl ProgramModel {
     }
 
     /// Returns the height of a listing row as shown at the current zoom and scale, without tracking.
-    pub fn row_height_now(self) -> f32 {
+    pub fn row_height_untracked(self) -> f32 {
         shown_row_height(
             self.zoom.get_untracked(),
             self.layout_zoom.get_untracked(),
@@ -249,13 +249,13 @@ impl ProgramModel {
     }
 
     /// Returns the listing's viewport without tracking.
-    pub fn viewport_now(self) -> Viewport {
+    pub fn viewport_untracked(self) -> Viewport {
         let geometry = self.geometry.get_untracked();
         Viewport {
             top: self.scroll.with_untracked(|s| s.top),
             rows: self.view.with_untracked(|v| v.listing.len()),
             height: geometry.height,
-            row_height: self.row_height_now(),
+            row_height: self.row_height_untracked(),
         }
     }
 
@@ -283,9 +283,9 @@ impl ProgramModel {
     /// heading.
     pub fn scroll_smoothly(self, pixels: f32) {
         let Some(timers) = self.timers.get_value() else {
-            return self.scroll_to(self.viewport_now().scrolled(pixels));
+            return self.scroll_to(self.viewport_untracked().scrolled(pixels));
         };
-        let viewport = self.viewport_now();
+        let viewport = self.viewport_untracked();
         let base = self
             .scroll_target
             .get_value()
@@ -324,7 +324,7 @@ impl ProgramModel {
         };
         coast.run(self.scroll_motion, &timers, move |[dx, dy]| {
             if dy != 0.0 {
-                self.set_top(self.viewport_now().scrolled(dy));
+                self.set_top(self.viewport_untracked().scrolled(dy));
             }
             if dx != 0.0 {
                 across(dx);

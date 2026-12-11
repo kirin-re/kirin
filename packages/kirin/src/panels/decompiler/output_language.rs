@@ -33,7 +33,7 @@ impl Decompiler {
     }
 
     /// Returns the same answer as [`Self::chosen_language`] without tracking.
-    fn chosen_language_now(self) -> Option<OutputLanguage> {
+    fn chosen_language_untracked(self) -> Option<OutputLanguage> {
         let (_, _, function) = self.key.get_untracked()?;
         let context = self.context.get_untracked()?;
         crate::project::knowledge::snapshot(&context.program.image)?
@@ -72,7 +72,7 @@ impl Decompiler {
 
     /// Returns the language menu's entries.
     pub(crate) fn language_menu(self) -> Vec<Entry> {
-        let chosen = self.chosen_language_now();
+        let chosen = self.chosen_language_untracked();
         let target = self.context.get_untracked().zip(self.key.get_untracked());
         let Some((context, (_, _, function))) = target else {
             return Vec::new();

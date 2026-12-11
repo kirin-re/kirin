@@ -148,7 +148,7 @@ impl Decompiler {
             self.replay_edit(redo);
             return;
         }
-        if !self.editable_now() || self.source_closed.get_untracked() || self.pinned() {
+        if !self.editable_untracked() || self.source_closed.get_untracked() || self.pinned() {
             return;
         }
         let Some(context) = self.context.get_untracked() else {
@@ -244,7 +244,7 @@ impl Decompiler {
             }
             return accepted;
         }
-        if !self.editable_now() || self.source_closed.get_untracked() || self.pinned() {
+        if !self.editable_untracked() || self.source_closed.get_untracked() || self.pinned() {
             return false;
         }
         let Some(result) = self.result.get_untracked() else {
