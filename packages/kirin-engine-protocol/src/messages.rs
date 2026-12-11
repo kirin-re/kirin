@@ -213,7 +213,12 @@ pub enum Purpose {
     ///
     /// The server walks once, starting when the program is opened, and answers [`Request::References`] with
     /// what the walk found so far.
-    References,
+    References {
+        /// Address ranges of peripheral registers that no region maps.
+        ///
+        /// An access to one is a reference, as an access to mapped memory is.
+        peripherals: Vec<std::ops::Range<u64>>,
+    },
 }
 
 /// Answer to [`Open`].

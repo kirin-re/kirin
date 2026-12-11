@@ -3,19 +3,17 @@
 //!
 //! - `window`: lifts a range on a decode server as windows.
 //! - `pcode`: the lifted instructions those windows hold.
-//! - `convert`, `computed` and `constprop`: turn lifted instructions into instructions.
+//! - `convert`: turns lifted instructions into instructions.
 //! - `filler`: recognizes padding instructions from their p-code.
-//! - `walked`: keeps the code that the engine's reference walk decoded, and `flow` builds
-//!   its blocks.
+//! - `walked`: keeps the code that the engine's reference walk decoded, with the references
+//!   and jump tables the walk found, and `flow` builds its blocks.
 //! - `session`: the API that background jobs use.
 //! - `isa`: what differs between instruction sets.
 
 pub mod isa;
 
-pub(crate) mod constprop;
 pub(crate) mod flow;
 
-mod computed;
 mod convert;
 mod filler;
 mod pcode;
@@ -25,8 +23,7 @@ mod window;
 
 pub use session::DecodeSession;
 
-pub(crate) use computed::resolve_computed;
-pub(crate) use convert::{add_formed, convert, memory_reader};
+pub(crate) use convert::convert;
 pub(crate) use window::lift;
 
 use crate::{Cancellation, Engine, Error, Result};

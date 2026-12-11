@@ -209,6 +209,12 @@ pub struct Block {
     pub start: u64,
     pub end: u64,
     pub edges: Vec<Edge>,
+
+    /// If true, the block ends in a predicated return, such as ARM `popeq {r4,pc}`.
+    ///
+    /// Such a block keeps its edge to the next block, so the edges alone do not show that
+    /// it can leave the function.
+    pub predicated_return: bool,
 }
 
 /// Control-flow edge from a basic block.
@@ -2505,6 +2511,7 @@ pub fn sample() -> Program {
                                 label: "true".into(),
                             },
                         ],
+                        predicated_return: false,
                     },
                     Block {
                         start: 0x1009,
@@ -2513,11 +2520,13 @@ pub fn sample() -> Program {
                             destination: 0x1012,
                             label: "fallthrough".into(),
                         }],
+                        predicated_return: false,
                     },
                     Block {
                         start: 0x1012,
                         end: 0x1013,
                         edges: vec![],
+                        predicated_return: false,
                     },
                 ],
             },
@@ -2532,6 +2541,7 @@ pub fn sample() -> Program {
                     start: 0x1040,
                     end: 0x1046,
                     edges: vec![],
+                    predicated_return: false,
                 }],
             },
         ]

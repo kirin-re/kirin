@@ -91,7 +91,12 @@ pub fn blocks(program: &Program, function: &Function, flows: &BTreeMap<u64, Flow
 
         if matches!(
             flow,
-            Flow::Jump(_) | Flow::Conditional(_) | Flow::Stop | Flow::Indirect | Flow::Table(_)
+            Flow::Jump(_)
+                | Flow::Conditional(_)
+                | Flow::ConditionalReturn
+                | Flow::Stop
+                | Flow::Indirect
+                | Flow::Table(_)
         ) && inside(next)
             && decoded(next)
         {
@@ -133,7 +138,9 @@ pub fn blocks(program: &Program, function: &Function, flows: &BTreeMap<u64, Flow
             }
         };
 
-        match flows.get(&last.address).cloned().unwrap_or(Flow::Next) {
+        let flow = flows.get(&last.address).cloned().unwrap_or(Flow::Next);
+        let predicated_return = matches!(flow, Flow::ConditionalReturn);
+        match flow {
             Flow::Jump(target) => add(target, "jump"),
             Flow::Conditional(target) => {
                 add(target, "true");
@@ -148,7 +155,12 @@ pub fn blocks(program: &Program, function: &Function, flows: &BTreeMap<u64, Flow
             Flow::Stop | Flow::Indirect => {}
             _ => add(end, "fallthrough"),
         }
-        blocks.push(Block { start, end, edges });
+        blocks.push(Block {
+            start,
+            end,
+            edges,
+            predicated_return,
+        });
     }
 
     let entries: BTreeSet<u64> = program

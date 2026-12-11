@@ -194,7 +194,11 @@ fn walk_entries(
 }
 
 /// Returns the addresses among `addresses` where `code` holds a jump table, or an
-/// instruction that the listing of `program` lacks or decodes with another length.
+/// instruction that the listing of `program` lacks or reads differently.
+///
+/// The listing reads an instruction differently when it decodes it with another length, or
+/// lacks references the walk found from it. Code decoded before the walk reached it, such
+/// as the startup decode, lacks those references.
 fn unlisted(
     program: &Program,
     code: &kirin_analysis::references::WalkedCode,
@@ -214,10 +218,32 @@ fn unlisted(
                 .instructions
                 .binary_search_by_key(address, |i| i.address)
                 .ok()
-                .map(|index| program.instructions[index].bytes.len());
-            walked != listed
+                .map(|index| &program.instructions[index]);
+            walked != listed.map(|instruction| instruction.bytes.len())
+                || listed.is_some_and(|instruction| {
+                    lacks_references(instruction, code.references(*address))
+                })
         })
         .collect()
+}
+
+/// Returns `true` if `instruction` lacks a reference that the walk found from it.
+///
+/// These are the memory references, and the target of a computed call or jump that the walk
+/// resolved to a single address.
+fn lacks_references(
+    instruction: &kirin_core::program::Instruction,
+    references: &[(u64, kirin_core::program::ReferenceKind)],
+) -> bool {
+    use kirin_core::program::ReferenceKind::{Address, Branch, Call, Read, Write};
+    let single = |kind| references.iter().filter(|(_, k)| *k == kind).count() == 1;
+    references.iter().any(|&(address, kind)| {
+        matches!(kind, Read | Write | Address)
+            && !instruction
+                .memory_references
+                .iter()
+                .any(|r| r.address == address && r.kind == kind)
+    }) || (instruction.target.is_none() && (single(Call) || single(Branch)))
 }
 
 /// Returns the functions that hold code at `addresses`.

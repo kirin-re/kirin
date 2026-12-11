@@ -72,7 +72,7 @@ impl Key {
 
     // Returns true if the server runs each request in a forked child that `Cancel` stops.
     fn forks(&self) -> bool {
-        cfg!(unix) && !matches!(self.purpose, Purpose::References)
+        cfg!(unix) && !matches!(self.purpose, Purpose::References { .. })
     }
 }
 
@@ -202,7 +202,7 @@ pub(crate) fn ask(
     // A server that died or was stopped since the last request is replaced once. A
     // reference walk is not: its replacement would walk again from the start and repeat
     // references the earlier walk already answered with.
-    let attempts = if matches!(key.purpose, Purpose::References) {
+    let attempts = if matches!(key.purpose, Purpose::References { .. }) {
         1
     } else {
         2

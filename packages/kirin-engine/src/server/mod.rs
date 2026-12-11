@@ -91,8 +91,11 @@ fn open_program(open: &Open) -> Result<(Loaded, Opened), String> {
             Loaded::Decode(Box::new(crate::decode::Decoder::open(&open.input)?)),
             Vec::new(),
         ),
-        Purpose::References => (
-            Loaded::References(Box::new(crate::references::Walk::open(&open.input)?)),
+        Purpose::References { peripherals } => (
+            Loaded::References(Box::new(crate::references::Walk::open(
+                &open.input,
+                peripherals,
+            )?)),
             Vec::new(),
         ),
     };

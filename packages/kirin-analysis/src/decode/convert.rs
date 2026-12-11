@@ -1,9 +1,10 @@
 //! Converts the engine listing into instructions and their flow.
 //!
-//! This covers operands and references, the addresses that instructions form, and
-//! delay-slot branches split from their slots.
+//! This covers operands, the references an instruction names itself, and delay-slot
+//! branches split from their slots. The references that only follow from earlier
+//! instructions come from the engine's reference walk (`walked`).
 
-use super::{computed::resolve_computed, flow, pcode};
+use super::{flow, pcode};
 use crate::{Cancellation, Engine, Error, Result, engine::server};
 use kirin_core::program::{Instruction, MemoryReference, Program, ReferenceKind};
 use kirin_engine_protocol::{Answer, Opcode, PlainInstruction, Request};
@@ -119,12 +120,7 @@ pub(super) fn convert_instructions(
     let mut decoded = Vec::with_capacity(instructions.len());
     let mut cursor = requested.start;
 
-    let mut propagator = crate::decode::constprop::Propagator::new(program.layout.big_endian);
-    let memory = memory_reader(program);
-
     for instruction in instructions {
-        let resolved = propagator.step(&instruction, &memory);
-        let formed = propagator.formed().to_vec();
         let (indexed, constants) = if !program.position_independent {
             (
                 instruction.indexed_accesses(),
@@ -133,10 +129,8 @@ pub(super) fn convert_instructions(
         } else {
             (vec![], vec![])
         };
-        let (mut instruction, mut flow) =
+        let (mut instruction, flow) =
             convert(instruction, &program.architecture, requested.clone())?;
-        resolve_computed(program, &mut instruction, &mut flow, resolved);
-        add_formed(program, &mut instruction, &formed);
 
         // Outside position-independent code, an immediate inside the mapped image is how
         // code names its data. An indexed access at such an immediate gives the element
@@ -198,43 +192,6 @@ pub(super) fn convert_instructions(
     Ok(decoded)
 }
 
-/// Adds the addresses that `instruction` formed from propagated values as references.
-///
-/// The addresses come from `constprop::Formed`. A read or write is an access, so it is kept
-/// even outside mapped memory, where the memory-mapped registers of a device usually lie.
-/// An address that is only formed may be any constant, so it is kept only when mapped.
-pub(crate) fn add_formed(
-    program: &Program,
-    instruction: &mut Instruction,
-    formed: &[crate::decode::constprop::Formed],
-) {
-    use crate::decode::constprop::Formed;
-
-    for &formed in formed {
-        let (address, kind, size) = match formed {
-            Formed::Read(address, size) => (address, ReferenceKind::Read, size),
-            Formed::Write(address, size) => (address, ReferenceKind::Write, size),
-            Formed::Address(address) => (address, ReferenceKind::Address, 0),
-        };
-        let kept = address >= MIN_CONSTANT_ADDRESS
-            && (kind != ReferenceKind::Address
-                || program.contains_range(&(address..address.saturating_add(1))));
-        let references = &mut instruction.memory_references;
-
-        if kept
-            && !references
-                .iter()
-                .any(|r| r.address == address && r.kind == kind)
-        {
-            references.push(MemoryReference {
-                address,
-                kind,
-                size: u8::try_from(size).unwrap_or(0),
-            });
-        }
-    }
-}
-
 /// Returns `true` if branches in `architecture` have delay slots.
 ///
 /// P-code lifts such a branch together with its slot as a single instruction.
@@ -285,19 +242,4 @@ pub(crate) fn split_bundles(
     }
 
     out
-}
-
-/// Returns a reader of unsigned integers from the image for `constprop`.
-///
-/// The reader takes an address and a size of 1 to 8 bytes.
-pub(crate) fn memory_reader(program: &Program) -> impl Fn(u64, u64) -> Option<u64> + '_ {
-    move |address, size| {
-        if size == 0 || size > 8 {
-            return None;
-        }
-        let bytes: Option<Vec<u8>> = (0..size)
-            .map(|o| program.byte_at(address.checked_add(o)?))
-            .collect();
-        kirin_core::data::Scalar::Unsigned(size as u8).read(&bytes?, program.layout)
-    }
 }

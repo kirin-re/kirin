@@ -558,13 +558,14 @@ impl BackgroundAnalysis {
         }
 
         // A function decoded before the walk reached all of its code is decoded again, where
-        // that code is missing from the listing or reads differently there.
+        // that code is missing from the listing or reads differently there. That includes the
+        // functions decoded at startup, which never entered the queue.
         let grown = super::owners(program, &super::unlisted(program, &code, grown));
         let stale: Vec<_> = {
             let q = self.queue.lock().unwrap();
             grown
                 .into_iter()
-                .filter(|function| q.attempted.contains(function))
+                .filter(|function| !q.pending.contains(function))
                 .collect()
         };
         self.reopen(&[], stale);

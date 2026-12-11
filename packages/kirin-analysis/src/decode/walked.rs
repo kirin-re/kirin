@@ -8,7 +8,7 @@
 
 use super::flow;
 use crate::references::WalkedCode;
-use kirin_core::program::{Instruction, Program, ReferenceKind};
+use kirin_core::program::{Instruction, MemoryReference, Program, ReferenceKind};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -42,8 +42,6 @@ struct Walk {
     // End of the reachable code, padding excluded.
     reach_end: u64,
     taken: BTreeSet<u64>,
-    // If true, the segment has a computed jump that Kirin's table reader cannot resolve.
-    unresolved: bool,
     // Data that the walked code of the segment reads, such as a literal pool, as the end of
     // the longest read at each start. An address the code only forms may be code, such as
     // the base of a computed jump.
@@ -58,6 +56,69 @@ impl Walk {
         self.data
             .range(start.saturating_sub(u64::from(u8::MAX))..end)
             .any(|(_, data_end)| *data_end > start)
+    }
+}
+
+// Adds to a walked instruction what the walk found from it.
+//
+// Decoding reads only the addresses an instruction names itself. The walk also follows the
+// values that earlier instructions set, so it adds the addresses code forms in registers,
+// what literal pool words point at, and the target of a computed call or jump.
+fn walked_references(
+    program: &Program,
+    instruction: &mut Instruction,
+    flow: &mut flow::Flow,
+    references: &[(u64, ReferenceKind)],
+) {
+    // Bit 0 of an ARM address selects Thumb, and the instruction sits at the even address.
+    let code = |target: u64| {
+        let target = if program.arm32() { target & !1 } else { target };
+        program.mapped_end(target, true).map(|_| target)
+    };
+    let calls: Vec<u64> = references
+        .iter()
+        .filter(|(_, kind)| *kind == ReferenceKind::Call)
+        .filter_map(|(target, _)| code(*target))
+        .collect();
+    let jumps: Vec<u64> = references
+        .iter()
+        .filter(|(_, kind)| *kind == ReferenceKind::Branch)
+        .map(|(target, _)| *target)
+        .collect();
+
+    match (&*flow, calls.as_slice(), jumps.as_slice()) {
+        (flow::Flow::Next, [target], _) if instruction.computed_call() => {
+            *flow = flow::Flow::Call(*target);
+            instruction.target = Some(*target);
+        }
+        (flow::Flow::Indirect, _, [target]) => match code(*target) {
+            Some(target) => {
+                *flow = flow::Flow::Jump(target);
+                instruction.target = Some(target);
+                instruction.reference_kind = ReferenceKind::Branch;
+            }
+            // A jump through a pointer at a fixed address, such as a PLT entry's jump
+            // through its import slot, leaves the function as a return does.
+            None => *flow = flow::Flow::Stop,
+        },
+        _ => {}
+    }
+
+    let memory = &mut instruction.memory_references;
+    for &(address, kind) in references {
+        if matches!(
+            kind,
+            ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Address
+        ) && !memory
+            .iter()
+            .any(|r| r.address == address && r.kind == kind)
+        {
+            memory.push(MemoryReference {
+                address,
+                kind,
+                size: 0,
+            });
+        }
     }
 }
 
@@ -117,6 +178,7 @@ pub(super) fn select(
 ) -> Reach {
     let raw = program.raw_image.is_some();
     let mut selection = Selection {
+        program,
         linear,
         code,
         lifted: linear
@@ -147,14 +209,14 @@ pub(super) fn select(
         }
         let mut walk = selection.keep_walked(&segment);
 
-        // Kirin's reader resolves fewer tables than the walk, but the walk can read only part
-        // of a table. A function with a computed jump that Kirin's reader cannot resolve
-        // keeps the linear decode of its extent around the code the walk decoded.
-        walk.unresolved |= selection
+        // A function with a computed jump that the walk did not resolve keeps the linear
+        // decode of its extent around the code the walk decoded, since the walk may not have
+        // reached every case.
+        let unresolved = selection
             .kept
             .range(segment.start..segment.end)
             .any(|(_, (_, flow))| matches!(flow, flow::Flow::Indirect));
-        if segment.function && walk.unresolved && !raw {
+        if segment.function && unresolved && !raw {
             selection.keep_linear_around(&segment, &mut walk);
         }
 
@@ -256,6 +318,7 @@ fn segments(program: &Program, range: &Range<u64>) -> Vec<Segment> {
 
 // State of a single `select` call, shared by its segments.
 struct Selection<'a> {
+    program: &'a Program,
     linear: &'a [(Instruction, flow::Flow)],
     code: &'a WalkedCode,
     lifted: Lifted,
@@ -280,7 +343,6 @@ impl<'a> Selection<'a> {
         let mut walk = Walk {
             reach_end: segment.start,
             taken: BTreeSet::new(),
-            unresolved: false,
             data: BTreeMap::new(),
         };
         let walked: Vec<(u64, u32)> = self.code.instructions(segment.start..segment.end).collect();
@@ -295,7 +357,7 @@ impl<'a> Selection<'a> {
                 self.mismatched += 1;
                 continue;
             }
-            walk.unresolved |= matches!(flow, flow::Flow::Indirect);
+            let mut instruction = instruction.clone();
             let flow = match (flow, self.code.table(address)) {
                 // A table without cases resolves nothing.
                 (flow::Flow::Indirect, Some(cases)) if !cases.is_empty() => {
@@ -303,15 +365,24 @@ impl<'a> Selection<'a> {
                         targets: cases.to_vec(),
                     }))
                 }
-                (flow, _) => flow.clone(),
+                (flow, _) => {
+                    let mut flow = flow.clone();
+                    walked_references(
+                        self.program,
+                        &mut instruction,
+                        &mut flow,
+                        self.code.references(address),
+                    );
+                    flow
+                }
             };
             // The walk does not know which calls return, so it falls through into the
             // padding after a call to `abort`. Padding does not extend the function.
-            if !padding(instruction) {
+            if !padding(&instruction) {
                 walk.reach_end = walk.reach_end.max(address + u64::from(length));
             }
             walk.taken.insert(address);
-            self.kept.insert(address, (instruction.clone(), flow));
+            self.kept.insert(address, (instruction, flow));
         }
         for reference in self
             .kept
@@ -329,6 +400,8 @@ impl<'a> Selection<'a> {
 
     // Keeps the linear decode of `segment` wherever it overlaps neither kept code nor data
     // that the walked code refers to.
+    //
+    // The kept code counts as reachable, so the extent of the function keeps it.
     fn keep_linear_around(&mut self, segment: &Segment, walk: &mut Walk) {
         let linear: Vec<_> = self.linear_in(segment).collect();
         for (instruction, flow) in linear {
@@ -336,6 +409,9 @@ impl<'a> Selection<'a> {
             if !overlaps(&self.kept, instruction.address, end)
                 && !walk.is_data(instruction.address, end)
             {
+                if !padding(instruction) {
+                    walk.reach_end = walk.reach_end.max(end);
+                }
                 walk.taken.insert(instruction.address);
                 self.kept
                     .insert(instruction.address, (instruction.clone(), flow.clone()));
@@ -409,5 +485,45 @@ mod tests {
                 second + 3..second + 8
             ]
         );
+    }
+
+    #[test]
+    fn a_function_with_an_unread_jump_keeps_the_extent_of_its_linear_code() {
+        let program = kirin_core::program::sample();
+        let main = &program.functions[0];
+        let jump = 0x1007;
+        let linear: Vec<_> = program
+            .instructions
+            .iter()
+            .filter(|i| (main.start..main.end).contains(&i.address))
+            .map(|i| {
+                let flow = if i.address == jump {
+                    flow::Flow::Indirect
+                } else {
+                    flow::Flow::Next
+                };
+                (i.clone(), flow)
+            })
+            .collect();
+        // The walk stops at the computed jump, whose table it could not read.
+        let mut code = WalkedCode::default();
+        code.add(&mut crate::references::Walked {
+            references: vec![],
+            complete: false,
+            entries: vec![],
+            instructions: linear
+                .iter()
+                .take_while(|(i, _)| i.address <= jump)
+                .map(|(i, _)| WalkedInstruction {
+                    address: i.address,
+                    length: i.bytes.len() as u32,
+                })
+                .collect(),
+            tables: vec![],
+        });
+
+        let reach = select(&program, main.start..main.end, &linear, &code);
+        assert_eq!(reach.instructions.len(), linear.len());
+        assert_eq!(reach.extents, vec![(main.start, main.end)]);
     }
 }

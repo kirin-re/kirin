@@ -31,7 +31,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
 ///
 /// The cache is postcard, which is not self-describing. Raise this version also when a
 /// type that `Program` holds changes, or an older cache can read back as wrong values.
-pub const ANALYSIS_VERSION: u32 = 34;
+pub const ANALYSIS_VERSION: u32 = 35;
 
 /// Opened program with the metadata stored alongside it in the analysis cache.
 pub struct OpenedProgram {

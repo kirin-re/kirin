@@ -96,7 +96,7 @@ fn block_exits(program: &Program, function: &Function) -> Vec<BlockExit> {
                 start: block.start,
                 calls,
                 tail,
-                leaves: block.edges.is_empty() && tail.is_none(),
+                leaves: block.predicated_return || (block.edges.is_empty() && tail.is_none()),
                 successors: block.edges.iter().map(|edge| edge.destination).collect(),
             }
         })
@@ -164,6 +164,7 @@ mod tests {
                     label: "jump".into(),
                 })
                 .collect(),
+            predicated_return: false,
         }
     }
 
@@ -172,7 +173,8 @@ mod tests {
         use ReferenceKind::{Branch, Call, Unknown};
         let mut program = kirin_core::program::sample();
         // 0x100 calls the engine's noreturn 0x900. 0x200 loops forever. 0x300 tail-jumps to
-        // 0x200. 0x400 calls 0x300 and then returns. 0x500 returns on one path only.
+        // 0x200. 0x400 calls 0x300 and then returns. 0x500 returns on one path only. 0x600
+        // returns only through a predicated return, and otherwise calls 0x100.
         program.linkage.noreturn = vec![0x900];
         program.instructions = vec![
             instruction(0x100, Call, Some(0x900)),
@@ -184,9 +186,22 @@ mod tests {
             instruction(0x500, ReferenceKind::ConditionalBranch, Some(0x508)),
             instruction(0x504, Call, Some(0x100)),
             instruction(0x508, Unknown, None),
+            instruction(0x600, Unknown, None),
+            instruction(0x604, Call, Some(0x100)),
         ]
         .into();
         program.functions = vec![
+            function(
+                0x600,
+                0x608,
+                vec![
+                    Block {
+                        predicated_return: true,
+                        ..block(0x600, 0x604, &[0x604])
+                    },
+                    block(0x604, 0x608, &[]),
+                ],
+            ),
             function(
                 0x500,
                 0x50c,

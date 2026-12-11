@@ -6,7 +6,7 @@
 
 use crate::{
     Cancellation, Engine, Error, Result,
-    decode::{self, constprop, flow},
+    decode::{self, flow},
     engine::input,
     load::{container, load_object, raw_image, relocatable, unwind},
     source,
@@ -387,23 +387,14 @@ impl Engine {
                 ));
             }
             notes.extend(listing.notes);
-            let mut propagator = constprop::Propagator::new(program.layout.big_endian);
             let mut decoded = Vec::with_capacity(listing.instructions.len());
-            let memory = decode::memory_reader(&program);
-
             for instruction in listing.instructions {
-                let resolved = propagator.step(&instruction, &memory);
-                let formed = propagator.formed().to_vec();
-                let (mut instruction, mut flow) = decode::convert(
+                decoded.push(decode::convert(
                     instruction,
                     &program.architecture,
                     region.start..region.end().expect("validated region"),
-                )?;
-                decode::resolve_computed(&program, &mut instruction, &mut flow, resolved);
-                decode::add_formed(&program, &mut instruction, &formed);
-                decoded.push((instruction, flow));
+                )?);
             }
-            drop(memory);
 
             for (instruction, flow) in self.unbundle(&decoder, &program, decoded, cancel)? {
                 flows.insert(instruction.address, flow);

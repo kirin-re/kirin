@@ -30,11 +30,17 @@ pub struct Walk {
 impl Walk {
     /// Loads `input` on a new thread and starts walking it there.
     ///
+    /// Accesses to the `peripherals` ranges are references, though no region maps them.
+    ///
     /// # Errors
     ///
     /// Returns the loader's message.
-    pub fn open(input: &Input) -> Result<Self, String> {
+    pub fn open(input: &Input, peripherals: &[std::ops::Range<u64>]) -> Result<Self, String> {
         let input = input.clone();
+        let peripherals = peripherals
+            .iter()
+            .map(|range| (range.start, range.end))
+            .collect();
         let (loaded, load) = channel();
         let (sender, messages) = channel();
         let requests = WalkRequests::default();
@@ -42,7 +48,7 @@ impl Walk {
         std::thread::Builder::new()
             .name("reference walk".into())
             .stack_size(STACK)
-            .spawn(move || walk(&input, &loaded, &sender, asked))
+            .spawn(move || walk(&input, peripherals, &loaded, &sender, asked))
             .map_err(|error| format!("the reference walk did not start: {error}"))?;
         load.recv()
             .map_err(|_| "the reference walk stopped while loading".to_string())??;
@@ -107,11 +113,13 @@ impl Walk {
 }
 
 // Loads and walks `input`, reporting the load on `loaded` and the walk on `sender`.
+// Accesses to the `peripherals` ranges are references.
 //
 // A failed send means the server dropped the walk because it is exiting, so nothing is
 // left to report to.
 fn walk(
     input: &Input,
+    peripherals: Vec<(u64, u64)>,
     loaded: &Sender<Result<(), String>>,
     sender: &Sender<Message>,
     requests: WalkRequests,
@@ -150,7 +158,8 @@ fn walk(
                 .collect(),
         }));
     });
-    let ended = crate::server::guarded(|| walk.run(observer, requests)).map(|rows| convert(&rows));
+    let ended = crate::server::guarded(|| walk.run(observer, requests, peripherals))
+        .map(|rows| convert(&rows));
     let _ = sender.send(Message::Ended(ended));
 }
 
