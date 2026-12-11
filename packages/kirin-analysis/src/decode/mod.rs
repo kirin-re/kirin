@@ -114,10 +114,18 @@ impl Engine {
         }
         crate::source::verify(input, program.source_identity(), cancel)?;
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
-        let mut notes = Vec::new();
         let isa = crate::decode::isa::at(program, start);
         let decoder = self.decoder(program, &engine, isa.as_deref());
-        let linear = self.linear(&decoder, program, start..end, cancel, true, &mut notes)?;
+        let (linear, _) = self
+            .linear(
+                &decoder,
+                program,
+                std::slice::from_ref(&(start..end)),
+                cancel,
+                true,
+            )?
+            .pop()
+            .expect("a linear decode answers each range it was asked for");
         let ranges = reachable(&linear, start);
 
         if ranges.is_empty() {
@@ -129,23 +137,36 @@ impl Engine {
         Ok(ranges)
     }
 
-    /// Decodes a bounded address range linearly into `program`, without inferring function
+    /// Decodes each of `ranges` linearly into `program`, without inferring function
     /// boundaries.
     ///
-    /// Returns notes for the user. On an error, `program` may hold part of the change, so
-    /// the caller discards it.
+    /// The ranges of each instruction set are lifted in a single engine request, and the
+    /// program is checked once afterwards. Returns notes for the user. On an error, the
+    /// caller discards `program`.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::decode_range_mut`].
-    pub fn decode_range(
+    /// Returns `Error::Protocol` if a range is unmapped, overlaps defined data or another
+    /// range, or splits an existing instruction, and `Error::Unsupported` if it overlaps
+    /// changed mappings.
+    pub fn decode_ranges(
         &self,
         input: &Path,
         program: &mut Program,
-        requested: Range<u64>,
+        ranges: &[Range<u64>],
         cancel: &Cancellation,
     ) -> Result<Vec<String>> {
-        self.decode_range_mut(input, program, requested, cancel, false, Decoding::Linear)
+        if ranges.iter().any(|range| program.data_overlaps(range)) {
+            return Err(Error::Protocol(
+                "Disassembly overlaps defined data; undefine the data first".into(),
+            ));
+        }
+        let decoded = self.decode_linear(input, program, ranges, cancel, false)?;
+        let notes = apply(program, decoded)?;
+        program
+            .check()
+            .map_err(|error| Error::Protocol(error.into()))?;
+        Ok(notes)
     }
 
     /// Decodes `requested` into `program` in place, using the strategy in `mode`.
@@ -201,51 +222,93 @@ impl Engine {
         // ranges are decoded linearly.
         mode: Decoding<'_>,
     ) -> Result<Decoded> {
-        if program
-            .analysis_exclusions
-            .iter()
-            .any(|range| range.start < requested.end && requested.start < range.end)
-        {
-            return Err(Error::Unsupported("Disassembly of changed memory mappings is unavailable; restore the loader layout first".into()));
-        }
-
-        if !program.contains_range(&requested) {
-            return Err(Error::Protocol(
-                "Disassembly range must be nonempty and contained in contiguous mapped memory"
-                    .into(),
-            ));
-        }
-
-        let splits_instruction = |program: &Program, boundary| {
-            let index = program
-                .instructions
-                .partition_point(|instruction| instruction.address < boundary);
-            program.instructions[..index]
-                .last()
-                .is_some_and(|instruction| {
-                    boundary
-                        < instruction
-                            .address
-                            .saturating_add(instruction.bytes.len() as u64)
-                })
-        };
-
-        if splits_instruction(program, requested.start)
-            || splits_instruction(program, requested.end)
-        {
-            return Err(Error::Protocol(
-                "Disassembly range splits an existing instruction; undefine it first".into(),
-            ));
-        }
-        let verify = || -> Result<()> {
-            if cancel.is_cancelled() {
-                return Err(Error::Cancelled);
+        match mode {
+            Decoding::Linear => Ok(self
+                .decode_linear(
+                    input,
+                    program,
+                    std::slice::from_ref(&requested),
+                    cancel,
+                    verified,
+                )?
+                .pop()
+                .expect("a linear decode answers each range it was asked for")),
+            Decoding::Walked(code) => {
+                self.decode_walked(input, program, requested, cancel, verified, code)
             }
-            crate::source::verify(input, program.source_identity(), cancel)
-        };
+        }
+    }
+
+    // Decodes each of `ranges` linearly from `program` without changing it. The ranges of
+    // each instruction set share a single engine request, because each request forks the
+    // decode server.
+    fn decode_linear(
+        &self,
+        input: &Path,
+        program: &Program,
+        ranges: &[Range<u64>],
+        cancel: &Cancellation,
+        verified: bool,
+    ) -> Result<Vec<Decoded>> {
+        for range in ranges {
+            admit(program, range)?;
+        }
+        if !verified {
+            verify(input, program, cancel)?;
+        }
+        let engine = crate::engine::input::decode_input(input, program, cancel)?;
+        let mut sets: BTreeMap<Option<String>, Vec<Range<u64>>> = BTreeMap::new();
+        for range in ranges {
+            sets.entry(isa::at(program, range.start))
+                .or_default()
+                .push(range.clone());
+        }
+
+        let mut decoded = Vec::with_capacity(ranges.len());
+        for (isa, ranges) in sets {
+            let decoder = self.decoder(program, &engine, isa.as_deref());
+            let linear = self.linear(&decoder, program, &ranges, cancel, verified)?;
+            for ((linear, notes), requested) in linear.into_iter().zip(ranges) {
+                let flows = linear.iter().map(|(i, f)| (i.address, f.clone())).collect();
+                let instructions: Vec<_> = linear.into_iter().map(|(i, _)| i).collect();
+                let replaced = instructions.first().map_or(requested.start, |i| i.address)
+                    ..instructions
+                        .last()
+                        .map_or(requested.start, |i| i.address + i.bytes.len() as u64);
+                let code = Decoded {
+                    replaced,
+                    instructions,
+                    flows,
+                    extents: vec![],
+                    notes,
+                };
+                decoded.push(finish(program, &requested, code)?);
+            }
+        }
 
         if !verified {
-            verify()?;
+            verify(input, program, cancel)?;
+        }
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        Ok(decoded)
+    }
+
+    // Decodes `requested` from `program` without changing it, keeping the code that the
+    // reference walk decoded.
+    fn decode_walked(
+        &self,
+        input: &Path,
+        program: &Program,
+        requested: Range<u64>,
+        cancel: &Cancellation,
+        verified: bool,
+        code: &crate::references::WalkedCode,
+    ) -> Result<Decoded> {
+        admit(program, &requested)?;
+        if !verified {
+            verify(input, program, cancel)?;
         }
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
@@ -253,75 +316,105 @@ impl Engine {
         // A raw image keeps only the code the walk decoded and the padding that follows it,
         // so its window ends at the alignment gap after that code instead of running over
         // data.
-        let window = match mode {
-            Decoding::Walked(code) if program.raw_image.is_some() => {
-                let walked_end = code
-                    .instructions(requested.clone())
-                    .last()
-                    .map_or(requested.start, |(address, length)| {
-                        address + u64::from(length)
-                    });
-                requested.start..requested.end.min(walked_end.saturating_add(ALIGNMENT_GAP))
-            }
-            _ => requested.clone(),
+        let window = if program.raw_image.is_some() {
+            let walked_end = code
+                .instructions(requested.clone())
+                .last()
+                .map_or(requested.start, |(address, length)| {
+                    address + u64::from(length)
+                });
+            requested.start..requested.end.min(walked_end.saturating_add(ALIGNMENT_GAP))
+        } else {
+            requested.clone()
         };
-        let (decoded, flows, extents, replaced) = match mode {
-            Decoding::Walked(code) => {
-                let (linear, lifted) =
-                    self.lift_walked(program, &engine, window, code, cancel, verified)?;
-                notes.extend(lifted);
-                let reach = walked::select(program, requested.clone(), &linear, code);
-                notes.extend(reach.notes);
-                (
-                    reach.instructions,
-                    reach.flows,
-                    reach.extents,
-                    requested.clone(),
-                )
-            }
-            Decoding::Linear => {
-                let isa = isa::at(program, requested.start);
-                let decoder = self.decoder(program, &engine, isa.as_deref());
-                let linear =
-                    self.linear(&decoder, program, window, cancel, verified, &mut notes)?;
-                let flows = linear.iter().map(|(i, f)| (i.address, f.clone())).collect();
-                let decoded: Vec<_> = linear.into_iter().map(|(i, _)| i).collect();
-                let span = decoded.first().map_or(requested.start, |i| i.address)
-                    ..decoded
-                        .last()
-                        .map_or(requested.start, |i| i.address + i.bytes.len() as u64);
-                (decoded, flows, vec![], span)
-            }
-        };
+        let (linear, lifted) =
+            self.lift_walked(program, &engine, window, code, cancel, verified)?;
+        notes.extend(lifted);
+        let reach = walked::select(program, requested.clone(), &linear, code);
+        notes.extend(reach.notes);
+        let decoded = finish(
+            program,
+            &requested,
+            Decoded {
+                replaced: requested.clone(),
+                instructions: reach.instructions,
+                flows: reach.flows,
+                extents: reach.extents,
+                notes,
+            },
+        )?;
 
         if !verified {
-            verify()?;
-        }
-
-        if decoded.is_empty() {
-            return Err(Error::Engine(format!(
-                "No instructions decoded for 0x{:x}-0x{:x}",
-                requested.start, requested.end
-            )));
-        }
-
-        if splits_instruction(program, replaced.end) {
-            return Err(Error::Protocol(
-                "Partial decoding would split an existing instruction; original analysis was retained"
-                    .into(),
-            ));
+            verify(input, program, cancel)?;
         }
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        Ok(Decoded {
-            replaced,
-            instructions: decoded,
-            flows,
-            extents,
-            notes,
-        })
+        Ok(decoded)
     }
+}
+
+// Checks that `program` can take code decoded in `requested`.
+fn admit(program: &Program, requested: &Range<u64>) -> Result<()> {
+    if program
+        .analysis_exclusions
+        .iter()
+        .any(|range| range.start < requested.end && requested.start < range.end)
+    {
+        return Err(Error::Unsupported("Disassembly of changed memory mappings is unavailable; restore the loader layout first".into()));
+    }
+    if !program.contains_range(requested) {
+        return Err(Error::Protocol(
+            "Disassembly range must be nonempty and contained in contiguous mapped memory".into(),
+        ));
+    }
+    if splits_instruction(program, requested.start) || splits_instruction(program, requested.end) {
+        return Err(Error::Protocol(
+            "Disassembly range splits an existing instruction; undefine it first".into(),
+        ));
+    }
+    Ok(())
+}
+
+// Checks that code decoded for `requested` holds instructions and ends on an instruction
+// boundary of `program`.
+fn finish(program: &Program, requested: &Range<u64>, decoded: Decoded) -> Result<Decoded> {
+    if decoded.instructions.is_empty() {
+        return Err(Error::Engine(format!(
+            "No instructions decoded for 0x{:x}-0x{:x}",
+            requested.start, requested.end
+        )));
+    }
+    if splits_instruction(program, decoded.replaced.end) {
+        return Err(Error::Protocol(
+            "Partial decoding would split an existing instruction; original analysis was retained"
+                .into(),
+        ));
+    }
+    Ok(decoded)
+}
+
+// Returns true if an instruction of `program` covers `boundary` without starting there.
+fn splits_instruction(program: &Program, boundary: u64) -> bool {
+    let index = program
+        .instructions
+        .partition_point(|instruction| instruction.address < boundary);
+    program.instructions[..index]
+        .last()
+        .is_some_and(|instruction| {
+            boundary
+                < instruction
+                    .address
+                    .saturating_add(instruction.bytes.len() as u64)
+        })
+}
+
+// Checks that the source of `program` is unchanged, unless decoding was cancelled.
+fn verify(input: &Path, program: &Program, cancel: &Cancellation) -> Result<()> {
+    if cancel.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
+    crate::source::verify(input, program.source_identity(), cancel)
 }
 
 impl Engine {
@@ -543,10 +636,10 @@ mod tests {
         for range in [0x2000..0x2004, 0x1002..0x1004, 0x1001..0x1003] {
             let mut program = kirin_core::program::sample();
             let error = engine
-                .decode_range(
+                .decode_ranges(
                     Path::new("unused"),
                     &mut program,
-                    range,
+                    &[range],
                     &Cancellation::default(),
                 )
                 .unwrap_err();

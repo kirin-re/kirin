@@ -31,32 +31,40 @@ impl Engine {
         }
     }
 
-    /// Runs one linear decode from `range.start` on `decoder`, stopping where the engine
-    /// stops.
+    /// Decodes each of `ranges` linearly on `decoder` in a single engine request.
+    ///
+    /// Each decode stops where the engine stops. Returns the instructions of each range in
+    /// order, with the notes of the engine about that range.
     pub(super) fn linear(
         &self,
         decoder: &server::Key,
         program: &Program,
-        range: Range<u64>,
+        ranges: &[Range<u64>],
         cancel: &Cancellation,
         verified: bool,
-        notes: &mut Vec<String>,
-    ) -> Result<Linear> {
-        let listing = lift(decoder, std::slice::from_ref(&range), cancel, verified)?
-            .pop()
-            .expect("a lift answers each window it was asked for");
-        let shown = format!("0x{:x}-0x{:x}", range.start, range.end);
-        notes.extend(listing.notes.iter().cloned());
-        if let Some((address, message)) = &listing.error {
-            notes.push(format!(
-                "Decoding {shown} stopped at 0x{address:x}: {message}"
+    ) -> Result<Vec<(Linear, Vec<String>)>> {
+        let mut decoded = Vec::with_capacity(ranges.len());
+        for (listing, range) in lift(decoder, ranges, cancel, verified)?
+            .into_iter()
+            .zip(ranges)
+        {
+            let shown = format!("0x{:x}-0x{:x}", range.start, range.end);
+            let mut notes = listing.notes;
+            if let Some((address, message)) = &listing.error {
+                notes.push(format!(
+                    "Decoding {shown} stopped at 0x{address:x}: {message}"
+                ));
+            }
+            if listing.truncated {
+                notes.push(format!("Decoding {shown} is incomplete"));
+            }
+            let instructions = convert_instructions(listing.instructions, program, range.clone())?;
+            decoded.push((
+                self.unbundle(decoder, program, instructions, cancel)?,
+                notes,
             ));
         }
-        if listing.truncated {
-            notes.push(format!("Decoding {shown} is incomplete"));
-        }
-        let decoded = convert_instructions(listing.instructions, program, range)?;
-        self.unbundle(decoder, program, decoded, cancel)
+        Ok(decoded)
     }
 
     /// Lifts each of `windows` on `decoder` in a single engine request and returns their

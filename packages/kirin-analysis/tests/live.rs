@@ -338,10 +338,10 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     unclassified.functions.retain(|f| f.start != distant.start);
     let mut manual = unclassified.clone();
     engine
-        .decode_range(
+        .decode_ranges(
             &binary,
             &mut manual,
-            distant.start..distant.end,
+            std::slice::from_ref(&(distant.start..distant.end)),
             &Cancellation::default(),
         )
         .unwrap();
@@ -350,13 +350,30 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     assert_eq!(manual.instructions.len(), original.instructions.len() + 2);
     assert!(manual.listing().is_ok());
 
+    // Adjacent ranges decode in one call, each as it decodes alone.
+    let mut both = unclassified.clone();
+    engine
+        .decode_ranges(
+            &binary,
+            &mut both,
+            &[distant.start - 1..distant.start, distant.start..distant.end],
+            &Cancellation::default(),
+        )
+        .unwrap();
+    assert_eq!(both.instructions.len(), manual.instructions.len() + 1);
+    assert!(
+        both.instructions
+            .iter()
+            .any(|i| i.address == distant.start - 1)
+    );
+
     // A truncated last instruction must not consume bytes outside the range.
     let mut partial = unclassified.clone();
     let notes = engine
-        .decode_range(
+        .decode_ranges(
             &binary,
             &mut partial,
-            distant.start - 1..distant.start + 1,
+            std::slice::from_ref(&(distant.start - 1..distant.start + 1)),
             &Cancellation::default(),
         )
         .unwrap();
@@ -370,10 +387,10 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     // Invalid ranges fail before invoking the engine, even with no executable.
     for range in [distant.start..distant.start, 0..u64::MAX] {
         assert!(matches!(
-            Engine::new("/nonexistent-kirin-test-engine").decode_range(
+            Engine::new("/nonexistent-kirin-test-engine").decode_ranges(
                 &binary,
                 &mut unclassified.clone(),
-                range,
+                &[range],
                 &Cancellation::default()
             ),
             Err(Error::Protocol(_))
@@ -863,7 +880,12 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     // The call's relocated displacement reaches the external.
     let mut decoded = program.clone();
     engine
-        .decode_range(&library, &mut decoded, greet.start..greet.end, &cancel)
+        .decode_ranges(
+            &library,
+            &mut decoded,
+            std::slice::from_ref(&(greet.start..greet.end)),
+            &cancel,
+        )
         .unwrap();
     let calls: Vec<_> = decoded
         .instructions

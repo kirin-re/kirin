@@ -656,10 +656,10 @@ mod tests {
         );
         assert!(
             kirin_analysis::Engine::discover()
-                .decode_range(
+                .decode_ranges(
                     Path::new("missing"),
                     &mut changed.clone(),
-                    0x1000..0x1001,
+                    std::slice::from_ref(&(0x1000..0x1001)),
                     &Default::default()
                 )
                 .unwrap_err()

@@ -18,10 +18,10 @@ use std::{ops::Range, path::Path};
 /// Checks that the engine can decode `range` before a classification uses it.
 pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> Result<(), String> {
     kirin_analysis::Engine::discover()
-        .decode_range(
+        .decode_ranges(
             source,
             &mut program.clone(),
-            range,
+            &[range],
             &kirin_analysis::Cancellation::default(),
         )
         .map(|_| ())
@@ -143,10 +143,10 @@ impl ClassificationRequest {
             baseline,
             mapped.as_ref(),
             knowledge,
-            |program, range| {
+            |program, ranges| {
                 let source = source.ok_or("Disassembly requires the original binary")?;
                 kirin_analysis::Engine::discover()
-                    .decode_range(source, program, range, &self.cancellation)
+                    .decode_ranges(source, program, ranges, &self.cancellation)
                     .map_err(|error| error.to_string())
             },
             || self.cancellation.is_cancelled(),
@@ -158,7 +158,7 @@ fn compose(
     baseline: &Program,
     mapped: Option<&Program>,
     knowledge: &Knowledge,
-    mut decode: impl FnMut(&mut Program, Range<u64>) -> Result<Vec<String>, String>,
+    mut decode: impl FnMut(&mut Program, &[Range<u64>]) -> Result<Vec<String>, String>,
     cancelled: impl Fn() -> bool,
 ) -> Result<(Program, Vec<String>), String> {
     let ranges = knowledge.classifications(baseline)?;
@@ -185,25 +185,32 @@ fn compose(
     // Before decoding, so saved code inside a user's function gets its blocks.
     crate::knowledge::apply_function_edits(&mut program, knowledge.function_edits(baseline)?);
 
+    // Saved code is decoded in a single request, because every engine request has a fixed
+    // cost that dominates decoding a few functions.
+    let mut code = Vec::new();
     for entry in ranges {
-        if cancelled() {
-            return Err("Classification cancelled".into());
+        if entry.classification != Classification::Code {
+            continue;
         }
-        if entry.classification == Classification::Code {
-            if !program.contains_range(&entry.range)
-                || program
-                    .analysis_exclusions
-                    .iter()
-                    .any(|r| r.start < entry.range.end && entry.range.start < r.end)
-            {
-                notes.push(format!(
-                    "Saved disassembly at 0x{:x} is suspended by the memory layout override",
-                    entry.range.start
-                ));
-                continue;
-            }
-            notes.extend(decode(&mut program, entry.range.clone())?);
+        if !program.contains_range(&entry.range)
+            || program
+                .analysis_exclusions
+                .iter()
+                .any(|r| r.start < entry.range.end && entry.range.start < r.end)
+        {
+            notes.push(format!(
+                "Saved disassembly at 0x{:x} is suspended by the memory layout override",
+                entry.range.start
+            ));
+            continue;
         }
+        code.push(entry.range.clone());
+    }
+    if cancelled() {
+        return Err("Classification cancelled".into());
+    }
+    if !code.is_empty() {
+        notes.extend(decode(&mut program, &code)?);
     }
     let mut defined = false;
 
@@ -855,13 +862,13 @@ mod tests {
                 &baseline,
                 None,
                 knowledge,
-                |program, range| {
-                    decoded.push(range.clone());
+                |program, ranges| {
+                    decoded.extend_from_slice(ranges);
                     program.instructions.extend(
                         baseline
                             .instructions
                             .iter()
-                            .filter(|i| range.contains(&i.address))
+                            .filter(|i| ranges.iter().any(|range| range.contains(&i.address)))
                             .cloned(),
                     );
                     program.instructions.sort_by_key(|i| i.address);
@@ -921,8 +928,11 @@ mod tests {
             &baseline,
             None,
             &undefined,
-            |program, range| {
-                calls.push(range.clone());
+            |program, ranges| {
+                calls.extend_from_slice(ranges);
+                let [range] = ranges else {
+                    panic!("one saved code range is decoded");
+                };
                 assert!(program.data.is_empty());
                 let mut instruction = baseline.instructions[0].clone();
                 instruction.address = range.start;
@@ -972,8 +982,8 @@ mod tests {
             &baseline,
             None,
             &restored,
-            |_, range| {
-                assert_eq!(range, 0x1000..0x1001);
+            |_, ranges| {
+                assert_eq!(ranges, std::slice::from_ref(&(0x1000..0x1001)));
                 decoded = true;
                 Ok(Vec::new())
             },
