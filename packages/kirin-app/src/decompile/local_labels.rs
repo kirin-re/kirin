@@ -1,9 +1,28 @@
-//! Local-variable rename edits anchored to resolved engine variable identities.
+//! Applies the saved local-variable names to decompiler output.
+//!
+//! A saved name is matched to its variable by evidence, not by its printed spelling. The name
+//! therefore follows the variable when comments move its lines or a retype changes its type.
 
 use super::{fields, labels, symbols};
 use crate::knowledge::Knowledge;
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 
+/// Applies the saved local names to the locals printed in `result`.
+///
+/// A saved name applies to the local it matches in `baseline`. Debug-info names fill the stack
+/// locals that no saved name covers. The `proposed` rename applies to the local with its
+/// selector in `baseline`, even when a saved name exists.
+///
+/// # Errors
+///
+/// Returns an error if:
+///
+/// - the saved names do not resolve against `baseline`,
+/// - the local fields of `baseline` or `result` cannot be read,
+/// - no single local of `baseline` has the selector in `proposed`, or that local is not found
+///   in `result`,
+/// - the name in `proposed` is invalid or collides with a reference, or
+/// - a name would overlap a comment.
 pub(super) fn apply(
     result: &mut DecompilerOutput,
     baseline: &DecompilerOutput,
@@ -28,9 +47,8 @@ pub(super) fn apply(
                 .map(|index| (index, record.name))
         })
         .collect();
-    // Beneath them, the debug info's names for stack locals (C debug info,
-    // whose locals the engine is not given), found in this output by stack
-    // offset, since a debug-info type may have resized them.
+    // Debug-info names sit beneath the saved names. A debug-info name applies only to a local
+    // that is alone at its stack offset, among the engine's locals and the debug info's.
     let from_debug: std::collections::BTreeMap<usize, String> = program
         .debug
         .from_kirin()
@@ -115,7 +133,7 @@ pub(super) fn apply(
                 return Err(error.into());
             }
 
-            // A debug-info name that would collide stays the engine's.
+            // A debug-info name that would collide is skipped, and the engine's name is used.
             if variable.is_none() {
                 continue;
             }

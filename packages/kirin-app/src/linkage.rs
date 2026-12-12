@@ -1,8 +1,8 @@
 //! Resolves where imports are reached and which addresses are exported.
 //!
-//! Combines the loader linkage with analysis results. An import is reached through
-//! code that the engine names after it, such as an ELF PLT entry or a PE jump thunk.
-//! If there is no such code, it is reached through the slot that the loader fills
+//! This combines the loader linkage with analysis results. An import is reached through its
+//! stub when one is known. A stub is either the address the loader reports or a function
+//! named after the import. Otherwise it is reached through the slot that the loader fills
 //! with its address.
 
 use kirin_core::{
@@ -11,31 +11,34 @@ use kirin_core::{
 };
 use std::collections::{HashMap, HashSet};
 
-/// Import together with the address where it is shown.
+/// An import and the address that reaches it.
 pub struct Reached {
     /// Index into `program.linkage.imports`.
     pub import: usize,
+    /// Address of the stub or slot that reaches the import.
     pub address: u64,
 
     /// If true, `address` is code, such as the import stub, and not a slot.
     pub function: bool,
 }
 
-/// Imports that have an address, in the order of `program.linkage.imports`.
+/// The imports that have an address. They keep the order of `program.linkage.imports`.
 #[derive(Default)]
 pub struct Resolved {
+    /// One entry for each resolved import.
     pub imports: Vec<Reached>,
 }
 
 /// Resolves the address of each import, preferring its stub over its slot.
 ///
 /// A stub is the address the loader reports, or otherwise a function named after the
-/// import. Imports with neither a stub, a slot nor an engine-placed address are left out.
+/// import. Imports without a stub, a slot, or an engine-placed address are left out.
 pub fn resolve(program: &Program) -> Resolved {
     let linkage = &program.linkage;
     let slots: HashSet<u64> = linkage.imports.iter().filter_map(|i| i.slot).collect();
 
-    // The engine may also name a slot after its import, but only code counts as a stub.
+    // The engine may name a slot after its import. A function at a slot address is that slot,
+    // not code, so it cannot serve as a stub.
     let mut by_name: HashMap<&str, u64> = HashMap::new();
 
     for function in &program.functions {
@@ -76,8 +79,9 @@ pub fn resolve(program: &Program) -> Resolved {
 /// Linkage role of an address in the image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link<'a> {
-    /// Stub that the engine names after an import, or the slot that the loader fills.
+    /// The import is reached at this address. [`at`] lists the ways an import can be reached.
     Import(&'a Import),
+    /// The address is the export's address.
     Export(&'a Export),
 }
 
@@ -96,9 +100,9 @@ impl Link<'_> {
 
 /// Returns the linkage role of `address`, matching what [`resolve`] shows.
 ///
-/// The address matches an import slot or stub, a function named after an import, or an
-/// export. Only the import and export lists are scanned, so the call is cheap enough to
-/// make for every row.
+/// The address matches an import's slot, stub, or address, a function named after an import,
+/// or an export. The lookup scans the import and export lists on each call and builds no
+/// index, so it can run for every row of the listing.
 pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
     let imports = &program.linkage.imports;
 
@@ -128,15 +132,15 @@ pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
         .map(Link::Export)
 }
 
-/// Returns a library name without its folder, file extension and version, for a narrow column.
+/// Returns the stem of a library file name, without its folder, extension, or version.
 ///
-/// For example, `libc.so.6` becomes `libc`, `KERNEL32.dll` becomes `KERNEL32` and
-/// `/usr/lib/libSystem.B.dylib` becomes `libSystem.B`.
+/// The result is short enough for a narrow column. For example, `libc.so.6` becomes `libc`,
+/// `KERNEL32.dll` becomes `KERNEL32`, and `/usr/lib/libSystem.B.dylib` becomes `libSystem.B`.
 pub fn short_library(library: &str) -> String {
     let file = library.rsplit(['/', '\\']).next().unwrap_or(library);
     let lower = file.to_ascii_lowercase();
     let end = if let Some(at) = lower.find(".so") {
-        // `.so` counts only at the end or before a version, as in `libc.so.6`.
+        // The stem ends at `.so` only when it is last or a version follows, as in `libc.so.6`.
         let rest = &lower[at + 3..];
         if rest.is_empty() || rest.starts_with('.') {
             at
@@ -224,8 +228,8 @@ mod tests {
 
     #[test]
     fn a_known_stub_wins_over_names() {
-        // Mach-O names each stub's import; the engine names the stub
-        // demangled, which no import name matches.
+        // The engine names the stub with its demangled symbol. No function name matches the
+        // import name, so the stub is the only way to find the import.
         let mut program = kirin_core::program::sample();
         let stub = program.functions[0].start;
         program.linkage.imports = vec![Import {

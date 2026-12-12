@@ -1,13 +1,15 @@
-//! Holds inline text-editing drafts over an immutable decompiler document.
+//! Inline text-editing drafts over an immutable decompiler document.
 //!
-//! A draft confines edits to a single field of the document, such as a name, label,
-//! comment or declaration, and keeps its own undo history.
+//! A draft confines edits to one field of the document, such as a name, label, comment, or
+//! declaration. Each draft has its own undo history.
 
 mod history;
 
 use std::ops::Range;
 
-/// Kind of field a draft edits, which decides its validation.
+/// Kind of field that a draft edits.
+///
+/// `Draft::validate_commit` checks the field text according to its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldKind {
     /// Local variable name.
@@ -25,7 +27,7 @@ pub enum FieldKind {
 
 /// Edit in progress on a single field of a decompiler document.
 ///
-/// The text before and after the field stays fixed while the field is edited.
+/// The draft does not change the text before or after the field.
 #[derive(Clone, Debug)]
 pub struct Draft {
     kind: FieldKind,
@@ -61,7 +63,7 @@ impl Draft {
         self.prefix.len()..self.prefix.len() + self.value.len()
     }
 
-    /// Returns the field text from when this draft began, unchanged while editing.
+    /// Returns the field text as it was when this draft began.
     pub fn original_value(&self) -> &str {
         &self.original
     }
@@ -73,7 +75,7 @@ impl Draft {
 
     /// Returns the byte lengths of the text before and after the field.
     ///
-    /// Both stay fixed while the field is edited.
+    /// Edits never change these lengths.
     pub fn fixed_lengths(&self) -> (usize, usize) {
         (self.prefix.len(), self.suffix.len())
     }
@@ -87,8 +89,11 @@ impl Draft {
     ///
     /// # Returns
     ///
-    /// Returns `None` if the span overlaps the field, is out of bounds, or does not fall on
-    /// character boundaries.
+    /// Returns `None` if:
+    ///
+    /// - the span overlaps the field,
+    /// - the span is out of bounds, or
+    /// - the span does not fall on character boundaries.
     pub fn unchanged_range(&self, range: Range<usize>) -> Option<Range<usize>> {
         if range.start > range.end {
             return None;
@@ -114,9 +119,10 @@ impl Draft {
 
     /// Returns `true` if `selection` in the proposed `document` lies inside the field.
     ///
-    /// A native edit can move its caret across a protected boundary even when repeated
-    /// whitespace makes the resulting document look like a field edit. The caret position
-    /// tells the two apart.
+    /// Checking the proposed text alone cannot always show whether an edit is at a boundary or
+    /// inside the field. When the text next to the field is the same whitespace, deleting one
+    /// space gives the same document either way. The check then uses the caret position to tell
+    /// the two cases apart.
     pub fn contains_proposed_selection(&self, document: &str, selection: Range<usize>) -> bool {
         let Some(value) = document
             .strip_prefix(&self.prefix)
@@ -135,13 +141,18 @@ impl Draft {
 
     /// Accepts a proposed document if it changes only this field.
     ///
-    /// Whole-document proposals come from typing, paste, IME replacement and native undo.
+    /// Whole-document proposals come from typing, pasting, IME replacement, and native undo.
     ///
     /// # Errors
     ///
-    /// Returns an error if the proposal changes text outside the field, exceeds 64 KiB, or
-    /// puts a control character into a field other than a comment. A rejected proposal
-    /// leaves the draft unchanged, and the UI must restore or reject its buffer edit.
+    /// Returns an error if the proposal:
+    ///
+    /// - changes text outside the field,
+    /// - makes the field longer than 64 KiB, or
+    /// - puts a control character into a field other than a comment.
+    ///
+    /// A rejected proposal leaves the draft unchanged. The UI must restore or reject its
+    /// buffer edit.
     pub fn accept_document(&mut self, document: &str) -> Result<(), &'static str> {
         let value = document
             .strip_prefix(&self.prefix)
@@ -180,8 +191,8 @@ impl Draft {
 
     /// Checks that the field text can be committed.
     ///
-    /// An incomplete or invalid spelling may remain in the draft, and a failed validation
-    /// keeps it for repair. The engine can still reject a name that passes here.
+    /// Invalid text is not discarded, so the user can repair it after a failed check. The
+    /// engine can still reject a name that passes this check.
     ///
     /// # Errors
     ///
@@ -247,7 +258,7 @@ mod tests {
         assert_eq!(draft.document(), "// λ\ncount = value + 1;");
         assert_eq!(draft.cancel(), code);
 
-        // Native undo can restore the draft without changing semantic history.
+        // Typing the original text back makes the draft unchanged again.
         draft.accept_document(code).unwrap();
         assert!(!draft.changed());
     }
@@ -353,8 +364,8 @@ mod tests {
 
         let draft = Draft::new("prefix  note suffix", 7..12, FieldKind::Comment).unwrap();
 
-        // The text-only check cannot distinguish deleting a prefix space from
-        // deleting the identical first field space. The actual caret does.
+        // Deleting a prefix space and deleting the identical first field space give the same
+        // text, so the check needs the caret position.
         assert!(!draft.contains_proposed_selection("prefix note suffix", 6..6));
         assert!(draft.contains_proposed_selection("prefix note suffix", 7..7));
         let draft = Draft::new("a   z", 1..2, FieldKind::Comment).unwrap();

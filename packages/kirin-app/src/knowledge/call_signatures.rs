@@ -1,9 +1,10 @@
-//! Stores call signature overrides, the prototype used to decompile a single call.
+//! Stores the call signature overrides, which are the prototypes used to decompile individual
+//! calls.
 //!
-//! Ghidra calls this Override Signature and Binary Ninja calls it Override Call Type.
-//! It serves indirect calls and variadic calls whose arguments differ from call to call.
-//! Overrides are kept per function, keyed by the call instruction, and are sent as
-//! `callproto` directives with every annotated decompile of the function.
+//! Ghidra calls this Override Signature, and Binary Ninja calls it Override Call Type. Indirect
+//! calls and variadic calls need overrides, because their arguments can differ from call to call.
+//! Each override is stored on its function under the address of the call instruction. Kirin sends
+//! every override as a `callproto` directive with each annotated decompile of the function.
 
 use super::*;
 use kirin_core::types::Signature;

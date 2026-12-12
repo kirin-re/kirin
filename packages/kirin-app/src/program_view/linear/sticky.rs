@@ -1,24 +1,29 @@
-//! Sticky section heading of the linear listing.
+//! Sticky section headings of the linear listing.
 //!
-//! The heading of a function, array, composite item or unclassified run behaves like CSS
-//! `position: sticky` inside the rows of its section.
+//! The heading of a function, an expanded array or composite item, or a headed unclassified run
+//! is pinned to the top of the listing while the rows of its section scroll past. This matches
+//! CSS `position: sticky`.
 
 use crate::program_view::linear::Listing;
 use kirin_core::program::Program;
 
-/// Returns the heading row and end address of the section containing `address`.
+/// Returns the heading row and the end address of the section that contains `address`.
 ///
 /// The section is the first of these that contains `address`:
 ///
-/// - a function;
-/// - an expanded array or composite item;
-/// - a headed unclassified run.
+/// - A function.
+/// - An expanded array or composite item.
+/// - A headed unclassified run.
+///
+/// # Returns
+///
+/// Returns `None` if `address` is in no section, or in a collapsed item.
 pub fn section(program: &Program, listing: &Listing, address: u64) -> Option<(u64, u64)> {
     if let Some(function) = program.function_at(address) {
         return Some((listing.row_for_address(function.start)?, function.end));
     }
     if let Some((range, expanded)) = listing.item_at(address) {
-        // A collapsed item is its heading alone, which has nothing to stay above.
+        // A collapsed item is its heading alone, so no rows scroll beneath it.
         return expanded
             .then(|| Some((listing.row_for_address(range.start)?, range.end)))
             .flatten();
@@ -30,7 +35,7 @@ pub fn section(program: &Program, listing: &Listing, address: u64) -> Option<(u6
 
 /// Returns the heading row to pin while `top` is the first visible row.
 ///
-/// Also returns the first row after the section, which pushes the heading up as it
+/// Also returns the first row after the section. The pinned heading moves up as that row
 /// scrolls in.
 ///
 /// # Returns
@@ -44,10 +49,10 @@ pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u
         return None;
     }
 
-    // Binary-search the first row starting at or after the section end. A row that
-    // straddles the end still belongs to the section, and headings of the next section
-    // at the boundary come after it. An end inside an unmapped gap has no
-    // `row_for_address`, and walking from the bottom of a huge listing would be too slow.
+    // Binary-search for the first row that starts at or after the section end. A row that
+    // straddles the end still belongs to the section. The end can fall inside an unmapped gap.
+    // That gap has no row of its own, so the search compares row addresses instead of looking
+    // the end up. A linear walk from the bottom of a huge listing would be too slow.
     let mut end = listing.len();
     let mut first = heading + 1;
 
@@ -65,8 +70,8 @@ pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u
 
 /// Returns the top row to restore from a saved `row`.
 ///
-/// Keeps `row`, except when it is the final row and its sticky heading would cover it
-/// completely. The row above is used then.
+/// The saved row is returned, except when it is the last row and its sticky heading would cover
+/// it. Then the row above is returned, so that the last row is visible below its heading.
 pub fn restored_top(program: &Program, listing: &Listing, row: u64) -> u64 {
     let covered_last = row.checked_add(1) == Some(listing.len())
         && heading(program, listing, row).is_some_and(|(heading, _)| heading < row);

@@ -1,23 +1,25 @@
 //! Builds the rows of the References table.
 //!
-//! Rows keep the exact source and target addresses, so a reference into the middle of
-//! an item is shown as an offcut reference instead of being moved to the item start.
+//! Each row shows the exact address of its reference. A reference into the middle of an
+//! item is labeled as an offcut reference and is not moved to the start of the item.
+
 use crate::{knowledge::Knowledge, references::Index, symbols};
 use kirin_core::program::Program;
 
 /// Reference to or from the selected address, as listed in the References table.
 #[derive(Clone)]
 pub struct Row {
-    /// If true, the reference points to the selection, otherwise it leaves the selection.
+    /// If true, the reference points to the selection. Otherwise it points away from it.
     pub incoming: bool,
 
-    /// Address at the other end of the reference: its source if incoming, otherwise its target.
+    /// Address at the other end of the reference. It is the source of an incoming reference and the
+    /// target of an outgoing one.
     pub address: u64,
 
     /// Display label for the reference kind, with an offcut suffix when it applies.
     pub kind: String,
 
-    /// Reference kind, for presentation such as colour.
+    /// Kind of the reference, for presentation such as its color.
     pub reference: kirin_core::program::ReferenceKind,
 
     /// Name of `address`, or `function+0xN` inside a function, or empty if neither applies.
@@ -48,10 +50,11 @@ impl Row {
     }
 }
 
-/// Returns the incoming and then outgoing reference rows for `address`.
+/// Returns the incoming rows, then the outgoing rows, for `address`.
 ///
-/// Incoming rows cover references into any part of the item at `address`. If
-/// `targets_only` is true, only outgoing rows are returned.
+/// Incoming rows cover every reference into the data item that starts at `address` and
+/// otherwise only the references to `address` itself. If `targets_only` is true, only
+/// outgoing rows are returned.
 pub fn rows(
     program: &Program,
     index: &Index,

@@ -1,4 +1,7 @@
-//! Prepares classified views on a worker, including knowledge comparison and indexes.
+//! Prepares the classified views that the GUI publishes.
+//!
+//! A new program is composed only when the baseline or the composition inputs differ from those
+//! of the previous view. A change to names replaces only the labels of the previous view.
 
 use super::ClassificationRequest;
 use crate::{
@@ -20,18 +23,18 @@ use std::{
 struct Inputs {
     composition: Composition,
 
-    /// Addresses the user named, which only add label rows to the listing.
+    /// Addresses that the user named. Naming them changes only the label rows of the listing.
     labels: BTreeSet<u64>,
 }
 
-// Knowledge that changes the composed program itself.
+/// Knowledge that changes the composed program. Changing it means composing the program again.
 #[derive(PartialEq)]
 struct Composition {
     ranges: Vec<ClassifiedRange>,
     functions: BTreeMap<u64, FunctionEdit>,
     layout: Option<Layout>,
 
-    /// User type overrides. The debug-info types are part of the baseline.
+    /// Edits to user types, by ID. A `None` means the debug-info type is deleted.
     types: BTreeMap<TypeId, Option<TypeDef>>,
 }
 
@@ -58,23 +61,33 @@ impl Composition {
     }
 }
 
-/// A worker-built view and the knowledge it read.
+/// A prepared view and the inputs it was composed from.
 ///
-/// Sharing the whole result keeps input inventories out of GUI-thread clones and
-/// comparisons.
+/// A later `prepare` call compares the stored inputs with new knowledge and reuses the view
+/// when they match.
 pub struct Prepared {
+    /// The view to publish, with the knowledge composed over the baseline.
     pub view: ProgramView,
+
+    /// Messages that describe the composition, such as saved items that were suspended.
     pub notes: Vec<String>,
     baseline: Arc<Program>,
     inputs: Inputs,
 }
 
 impl ClassificationRequest {
-    /// Prepares a view for publication.
+    /// Prepares the view of `knowledge` over `baseline`.
     ///
-    /// Runs on a worker, because even determining whether the previous result is reusable
-    /// parses saved knowledge. `revision` is required only when composing a new
-    /// analysis snapshot.
+    /// Reuses `previous` when its baseline and composition inputs match. When only the labels
+    /// changed, it reuses `previous` with new labels. Otherwise it composes a new program. That
+    /// path needs `revision`.
+    ///
+    /// Composition may decode code through the engine, so callers run this on a worker thread.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the request is cancelled, when composition fails, or when `revision`
+    /// is `None` and a new program must be composed.
     pub fn prepare(
         &self,
         source: Option<&Path>,

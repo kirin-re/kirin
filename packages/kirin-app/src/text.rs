@@ -1,5 +1,6 @@
-//! Formats numbers, sizes, paths and times for the interface, and parses hexadecimal numbers as
-//! people type them.
+//! Formats numbers, sizes, paths, and times for the interface.
+//!
+//! Parses hexadecimal numbers as people type them.
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -14,7 +15,7 @@ pub fn parse_hex(text: &str) -> Option<u64> {
     u64::from_str_radix(digits, 16).ok()
 }
 
-/// Formats a byte count in bytes below 1 KiB, and otherwise in KiB or MiB with one decimal.
+/// Formats a byte count as bytes below 1 KiB and as KiB or MiB with one decimal place above that.
 pub fn byte_size(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} bytes"),
@@ -23,9 +24,9 @@ pub fn byte_size(bytes: u64) -> String {
     }
 }
 
-/// Formats a byte count exactly, in whole KiB or MiB when it is a multiple of one.
+/// Formats a byte count exactly, using whole KiB or MiB when it is a multiple of one.
 ///
-/// The exact count follows in hexadecimal, as memory regions are sized.
+/// A single byte is shown as `1 byte`. Other counts also show their exact value in hexadecimal.
 pub fn exact_size(bytes: u64) -> String {
     match bytes {
         1 => "1 byte".into(),
@@ -39,7 +40,7 @@ pub fn exact_size(bytes: u64) -> String {
     }
 }
 
-/// Returns the start of a content identity, which is enough to tell files apart.
+/// Returns the first twelve characters of a content hash, without its `sha256:` prefix.
 pub fn short_id(id: &str) -> &str {
     let hash = id.strip_prefix("sha256:").unwrap_or(id);
     &hash[..hash.len().min(12)]
@@ -53,7 +54,7 @@ pub fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
-/// Formats a path under the home folder with a leading `~`.
+/// Formats `path` with a leading `~` if it is under the home folder.
 pub fn tilde(path: &Path) -> String {
     match dirs::home_dir() {
         Some(home) if path.starts_with(&home) => {
@@ -69,6 +70,8 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
 }
 
 /// Describes how long ago `time` was, such as "2 hours ago".
+///
+/// A time less than a minute ago, or a time in the future, reads as "just now".
 pub fn ago(time: SystemTime) -> String {
     let seconds = SystemTime::now()
         .duration_since(time)

@@ -1,19 +1,22 @@
-//! Keeps the history of recently saved or opened project files.
+//! Manages the history of recently saved or opened project files.
 //!
-//! The history belongs to the workspace, not to any project. Only `.kirin` paths are kept.
+//! The history is kept for the whole workspace, not for any one project. Only `.kirin` paths
+//! are added to it.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Maximum number of files kept in the history.
+/// Maximum number of files in the history. Opening a file beyond it drops the oldest one.
 const LIMIT: usize = 12;
 
-/// Recently used project files, most recent first, with a display label for each file.
+/// Recently used project files, each with a display label.
+///
+/// The most recent file comes first.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecentFiles {
     version: u32,
     files: Vec<PathBuf>,
-    // Title and detail line shown for each file. Only files still in `files` keep a label.
+    // Title and detail line for each file, keyed by path. A label is dropped with its file.
     #[serde(default)]
     labels: std::collections::BTreeMap<PathBuf, (String, String)>,
 }
@@ -73,7 +76,7 @@ impl RecentFiles {
         self.labels.insert(path, (title, detail));
     }
 
-    /// Returns the files in the history, most recent first.
+    /// Returns the files in the history. The most recent file comes first.
     pub fn files(&self) -> &[PathBuf] {
         &self.files
     }
@@ -166,7 +169,7 @@ mod tests {
         );
         assert_eq!(RecentFiles::load(&path).unwrap().files, recent.files);
 
-        // Binaries are imported, not reopened: they are never listed.
+        // Binaries are imported rather than reopened, so they are never added to the history.
         recent.opened(PathBuf::from("/binaries/tool"));
         assert_eq!(recent.files[0], Path::new("/projects/10.kirin"));
         std::fs::remove_file(path).unwrap();

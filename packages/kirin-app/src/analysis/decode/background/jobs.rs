@@ -1,4 +1,4 @@
-//! Jobs of a batch: choosing them from the queue and decoding them in parallel.
+//! Chooses the jobs of a batch from the queue and decodes them in parallel.
 
 use super::BackgroundAnalysis;
 use crate::analysis::decode;
@@ -12,9 +12,9 @@ use std::{
 impl BackgroundAnalysis {
     // Decodes queued jobs into `program` until `budget` has passed since `started`.
     //
-    // This thread chooses jobs while worker threads decode them from the same program, so
-    // engines never wait for a slower job beside them. The code of every job is added to
-    // `program` at the end in a single pass over its instructions.
+    // This thread chooses jobs while worker threads decode them from the same program, so a
+    // slow job does not hold up the others. The code of the jobs is added to `program` once
+    // every job has finished.
     pub(super) fn decode_jobs(
         &self,
         program: &mut Program,
@@ -25,7 +25,8 @@ impl BackgroundAnalysis {
     ) -> Result<Outcome, String> {
         let walked = self.references.code();
         let mut done = Outcome::default();
-        // Twice as many workers as engines, so that conversion in Kirin overlaps the engines.
+        // Twice as many workers as engines, so that the conversion of engine output in Kirin
+        // overlaps the engines' work.
         let workers = 2 * kirin_analysis::background_parallelism();
         let outcomes: Vec<(Job, kirin_analysis::Result<kirin_analysis::Decoded>)> = {
             let program = &*program;
@@ -38,6 +39,8 @@ impl BackgroundAnalysis {
                     let results = results.clone();
                     let queue = &queue;
                     scope.spawn(move || {
+                        // Workers take the scheduling priority of background engines. On Linux,
+                        // foreground work then runs first.
                         kirin_analysis::yield_thread_to_foreground();
                         loop {
                             // A separate statement, so that the lock is released before
@@ -72,7 +75,8 @@ impl BackgroundAnalysis {
                     planned.push(job.range.clone());
                     jobs.send(job).expect("workers run until the queue closes");
 
-                    // The function the user is viewing is published as soon as it is decoded.
+                    // A priority job ends the choice of jobs. The function the user views is then
+                    // published as soon as it is decoded.
                     if priority {
                         break;
                     }
@@ -85,9 +89,9 @@ impl BackgroundAnalysis {
         self.finish_jobs(program, session, outcomes, done)
     }
 
-    // Adds the code of the decoded jobs to `program`, and records which functions each job
-    // completed. A failure on the first function of a job counts as a failed attempt. Later
-    // group members that the job did not complete are queued again on their own.
+    // Adds the code of the decoded jobs to `program` and records which functions each job
+    // completed. A job whose first function is not complete counts as a failed attempt. Later
+    // group members that are not complete are queued again on their own.
     fn finish_jobs(
         &self,
         program: &mut Program,
@@ -113,8 +117,8 @@ impl BackgroundAnalysis {
             }
         }
         if !decoded.is_empty() {
-            // All data in this baseline is derived, and user data is layered over it later.
-            // Automatic items therefore yield to code, and inference rebuilds whatever the
+            // Data items in the baseline are derived, and user data is layered over them later.
+            // Automatic data therefore gives way to decoded code. Inference rebuilds whatever the
             // decoded instructions leave free.
             let jobs: Vec<_> = finished
                 .iter()
@@ -141,7 +145,7 @@ impl BackgroundAnalysis {
                     self.pause_for_allocation(&done.attempted, &groups);
                     return Err(format!("Automatic analysis paused: {error}"));
                 }
-                // The batch stops, and a retry takes the functions up again.
+                // The batch stops here, and the functions are queued again for a retry.
                 self.requeue(&groups);
                 return Err(error.to_string());
             }
@@ -171,10 +175,10 @@ impl BackgroundAnalysis {
         Ok(done)
     }
 
-    // Takes the next job from the queue, and whether it holds the function the user views.
+    // Takes the next job from the queue. The flag is set if the job is the priority function.
     //
-    // Only functions at or after `from` are taken, apart from the priority function, and
-    // `from` moves past each function taken. Returns `None` when no such function is ready.
+    // Only functions at or after `from` are taken, apart from the priority function. Taking a
+    // function moves `from` past it. Returns `None` when no such function is ready.
     // Functions and seeds that need no decoding are added to `done` on the way.
     fn next_job(
         &self,
@@ -186,8 +190,8 @@ impl BackgroundAnalysis {
         done: &mut Outcome,
     ) -> Option<(Job, bool)> {
         // Decoding waits until the walk reached a function. The walk does not run in address
-        // order, so the queue is scanned past the functions it has not reached yet. A
-        // priority function that it has not reached is walked next.
+        // order, so the queue is scanned past the functions it has not reached yet. If the
+        // priority function is not reached, the walk is asked to take it up next.
         let ready = |start: u64| walked.read().unwrap().ready(start);
         let claimed = |start: u64| planned.iter().any(|range| range.contains(&start));
         loop {
@@ -206,9 +210,8 @@ impl BackgroundAnalysis {
             *from = function + 1;
 
             // A job is either a function start or a seed outside every function. A seed that
-            // analysis has since made a function or reached is skipped. The queue holds only
-            // functions to decode, some of them again, so only the classification of the
-            // user can exclude one.
+            // analysis has since made a function or reached is skipped. A function queued again
+            // is decoded again, and only a user classification excludes it.
             let seed = program
                 .functions
                 .binary_search_by_key(&function, |f| f.start)
@@ -247,14 +250,14 @@ impl BackgroundAnalysis {
     }
 }
 
-// A group of functions, or the code of a seed, decoded as one range.
+// One decoding job. It decodes a group of functions, or the code of a seed, as one range.
 struct Job {
     seed: bool,
     range: std::ops::Range<u64>,
     group: Vec<u64>,
 }
 
-// What the jobs of a batch attempted, and their notes.
+// Result of one batch of jobs, including the notes they produced.
 #[derive(Default)]
 pub(super) struct Outcome {
     // Functions and seeds the batch is done with, whether decoded or failed.
@@ -267,12 +270,11 @@ pub(super) struct Outcome {
 /// A job covers one of the following:
 ///
 /// - the code of a seed;
-///
 /// - a group of touching known functions within 64 KiB;
+/// - a single function of a raw image, whose code runs up to the next function.
 ///
-/// - a single function of a raw image, which holds the code up to the next function.
-///
-/// `join` claims each next function the group may take, and returning false ends the group.
+/// `join` claims each next function that the group may take. The group ends when `join`
+/// returns `false`.
 fn job_range(
     program: &kirin_core::program::Program,
     ranges: &[crate::knowledge::ClassifiedRange],
@@ -291,15 +293,15 @@ fn job_range(
     };
     let mut group = vec![function];
 
-    // In a raw image each function is a job of its own. A raw function holds the code up to
-    // the next function, so a group would decode a range that depends on which neighbours
-    // the walk has made ready.
+    // In a raw image each function is a job of its own. The code of a raw function runs up to
+    // the next function. A group would decode a range that depends on which neighbours the walk
+    // has made ready.
     if seed || raw {
         return (function..end, group);
     }
 
-    // Only join touching known functions. Never sweep an intervening gap,
-    // data object or manually classified range to save a process launch.
+    // Only join touching known functions. Never sweep an intervening gap, data object, or
+    // manually classified range into a group to save a decode request.
     for f in &program.functions[first + 1..] {
         if f.start != end
             || f.end - function > 64 * 1024

@@ -1,4 +1,4 @@
-//! Formats listing selections into plain text for copying.
+//! Copies a selection of the program as raw bytes or as listing text.
 
 use crate::program_view::linear::{Listing, Row};
 use crate::{
@@ -8,9 +8,9 @@ use crate::{
 };
 use kirin_core::{Selection, program::Program};
 
-/// Returns the selected bytes in address order, for copying.
+/// Returns the selected bytes in address order for copying.
 ///
-/// Gaps between selection ranges are never read.
+/// Bytes between the ranges of the selection are not read.
 ///
 /// # Returns
 ///
@@ -33,9 +33,10 @@ pub fn selected_bytes(program: &Program, selection: &Selection) -> Option<Vec<u8
         .collect()
 }
 
-/// Returns the listing rows in `selection` as plain text, one line per row, for copying.
+/// Returns the listing rows in `selection` as plain text for copying. Each row is copied as one
+/// line.
 ///
-/// Each line holds the row address, the row text, and its comment, if any.
+/// Each line contains the row's address, its text, and its comment, if any.
 ///
 /// # Returns
 ///
@@ -64,8 +65,8 @@ pub fn selected_rows(
             return None;
         }
 
-        // A heading and its first instruction share an address, so continue past `last`
-        // while rows start inside the requested range.
+        // A heading and its first instruction share an address, so rows are taken while they
+        // start inside the range instead of stopping at `last`.
         for index in first..listing.len() {
             let row = listing.row(index)?;
             let address = row.address();

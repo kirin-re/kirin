@@ -1,5 +1,5 @@
-//! Opens binaries, static library members, and raw images, and manages the
-//! on-disk cache of automatic analysis results.
+//! Opens binaries, static library members, and raw images. It also stores the automatic
+//! analysis of each image in an on-disk cache.
 
 use kirin_core::program::Program;
 use std::{
@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Returns the image identity of the file at `path`.
+/// Returns the content hash of the file at `path`, used as the source identity of a raw image.
 ///
 /// # Errors
 ///
@@ -19,44 +19,49 @@ pub fn source_identity(path: &Path) -> Result<String, String> {
 /// A member of a static library, as listed by the engine.
 pub use kirin_analysis::archive::Member;
 
-// Error for a project program with no file.
 const NO_SOURCE: &str = "This program has no file to open";
 
-/// Kuna build of the engine this build of Kirin uses, such as `kirin-v1.1016.1`.
+/// Kuna build of the engine that this build of Kirin uses, such as `kirin-v1.1016.1`.
 pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
 
-/// Version of the output of Kirin's own analysis, stored with every analysis cache.
+/// Version of Kirin's analysis code. The analysis cache folder is named after it.
 ///
-/// Kirin's own analysis covers function discovery, decoding, and data inference, together
-/// with the engine in `packages/kirin-engine`. Raise this version whenever a change would make
-/// a fresh analysis differ. A new Kuna build needs no raise, because the cache records it.
-/// A cache is reloaded and saved again repeatedly, so raising this version ensures that
-/// results from an earlier analysis cannot outlive the change that invalidates them.
+/// The version covers the analysis code in Kirin and in `packages/kirin-engine`. Raise it
+/// whenever a change would make a fresh analysis differ. A new Kuna build needs no raise,
+/// because the cache folder is also named after the engine version.
 ///
-/// The cache is postcard, which is not self-describing. Raise this version also when a
-/// type that `Program` holds changes, or an older cache can read back as wrong values.
+/// Caches persist across sessions. Without a raise, results from older analysis code would
+/// still load after the change. The cache is postcard, which is not self-describing. Raise
+/// the version too when a type that `Program` contains changes, because an older cache
+/// would then decode into wrong values.
 pub const ANALYSIS_VERSION: u32 = 35;
 
-/// Opened program with the metadata stored alongside it in the analysis cache.
+/// Opened program, with its source file and notes.
 pub struct OpenedProgram {
+    /// The program. Its `analysis` is `None` if the program was only loaded.
     pub program: Program,
 
     /// Canonical path of the file the program was read from.
     pub source: PathBuf,
 
-    /// Diagnostics from loading and analysis.
+    /// Messages for the user about loading and analysis.
     pub notes: Vec<String>,
 }
 
-/// Opened program converted into a view, ready to be shown.
+/// Opened program with its view built, ready for a program panel.
 pub struct PreparedProgram {
+    /// The view of the program, with the entry address selected.
     pub view: crate::program_view::ProgramView,
+
+    /// Canonical path of the file the program was read from.
     pub source: PathBuf,
+
+    /// Messages for the user about loading and analysis.
     pub notes: Vec<String>,
 }
 
 impl OpenedProgram {
-    /// Builds the program view and selects the entry address.
+    /// Builds the program view, selects the entry address, and moves the navigation to it.
     ///
     /// # Errors
     ///
@@ -76,10 +81,10 @@ impl OpenedProgram {
     }
 }
 
-/// Returns `true` if importing `path` first needs a raw-image interpretation.
+/// Returns `true` if importing `path` needs a raw-image interpretation first.
 ///
 /// This is the case when the file has no container header for the loader to read.
-/// The check reads only the first bytes of the file, but it still belongs on a worker.
+/// The check reads the start of the file from disk, so call it on a worker thread.
 ///
 /// # Errors
 ///
@@ -94,9 +99,9 @@ pub fn needs_raw_import(path: &Path) -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Returns the processors the engine offers for raw images.
+/// Returns the processors that the engine offers for raw images.
 ///
-/// Must run on a worker.
+/// The call runs the engine and blocks, so make it on a worker thread.
 ///
 /// # Errors
 ///
@@ -107,19 +112,23 @@ pub fn raw_targets() -> Result<kirin_core::raw_image::Targets, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Program to open: a file, a member of a static library, or a raw image.
+/// Program to open, which is a file, a member of a static library, or a raw image.
 #[derive(Clone, Copy)]
 pub enum Target<'a> {
     /// Object file or executable with a container header.
     File(&'a Path),
     /// Member `selector` of the static library at `archive`.
     ArchiveMember {
+        /// Static library that holds the member.
         archive: &'a Path,
+        /// Engine selector of the member, such as `name` or `name#K`.
         selector: &'a str,
     },
     /// Raw image `raw`, read from `file`.
     Raw {
+        /// File that holds the bytes of the image.
         file: &'a Path,
+        /// Import settings of the image, such as its processor and memory map.
         raw: &'a kirin_core::raw_image::RawImage,
     },
 }
@@ -137,7 +146,7 @@ impl<'a> Target<'a> {
         }
     }
 
-    /// Returns the target of a program of an opened project.
+    /// Returns the target of a program in an opened project.
     ///
     /// # Errors
     ///
@@ -180,9 +189,10 @@ impl<'a> Target<'a> {
         .map_err(|e| e.to_string())
     }
 
-    /// Returns the file that a member of a thin archive names, which is opened in its place.
+    /// Returns the file that a member of a thin archive names, or `None` for other targets.
     ///
-    /// A project then embeds that file instead of the archive.
+    /// The engine loads that file like any other, so `load` and `open` use it in place of the
+    /// archive.
     fn thin_file(self) -> Result<Option<PathBuf>, String> {
         match self {
             Self::ArchiveMember { archive, selector } => {
@@ -193,9 +203,9 @@ impl<'a> Target<'a> {
     }
 }
 
-/// Cancellable request that opens, loads, or analyzes programs.
+/// Opens, loads, or analyzes programs for one request that the caller can cancel.
 ///
-/// The methods run the engine and block, so call them on a worker thread.
+/// The methods block while the engine runs, so call them on a worker thread.
 #[derive(Clone, Default)]
 pub struct OpenRequest {
     cancellation: kirin_analysis::Cancellation,
@@ -216,7 +226,8 @@ impl OpenRequest {
     ///
     /// # Errors
     ///
-    /// Returns an error if the engine cannot load the target or the request was cancelled.
+    /// Returns an error if the thin archive cannot be read, the engine cannot load the target,
+    /// or the request was cancelled.
     pub fn load(&self, target: Target) -> Result<OpenedProgram, String> {
         let started = std::time::Instant::now();
         let thin = target.thin_file()?;
@@ -227,8 +238,8 @@ impl OpenRequest {
     /// Opens `target` analyzed with `options`.
     ///
     /// A cached analysis of the same image with the same options is reused. Otherwise the
-    /// target is analyzed and the result is cached. Signature files name functions of a raw
-    /// image only after background decoding finds them.
+    /// target is analyzed and the result is cached. The signature files of a raw image are
+    /// matched later, in background decoding, rather than during this call.
     ///
     /// # Errors
     ///
@@ -276,8 +287,8 @@ impl OpenRequest {
     ///
     /// - A program that the project never analyzed is only loaded.
     /// - A cached analysis is used if it matches how the project analyzed the program.
-    /// - Otherwise the program is only loaded, and the returned options tell the caller to
-    ///   analyze it in the background, where the analysis can be cancelled.
+    /// - Otherwise the program is only loaded. The returned options are for analyzing it in the
+    ///   background, where the analysis can be cancelled.
     ///
     /// # Errors
     ///
@@ -304,8 +315,8 @@ impl OpenRequest {
     /// Analyzes `program`, which was only loaded so far, with `options`.
     ///
     /// Reuses the cached analysis if it ran with the same options, and otherwise runs a
-    /// fresh analysis. The result takes a later revision than `program`, so it replaces
-    /// the loaded baseline in every view.
+    /// fresh analysis. The result has a later revision than `program`, so that it can replace
+    /// `program` as a snapshot.
     ///
     /// # Errors
     ///
@@ -344,9 +355,10 @@ impl OpenRequest {
 
     /// Analyzes `program` again from `source`, ignoring its cache.
     ///
-    /// This rebuilds the baseline when the project drops a seed that the baseline grew from.
-    /// The result takes a later revision than `program`, so it replaces the cache and every
-    /// published view. A program that was never analyzed is only loaded again.
+    /// This rebuilds the baseline when the project drops a seed that the baseline was built from.
+    /// The result has a later revision than `program`, and it is saved to the analysis cache in
+    /// place of the old one.
+    /// A program that was never analyzed is only loaded again.
     ///
     /// # Errors
     ///
@@ -368,7 +380,7 @@ impl OpenRequest {
         })
     }
 
-    /// Returns the members of the static library at `path`, in archive order.
+    /// Returns the members of the static library at `path` in archive order.
     pub fn members(&self, path: &Path) -> Result<Vec<kirin_analysis::archive::Member>, String> {
         kirin_analysis::Engine::discover()
             .archive_members(path, &self.cancellation)
@@ -376,6 +388,8 @@ impl OpenRequest {
     }
 
     /// Returns the cached analysis of `image` if it ran on `target` with `options`.
+    ///
+    /// A cache that cannot be restored counts as a miss.
     fn cached(
         &self,
         image: &str,
@@ -422,7 +436,8 @@ impl OpenRequest {
             .analyze_raw(file, raw, options, &self.cancellation)
             .map_err(|e| e.to_string())?;
         result.program.analysis = Some(options.clone());
-        // Kuna's string inventory needs object metadata; scan raw bytes instead.
+        // Kuna builds the string inventory from the sections of an object file. A raw image has
+        // no sections, so Kirin scans its memory instead.
         result.program.evidence.strings = kirin_analysis::data::scan_strings(&result.program);
         kirin_analysis::data::infer(&mut result.program);
         self.opened(result)
@@ -439,8 +454,8 @@ impl OpenRequest {
         })
     }
 
-    /// Completes an engine analysis with data inference, the debug layer, and signature
-    /// matching.
+    /// Completes an engine analysis with wide strings, data inference, debug information, and
+    /// signature matching.
     fn derived(&self, mut result: kirin_analysis::Analysis) -> Result<OpenedProgram, String> {
         let wide = kirin_analysis::data::scan_utf32(&result.program);
         let strings = &mut result.program.evidence.strings;
@@ -472,7 +487,8 @@ impl OpenRequest {
 
 /// Returns `true` if `path` is a static library, whose members are imported individually.
 ///
-/// Reads the first bytes of the file, so call it on a worker.
+/// Returns `false` if the file cannot be read. The check reads the start of the file, so call it
+/// on a worker thread.
 pub fn is_archive(path: &Path) -> bool {
     use std::io::Read;
     let mut header = [0u8; 8];
@@ -485,14 +501,16 @@ pub fn is_archive(path: &Path) -> bool {
 // MARK: Cache
 //
 
-/// Total size of the analysis cache beyond which the least recently used analyses are removed.
+/// Size in bytes that the caches of one analysis folder may total.
+///
+/// Pruning removes the least recently used caches once the total exceeds this size.
 const CACHE_BUDGET: u64 = 4 << 30;
 
-/// Extension of a finished cache file, which tells it apart from a write in progress.
+/// Extension of finished cache files. A write in progress uses a temporary name instead.
 const CACHE_EXTENSION: &str = "postcard";
 
-// The folder name holds everything a cache must match besides its image and analysis
-// options. A cache in any other `analysis-*` folder can never be used again.
+// The folder name is built from the analysis version and the engine version. Caches in any
+// other `analysis-*` folder are never read, and pruning removes them.
 fn cache_path(image: &str) -> Result<PathBuf, String> {
     let hash = image
         .strip_prefix("sha256:")
@@ -554,8 +572,8 @@ fn read_cache(path: &Path, image: &str) -> Result<OpenedProgram, String> {
 
 /// Saves `opened` to the analysis cache and returns it.
 ///
-/// A failed save is recorded as a note on `opened`. A fresh analysis is when the cache grows,
-/// so stale and excess caches are removed afterwards.
+/// A failed save is recorded as a note on `opened` instead of failing the call. Pruning runs
+/// after the write, since the write may leave the folder over its budget.
 fn saved(mut opened: OpenedProgram) -> OpenedProgram {
     match cache_path(&opened.program.image) {
         Ok(path) => {
@@ -577,7 +595,7 @@ fn saved(mut opened: OpenedProgram) -> OpenedProgram {
 /// Writes the analysis of `program` to the cache for its image.
 ///
 /// Mapped bytes are not written, because a restore reads them from `source` again. The
-/// write is skipped if the cache already holds a later revision.
+/// write is skipped if this process already wrote a later revision of the same cache.
 ///
 /// # Errors
 ///
@@ -592,6 +610,9 @@ fn save_cache_at(
     source: &Path,
     notes: &[String],
 ) -> Result<(), String> {
+    // Maps each cache file to the revision this process last wrote to it. The lock is held
+    // through the write, so that saves never interleave and an older revision never overwrites a
+    // newer one.
     static WRITES: std::sync::Mutex<Option<std::collections::BTreeMap<PathBuf, u64>>> =
         std::sync::Mutex::new(None);
     let mut guard = WRITES.lock().unwrap();
@@ -607,7 +628,8 @@ fn save_cache_at(
     crate::session::atomic_write_with(path, |file| {
         use std::io::Write;
 
-        // Caches of large programs reach hundreds of megabytes; never hold one in memory.
+        // A large program has a large cache, so it is streamed to the file rather than built
+        // in memory.
         let mut writer = std::io::BufWriter::with_capacity(64 * 1024, file);
         postcard::to_io(&(program, source, notes), &mut writer).map_err(std::io::Error::other)?;
         writer.flush()
@@ -619,9 +641,9 @@ fn save_cache_at(
     Ok(())
 }
 
-// Removes every `analysis-*` folder in `root` other than the one holding `keep`. Then removes
-// the least recently used caches beside `keep` until they fit in `budget`. `keep` itself is
-// never removed.
+// Removes the `analysis-*` folders in `root` except the one containing `keep`. Then it
+// removes the least recently used caches in that folder until they fit in `budget`. `keep`
+// is never removed.
 fn prune_cache(root: &Path, keep: &Path, budget: u64) {
     let current = keep.parent().expect("a cache file is inside its folder");
     let remove = |path: &Path, result: std::io::Result<()>| {
@@ -677,9 +699,9 @@ fn prune_cache(root: &Path, keep: &Path, budget: u64) {
 /// Names placeholder functions of `program` from the signature files in its analysis options.
 ///
 /// - Does nothing if the analysis options list no signature files.
-/// - Matches on the decompile server that baseline decompiles of `program` use.
-/// - `created` holds starts of user-made functions that the baseline lacks. Their matches
-///   are kept so that knowledge composition can name them.
+/// - Runs the matching on the decompile server that the baseline decompiles of `program` use.
+/// - `created` contains the starts of user-made functions that the baseline lacks. Their
+///   matches are kept so that knowledge composition can name them.
 /// - Records every function start and every `created` start in `Program::identified`, and
 ///   takes a new revision.
 /// - Adds notes about unused signature files and failed matching to `notes`.
@@ -712,7 +734,7 @@ pub(crate) fn identify(
             kirin_analysis::signatures::apply(program, &identified);
         }
         Err(kirin_analysis::Error::Cancelled) => return Err("Analysis cancelled".into()),
-        // The starts still count as matched, so a failure is retried only after new
+        // A failed match still marks the starts as matched, so it is retried only after new
         // functions are found.
         Err(error) => notes.push(format!("Signature matching failed: {error}")),
     }
@@ -728,10 +750,13 @@ pub(crate) fn identify(
 
 /// Returns `true` if some functions still need matching against the signature files.
 ///
-/// This covers placeholder functions of `program` that were never matched, and starts in
-/// `created` that were never matched. Raw images grow new functions in the background,
-/// and background decoding finds more in any program. `created` holds starts of
-/// user-made functions that the baseline lacks.
+/// Returns `false` unless the analysis options of `program` list signature files. Otherwise
+/// this covers placeholder functions of `program` that were never matched, and starts in
+/// `created` that were never matched. The starts in `created` are those of user-made functions
+/// that the baseline lacks.
+///
+/// Background decoding calls this once its queue drains, because decoding can find more
+/// functions in any program, including raw images.
 pub fn identification_owed(program: &Program, created: &BTreeSet<u64>) -> bool {
     program
         .analysis

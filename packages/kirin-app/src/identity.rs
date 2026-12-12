@@ -1,9 +1,12 @@
 //! Allocates unique IDs for persisted panel instances.
 
 use std::{collections::BTreeSet, sync::Mutex};
+// The next ID to try, and the IDs that are already allocated or reserved.
 static IDS: Mutex<(u64, BTreeSet<u64>)> = Mutex::new((1, BTreeSet::new()));
 
-/// Returns a fresh nonzero panel ID that no other panel holds or has reserved.
+/// Returns a nonzero panel ID that is neither allocated nor reserved.
+///
+/// The search wraps around to 1 after `u64::MAX` and skips the IDs that are taken.
 pub fn allocate() -> u64 {
     let mut ids = IDS.lock().expect("panel identity allocator poisoned");
 
@@ -30,7 +33,7 @@ pub fn reserve(id: u64) {
 
 /// Returns the saved panel ID after reserving it.
 ///
-/// Allocates a fresh ID if nothing was saved or the saved ID is zero.
+/// If `saved` is `None` or zero, returns a fresh ID from [`allocate`] instead.
 pub fn restore(saved: Option<u64>) -> u64 {
     if let Some(id) = saved.filter(|id| *id != 0) {
         reserve(id);

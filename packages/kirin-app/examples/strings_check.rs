@@ -1,4 +1,6 @@
-//! Temporary: what Kirin's analysis finds in a program, after background decoding.
+//! Prints the functions, data, and linkage that analysis finds after background decoding.
+//!
+//! The run stops when analysis goes idle or pauses, or after 120 seconds.
 
 use kirin_app::analysis::{
     decode::background::BackgroundAnalysis,

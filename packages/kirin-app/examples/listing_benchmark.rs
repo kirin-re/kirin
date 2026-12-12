@@ -1,4 +1,7 @@
-//! Synthetic dense-listing benchmark. No engine or GUI; reports its own Linux RSS.
+//! Benchmarks building a listing and looking up rows in it, on a synthetic dense program.
+//!
+//! It needs no engine or GUI. The instruction count and region count are the optional first
+//! two arguments, and the example prints the process's resident memory from `/proc`.
 
 use kirin_app::program_view::linear::Listing;
 use kirin_core::program::{Instruction, Region, sample};

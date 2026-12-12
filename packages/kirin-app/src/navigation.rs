@@ -1,4 +1,5 @@
-//! Holds per-panel navigation history and the bindings that tie panels to a program view.
+//! Navigation history of program panels, and the bindings that make dependent panels follow a
+//! program view.
 
 use kirin_core::{Location, Selection};
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,9 @@ use std::collections::BTreeMap;
 /// Layout in which a program panel shows code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Presentation {
+    /// Lists the code and data by address.
     Linear,
+    /// Draws the function as a control-flow graph.
     Graph,
 }
 
@@ -24,9 +27,12 @@ pub struct Viewport {
     /// Horizontal scroll offset of the linear listing, in pixels.
     #[serde(default)]
     pub linear_left: f32,
+    /// Zoom of the linear listing.
     #[serde(default = "default_linear_scale")]
     pub linear_scale: f32,
+    /// Center of the graph view.
     pub graph_center: [f32; 2],
+    /// Zoom of the graph view.
     pub graph_scale: f32,
 
     /// Entry address of the function that `graph_center` and `graph_scale` belong to.
@@ -34,20 +40,27 @@ pub struct Viewport {
     pub graph_function: Option<u64>,
 }
 
-/// Entry in the navigation history: where a panel was and how it showed that place.
+/// Entry in the navigation history for a place that a panel showed and the way it showed it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Visit {
+    /// Location that the visit shows.
     pub location: Location,
+    /// Selection in effect during the visit.
     pub selection: Selection,
+    /// Presentation that the panel used during the visit.
     pub presentation: Presentation,
+    /// Scroll and zoom state during the visit.
     pub viewport: Viewport,
 }
 
 /// Back and forward history of a program panel around its current visit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Navigation {
+    /// Visit that the panel shows.
     pub current: Visit,
+    /// Earlier visits. The most recent one is last.
     back: Vec<Visit>,
+    /// Visits to return to after `back`. The nearest one is last.
     forward: Vec<Visit>,
 }
 
@@ -85,7 +98,9 @@ impl Navigation {
         self.forward.clear();
     }
 
-    /// Moves to the previous visit, returning `false` if there is no previous visit.
+    /// Moves to the previous visit.
+    ///
+    /// Returns `false` if there is no previous visit.
     pub fn back(&mut self) -> bool {
         let Some(previous) = self.back.pop() else {
             return false;
@@ -95,7 +110,9 @@ impl Navigation {
         true
     }
 
-    /// Moves to the next visit, or returns `false` if there is no next visit.
+    /// Moves to the next visit.
+    ///
+    /// Returns `false` if there is no next visit.
     pub fn forward(&mut self) -> bool {
         let Some(next) = self.forward.pop() else {
             return false;
@@ -106,7 +123,8 @@ impl Navigation {
 
     /// Removes back and forward visits that fail `valid`, leaving the current visit alone.
     ///
-    /// Used after a memory-layout edit removes addresses that older visits point to.
+    /// Used when a rebuilt program view restores its navigation, so that visits to addresses
+    /// that no longer exist are dropped.
     pub fn retain_history(&mut self, mut valid: impl FnMut(&Visit) -> bool) {
         self.back.retain(|visit| valid(visit));
         self.forward.retain(|visit| valid(visit));
@@ -122,7 +140,7 @@ impl Navigation {
         !self.forward.is_empty()
     }
 
-    /// Returns a copy of the current visit with empty back and forward history.
+    /// Returns a navigation starting at the current visit. Its back and forward history is empty.
     pub fn duplicate(&self) -> Self {
         Self {
             current: self.current.clone(),
@@ -165,22 +183,24 @@ pub type PanelId = u64;
 /// Persisted ID of a workspace window.
 pub type WindowId = u64;
 
-/// Program view that a dependent panel, such as the decompiler, shows.
+/// Selects the program view that a dependent panel, such as the decompiler, shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Binding {
     /// Follows the program panel that was last active in the panel's window.
     FollowActive,
 
-    /// Follows the active program panel, using the given panel until the window has one.
+    /// Follows the active program panel of the window.
     ///
+    /// Until the window has an active program panel, the panel with this ID is shown.
     /// [`crate::context::BoundContext::refresh`] turns this binding into `FollowActive`
     /// once the window has an active program panel with a registered context.
     FollowView(PanelId),
 
-    /// Keeps showing a fixed selection instead of following any program panel.
+    /// Shows a fixed selection and does not follow any program panel.
     ///
-    /// The UI calls this state "unlinked".
+    /// The UI labels this state "unlinked".
     Pinned {
+        /// Selection shown while the binding is pinned.
         selection: Selection,
         /// Program revision the selection was taken from.
         revision: u64,
@@ -192,6 +212,7 @@ pub enum Binding {
 pub struct Sources {
     /// Window that holds each program panel.
     pub programs: BTreeMap<PanelId, WindowId>,
+    /// Program panel last activated in each window.
     pub last_active: BTreeMap<WindowId, PanelId>,
 }
 
@@ -214,9 +235,9 @@ impl Sources {
     pub fn resolve(&self, binding: &Binding, window: WindowId) -> Option<PanelId> {
         let id = match binding {
             Binding::FollowActive => *self.last_active.get(&window)?,
-            // Keeps the named panel while a restored layout is still registering its
-            // program panels. BoundContext::refresh replaces the binding once the
-            // active panel has a context.
+            // While a restored layout registers its program panels, no panel may be active
+            // yet, so the named panel is used. BoundContext::refresh replaces the binding
+            // once the active panel has a context.
             Binding::FollowView(id) => self.last_active.get(&window).copied().unwrap_or(*id),
             Binding::Pinned { .. } => return None,
         };

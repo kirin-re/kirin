@@ -1,6 +1,6 @@
-//! Splitting a value out of a merged decompiler variable (Ghidra's "Split Out
-//! As New Variable"): the split variable keeps its name, the new one can be
-//! named, and undo restores the merged variable.
+//! Splitting a value out of a merged decompiler variable (Ghidra's "Split Out As New Variable").
+//! The variable keeps its name. The split value can be renamed. Undoing restores the merged
+//! variable.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
@@ -18,8 +18,9 @@ impl Drop for Fixture {
     }
 }
 
-/// Returns the names that the code declares as locals, in order: the declarations
-/// between the opening brace and the first blank line.
+/// Returns the local names that the code declares in declaration order.
+///
+/// The declarations are the lines between the opening brace and the first blank line.
 fn declared(output: &DecompilerOutput) -> Vec<String> {
     output
         .code
@@ -37,7 +38,9 @@ fn declared(output: &DecompilerOutput) -> Vec<String> {
         .collect()
 }
 
-/// Returns the warnings that say a saved record no longer applies.
+/// Returns the warnings about a saved record that no longer applies.
+///
+/// The warnings are picked out by the words "reconciliation" and "did not apply" in their text.
 fn stale(output: &DecompilerOutput) -> Vec<&String> {
     output
         .warnings
@@ -57,8 +60,8 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture.so");
 
-    // `x` holds two loads of `g`, which the decompiler merges into one variable
-    // because both read the same global.
+    // `x` is set twice from the global `g`. The decompiler merges the two values into one
+    // variable because both read `g`.
     std::fs::write(
         &source,
         "extern int g; extern void use(int); extern void step(void);\n\
@@ -96,7 +99,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         .run_with_knowledge(&binary, &program, function, Some(&knowledge))
         .unwrap();
 
-    // The merged variable: its tokens name two splits.
+    // The merged variable has tokens with two different splits.
     let merged = (0..first.display.variables.len())
         .find(|&index| {
             let mut splits: Vec<_> = first
@@ -136,7 +139,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         named.display.code
     );
 
-    // Split the value of the first token printed `merged` that has one.
+    // Splits the value at the first `merged` token that has a split.
     let token = named
         .display
         .tokens
@@ -160,8 +163,8 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
 
     assert_eq!(knowledge.local_splits(&location), vec![split]);
 
-    // The value split may become a variable of its own or join another one
-    // the merge pass allows; either way the declarations stay distinct.
+    // The split value either becomes a variable of its own or joins another variable that
+    // the merge pass allows. Either way, only one declaration is named `merged`.
     let after = declared(&output.display);
     assert!(after.len() >= before.len(), "{}", output.display.code);
     assert_eq!(
@@ -176,7 +179,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         output.display.warnings
     );
 
-    // The new variable, which holds the value split, takes a name of its own.
+    // The variable that holds the split value gets a name of its own.
     let fields = fields::local_fields(&output.baseline).unwrap();
     let (index, piece) = output
         .baseline
@@ -225,7 +228,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         renamed.display.warnings
     );
 
-    // Undoing the rename and the split gives back the merged variable, named.
+    // Undoing the rename and the split restores the merged variable under its name.
     let knowledge = knowledge.undo(knowledge.revision()).unwrap();
     let knowledge = knowledge.undo(knowledge.revision()).unwrap();
     assert!(knowledge.local_splits(&location).is_empty());

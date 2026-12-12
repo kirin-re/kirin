@@ -1,11 +1,12 @@
 //! Runs the engine's reference walk that background decoding follows.
 //!
-//! A thread waits on the walk. It adds the code of each answer to the code that decoding
-//! keeps, and keeps the references until the next batch merges them into the program it
-//! publishes. The walk also starts from the functions the user created, from seeds, from
-//! functions found from code pointers in data, and on a raw image from its entry, so it
-//! starts again when they change. A walk from more roots keeps the code of the walk it
-//! replaces.
+//! A thread waits for the answers of the walk and adds the code of each answer to the code that
+//! decoding uses. The references are kept there until the next batch merges them into the
+//! program it publishes.
+//!
+//! The walk starts from the functions the user created, from seeds, from functions found from
+//! code pointers in data, and on a raw image from its entry. It starts again when those roots
+//! change. A walk from more roots reuses the code of the walk it replaces.
 
 use kirin_analysis::{
     Cancellation, DecodeSession,
@@ -25,27 +26,32 @@ pub(super) struct References {
     answered: Condvar,
 }
 
+/// An answer of the walk.
+///
+/// A provisional answer contains the references found so far. A complete answer contains all of
+/// them and ends the walk.
 enum Answer {
     Provisional(Vec<kirin_core::program::InstructionReference>),
     Complete(InstructionReferences),
 }
 
+/// State of the current walk, guarded by the mutex in `References`.
 #[derive(Default)]
 struct State {
     /// Addresses the current walk started from besides the entries the engine finds, or
     /// `None` when no walk runs.
     declared: Option<Vec<u64>>,
 
-    /// Counts walks, so that answers of a stopped walk are dropped.
+    /// Number of walks started. A walk whose generation is no longer current drops its answers.
     generation: u64,
 
-    /// Stops the current walk.
+    /// Cancellation handle for the current walk.
     stop: Cancellation,
 
     /// If true, the current walk ended, with its complete answer or a failure.
     ended: bool,
 
-    /// Answers of the current walk that no batch has merged yet, oldest first.
+    /// Answers of the current walk that no batch has merged yet. They are kept in arrival order.
     answers: Vec<Result<Answer, String>>,
 
     /// Code the current walk decoded, or `None` before a walk started.
@@ -58,9 +64,10 @@ struct State {
     /// them.
     grown: Vec<u64>,
 
-    /// If true, merges publish the references of the current walk.
+    /// If true, merges store the references of the current walk in the program.
     ///
-    /// A program that already holds them, or that was only loaded, keeps its references.
+    /// A program that already has these references, or that was only loaded, keeps its own
+    /// references.
     publish: bool,
 
     /// If true, the next merge drops the references the program had before this walk,
@@ -77,7 +84,8 @@ impl References {
     ///
     /// # Errors
     ///
-    /// Returns an error if the engine input for `program` cannot be built.
+    /// Returns an error if the engine input for `program` cannot be built, such as the memory
+    /// map of a raw image.
     pub(super) fn start(
         self: &Arc<Self>,
         session: &DecodeSession,
@@ -86,8 +94,8 @@ impl References {
         cancel: &Cancellation,
     ) -> Result<(), String> {
         let declared = kirin_analysis::references::roots(program, functions);
-        // A walk from more roots reaches all the code of the current walk, so decoding keeps
-        // that code. A walk from fewer roots starts over.
+        // A walk from more roots reaches all the code of the current walk, so that code is
+        // reused. A walk from fewer roots starts over.
         let carried = {
             let state = self.state.lock().unwrap();
             if state.declared.as_ref() == Some(&declared) {
@@ -105,7 +113,7 @@ impl References {
                 .map(|code| code.read().unwrap().continued())
         };
         // Building the walk can read the whole file of a raw image, so it runs unlocked.
-        // Only the batch thread starts walks, so the state cannot change meanwhile.
+        // The state cannot change meanwhile, because only the batch thread starts walks.
         let walk = session.reference_walk(program, &declared, cancel);
 
         let mut state = self.state.lock().unwrap();
@@ -116,7 +124,7 @@ impl References {
         state.code = None;
         state.first = None;
         state.ended = true;
-        // A walk that did not start leaves no roots behind, so the next batch tries again.
+        // A walk that did not start clears its roots, so the next batch tries again.
         state.declared = None;
         let walk = walk.map_err(|error| error.to_string())?;
         state.declared = Some(declared.clone());
@@ -135,9 +143,9 @@ impl References {
 
     /// Asks the current walk to take up the function at `start` next.
     ///
-    /// The request goes with each answer until the walk has walked the function. The walk
-    /// moves the function ahead only while it waits in the walk queue, so a function the
-    /// walk has not found yet still waits for a caller to be walked.
+    /// The request is sent with each call to `ReferenceWalk::next` until the walk has reached
+    /// the function. The engine drops the request while the function is not queued. A function
+    /// the walk has not found yet is therefore taken up only once it is queued.
     pub(super) fn prioritize(&self, start: u64) {
         self.state.lock().unwrap().first = Some(start);
     }
@@ -148,7 +156,8 @@ impl References {
         state.stop.cancel();
     }
 
-    // Keeps the answers of `walk` until it ends, fails or a newer walk replaces it.
+    // Collects the answers of `walk` until the walk ends or fails, or until a newer walk
+    // replaces it.
     fn wait_on(
         &self,
         walk: &ReferenceWalk,
@@ -196,16 +205,16 @@ impl References {
         }
     }
 
-    /// Takes the addresses of the instructions and jump tables the walk added since the
+    /// Takes the addresses of the instructions and jump tables that the walk added since the
     /// previous call.
     ///
-    /// A function decoded before the walk reached all of its code, such as code behind a
-    /// jump table the walk read later, must be decoded again.
+    /// Callers use these addresses to find functions that were decoded before the walk reached
+    /// all of their code, such as code behind a jump table that the walk read later.
     pub(super) fn grown(&self) -> Vec<u64> {
         std::mem::take(&mut self.state.lock().unwrap().grown)
     }
 
-    /// Returns the code the current walk decoded.
+    /// Returns a handle to the code that the current walk decoded.
     ///
     /// # Panics
     ///
@@ -219,7 +228,7 @@ impl References {
             .expect("a batch decodes only after its walk started")
     }
 
-    /// Returns true while the walk runs or has answers that no batch merged.
+    /// Returns `true` while the walk runs or while answers wait for a batch to merge them.
     pub(super) fn busy(&self) -> bool {
         let state = self.state.lock().unwrap();
         (state.declared.is_some() && !state.ended) || !state.answers.is_empty()
@@ -240,7 +249,7 @@ impl References {
     ///
     /// # Returns
     ///
-    /// Returns true if the references of `program` changed, and notes for the user.
+    /// Returns `true` if the references of `program` changed, and the notes for the user.
     pub(super) fn merge(&self, program: &mut Program) -> (bool, Vec<String>) {
         let mut state = self.state.lock().unwrap();
         let mut changed = false;

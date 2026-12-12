@@ -1,12 +1,13 @@
 //! The linear presentation of a program view, built on its listing.
 //!
-//! The listing has one row per heading, instruction, data line or field. It is indexed by
-//! span, so that large images list without a row per byte. The submodules build on it:
+//! The listing has one row per heading, instruction, data line, or field. It stores runs of
+//! rows as spans, so that a large image lists without a row per byte. The submodules build
+//! on it:
 //!
 //! - `text` formats rows and estimates column widths, using `bytes` for byte columns.
 //! - `scroll` maps exact row numbers to a virtualized viewport.
-//! - `cursor`, `sticky`, `branch_arrows`, `minimap`, `preview` and `copy` provide the
-//!   cursor, headings, arrows, overview, hover previews and copied text.
+//! - `cursor`, `sticky`, `branch_arrows`, `minimap`, `preview`, and `copy` provide the
+//!   cursor, headings, arrows, overview, hover previews, and copied text.
 
 pub mod branch_arrows;
 pub mod bytes;
@@ -32,24 +33,29 @@ use std::ops::Range;
 //
 // MARK: Listing
 //
-/// Indexes spans instead of allocating one row per byte of a mapped image.
+/// The rows of a program listing, kept as spans so that a mapped image needs no row per byte.
 #[derive(Clone, Debug)]
 pub struct Listing {
     spans: Vec<(u64, Span)>,
     rows: u64,
-    // Padding starts collapsed and items start expanded, so the folds are kept as the
-    // exceptions. They outlive a rebuild through `keep_folds`.
+    // Padding starts collapsed and items start expanded, so the sets contain only the folds that
+    // differ from that. `keep_folds` carries them over to a rebuilt listing.
     expanded_padding: BTreeSet<u64>,
     collapsed_items: BTreeSet<u64>,
 }
 
-/// Category of a semantic run in a listing.
+/// Category of a run of listing rows, as used by the minimap and the text width estimates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListingKind {
+    /// Function headings.
     Function,
+    /// Instruction rows and labels, and padding that shows code.
     Instruction,
+    /// Data rows, including the headings, elements, and fields of arrays and typed items.
     Data,
+    /// Unclassified bytes, gaps, and padding without code.
     Undefined,
+    /// Unmapped space and region headings.
     Unmapped,
 }
 
@@ -63,7 +69,9 @@ impl Listing {
         }
     }
 
-    /// Iterates over semantic runs, without expanding large undecoded spans into individual rows.
+    /// Iterates over the runs of the listing as `(first row, row count, kind)`.
+    ///
+    /// Each span is one run, so large undecoded spans are not expanded into individual rows.
     pub fn runs(&self) -> impl Iterator<Item = (u64, u64, ListingKind)> + '_ {
         self.spans.iter().map(|(start, span)| {
             let kind = match span {
@@ -116,15 +124,15 @@ impl Listing {
 
     /// Adds or removes the label row above the instruction at `address`.
     ///
-    /// Splits the run of instructions that holds the address, so nothing else is rebuilt.
-    /// Returns `true` if a row was added or removed. An address with no instruction
-    /// gets no label row.
+    /// Only the run of instructions that contains `address` is split, so the rest of the
+    /// listing is not rebuilt. Returns `true` if a row was added or removed. Returns `false` if
+    /// the label row already has the requested state, or if no instruction starts at `address`.
     pub fn set_label(&mut self, address: u64, shown: bool) -> bool {
         let first = self
             .spans
             .partition_point(|(_, span)| span.address() < address);
 
-        // Region and run headings at the address come before its label row.
+        // Region and gap headings at the address come before its label row.
         let at_address =
             (first..self.spans.len()).take_while(|&index| self.spans[index].1.address() == address);
         let label = at_address
@@ -160,8 +168,8 @@ impl Listing {
         }
     }
 
-    // Splits the run of instructions before span `index` so that the instruction at
-    // `address` starts a run, and returns the index of that run.
+    // Splits the instruction run before span `index` at `address`, so that the instruction
+    // there starts a run. Returns the index of the run that starts at `address`.
     fn split_instructions(&mut self, index: usize, address: u64) -> Option<usize> {
         let before = index.checked_sub(1)?;
         let (start, Span::Instructions(run)) = &mut self.spans[before] else {
@@ -182,10 +190,10 @@ impl Listing {
         Some(index)
     }
 
-    /// Returns the fold that row `index` opens and closes.
+    /// Returns the fold that row `index` opens and closes, if any.
     ///
-    /// A collapsed padding row, the first row of expanded padding and the heading of an
-    /// array or user-typed item each control a fold. Other rows return `None`.
+    /// A padding run opens a fold on its first row, and an array or user-typed item opens one
+    /// on its heading. Other rows return `None`.
     pub fn fold(&self, index: u64) -> Option<Fold> {
         if index >= self.rows {
             return None;
@@ -241,9 +249,9 @@ impl Listing {
 
     /// Returns the index of the row that shows `address`.
     pub fn row_for_address(&self, address: u64) -> Option<u64> {
-        // Spans are built in address order. Lower-bound preserves the function
-        // heading at an exact entry; the preceding instruction/data span owns
-        // interior bytes. No additional address index or row expansion is needed.
+        // Spans are in address order. The lower bound finds a function heading at an exact
+        // entry, and the span before it covers the interior bytes. No address index or row
+        // expansion is needed.
         let next = self
             .spans
             .partition_point(|(_, span)| span.address() < address);
@@ -258,8 +266,8 @@ impl Listing {
             next.checked_sub(1)?
         };
 
-        // Region, run and label headings are not byte positions: an address at their
-        // start belongs to what follows them (a function heading is kept).
+        // Region, gap, and label headings are not byte positions. An address at the start of
+        // one belongs to the row after them. A function heading at that address is kept.
         let mut candidate = candidate;
 
         while let Some((
@@ -296,7 +304,7 @@ impl Listing {
                 rows,
                 ..
             } if address - start < count * element.size(*layout) => Some(match collapsed {
-                // The array's start is its heading, as a composite's is.
+                // Every byte of a collapsed array is listed at its heading row.
                 true => *index,
                 false if address == *start => *index,
                 false => index + 1 + rows.row((address - start) / element.size(*layout)),
@@ -309,15 +317,15 @@ impl Listing {
                 lines,
                 ..
             } if address - start < count * element => Some(match collapsed {
-                // The item's start is its heading, as an entry is its function's.
+                // Every byte of a collapsed item is listed at its heading row.
                 true => *index,
                 false if address == *start => *index,
                 false => {
                     let item = (address - start) / element;
                     let within = (address - start) % element;
 
-                    // The deepest line holding the byte: lines are in byte
-                    // order with a record's line before its fields.
+                    // Finds the deepest line that contains the byte. Lines are in byte order, and
+                    // a record's line comes before its fields.
                     let mut line = lines.partition_point(|line| line.offset <= within);
 
                     while line > 0 && lines[line - 1].offset + lines[line - 1].size.max(1) <= within
@@ -374,7 +382,8 @@ impl Listing {
         None
     }
 
-    /// Returns the byte range and expansion state of the padding run containing `address`.
+    /// Returns the byte range of the padding run that contains `address`, and whether the run
+    /// is expanded.
     pub fn padding_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
         let index = self
             .spans
@@ -391,8 +400,8 @@ impl Listing {
         }
     }
 
-    /// Returns the byte range and expansion state of the fold of `kind` that contains
-    /// `address`.
+    /// Returns the byte range of the fold of `kind` that contains `address`, and whether the
+    /// fold is expanded.
     pub fn fold_at(&self, kind: FoldKind, address: u64) -> Option<(Range<u64>, bool)> {
         match kind {
             FoldKind::Item => self.item_at(address),
@@ -400,9 +409,9 @@ impl Listing {
         }
     }
 
-    /// Expands or collapses the padding run starting at `start`.
+    /// Expands or collapses the padding run that starts at `start`.
     ///
-    /// Shifts subsequent spans' row offsets in place and returns `true` if the state changed.
+    /// Returns `true` if the state changed. The rows after the run move to match.
     pub fn set_padding_expanded(&mut self, start: u64, expand: bool) -> bool {
         let changed = self.reshape(start, |span| match span {
             Span::Padding { expanded, .. } if *expanded != expand => {
@@ -417,8 +426,8 @@ impl Listing {
         changed
     }
 
-    /// Returns the byte range and expansion state of the array or user-typed item that
-    /// contains `address`.
+    /// Returns the byte range of the array or user-typed item that contains `address`, and
+    /// whether the item is expanded.
     pub fn item_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
         let index = self
             .spans
@@ -449,7 +458,10 @@ impl Listing {
         }
     }
 
-    /// Expands or collapses the array or user-typed item starting at `start`, like padding.
+    /// Expands or collapses the array or user-typed item that starts at `start`.
+    ///
+    /// Returns `true` if the state changed. Like [`Listing::set_padding_expanded`], it moves the
+    /// rows after the item.
     pub fn set_item_expanded(&mut self, start: u64, expand: bool) -> bool {
         let changed = self.reshape(start, |span| match span {
             Span::Array { collapsed, .. } | Span::Composite { collapsed, .. }
@@ -466,11 +478,11 @@ impl Listing {
         changed
     }
 
-    /// Expands or collapses many folds, moving row offsets once.
+    /// Expands or collapses many folds at once.
     ///
-    /// Each key is the kind and start address of a fold, and each value is true to expand
-    /// it. Keys that do not name the start of a fold are ignored. Returns `true` if the
-    /// listing changed.
+    /// Each key is the kind and start address of a fold, and each value is `true` to expand it.
+    /// Keys that do not name the start of a fold are ignored. The row offsets are updated in one
+    /// pass, not once per fold. Returns `true` if the listing changed.
     pub fn set_folds(&mut self, choices: &BTreeMap<(FoldKind, u64), bool>) -> bool {
         for (&(kind, start), &expand) in choices {
             if self
@@ -487,7 +499,7 @@ impl Listing {
         self.apply_folds()
     }
 
-    /// Takes over the folds of `previous`, a listing of an earlier version of the program.
+    /// Takes over the folds of `previous`, a listing of an earlier snapshot of the program.
     ///
     /// Folds whose padding run or item no longer starts at the same address are dropped.
     /// Returns `true` if the listing changed.
@@ -555,10 +567,8 @@ impl Listing {
         changed
     }
 
-    // Applies `change` to the first span at `start` it accepts, then moves the
-    // later spans by the change in its row count.
-    //
-    // Nothing else is rebuilt.
+    // Applies `change` to the first span at `start` that it accepts, then moves the later spans
+    // by the change in that span's row count. Nothing else is rebuilt.
     fn reshape(&mut self, start: u64, mut change: impl FnMut(&mut Span) -> bool) -> bool {
         let first = self
             .spans
@@ -589,7 +599,7 @@ impl Listing {
     }
 
     // Appends instruction `index` of `code`, extending the run before it when it continues
-    // that run. A listing reads all its instructions from a single list.
+    // that run. Every run shares the `code` list rather than copying its instructions.
     fn push_instruction(&mut self, code: &Instructions, index: usize) {
         if let Some((_, Span::Instructions(run))) = self.spans.last_mut()
             && run.range.end == index
@@ -621,11 +631,11 @@ impl Listing {
     }
 }
 
-/// Returns `true` if the instruction at `address` gets a label row in the listing.
+/// Returns `true` if `address` gets a label row in the listing.
 ///
-/// Branch targets, loader labels and user names get one, unless a function heading
-/// already names the address. [`Listing::set_label`] keeps a listing in step with this
-/// after the user names change.
+/// Branch targets, loader labels, and user names get one, unless a function starts at
+/// `address`. Call [`Listing::set_label`] with the result after a user name changes, so that
+/// the listing stays in step with the program.
 pub fn has_label_row(program: &Program, address: u64) -> bool {
     let named = program.labels.contains_key(&address)
         || program.user_labels.contains(&address)
@@ -721,7 +731,7 @@ mod tests {
             }
         ));
 
-        // The heading is not a byte position; padding holds all its bytes.
+        // The heading is not a byte position, and the padding run covers all its bytes.
         assert_eq!(listing.row_for_address(0x1000), Some(2));
         assert_eq!(listing.row_for_address(0x107f), Some(4));
         assert_eq!(listing.region_heading(0x1000), Some(0));
@@ -913,7 +923,7 @@ mod tests {
             Some(Row::Label { address: 0x1012 })
         );
 
-        // A function entry keeps its function heading only.
+        // A function entry shows only its function heading.
         let entry = listing.row_for_address(0x1000).unwrap();
         assert!(matches!(listing.row(entry).unwrap(), Row::Function { .. }));
         assert!(
@@ -1117,7 +1127,7 @@ mod tests {
         let plain = Listing::new(&sample()).unwrap().len();
         let mut listing = Listing::new(&program).unwrap();
 
-        // Heading, then two elements of an element row and two field rows.
+        // The heading, then each element's row followed by a row for each of its fields.
         assert_eq!(listing.len(), plain + 6);
         let heading = listing.row_for_address(0x2000).unwrap();
         assert!(matches!(
@@ -1234,7 +1244,7 @@ mod tests {
         let listing = Listing::new(&program).unwrap();
         let heading = listing.row_for_address(0x100000).unwrap();
 
-        // Element row, then id, flags, an undefined gap and handler.
+        // Element row, then id, flags, an undefined gap, and handler.
         let fields: Vec<_> = (heading + 1..heading + 6)
             .map(|index| match listing.row(index).unwrap() {
                 Row::Field {
@@ -1468,7 +1478,7 @@ mod tests {
             });
         }
 
-        // A single backing allocation need not split merely for display names.
+        // Region names alone do not split the backing allocation.
         program.memory.push(MemoryBlock {
             start: 0x1000,
             length: 0x80,
@@ -1477,7 +1487,7 @@ mod tests {
             bytes: vec![0x90; 0x80].into(),
         });
 
-        // Listing accepts unordered metadata and resolves it in address order.
+        // The listing accepts regions in any order and resolves them by address.
         let listing = Listing::new(&program).unwrap();
 
         for address in 0x1001..0x1004 {
@@ -1505,8 +1515,7 @@ mod tests {
         overlap.instructions[2].address = 0x1002;
         assert!(Listing::new(&overlap).is_err());
 
-        // A hole in actual mapped coverage is still invalid for an instruction
-        // and for the backing block; names alone were the permissible boundary.
+        // A hole in the mapped coverage is invalid for an instruction and for the backing block.
         program.regions.retain(|region| region.start != 0x1002);
         assert!(Listing::new(&program).is_err());
         program.memory.clear();
@@ -1529,13 +1538,13 @@ mod tests {
         }];
         let listing = Listing::new(&program).unwrap();
 
-        // The region's heading, the run's heading, then its lines.
+        // The region heading, the gap heading, then the lines of the gap.
         assert_eq!(listing.spans.len(), 3);
         assert_eq!(listing.len(), (1 << 36) + 2);
         let index = listing.row_for_address(0x1000 + (1 << 39)).unwrap();
         assert_eq!(listing.row(index).unwrap().address(), 0x1000 + (1 << 39));
 
-        // A terabyte of zero fill collapses without being read.
+        // The zero bytes after the 16 backed bytes form one padding run.
         program.memory = vec![MemoryBlock {
             start: 0x1000,
             length: 1 << 40,

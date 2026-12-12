@@ -1,7 +1,8 @@
-//! Stores the decompiler output language chosen for a function.
+//! Stores the decompiler output language that the user chose for a function.
 //!
-//! The engine picks one language for a whole image, so C++ with a little Rust linked in
-//! prints as Rust. This setting overrides the language per function.
+//! An image has at most one language (`Program::language`), so a C++ function in an image that
+//! is mostly Rust prints as Rust. The user can choose a language for a single function. That
+//! choice overrides the image language for that function.
 
 use super::*;
 use kirin_core::decompiler::OutputLanguage;

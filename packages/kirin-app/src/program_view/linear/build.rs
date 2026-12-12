@@ -1,5 +1,9 @@
-//! Builds a listing from a program: headings, unclassified runs, padding and the rows of
-//! each object.
+//! Builds the linear listing of a program.
+//!
+//! The listing visits the memory regions in address order. Each region gets a heading row
+//! unless an object crosses into it, and the objects inside it become rows. Bytes inside a
+//! region that no object covers become unclassified rows, and runs of filler collapse into
+//! padding.
 
 use super::Listing;
 use super::rows::{Fill, Row, Span, object_row};
@@ -14,6 +18,9 @@ const GAP_HEADING_BYTES: u64 = 32;
 /// Filler runs of at least this many whole lines collapse.
 const PADDING_LINES: u64 = 4;
 
+/// Pushes the rows for the unclassified bytes in `start..end`.
+///
+/// A run of at least `GAP_HEADING_BYTES` gets a gap heading first.
 fn push_unclassified(program: &Program, listing: &mut Listing, start: u64, end: u64) {
     if end - start >= GAP_HEADING_BYTES {
         listing.push(Span::Single(Row::Gap { start, end }));
@@ -45,10 +52,12 @@ fn push_unclassified(program: &Program, listing: &mut Listing, start: u64, end: 
     }
 }
 
-/// Runs of whole 16-byte lines of one filler byte (00, ff or cc) in
-/// `start..end`, at least `PADDING_LINES` long. Retained bytes are checked
-/// line by line; a block's zero-fill tail is known zero and costs nothing.
-/// Unbacked bytes end a run.
+/// Returns the runs of filler lines in `start..end`, as `(start, end, byte)`.
+///
+/// A run is made of whole 16-byte lines that repeat one filler byte (00, ff, or cc). It covers
+/// at least `PADDING_LINES` lines. Retained bytes are checked line by line. The zero-fill tail
+/// of a block is known to be zero, so it is not read.
+/// A run ends at bytes outside every memory block.
 fn padding_runs(program: &Program, start: u64, end: u64) -> Vec<(u64, u64, u8)> {
     let mut runs = Vec::new();
     let (Some(first), last) = (start.checked_next_multiple_of(16), end & !15) else {
@@ -114,11 +123,12 @@ fn padding_runs(program: &Program, start: u64, end: u64) -> Vec<(u64, u64, u8)> 
         }
         let tail_end = block_end & !15;
         if at >= stored_end && tail_end > at {
-            // Zero fill: every whole line up to the block's end is zero.
+            // In the zero fill, every whole line up to the end of the block is zero.
             step(&mut runs, at, Some(0));
             at = tail_end;
         } else if at < last {
-            // A line crossing retained bytes and zero fill, or two blocks.
+            // A line that crosses retained bytes and zero fill, or two blocks, is read
+            // with `program.read`.
             let filler = program.read(at..at + 16).as_deref().and_then(line_filler);
             step(&mut runs, at, filler);
             at += 16;
@@ -130,19 +140,18 @@ fn padding_runs(program: &Program, start: u64, end: u64) -> Vec<(u64, u64, u8)> 
 }
 
 impl Listing {
-    /// Builds the listing of `program`, with every padding run collapsed and every item expanded.
+    /// Builds the listing of `program` with its padding collapsed and its items expanded.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Program::check`].
+    /// Returns the error of [`Program::check`] if the program is invalid.
     pub fn new(program: &Program) -> Result<Self, &'static str> {
         program.check()?;
         let mut regions: Vec<_> = program.regions.iter().collect();
         regions.sort_by_key(|r| r.start);
 
-        // Function starts in address order, the first function in the list
-        // for each; objects arrive in address order, so a cursor finds the
-        // heading for each.
+        // Keeps the first function at each start address. The result is in address order. Objects
+        // also arrive in address order, so a cursor finds each function heading without a search.
         let mut function_starts: Vec<(u64, &Function)> =
             program.functions.iter().map(|f| (f.start, f)).collect();
         function_starts.sort_by_key(|(start, _)| *start);
@@ -154,11 +163,11 @@ impl Listing {
         };
         let mut next_function = 0;
 
-        // Branch targets, loader labels and user names inside code get a label row, unless a
-        // function heading already names the address. This is the rule of `has_label_row`,
-        // gathered once for the whole program.
-        // Objects arrive in address order, so a cursor over the sorted labels answers each
-        // instruction without a lookup.
+        // Branch targets, loader labels, and user names get a label row, unless a function
+        // heading already names the address. This gathers the addresses that `has_label_row`
+        // checks, once for the whole program.
+        // Objects arrive in address order, so a cursor over the sorted labels finds whether each
+        // instruction has a label without a lookup.
         let mut labeled: Vec<u64> = program
             .instructions
             .branch_targets()
@@ -176,7 +185,7 @@ impl Listing {
             labels.next_if_eq(&address).is_some()
         };
 
-        // Instructions share compact runs; headings and data split them.
+        // Contiguous instructions share one run. A heading or data ends the run.
         let mut listing = Listing::empty();
         let code = &program.instructions;
         let mut objects = program.objects().peekable();
@@ -194,8 +203,8 @@ impl Listing {
                 }));
             }
 
-            // An item crossing into this region keeps its row; the region's
-            // heading would otherwise land after it, mid-item.
+            // An object that extends into this region is already listed, so the region
+            // heading would land in the middle of it. The heading is skipped in that case.
             if object_end <= region.start {
                 listing.push(Span::Single(Row::Region {
                     start: region.start,

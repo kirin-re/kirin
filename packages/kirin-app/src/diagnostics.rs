@@ -1,12 +1,12 @@
 //! Sets up logging and writes crash reports.
 //!
-//! Kirin and zgui log through the `log` crate. `flexi_logger` writes one line per event
-//! to `$XDG_STATE_HOME/kirin/logs/kirin.log`.
+//! Kirin and zgui log through the `log` crate, and `flexi_logger` writes each event as one
+//! line to `$XDG_STATE_HOME/kirin/logs/kirin.log`.
 //!
-//! A panic writes a crash report to `$XDG_STATE_HOME/kirin/logs/crashes/`. The report
-//! holds the panic message and location, a backtrace, the versions and the latest log
-//! lines of the crashing process. The next launch shows reports that the user has not
-//! seen yet, through [`unseen_crashes`]. Nothing leaves the machine.
+//! A panic writes a crash report to `$XDG_STATE_HOME/kirin/logs/crashes/`. Each report
+//! contains the panic message and location, a backtrace, the versions, and the latest log
+//! lines of the crashing process. At the next launch, [`unseen_crashes`] returns the
+//! reports that the user has not seen yet. Nothing leaves the machine.
 
 use std::{
     path::{Path, PathBuf},
@@ -38,11 +38,11 @@ pub fn crashes_directory() -> Option<PathBuf> {
     logs_directory().map(|dir| dir.join("crashes"))
 }
 
-// Kept for the lifetime of the process, because dropping the handle stops logging.
+// The handle must live until the process exits, because dropping it shuts the logger down.
 static LOGGER: OnceLock<LoggerHandle> = OnceLock::new();
 
-// Logs information from Kirin crates, and only warnings and errors from other crates
-// such as zgui.
+// Logs info messages from Kirin's crates. Other crates, such as zgui, log only warnings
+// and errors.
 fn specification() -> LogSpecification {
     LogSpecification::builder()
         .default(log::LevelFilter::Warn)
@@ -50,7 +50,8 @@ fn specification() -> LogSpecification {
         .build()
 }
 
-// Formats a file log line: `2026-11-29 17:42:01.123Z WARN  [4242] kirin::engine: message`.
+// Formats a line for the log file, such as
+// `2026-11-29 17:42:01.123Z WARN  [4242] kirin::engine: message`.
 fn line(
     out: &mut dyn std::io::Write,
     now: &mut DeferredNow,
@@ -237,15 +238,19 @@ fn prune(dir: &Path) {
     }
 }
 
-/// Crash report file on disk.
+/// A crash report file in the crashes folder.
+///
+/// The path and modification time come from the file system. The message comes from the
+/// report text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrashReport {
+    /// Path of the report file.
     pub path: PathBuf,
 
     /// Modification time of the report file.
     pub time: SystemTime,
 
-    /// First line of the panic message, which follows the report header.
+    /// The first line of the panic message. The message follows the report header.
     pub message: String,
 }
 
@@ -283,8 +288,8 @@ fn reports_in(dir: &Path) -> Vec<CrashReport> {
             let time = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
             let text = std::fs::read_to_string(&path).ok()?;
 
-            // The message is the third blank-line-separated block, after the title and
-            // the header fields.
+            // The report is split into blank-line-separated blocks: the title, the header
+            // fields, and then the panic message.
             let message = text
                 .split("\n\n")
                 .nth(2)
@@ -302,7 +307,9 @@ fn reports_in(dir: &Path) -> Vec<CrashReport> {
         .collect()
 }
 
-/// Returns the crash reports that the user has not seen yet, newest first.
+/// Returns the crash reports that the user has not seen yet.
+///
+/// The newest report comes first.
 pub fn unseen_crashes() -> Vec<CrashReport> {
     let Some(dir) = crashes_directory() else {
         return Vec::new();
@@ -316,7 +323,7 @@ pub fn unseen_crashes() -> Vec<CrashReport> {
 }
 
 // Returns the latest log lines of this process. Other Kirin processes write to the same
-// log, so lines are filtered by process ID.
+// log, and their lines are filtered out by process ID.
 fn recent_lines() -> Vec<String> {
     let Some(text) = logs_directory().and_then(|dir| std::fs::read(dir.join("kirin.log")).ok())
     else {

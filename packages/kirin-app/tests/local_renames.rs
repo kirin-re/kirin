@@ -1,4 +1,5 @@
-//! Engine alias collisions and variable identity after naming.
+//! Checks name collisions between renamed arguments and whether variables keep their
+//! identity after a rename.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
@@ -117,9 +118,8 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
         1
     );
 
-    // A saved record can name two arguments the same because collision validation only
-    // guards new input. The engine accepts it and prints duplicate arguments; their
-    // declaration indices remain distinct.
+    // Collision validation runs only on new renames, so a saved record may contain two arguments
+    // with the same name. The engine prints both with that name and still distinguishes them.
     let duplicate_path = fixture.0.join("duplicate.kirin");
     Knowledge::load_at(&program, Some(&binary), duplicate_path.clone()).unwrap();
     let mut evidence = first.clone();

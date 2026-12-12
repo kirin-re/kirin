@@ -1,15 +1,15 @@
 //! Recovers a record layout from how one function uses a pointer.
 //!
 //! This implements the equivalents of Ghidra's *Create structure from uses* and
-//! *Auto fill*. The function is decompiled with the pointer retyped as `void *`, which
-//! makes the decompiler print every access through it as a cast at a constant offset,
-//! such as `((int *)a0)[4]`, `*(short *)&v1[5]` or `*(int *)((long)a0 + 1)`.
+//! *Auto fill*. The function is decompiled with the pointer retyped as `void *`. The decompiler
+//! then prints every access through it as a cast at a constant offset, such as `((int *)a0)[4]`,
+//! `*(short *)&v1[5]` or `*(int *)((long)a0 + 1)`.
 //!
 //! Those spellings form a small closed set, parsed here:
 //!
 //! - copies of the pointer (`v1 = a0;`) count as the same base;
-//! - an access with a variable index is an array, not a field;
-//! - a pointer loaded and stored back into the base is a link to the record itself.
+//! - an access with a variable index reads an array, so it adds no field;
+//! - a pointer loaded from the base and stored back into it is a link to the record itself.
 
 use super::c;
 use crate::decompile::fields::local_fields;
@@ -20,7 +20,7 @@ use kirin_core::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Constant-offset access through the measured pointer.
+/// A read or write at a constant offset from the measured pointer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     /// Byte offset from the pointer.
@@ -28,25 +28,28 @@ pub struct Access {
 
     /// Size of the accessed value in bytes.
     pub size: u64,
+
+    /// Type of the accessed value.
     pub ty: TypeExpr,
 
     /// If true, the loaded value is stored back into the pointer.
     ///
-    /// That makes the field a link to the record itself, as in `n = n->next`.
+    /// The field is then a link to the record itself, as in `n = n->next`.
     pub link: bool,
 }
 
 /// Returns the constant-offset accesses that `result` makes through the local `selector`.
 ///
-/// `selector` is the local name as printed in the code. Copies of that local are
-/// followed as the same base.
+/// `selector` is the local name as printed in the code. Copies of that local count as the same
+/// base.
 pub fn accesses(
     result: &DecompilerOutput,
     selector: &str,
     table: &TypeTable,
     layout: DataLayout,
 ) -> Vec<Access> {
-    // Printed locals with their declared types, used to find element sizes (`char *v1` → 1).
+    // Element sizes come from the declared types of the printed locals, so `char *v1` has elements
+    // of 1 byte.
     let printed: BTreeMap<String, Option<String>> = local_fields(result)
         .unwrap_or_default()
         .into_iter()
@@ -118,8 +121,9 @@ pub fn accesses(
 
 /// Decompiles the function of `baseline` with the local `selector` typed `void *`.
 ///
-/// Returns the accesses read from that probe. Retyping replaces any record the engine
-/// made for the local, which would otherwise hide the raw offsets.
+/// Returns the accesses found in that probe. Retyping replaces any record that the engine made
+/// for the local, because the decompiler would print named fields for that record instead of the
+/// raw offsets.
 ///
 /// # Errors
 ///
@@ -159,8 +163,8 @@ pub fn measure(
 /// - An access overlapping a kept one is dropped.
 /// - Links point at the structure itself (`id`).
 ///
-/// The size is rounded up to the largest field alignment. Returns `None` if `accesses`
-/// yields no field.
+/// The size is rounded up to the largest field alignment. Returns `None` if no field results
+/// from `accesses`.
 pub fn structure(
     name: &str,
     id: TypeId,
@@ -201,13 +205,13 @@ pub fn structure(
     Some(def)
 }
 
-/// Result of auto-filling an existing structure.
+/// Outcome of filling an existing structure from accesses.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fill {
-    /// Updated structure, or `None` if nothing was added and the size did not grow.
+    /// The updated structure. `None` when no field was added and the size did not grow.
     pub def: Option<TypeDef>,
 
-    /// Number of fields added in undefined bytes.
+    /// Number of fields added to bytes that no field covers.
     pub added: usize,
 
     /// User-facing descriptions of accesses that disagree with an existing field.
@@ -216,12 +220,15 @@ pub struct Fill {
 
 /// Merges `accesses` into the structure `id`.
 ///
-/// - New fields go into undefined bytes.
+/// - New fields go into bytes that no existing field covers.
 /// - An access that matches an existing field is already known.
-/// - Any other overlap is a conflict, which is listed and not forced.
+/// - Any other overlap with an existing field is a conflict, which is listed and not forced.
 ///
-/// The structure grows to hold an access past its end. A type that is not a structure
-/// yields a single conflict.
+/// An access inside a field that the same call adds is a narrower read of that field, so it is
+/// not reported.
+///
+/// The structure grows to hold an access past its end. Returns an empty result for an unknown `id`
+/// and a single conflict for a type that is not a structure.
 pub fn fill(id: TypeId, accesses: &[Access], table: &TypeTable, layout: DataLayout) -> Fill {
     let Some(def) = table.get(id) else {
         return Fill::default();
@@ -267,7 +274,7 @@ fn merge(
         f.offset..f.offset + size
     };
 
-    // Widest first, so a wide access claims its bytes before narrow ones.
+    // Processes the widest accesses first, so that wide ones are merged before narrow ones.
     let mut ordered: Vec<&Access> = accesses.iter().collect();
     ordered.sort_by_key(|a| (std::cmp::Reverse(a.size), a.offset));
     let mut seen = BTreeSet::new();
@@ -294,7 +301,7 @@ fn merge(
             .find(|f| span(f).start < range.end && range.start < span(f).end)
         {
             // An access inside a field added by this pass is a narrower read of it.
-            // Only fields that existed before the merge produce conflicts.
+            // Conflicts are reported only against fields that existed before the merge.
             if existing
                 .iter()
                 .any(|e| e.offset == field.offset && e.name == field.name)
@@ -347,7 +354,7 @@ fn boundary(line: &str, start: usize, end: usize) -> bool {
         && !line[end..].chars().next().is_some_and(word)
 }
 
-// Parses the access through the base at `line[start..end]`, if there is an access.
+// Parses the access through the base at `line[start..end]`, or returns `None` if there is none.
 fn access_at(
     line: &str,
     start: usize,
@@ -407,7 +414,8 @@ fn access_at(
 }
 
 // Returns the pointee of the pointer cast that ends `before`.
-// With `opener` `*(` or `((`, the casts `*(int *)` and `((void **)` give `int` and `void *`.
+// The opener is `*(` or `((`. For example, `*(int *)` gives `int`, and `((void **)` gives
+// `void *`.
 fn cast<'a>(before: &'a str, opener: &str) -> Option<&'a str> {
     let inner = before.strip_suffix(')')?;
     let open = inner.rfind(opener)?;
@@ -518,8 +526,8 @@ mod tests {
         shape
     }
 
-    /// `struct Node { struct Node *next; long val; int kind; short tag; }`
-    /// walked in a loop, as Kuna prints it with `type a0 void *`.
+    /// Finds the fields of `struct Node { struct Node *next; long val; int kind; short tag; }`
+    /// from a loop that walks the list through `a0`, including the self link.
     #[test]
     fn loop_walkers_give_fields_and_a_self_link() {
         let code = "long walk(void *a0)\n{\n  long v1; // rax\n  \n  v1 = 0;\n  while (a0) {\n    if (((int *)a0)[4] == 3)\n      v1 += ((short *)a0)[10];\n    v1 += ((long *)a0)[1];\n    a0 = *(void **)a0;\n  }\n  return v1;\n}\n";
@@ -554,8 +562,7 @@ mod tests {
         assert_eq!(fields.len(), 4);
     }
 
-    /// A packed record read through a `char *` copy, with a variable index
-    /// that is an array rather than a field.
+    /// Reads byte offsets through a `char *` copy and skips an access with a variable index.
     #[test]
     fn copies_and_byte_offsets_and_arrays() {
         let code = "long rd(void *a0,int a1)\n{\n  char *v1; // rdi | rdx\n  \n  v1 = a0;\n  while (*(char *)v1) {\n    a0 = *(void **)&v1[7];\n    *(int *)&v1[1] = (int)((char *)a0)[a1] + (int)*(short *)&v1[5] + *(int *)&v1[1];\n    v1 = a0;\n  }\n  return *(int *)((long)a0 + 1);\n}\n";
@@ -575,8 +582,8 @@ mod tests {
             [(0, 1, false), (1, 4, false), (5, 2, false), (7, 8, true)]
         );
 
-        // Auto fill: an existing structure gains the fields it lacked, and an
-        // access disagreeing with a field is listed.
+        // Auto fill adds the fields that the structure lacks and lists an access that disagrees
+        // with a field.
         let mut table = TypeTable::default();
         let id = TypeId(1);
 

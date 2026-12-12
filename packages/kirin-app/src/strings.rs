@@ -1,7 +1,7 @@
 //! Builds the rows of the Strings window.
 //!
 //! The window lists every string the program defines, whether the engine reported it,
-//! analysis inferred it or the user classified it.
+//! analysis inferred it, or the user classified it.
 
 use crate::{knowledge::Knowledge, references::Index};
 use kirin_core::{
@@ -9,19 +9,22 @@ use kirin_core::{
     program::Program,
 };
 
-/// String defined in the program, as listed in the Strings window.
+/// One string defined in the program, shown as a row of the Strings window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
+    /// Address of the first byte of the string.
     pub address: u64,
 
     /// Length in bytes, including the terminator.
     pub length: u64,
+
+    /// Encoding of the bytes, used to decode `text`.
     pub encoding: Encoding,
 
     /// Escaped text without its quotes, truncated in the same way as the listing.
     pub text: String,
 
-    /// User-assigned name, or the analysis label if the user has not named the string.
+    /// Name of the string. The user's name comes first, then the loader's, then the data item's.
     pub label: String,
 
     /// Name of the memory region that holds the string, or empty if no region does.
@@ -34,7 +37,7 @@ pub struct Row {
 impl Row {
     /// Returns the lowercase text that the window filter matches against.
     ///
-    /// The text combines the string, its label, its region and its address.
+    /// The text joins the string, its label, its region, and its address in hexadecimal.
     pub fn search_text(&self) -> String {
         format!(
             "{} {} {} 0x{:x} {:x}",
@@ -54,7 +57,9 @@ impl Row {
     }
 }
 
-/// Returns a row for every defined string, in address order.
+/// Returns a row for every defined string in address order.
+///
+/// Counts come from `references`. Labels use the user's names in `knowledge` when there are any.
 pub fn rows(program: &Program, references: &Index, knowledge: Option<&Knowledge>) -> Vec<Row> {
     program
         .data

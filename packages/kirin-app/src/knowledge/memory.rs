@@ -1,6 +1,6 @@
-//! Stores the user memory layout of an image, which replaces the loader layout.
+//! Stores the user memory layout of an image, which replaces the layout from the loader.
 //!
-//! The whole layout is stored as a single assertion, so each edit is atomic and undoable.
+//! The whole layout is stored as one assertion. Each edit is therefore atomic and undoable.
 
 use super::*;
 const PROPERTY: &str = "analysis.memory-layout";
@@ -39,13 +39,17 @@ impl Knowledge {
     /// Saves `layout` as the memory layout of `baseline`, or restores the loader layout
     /// with `None`.
     ///
-    /// `source` is the original binary, if any. The layout is applied to `baseline` first,
-    /// so an invalid layout is never committed.
+    /// `source` is the original binary, if any. The layout is applied to `baseline` before
+    /// the commit. An invalid layout is rejected at that step.
     ///
     /// # Errors
     ///
-    /// Returns a message if the revision is stale, the original binary changed, the layout
-    /// does not apply, or the commit fails.
+    /// Returns a message if:
+    ///
+    /// - the revision is stale;
+    /// - the original binary is not the file that `baseline` was loaded from;
+    /// - the layout does not apply to `baseline`;
+    /// - the commit fails.
     pub fn edit_memory_layout(
         &self,
         expected: u64,

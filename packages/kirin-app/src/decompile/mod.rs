@@ -1,6 +1,8 @@
 //! Runs cancellable decompiler requests and layers user knowledge onto their output.
 //!
-//! Callers should ignore results that arrive for a superseded selection.
+//! Callers ignore results that arrive for a selection they have since replaced. The submodules
+//! cover the parts of a result that users can follow or edit, such as declarations, labels and
+//! references.
 
 pub mod declarations;
 pub mod draft;
@@ -108,19 +110,19 @@ pub fn signature(code: &str) -> Option<String> {
 
 /// Decompiler output for a function, with and without user knowledge applied.
 pub struct Decompilation {
-    /// Immutable result before user assertions, used to reconcile local identity.
+    /// Output decompiled with the debug info only. Local records are resolved against it.
     pub baseline: DecompilerOutput,
 
-    /// Result shown to the user, with saved annotations, labels and comments applied.
+    /// Output shown to the user, with the saved annotations, labels and comments applied.
     pub display: DecompilerOutput,
 }
 
-/// Program state that a decompilation reads, besides the source file and user annotations.
+/// The program state that one decompilation of a function reads.
 ///
-/// The engine analyzes the function itself, so background decoding elsewhere does not
-/// change the output even though it raises the program revision. A result whose inputs
-/// are unchanged can be carried to the newer revision with [`rebase`] instead of
-/// decompiling again.
+/// The source file and the user annotations are not part of it. The engine analyzes only the
+/// function itself. Background decoding elsewhere therefore raises the program revision without
+/// changing the output. A result whose inputs are unchanged can be moved to the newer revision
+/// with [`rebase`] instead of decompiling again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inputs {
     image: String,
@@ -129,7 +131,7 @@ pub struct Inputs {
     // Instruction set passed to the engine, on targets with several.
     isa: Option<String>,
     exclusions: Vec<std::ops::Range<u64>>,
-    // Identity of the SVD file that names peripheral registers.
+    // Identity of the SVD file with the peripheral register names.
     svd: Option<String>,
 }
 
@@ -172,19 +174,19 @@ fn svd(program: &Program) -> Option<String> {
         .and_then(|options| options.svd.clone())
 }
 
-/// Returns the code that a read-only preview decompiles at `address`, outside every function.
+/// Returns the address range that a read-only preview decompiles at `address`.
 ///
-/// The code is the run of contiguous decoded instructions that holds `address`. A run is
-/// previewed only if it starts where code is known to begin: at a seed, or at a label.
-/// The first label of the code section of an object is decoded from at load.
+/// The range is the run of contiguous decoded instructions that contains `address` and lies
+/// outside every function. A run is previewed only if it starts at a seed or at a label.
 ///
-/// A label reached only partway through other code starts no run, so it is not
-/// previewed, because the engine would print that fragment as a function.
+/// A label that other code reaches partway through does not start a run. The fragment is not
+/// previewed, because the engine would print it as a function.
 ///
 /// # Returns
 ///
 /// Returns `None` inside a function, off decoded code, at an unmarked start, or when the
-/// walk back to the start of the run exceeds its limit. Forward, the run stops at the limit.
+/// walk back to the start of the run exceeds its limit. The forward walk stops at the same
+/// limit, so the range ends there.
 pub fn preview(
     program: &Program,
     knowledge: Option<&crate::knowledge::Knowledge>,
@@ -239,7 +241,9 @@ pub fn preview(
     Some(start..end_of(&instructions[last]))
 }
 
-/// Carries a result to `revision` of a program whose [`inputs`] are unchanged.
+/// Sets the revision of `result` to `revision`.
+///
+/// Use it only when the [`inputs`] of the function are unchanged.
 pub fn rebase(result: &mut DecompilerOutput, revision: u64) {
     result.revision = revision;
 }
@@ -250,12 +254,12 @@ pub fn rebase(result: &mut DecompilerOutput, revision: u64) {
 #[derive(Clone, Default)]
 pub struct DecompileRequest {
     cancellation: kirin_analysis::Cancellation,
-    // Output language override. `None` lets Kuna pick based on the binary.
+    // Output language override. `None` leaves the choice to the engine.
     language: Option<kirin_core::decompiler::OutputLanguage>,
 }
 
 impl DecompileRequest {
-    /// Returns the same request, sharing its cancellation, in `language`.
+    /// Returns a request that shares this request's cancellation and decompiles in `language`.
     pub fn in_language(&self, language: Option<kirin_core::decompiler::OutputLanguage>) -> Self {
         Self {
             cancellation: self.cancellation.clone(),
@@ -263,9 +267,9 @@ impl DecompileRequest {
         }
     }
 
-    /// Returns the same request in the language that `result` was printed in.
+    /// Returns a request that decompiles in the language that `result` was printed in.
     ///
-    /// An edit then re-runs in the language the user is reading.
+    /// An edit made from `result` then reruns in the language the user is reading.
     pub fn like(&self, result: &DecompilerOutput) -> Self {
         self.in_language(kirin_core::decompiler::OutputLanguage::parse(
             &result.language,
@@ -293,8 +297,8 @@ impl DecompileRequest {
 
     /// Decompiles the baseline of `function` with the variables in `splits` split out.
     ///
-    /// The baseline applies debug info but no other user knowledge. Local records resolve
-    /// against it, so a split-off variable is a local like any other.
+    /// The baseline applies debug info but no other user knowledge. Local records are resolved
+    /// against it. A split-off variable is therefore a local like any other.
     ///
     /// # Errors
     ///
@@ -324,11 +328,12 @@ impl DecompileRequest {
         Ok(result)
     }
 
-    /// Decompiles `function` with `types` loaded in the engine and `annotations` applied.
+    /// Decompiles `function` with `types` and `annotations` given to the engine.
     ///
-    /// `types` must hold every type that any decompile of the program may use, because the
-    /// resident engine loads them once (see `kirin_analysis::server`). The result gets its
-    /// identifier tables filled in, and directives the engine rejected become warnings.
+    /// `types` must include every type that any decompile of the program may use. A resident
+    /// engine loads them once (see `kirin_analysis::server`). The identifier tables of the
+    /// result are filled in, and the directives that the engine rejects become warnings. A
+    /// rejected directive is not an error, because it only makes the result less specific.
     ///
     /// # Errors
     ///
@@ -352,7 +357,6 @@ impl DecompileRequest {
                 &self.cancellation,
             )
             .map_err(|e| explain_engine_error(&e.to_string(), program, function))?;
-        // Declined directives leave a correct but less specific result, so they are warnings.
         let declined: Vec<_> = result
             .rejected
             .iter()
@@ -371,10 +375,10 @@ impl DecompileRequest {
         Ok(result)
     }
 
-    /// Decompiles the code `run` (see [`preview`]) as if a function began there.
+    /// Decompiles the code in `run` (see [`preview`]) as if a function began there.
     ///
-    /// The preview is read-only. The program is unchanged and nothing is saved, but user
-    /// names and comments show as they would in a function.
+    /// The preview does not change `program` or save anything. User names and comments still
+    /// show as they would in a function.
     ///
     /// # Errors
     ///
@@ -404,8 +408,8 @@ impl DecompileRequest {
 
     /// Decompiles `function` and applies the saved user knowledge to the display result.
     ///
-    /// Annotations that the engine fails to apply become warnings on the display result
-    /// instead of errors.
+    /// When the engine fails to apply the saved annotations, the display result is the baseline,
+    /// with a warning in place of the error. Cancellation still returns an error.
     ///
     /// # Errors
     ///
@@ -477,9 +481,9 @@ impl DecompileRequest {
     }
 }
 
-/// Stops the resident decompilers for the closed program `images`.
+/// Stops the resident decompile servers of the closed programs in `images`.
 ///
-/// This frees the memory that their loaded programs hold.
+/// This frees the memory of those loaded programs.
 pub fn release(images: &[String]) {
     kirin_analysis::server::stop_images(images);
 }
@@ -524,10 +528,11 @@ fn function_comment(
     }
 }
 
-// Rewrites a Kuna failure in words a user can act on, keeping its last line for reference.
+// Rewrites a Kuna failure in words that a user can act on. The detail is the last non-empty
+// line of the failure.
 //
-// Flow that leaves mapped memory usually means the function does not start at code, or
-// is decoded in the wrong instruction set. Other errors are returned unchanged.
+// A decoded flow that leaves mapped memory usually means the function does not start at
+// code, or that it is decoded in the wrong instruction set. Other errors are returned unchanged.
 fn explain_engine_error(error: &str, program: &Program, function: u64) -> String {
     let detail = error
         .lines()
@@ -645,8 +650,8 @@ mod tests {
     fn previews_code_outside_functions_from_where_it_starts() {
         let mut program = sample();
 
-        // Removes the first function but keeps its contiguous instructions, which form a
-        // run outside every function.
+        // Removes the first function. Its contiguous instructions stay and form a run outside
+        // every function.
         let main = program.functions.remove(0);
         let run: Vec<_> = program
             .instructions
@@ -697,7 +702,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         let before = inputs(&program, 0x1000).expect("known function");
 
-        // Background decoding elsewhere: a new revision and a new function.
+        // Background decoding elsewhere raises the revision and extends another function.
         program.revision += 1;
         program.functions[1].end += 4;
         assert_eq!(inputs(&program, 0x1000), Some(before.clone()));

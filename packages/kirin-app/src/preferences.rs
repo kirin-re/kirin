@@ -1,4 +1,4 @@
-//! Loads and applies the user preferences for display, fonts and analysis resources.
+//! Loads and applies the user preferences for display, fonts, and analysis resources.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -9,7 +9,9 @@ use std::path::PathBuf;
 pub struct Preferences {
     /// Name of the selected theme, or `System` to follow the system appearance.
     pub theme: String,
+    /// Font for the interface.
     pub ui_font: FontChoice,
+    /// Monospaced font for code.
     pub mono_font: FontChoice,
 
     /// Controls whether the linear listing shows instruction bytes.
@@ -26,8 +28,11 @@ pub struct Preferences {
 
     /// Path of the Kuna engine executable, or `None` to search for it.
     pub engine_path: Option<PathBuf>,
+    /// Memory cap for each analysis engine process.
     pub engine_memory: EngineMemory,
+    /// How many analysis engines decode in the background.
     pub background_engines: BackgroundEngines,
+    /// Memory limit for background decoding.
     pub analysis_memory: AnalysisMemory,
 
     /// Analysis options that a new import starts from.
@@ -36,13 +41,16 @@ pub struct Preferences {
     pub analysis: kirin_core::analysis::AnalysisOptions,
 }
 
-/// Font selection: the bundled font, the platform default, or an installed font family.
+/// Selects the font for a text style.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "source", content = "family")]
 pub enum FontChoice {
+    /// The font that ships with Kirin.
     #[default]
     Bundled,
+    /// The platform default font.
     System,
+    /// Installed font family, chosen by name.
     Family(String),
 }
 
@@ -50,16 +58,20 @@ pub enum FontChoice {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "gib")]
 pub enum AnalysisMemory {
+    /// Uses the automatic allowance, which is 60% of the machine memory.
     #[default]
     Automatic,
 
     /// Limit in GiB.
     Limit(f64),
+    /// Never pauses for memory.
     Unlimited,
 }
 
 impl AnalysisMemory {
-    /// Returns the background decoding allowance, with a limit of at least 0.5 GiB.
+    /// Returns the background decoding allowance.
+    ///
+    /// A limit is raised to at least 0.5 GiB.
     pub fn allowance(self) -> crate::analysis::decode::background::allowance::Allowance {
         use crate::analysis::decode::background::allowance::Allowance;
 
@@ -75,7 +87,7 @@ impl AnalysisMemory {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "count")]
 pub enum BackgroundEngines {
-    /// Runs as many engines as keep analysis busy, within the available cores and memory.
+    /// Uses every core but one, with fewer engines when memory is short.
     #[default]
     Automatic,
 
@@ -84,7 +96,9 @@ pub enum BackgroundEngines {
 }
 
 impl BackgroundEngines {
-    /// Returns the engine count for `kirin_analysis`, with a fixed count of at least one.
+    /// Returns the engine count for `kirin_analysis`.
+    ///
+    /// A fixed count is raised to at least one.
     pub fn count(self) -> kirin_analysis::EngineCount {
         match self {
             Self::Automatic => kirin_analysis::EngineCount::Automatic,
@@ -97,16 +111,20 @@ impl BackgroundEngines {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "gib")]
 pub enum EngineMemory {
+    /// Uses the automatic cap, which is 40% of the memory available when an engine starts.
     #[default]
     Automatic,
 
     /// Limit in GiB.
     Limit(f64),
+    /// Engines run without a memory cap.
     Unlimited,
 }
 
 impl EngineMemory {
-    /// Returns the engine memory policy, with a limit of at least 0.25 GiB.
+    /// Returns the engine memory policy for `kirin_analysis`.
+    ///
+    /// A limit is raised to at least 0.25 GiB.
     pub fn policy(self) -> kirin_analysis::MemoryPolicy {
         match self {
             Self::Automatic => kirin_analysis::MemoryPolicy::Automatic,
@@ -137,7 +155,11 @@ impl Default for Preferences {
     }
 }
 
-/// Returns the limit that the automatic engine memory policy would choose now, in bytes.
+/// Returns the cap in bytes that the automatic engine memory policy would choose now.
+///
+/// # Returns
+///
+/// Returns `None` if the platform does not report its available memory.
 pub fn automatic_memory_limit() -> Option<u64> {
     kirin_analysis::automatic_limit()
 }
@@ -178,8 +200,8 @@ pub fn load() -> Result<Preferences, String> {
 
 /// Returns the shared signature folder.
 ///
-/// Every analysis may match the signature files in this folder and its subfolders, in
-/// addition to the files chosen for a single program.
+/// Every analysis may match the signature files in this folder and its subfolders. It may
+/// also match the files chosen for a single program.
 pub fn signature_folder() -> PathBuf {
     kirin_analysis::paths::data().join("signatures")
 }

@@ -1,26 +1,32 @@
-//! Defines the built-in commands, the conditions each command requires, and the menu layout.
+//! Defines the built-in commands and the menus that list them.
 //!
-//! A [`Command`] is plain data. Built-in commands are statics, so code names them as
-//! `commands::SAVE` and a misspelled command does not compile. The desktop host registers a
-//! handler for each command and decides what each [`Requirement`] means in its windows.
+//! A [`Command`] is plain data. Built-in commands are statics. Code names them as
+//! `commands::SAVE`, so a misspelled command does not compile. The desktop host registers a
+//! handler for each command, and it checks each [`Requirement`] against its windows.
 
 use std::borrow::Cow;
 
-/// Command that menus, the command palette, keybindings and other hosts can run.
+/// Command that menus, the command palette, keybindings, and other hosts can run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
-    /// Stable namespaced ID such as `kirin.save`, which keybinding overrides store.
+    /// Stable namespaced ID, such as `kirin.save`. Keybinding overrides are keyed by it.
     pub id: Cow<'static, str>,
+
+    /// Text that menus, the command palette, and the shortcut editor show and search.
     pub label: Cow<'static, str>,
+
+    /// One-line summary that the command palette shows and the shortcut editor searches.
     pub description: Cow<'static, str>,
 
-    /// Conditions the command needs before it can run, checked in order.
+    /// Conditions the command needs before it can run. The first unmet condition is reported as
+    /// the reason.
     pub requires: &'static [Requirement],
 
-    /// Window the command acts on when it is asked for in a detached or utility window.
+    /// Window that the command acts on. See [`Target`].
     pub target: Target,
 
-    /// If true, the command closes views, so it waits until no decompiler edit is unsaved.
+    /// If true, the command closes views. The host refuses to run it while a decompiler edit is
+    /// unsaved.
     pub discards_edits: bool,
 }
 
@@ -32,7 +38,7 @@ pub enum Requirement {
     /// A program view is active.
     Program,
 
-    /// The window shows program views, so it has a layout of tabs and panels.
+    /// The window shows program views in a layout of tabs and panels.
     Views,
 
     /// The window has a panel that can be moved.
@@ -41,7 +47,7 @@ pub enum Requirement {
     /// The window has a previous layout to restore.
     PreviousLayout,
 
-    /// An import, or an analysis of the active program, is running.
+    /// An import or an analysis of the active program is running.
     ImportOrAnalysis,
 
     /// The project of the active program can take an edit.
@@ -58,22 +64,22 @@ pub enum Requirement {
 
     /// The active program is a raw image whose functions choose an instruction set.
     ///
-    /// Unlike the other conditions, a command that needs this is hidden rather than greyed
-    /// out when the condition does not hold.
+    /// Unlike the other conditions, this one hides a command instead of disabling it when the
+    /// condition does not hold.
     ArmRawImage,
 }
 
 /// Window that a command acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// The window the command was asked in, with the program of its main window.
+    /// The window that the command was asked in.
     Window,
 
-    /// The main window: a detached window hands the command to its main window.
+    /// The main window. A detached window hands the command to it.
     MainWindow,
 
-    /// The main window focused last, even when asked in a window without a workspace, such as
-    /// Preferences or a form.
+    /// The main window that was focused last. The command uses it even when it is asked in a
+    /// window without a workspace, such as Preferences or a form.
     Application,
 }
 
@@ -119,78 +125,91 @@ const fn builtin(
 // MARK: Builtins
 //
 // Shortcuts are defined only in `keybindings::DEFAULTS`.
+/// Command that shows the tab after the current one in the focused group.
 pub static NEXT_TAB: Command = builtin(
     "kirin.next-tab",
     "Next tab",
     "Show the next tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that shows the tab before the current one in the focused group.
 pub static PREVIOUS_TAB: Command = builtin(
     "kirin.previous-tab",
     "Previous tab",
     "Show the previous tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that closes the focused group's tab, prompting about unsaved changes on a last view.
 pub static CLOSE_TAB: Command = builtin(
     "kirin.close-tab",
     "Close tab",
     "Close the focused group's tab, asking about unsaved changes when it is a project's last view",
     &[Requirement::Views],
 );
+/// Command that shows the first tab of the focused group.
 pub static TAB_1: Command = builtin(
     "kirin.tab-1",
     "Go to tab 1",
     "Show the first tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that shows the second tab of the focused group.
 pub static TAB_2: Command = builtin(
     "kirin.tab-2",
     "Go to tab 2",
     "Show the second tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that shows the third tab of the focused group.
 pub static TAB_3: Command = builtin(
     "kirin.tab-3",
     "Go to tab 3",
     "Show the third tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that shows the fourth tab of the focused group.
 pub static TAB_4: Command = builtin(
     "kirin.tab-4",
     "Go to tab 4",
     "Show the fourth tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that shows the fifth tab of the focused group.
 pub static TAB_5: Command = builtin(
     "kirin.tab-5",
     "Go to tab 5",
     "Show the fifth tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that shows the sixth tab of the focused group.
 pub static TAB_6: Command = builtin(
     "kirin.tab-6",
     "Go to tab 6",
     "Show the sixth tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that shows the seventh tab of the focused group.
 pub static TAB_7: Command = builtin(
     "kirin.tab-7",
     "Go to tab 7",
     "Show the seventh tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that shows the eighth tab of the focused group.
 pub static TAB_8: Command = builtin(
     "kirin.tab-8",
     "Go to tab 8",
     "Show the eighth tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that shows the last tab of the focused group.
 pub static TAB_9: Command = builtin(
     "kirin.tab-9",
     "Go to last tab",
     "Show the last tab of the focused group",
     &[Requirement::Views],
 );
+/// Command that opens the folder with Kirin's logs and crash reports.
 pub static SHOW_LOGS: Command = builtin(
     "kirin.show-logs",
     "Show logs",
@@ -198,6 +217,7 @@ pub static SHOW_LOGS: Command = builtin(
     &[],
 )
 .for_application();
+/// Command that opens the About window.
 pub static ABOUT: Command = builtin(
     "kirin.about",
     "About Kirin",
@@ -205,6 +225,7 @@ pub static ABOUT: Command = builtin(
     &[],
 )
 .for_application();
+/// Command that opens the list of keyboard shortcuts grouped by menu.
 pub static SHORTCUTS: Command = builtin(
     "kirin.shortcuts",
     "Keyboard shortcuts",
@@ -212,24 +233,28 @@ pub static SHORTCUTS: Command = builtin(
     &[],
 )
 .for_application();
+/// Command that opens the window of the program's memory regions.
 pub static MEMORY_BLOCKS: Command = builtin(
     "kirin.memory-blocks",
     "Memory regions…",
     "View and edit the program's memory regions",
     &[Requirement::Knowledge],
 );
+/// Command that opens the window that lists the program's strings.
 pub static STRINGS: Command = builtin(
     "kirin.strings",
     "Strings…",
     "List every string in the program, filterable and sortable",
     &[Requirement::Program],
 );
+/// Command that opens the window where the program's types are defined and edited.
 pub static TYPES: Command = builtin(
     "kirin.types",
     "Types…",
     "Define and edit the program's structures, unions, enumerations and typedefs",
     &[Requirement::Knowledge],
 );
+/// Command that opens the Preferences window.
 pub static PREFERENCES: Command = builtin(
     "kirin.preferences",
     "Preferences",
@@ -237,156 +262,182 @@ pub static PREFERENCES: Command = builtin(
     &[],
 )
 .for_application();
+/// Command that decodes code from the cursor, or the selected bytes as code.
 pub static DISASSEMBLE: Command = builtin(
     "kirin.disassemble",
     "Disassemble",
     "Decode code from the cursor along its flow, or interpret the selected bytes as code",
     &[Requirement::Knowledge],
 );
+/// Command that decodes ARM code from the cursor along its flow.
 pub static DISASSEMBLE_ARM: Command = builtin(
     "kirin.disassemble-arm",
     "Disassemble as ARM",
     "Decode ARM code from the cursor along its flow",
     &[Requirement::ArmRawImage, Requirement::Knowledge],
 );
+/// Command that decodes Thumb code from the cursor along its flow.
 pub static DISASSEMBLE_THUMB: Command = builtin(
     "kirin.disassemble-thumb",
     "Disassemble as Thumb",
     "Decode Thumb code from the cursor along its flow",
     &[Requirement::ArmRawImage, Requirement::Knowledge],
 );
+/// Command that sets the type of the data at the cursor or in the selection.
 pub static DEFINE_DATA: Command = builtin(
     "kirin.define-data",
     "Change type…",
     "Set the type of the data at the cursor or selection: integers, pointers, strings, arrays or your types",
     &[Requirement::Knowledge],
 );
+/// Command that jumps to the next bytes that are neither code nor data.
 pub static NEXT_UNCLASSIFIED: Command = builtin(
     "kirin.next-unclassified",
     "Next unclassified bytes",
     "Jump to the next bytes that are neither code nor data",
     &[Requirement::Program],
 );
+/// Command that jumps to the next defined data item.
 pub static NEXT_DATA: Command = builtin(
     "kirin.next-data",
     "Next data",
     "Jump to the next defined data item",
     &[Requirement::Program],
 );
+/// Command that jumps to the start of the next run of instructions.
 pub static NEXT_CODE: Command = builtin(
     "kirin.next-code",
     "Next code",
     "Jump to the start of the next run of instructions",
     &[Requirement::Program],
 );
+/// Command that starts a function at the cursor and decodes along its flow.
 pub static CREATE_FUNCTION: Command = builtin(
     "kirin.create-function",
     "Create function",
     "Start a function at the cursor, disassembling along its flow",
     &[Requirement::Knowledge],
 );
+/// Command that edits the name, signature, end, and other details of a function.
 pub static EDIT_FUNCTION: Command = builtin(
     "kirin.edit-function",
     "Edit function…",
     "Change the name, signature, end, return behaviour or instruction set of the function at the cursor",
     &[Requirement::Knowledge],
 );
+/// Command that removes the function at the cursor and keeps its code.
 pub static DELETE_FUNCTION: Command = builtin(
     "kirin.delete-function",
     "Delete function",
     "Remove the function at the cursor; its code stays",
     &[Requirement::Knowledge],
 );
+/// Command that defines an integer at the cursor and cycles its size upward.
 pub static DEFINE_CYCLE: Command = builtin(
     "kirin.define-cycle",
     "Define integer",
     "Define an integer at the cursor; again to cycle u8, u16, u32 and u64",
     &[Requirement::Knowledge],
 );
+/// Command that cycles the integer at the cursor to a smaller size.
 pub static DEFINE_CYCLE_BACK: Command = builtin(
     "kirin.define-cycle-back",
     "Define integer (smaller)",
     "Cycle the integer at the cursor through u64, u32, u16 and u8",
     &[Requirement::Knowledge],
 );
+/// Command that defines an ASCII string at the cursor, through its terminator.
 pub static DEFINE_STRING: Command = builtin(
     "kirin.define-string",
     "Define string",
     "Define an ASCII string at the cursor, ending at its terminator",
     &[Requirement::Knowledge],
 );
+/// Command that makes an array of the item at the cursor.
 pub static DEFINE_ARRAY: Command = builtin(
     "kirin.define-array",
     "Define array…",
     "Make an array of the item at the cursor, sized to the selection or the next item",
     &[Requirement::Knowledge],
 );
+/// Command that removes code or data interpretation from the selection.
 pub static UNDEFINE: Command = builtin(
     "kirin.undefine",
     "Undefine",
     "Remove code or data interpretation from the selection; bytes are kept",
     &[Requirement::Knowledge],
 );
+/// Command that removes manual code or data classification from the selection.
 pub static RESTORE_CLASSIFICATION: Command = builtin(
     "kirin.restore-classification",
     "Restore automatic analysis",
     "Remove manual code or data classification from the selection",
     &[Requirement::Knowledge],
 );
+/// Command that lists the incoming or outgoing references at the selection.
 pub static REFERENCES: Command = builtin(
     "kirin.references",
     "Show references…",
     "Choose an incoming or outgoing reference at the selection",
     &[Requirement::Program],
 );
+/// Command that jumps to the entry of the function that contains the cursor.
 pub static FUNCTION_START: Command = builtin(
     "kirin.function-start",
     "Go to function start",
     "Jump to the containing function entry",
     &[Requirement::Program],
 );
+/// Command that jumps to the next function by address.
 pub static NEXT_FUNCTION: Command = builtin(
     "kirin.next-function",
     "Next function",
     "Jump to the next function by address",
     &[Requirement::Program],
 );
+/// Command that jumps to the function before the one that contains the cursor.
 pub static PREVIOUS_FUNCTION: Command = builtin(
     "kirin.previous-function",
     "Previous function",
     "Jump to the function before the containing function",
     &[Requirement::Program],
 );
+/// Command that jumps to the next basic block of the containing function.
 pub static NEXT_BLOCK: Command = builtin(
     "kirin.next-block",
     "Next basic block",
     "Jump to the next block in the containing function",
     &[Requirement::Program],
 );
+/// Command that jumps to the previous basic block of the containing function.
 pub static PREVIOUS_BLOCK: Command = builtin(
     "kirin.previous-block",
     "Previous basic block",
     "Jump to the previous block in the containing function",
     &[Requirement::Program],
 );
+/// Command that follows the direct reference of the selected instruction.
 pub static FOLLOW_TARGET: Command = builtin(
     "kirin.follow-target",
     "Follow target",
     "Follow the direct reference at the selected instruction",
     &[Requirement::Program],
 );
+/// Command that returns to the previous navigation location.
 pub static BACK: Command = builtin(
     "kirin.back",
     "Back",
     "Return to the previous navigation location",
     &[Requirement::Program],
 );
+/// Command that returns to the next navigation location.
 pub static FORWARD: Command = builtin(
     "kirin.forward",
     "Forward",
     "Return to the next navigation location",
     &[Requirement::Program],
 );
+/// Command that opens a saved Kirin project.
 pub static OPEN_PROJECT: Command = builtin(
     "kirin.open-project",
     "Open project…",
@@ -394,6 +445,7 @@ pub static OPEN_PROJECT: Command = builtin(
     &[],
 )
 .for_application();
+/// Command that analyzes an executable, object file, or firmware image.
 pub static IMPORT: Command = builtin(
     "kirin.import",
     "Import binary…",
@@ -401,6 +453,7 @@ pub static IMPORT: Command = builtin(
     &[],
 )
 .for_application();
+/// Command that opens another window, for another project.
 pub static NEW_WINDOW: Command = builtin(
     "kirin.new-window",
     "New window",
@@ -408,42 +461,49 @@ pub static NEW_WINDOW: Command = builtin(
     &[],
 )
 .for_application();
+/// Command that closes the window and its project, prompting about unsaved changes.
 pub static CLOSE_WINDOW: Command = builtin(
     "kirin.close-window",
     "Close window",
     "Close this window and its project, asking about unsaved changes",
     &[],
 );
+/// Command that saves the project of the window.
 pub static SAVE: Command = builtin(
     "kirin.save",
     "Save project",
     "Save this window's project",
     &[Requirement::Program],
 );
+/// Command that saves the active program's project to a new file.
 pub static SAVE_AS: Command = builtin(
     "kirin.save-as",
     "Save project as…",
     "Save the active program's project to a new file",
     &[Requirement::Program],
 );
+/// Command that writes the named functions of the active program as a FLIRT file.
 pub static EXPORT_FLIRT: Command = builtin(
     "kirin.export-flirt",
     "Export FLIRT signatures…",
     "Write the active program's named functions as a FLIRT .sig file",
     &[Requirement::Program],
 );
+/// Command that writes the named functions of the active program as a Function ID file.
 pub static EXPORT_FID: Command = builtin(
     "kirin.export-fid",
     "Export Function ID database…",
     "Write the active program's named functions as a Function ID .fid database",
     &[Requirement::Program],
 );
+/// Command that closes the project of the window and keeps the window open.
 pub static CLOSE_PROJECT: Command = builtin(
     "kirin.close-project",
     "Close project",
     "Close this window's project, keeping the window open",
     &[Requirement::Program],
 );
+/// Command that imports a file as a raw binary, with its processor and regions chosen.
 pub static IMPORT_RAW: Command = builtin(
     "kirin.import-raw",
     "Import as raw binary…",
@@ -451,18 +511,21 @@ pub static IMPORT_RAW: Command = builtin(
     &[],
 )
 .for_application();
+/// Command that stops the analysis of the current program or the pending import.
 pub static CANCEL_ANALYSIS: Command = builtin(
     "kirin.cancel-analysis",
     "Cancel analysis",
     "Stop analyzing the current program, or importing the pending file",
     &[Requirement::ImportOrAnalysis],
 );
+/// Command that chooses how to analyze the active program and runs the analysis.
 pub static ANALYZE: Command = builtin(
     "kirin.analyze",
     "Analyze program…",
     "Choose how to analyze the current program (debug info, library signatures, discovery) and run its analysis",
     &[Requirement::Program],
 );
+/// Command that moves a panel into another panel's tab group or beside it.
 pub static MOVE_PANEL: Command = builtin(
     "kirin.move-panel",
     "Move panel…",
@@ -470,12 +533,14 @@ pub static MOVE_PANEL: Command = builtin(
     &[Requirement::MovablePanel],
 )
 .for_main_window();
+/// Command that moves the focused panel into a window of its own, or back.
 pub static DETACH_PANEL: Command = builtin(
     "kirin.detach-panel",
     "Detach panel",
     "Move the focused panel into a window of its own, or a detached one back to its main window",
     &[Requirement::Views],
 );
+/// Command that restores the default panels and keeps the previous layout.
 pub static RESET_LAYOUT: Command = builtin(
     "kirin.reset-layout",
     "Reset layout",
@@ -484,6 +549,7 @@ pub static RESET_LAYOUT: Command = builtin(
 )
 .for_main_window()
 .discarding_edits();
+/// Command that undoes the last layout reset.
 pub static RESTORE_LAYOUT: Command = builtin(
     "kirin.restore-layout",
     "Restore previous layout",
@@ -492,6 +558,7 @@ pub static RESTORE_LAYOUT: Command = builtin(
 )
 .for_main_window()
 .discarding_edits();
+/// Command that shows and focuses the decompiler, opening one if there is none.
 pub static SHOW_DECOMPILER: Command = builtin(
     "kirin.show-decompiler",
     "Show decompiler",
@@ -499,6 +566,7 @@ pub static SHOW_DECOMPILER: Command = builtin(
     &[Requirement::Program],
 )
 .for_main_window();
+/// Command that adds a decompiler panel that follows the active program view.
 pub static DECOMPILER: Command = builtin(
     "kirin.decompiler",
     "Decompiler",
@@ -506,24 +574,28 @@ pub static DECOMPILER: Command = builtin(
     &[Requirement::Views],
 )
 .for_main_window();
+/// Command that goes to an address or symbol, or finds functions, strings, and annotations.
 pub static FIND: Command = builtin(
     "kirin.find",
     "Go to or find in program…",
     "Go to an address, symbol or offset (name+10, +20), or find functions, strings and annotations",
     &[Requirement::Program],
 );
+/// Command that opens the command palette.
 pub static COMMANDS: Command = builtin(
     "kirin.commands",
     "Command palette…",
     "Search available commands and their shortcuts",
     &[],
 );
+/// Command that copies the selected virtual address.
 pub static COPY_ADDRESS: Command = builtin(
     "kirin.copy-address",
     "Copy address",
     "Copy the selected virtual address",
     &[Requirement::Program],
 );
+/// Command that adds an Inventory panel.
 pub static INVENTORY: Command = builtin(
     "kirin.inventory",
     "Inventory",
@@ -531,6 +603,7 @@ pub static INVENTORY: Command = builtin(
     &[Requirement::Views],
 )
 .for_main_window();
+/// Command that adds a Context panel with the details of the selection.
 pub static CONTEXT: Command = builtin(
     "kirin.context",
     "Context",
@@ -538,6 +611,7 @@ pub static CONTEXT: Command = builtin(
     &[Requirement::Views],
 )
 .for_main_window();
+/// Command that adds a References panel.
 pub static REFERENCES_PANEL: Command = builtin(
     "kirin.references-panel",
     "References",
@@ -545,6 +619,7 @@ pub static REFERENCES_PANEL: Command = builtin(
     &[Requirement::Views],
 )
 .for_main_window();
+/// Command that adds another view of the active program, with its own selection and viewport.
 pub static PROGRAM_VIEW: Command = builtin(
     "kirin.program-view",
     "Program view",
@@ -552,6 +627,7 @@ pub static PROGRAM_VIEW: Command = builtin(
     &[Requirement::Program],
 )
 .for_main_window();
+/// Command that closes Kirin, prompting about unsaved projects.
 pub static QUIT: Command = builtin(
     "kirin.quit",
     "Quit",
@@ -560,42 +636,49 @@ pub static QUIT: Command = builtin(
 )
 .for_application()
 .discarding_edits();
+/// Command that names the selected address.
 pub static EDIT_NAME: Command = builtin(
     "kirin.edit-name",
     "Rename…",
     "Name the selected address. Analysis names are kept",
     &[Requirement::Knowledge],
 );
+/// Command that edits the user comment at the selected address.
 pub static EDIT_COMMENT: Command = builtin(
     "kirin.edit-comment",
     "Edit comment…",
     "Edit the user comment at the selected address",
     &[Requirement::Knowledge],
 );
+/// Command that edits the comment of the function that contains the cursor.
 pub static EDIT_FUNCTION_COMMENT: Command = builtin(
     "kirin.edit-function-comment",
     "Edit function comment…",
     "Edit the comment describing the containing function",
     &[Requirement::InFunction, Requirement::Knowledge],
 );
+/// Command that fills the screen with the window, or returns it to its size.
 pub static TOGGLE_FULLSCREEN: Command = builtin(
     "kirin.toggle-fullscreen",
     "Fullscreen",
     "Fill the screen with this window, or return it to its size",
     &[],
 );
+/// Command that switches the program view between its listing and the graph.
 pub static TOGGLE_GRAPH: Command = builtin(
     "kirin.toggle-graph",
     "Graph view",
     "Switch the program view between its linear listing and the function's graph",
     &[Requirement::Program],
 );
+/// Command that undoes the last project edit, including labels, comments, and range changes.
 pub static UNDO_KNOWLEDGE: Command = builtin(
     "kirin.undo-knowledge",
     "Undo project edit",
     "Undo the last project edit, including labels, comments and range changes",
     &[Requirement::Knowledge, Requirement::Undo],
 );
+/// Command that restores the last undone project edit.
 pub static REDO_KNOWLEDGE: Command = builtin(
     "kirin.redo-knowledge",
     "Redo project edit",
@@ -687,33 +770,38 @@ pub static BUILTINS: &[&Command] = &[
 //
 // MARK: Menus
 //
-/// Menu of commands.
+/// Titled group of commands and submenus that a desktop host shows as a menu.
 ///
-/// The application decides how menus are organized, and desktop hosts render them with
-/// their own widgets.
+/// The application decides how menus are organized, and each desktop host draws them with its
+/// own widgets.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Menu {
+    /// Title of the menu. A submenu's title is the heading of its commands and is removed from
+    /// their labels.
     pub title: &'static str,
+
+    /// Items of the menu. They are shown in display order.
     pub entries: &'static [Entry],
 }
 
 /// Entry of a [`Menu`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Entry {
+    /// A command, shown as one item of the menu.
     Command(&'static Command),
 
     /// Line between two groups of commands.
     Separator,
 
-    /// Submenu, whose items drop its title from their labels.
+    /// A submenu. Its items omit its title from their labels.
     ///
     /// For example, "Export FLIRT signatures…" reads "FLIRT signatures…" under Export. The
-    /// palette and shortcut editor keep the full label.
+    /// palette and shortcut editor show the full label.
     Submenu(&'static Menu),
 }
 
 impl Menu {
-    /// Returns the commands of the menu and its submenus in order.
+    /// Returns, in display order, the commands of the menu and its submenus.
     pub fn commands(&self) -> Vec<&'static Command> {
         self.entries
             .iter()
@@ -732,7 +820,7 @@ pub static EXPORT_MENU: Menu = Menu {
     entries: &[Entry::Command(&EXPORT_FLIRT), Entry::Command(&EXPORT_FID)],
 };
 
-/// Top-level menus, in the order the menubar shows them.
+/// Top-level menus. The menubar shows them in this order.
 pub static MENUS: &[Menu] = &[
     Menu {
         title: "File",
@@ -848,11 +936,10 @@ pub static MENUS: &[Menu] = &[
     },
 ];
 
-/// Returns the program listing keys that are not commands, for the shortcut sheet.
+/// Returns, for the shortcut sheet, the listing keys that are not commands.
 ///
-/// The program panel binds these keys itself, so keep this list in step with it. The
-/// command key is the platform key (`secondary`), while Ctrl+Home and Ctrl+End use Ctrl
-/// on every platform.
+/// The program panel binds these keys itself, so keep this list in step with it. Keys that
+/// use the command key get its platform prefix. Ctrl+Home and Ctrl+End always use Ctrl.
 pub fn listing_keys() -> Vec<(String, &'static str)> {
     let command = crate::keybindings::COMMAND_KEY;
 

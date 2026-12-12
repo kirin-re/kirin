@@ -1,9 +1,9 @@
 //! Stores user types as one assertion per type.
 //!
-//! Type assertions live in the `kirin.types` address space of the image and are keyed
-//! by type ID, so renames keep history and references intact. An edit that changes the
-//! size of a type resizes the data typed with it in the same transaction. Removing a type
-//! releases the data that used it.
+//! Each type is stored in the `kirin.types` address space of its image, keyed by type ID.
+//! A rename therefore keeps the ID, and every reference to the type stays valid. An edit that
+//! changes the size of a type also resizes the data typed with it, in the same transaction.
+//! Removing a type returns the data typed with it to automatic analysis.
 
 use super::classification::diff;
 use super::*;
@@ -25,16 +25,22 @@ const DELETED: &str = "null";
 pub enum TypeEdit {
     /// Creates or replaces a type.
     Set(TypeId, TypeDef),
+
+    /// Removes a type. Types that still name it must be changed or removed in the same batch.
     Remove(TypeId),
 
-    /// Types `range` with items of `kind`, after the other type edits apply.
+    /// Types the data in `range` as items of `kind`.
+    ///
+    /// The typing is applied after the `Set` and `Remove` edits of the batch.
     Apply(Range<u64>, DataType),
 }
 
-/// Uses of a type: other types that name it and the data ranges typed with it.
+/// Places where other types and data use a type.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Uses {
+    /// IDs of the types whose definitions name the type.
     pub types: Vec<TypeId>,
+    /// Address ranges of the data typed with the type.
     pub data: Vec<Range<u64>>,
 }
 
@@ -50,7 +56,8 @@ impl Knowledge {
     /// Returns the type table of `program`, with user types layered over debug-info types.
     ///
     /// The debug-info types come from `Program::debug`. User types replace or delete them
-    /// by ID. The table is composed once per snapshot and debug layer.
+    /// by ID. The composed table is cached and reused while `Program::debug` is the same
+    /// allocation.
     pub fn types(&self, program: &Program) -> Arc<TypeTable> {
         let mut composed = self
             .index
@@ -82,8 +89,8 @@ impl Knowledge {
 
     /// Returns the types the user defined for `program`, by ID.
     ///
-    /// `None` deletes a debug-info type. A record that no longer parses is skipped instead
-    /// of making the whole project unreadable.
+    /// `None` deletes a debug-info type. Records that do not parse are skipped, so one bad
+    /// record does not make the whole project unreadable.
     pub fn user_types(&self, program: &Program) -> &BTreeMap<TypeId, Option<TypeDef>> {
         static NONE: BTreeMap<TypeId, Option<TypeDef>> = BTreeMap::new();
         let types = self.index.types.get_or_init(|| {
@@ -109,7 +116,7 @@ impl Knowledge {
         types.get(&program.image).unwrap_or(&NONE)
     }
 
-    /// Returns the other types that name `id` and the data ranges typed with `id`.
+    /// Returns the types that name `id` and the data ranges typed with it.
     ///
     /// # Errors
     ///
@@ -137,14 +144,14 @@ impl Knowledge {
     ///
     /// # Errors
     ///
-    /// Returns a message for the user in these cases:
+    /// Returns a message for the user if:
     ///
-    /// - the revision is stale;
-    /// - an edit touches debug-info types that the decompiler reads itself;
-    /// - a set type is invalid in the resulting table;
-    /// - a remaining type still names a removed type;
-    /// - resized or applied data would overlap other data or leave mapped memory;
-    /// - the commit fails.
+    /// - The revision is stale.
+    /// - An edit changes debug-info types that the decompiler reads itself.
+    /// - A set type is invalid in the resulting table.
+    /// - A remaining type still names a removed type.
+    /// - Resized or applied data would overlap other data or leave mapped memory.
+    /// - The commit fails.
     pub fn edit_types(
         &self,
         expected_revision: u64,
@@ -159,7 +166,7 @@ impl Knowledge {
         self.commit_changes(expected_revision, label.into(), changes)
     }
 
-    /// Returns the assertion changes that `edits` make, validated as by [`Self::edit_types`].
+    /// Returns the assertion changes for `edits`, validated the same way as [`Self::edit_types`].
     pub(super) fn type_changes(
         &self,
         program: &Program,
@@ -167,8 +174,8 @@ impl Knowledge {
     ) -> Result<Vec<Change>, String> {
         let before = self.types(program);
 
-        // When the engine reads the debug info itself, an edit to those types would not
-        // reach the decompiler.
+        // When the engine reads the debug info itself, the decompiler never sees an edit to
+        // those types, so such edits are refused.
         if let Some(language) = &program.debug.engine_language {
             let debug = &program.debug.types;
             if let Some(id) = edits.iter().find_map(|edit| match edit {
@@ -200,7 +207,8 @@ impl Knowledge {
             }
         }
 
-        // Records laid out by C rules are reflowed when a member changes size.
+        // Structs laid out by C rules are packed again when a member changes size, and the
+        // records that use them are laid out again as well.
         let set: Vec<_> = edits
             .iter()
             .filter_map(|edit| match edit {
@@ -273,7 +281,7 @@ impl Knowledge {
             }
         }
 
-        // Resizes typed data along with its type, and releases data of removed types.
+        // Resizes typed data along with its type and releases data of removed types.
         let mut typed = program.clone();
         typed.types = std::sync::Arc::new(after.clone());
         let previous = self.classifications(program)?;
@@ -394,18 +402,18 @@ mod tests {
         let _ = std::fs::remove_file(&path.0);
         let knowledge = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
 
-        // Present without any knowledge, and new user types number below it.
+        // Without user edits, the debug-info type is visible, and new user types start at ID 1.
         assert_eq!(knowledge.types(&program).get(derived), Some(&header(4)));
         assert_eq!(knowledge.types(&program).next_id(), TypeId(1));
 
-        // An edit is stored over the same identity and survives a reopen.
+        // The edit keeps the debug-info ID, and reopening the project keeps the edit.
         let edited = knowledge
             .edit_types(0, &program, "Edit", &[TypeEdit::Set(derived, header(8))])
             .unwrap();
         let reopened = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
         assert_eq!(reopened.types(&program).get(derived), Some(&header(8)));
 
-        // Setting it back to the debug-info definition leaves no knowledge.
+        // Setting the debug-info definition again stores no assertion.
         let restored = edited
             .edit_types(1, &program, "Restore", &[TypeEdit::Set(derived, header(4))])
             .unwrap();
@@ -417,7 +425,7 @@ mod tests {
                 .all(|(key, _)| key.property != PROPERTY)
         );
 
-        // Deleting it hides it, and undo brings it back.
+        // Deleting the type hides it, and undo restores it.
         let deleted = restored
             .edit_types(2, &program, "Delete", &[TypeEdit::Remove(derived)])
             .unwrap();
@@ -454,7 +462,7 @@ mod tests {
             [0x2000..0x2010]
         );
 
-        // Growing the type grows its data in the same step.
+        // Growing the type resizes its data in the same step.
         let grown = reopened
             .edit_types(
                 1,
@@ -469,7 +477,7 @@ mod tests {
             [0x2000..0x2018]
         );
 
-        // A type naming Header keeps it from being removed.
+        // Removing Header is refused while Wrapper names it.
         let user = TypeDef {
             name: "Wrapper".into(),
             kind: TypeKind::Typedef(TypeExpr::Named(id)),
@@ -490,7 +498,7 @@ mod tests {
             .unwrap();
         assert!(refused.contains("still used by Wrapper"), "{refused}");
 
-        // Removing both releases the data; undo restores it.
+        // Removing both types releases their data, and undo restores it.
         let removed = wrapped
             .edit_types(
                 3,
@@ -508,7 +516,7 @@ mod tests {
             [0x2000..0x2018]
         );
 
-        // Invalid definitions are refused with the type's name.
+        // An invalid definition is refused with an error that mentions the type.
         let mut bad = header(2);
         bad.name = "Header".into();
         assert!(

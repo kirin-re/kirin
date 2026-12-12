@@ -1,6 +1,8 @@
-//! Display As on decompiled constants (Binary Ninja's terms): a format, an
-//! enumeration's member names (flags joined, a complement after `~`), and
-//! Default to let the decompiler choose again.
+//! Display As on decompiled constants, a feature of Binary Ninja with the same name.
+//!
+//! A constant can show in a format, as the member names of an enumeration, or as
+//! the default. With the default, the decompiler chooses how to show the value. Flag
+//! enumerations join their members with `|`, and a complement is written with `~`.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
@@ -66,7 +68,7 @@ fn constants_display_as_formats_and_enumerations() {
     let knowledge =
         Knowledge::load_at(&program, Some(&binary), fixture.0.join("project.kirin")).unwrap();
 
-    // A user enumeration, as the Types window would define it.
+    // Defines a user enumeration, as the Types window does.
     let parsed = kirin_app::types::c::parse(
         "enum mode { READ = 1, WRITE = 2, EXEC = 4 };",
         &knowledge.types(&program),
@@ -126,7 +128,7 @@ fn constants_display_as_formats_and_enumerations() {
         output.display.code
     );
 
-    // An ASCII character literal, valid C (`'A'` is an int).
+    // Shows 0x41 as a character literal, which C types as an int. The output stays valid C.
     let (knowledge, output) = display(&knowledge, &output, "0x41", Some(DisplayAs::Character));
     assert!(
         output.display.code.contains("'A'"),
@@ -142,10 +144,10 @@ fn constants_display_as_formats_and_enumerations() {
         "{code}"
     );
 
-    // The names are still the constant's.
+    // Showing 3 as WRITE leaves the constant's value unchanged.
     assert_eq!(constant(&output, "WRITE").value, 3);
 
-    // A complement is spelled with `~`.
+    // 0xfffffffb is the complement of EXEC. The output spells it with `~`.
     let masked = decompile(&knowledge, "mask");
     let (knowledge, output) = display(
         &knowledge,
@@ -160,7 +162,7 @@ fn constants_display_as_formats_and_enumerations() {
         output.display.code
     );
 
-    // An enumeration without a member for the value is refused.
+    // Showing 100 as mode is refused, because mode has no member with that value.
     let named = decompile(&knowledge, "open_it");
     let refused = request.display_constant(
         &binary,
@@ -174,8 +176,9 @@ fn constants_display_as_formats_and_enumerations() {
     );
     assert!(refused.is_err());
 
-    // An array index the decompiler makes from a byte offset (`p + 0x34`
-    // read as `int`s) takes a format too, and keeps it.
+    // The decompiler reads the byte offset `p + 0x34` as `int`s and writes it as the index 13.
+    // A format can be set for that index too. The format is still applied when the function is
+    // decompiled again.
     let picked = decompile(&knowledge, "pick");
     let (knowledge, output) = display(&knowledge, &picked, "0xd", Some(DisplayAs::Decimal));
 
@@ -191,7 +194,8 @@ fn constants_display_as_formats_and_enumerations() {
             .contains("((int *)p)[13]")
     );
 
-    // Default lets the decompiler choose again; undo brings the names back.
+    // Clearing the format lets the decompiler choose again. Undoing that edit restores the
+    // enumeration names.
     let (knowledge, output) = display(&knowledge, &named, "WRITE", None);
     assert!(
         output.display.code.contains("sys(fd,3)") || output.display.code.contains(",3)"),

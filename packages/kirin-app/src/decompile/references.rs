@@ -10,9 +10,12 @@ pub use kirin_core::decompiler::identifiers::{Reference, Target};
 
 /// Returns the native references in `result`.
 ///
-/// The engine token map names what each token stands for: a callee, a global, a goto
-/// label or a generated data name. A local use links to the declaration of its variable.
-/// A result from another program revision has no references.
+/// Each engine token can stand for a callee, a global, a goto label, or a generated data name.
+/// A local use links to the declaration of its variable. References already filled in on
+/// `result` are returned as they are.
+///
+/// Returns no references if `result` comes from another image, address space, or program
+/// revision.
 pub fn resolve(result: &DecompilerOutput, program: &Program) -> Vec<Reference> {
     if result.function.image != program.image
         || result.function.address_space != program.address_space
@@ -41,14 +44,14 @@ pub fn resolve(result: &DecompilerOutput, program: &Program) -> Vec<Reference> {
         .iter()
         .filter_map(|token| {
             let printed = result.code.get(token.range.clone())?;
-            // A callee outside every region links only when it is an import slot the engine
-            // calls through, or the engine named it by its address.
+            // A callee outside every region links only if it is an import slot that the engine
+            // calls through, or if its name is a placeholder such as `sub_<hex>`.
             let callee = token.callee.filter(|address| {
                 mapped(*address) || slots.contains(address) || super::symbols::placeholder(printed)
             });
             let global = token.global.filter(|address| mapped(*address));
-            // The engine gives no global for a name it generated from an address. The name
-            // is trusted only when the function references that address.
+            // The engine gives no global for a name it generated from an address. That name
+            // counts only when the function references the address.
             let generated = (token.kind == TokenKind::Variable && token.variable.is_none())
                 .then(|| generated_address(printed))
                 .flatten()
@@ -70,8 +73,9 @@ pub fn resolve(result: &DecompilerOutput, program: &Program) -> Vec<Reference> {
     if let Ok(fields) = super::fields::local_fields(result) {
         let mut declarations = BTreeMap::new();
 
-        // local_fields returns the declaration first, then uses, for each unique
-        // lexical binding. Parameter names are declarations too.
+        // In `local_fields`, the declaration of each lexical binding comes before its uses. The
+        // first range seen for a binding is therefore its declaration. Parameter names are
+        // declarations too.
         for field in fields {
             let declaration = declarations
                 .entry((field.variable, field.selector))
@@ -88,7 +92,8 @@ pub fn resolve(result: &DecompilerOutput, program: &Program) -> Vec<Reference> {
     references
 }
 
-// Returns the addresses that the instructions of the decompiled function read, write or take.
+// Returns the addresses that the instructions of the decompiled function read, write, or take.
+// The body is the result's ranges, or the whole function when the result has no body.
 fn referenced(result: &DecompilerOutput, program: &Program) -> BTreeSet<u64> {
     let accesses = |kind: ReferenceKind| {
         matches!(
@@ -145,8 +150,8 @@ fn in_function(result: &DecompilerOutput, program: &Program, address: u64) -> bo
     }
 }
 
-// Returns the address that a name the engine generated spells, such as `dat_<hex>` for unnamed
-// data, `s_<hex>` for a string or `sub_<hex>` for a function used as a value.
+// Returns the address encoded in a name that the engine generated, such as `dat_<hex>` for
+// unnamed data, `s_<hex>` for a string or `sub_<hex>` for a function used as a value.
 fn generated_address(name: &str) -> Option<u64> {
     let suffix = ["dat_", "s_", "sub_"]
         .iter()
@@ -230,7 +235,7 @@ mod tests {
         .concat();
         result.tokens.sort_by_key(|token| token.range.start);
 
-        // dat_2001 spells an address that the function never references.
+        // `dat_2001` is an address that the function never references.
         assert_eq!(
             linked(&result, &program),
             [
@@ -276,7 +281,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         program.functions[0].name = "memset".into();
 
-        // A jump, not a call: no native call target on this line.
+        // A jump is not a call, so this line has no native call target.
         let code = "void f(void) {\n  memset(0,0,8);\n}";
         let mut result = output(&program, code);
         result.tokens = tokens(code, "memset", TokenKind::Function);
@@ -286,7 +291,7 @@ mod tests {
             [("memset", Target::Address(0x1000))]
         );
 
-        // Not a named callee outside mapped memory: Ctrl+click explains it.
+        // A callee outside mapped memory is not linked. Ctrl+click explains it instead.
         result.tokens[0].callee = Some(0x9000_0000);
         assert!(resolve(&result, &program).is_empty());
     }

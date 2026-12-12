@@ -11,13 +11,21 @@ use std::ops::Range;
 /// Cursor motion in the listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Move {
+    /// Moves one byte left inside unclassified bytes, otherwise to the previous row.
     Left,
+    /// Moves one byte right inside unclassified bytes, otherwise to the next row.
     Right,
+    /// Moves up one row, keeping the column inside unclassified bytes.
     Up,
+    /// Moves down one row, keeping the column inside unclassified bytes.
     Down,
+    /// Moves to the first byte of the row.
     RowStart,
+    /// Moves to the last byte of an unclassified or padding row, and to the start of other rows.
     RowEnd,
+    /// Moves to the first byte of the region that contains the cursor.
     RegionStart,
+    /// Moves to the last byte of the region that contains the cursor.
     RegionEnd,
 
     /// Moves up by this many rows.
@@ -27,15 +35,18 @@ pub enum Move {
     PageDown(u64),
 }
 
-/// Returns the bytes of the item at `address`.
+/// Returns the byte range of the item at `address`.
 ///
-/// The item is the instruction or data item containing `address`. Otherwise it is the
-/// single unclassified byte at `address`.
+/// The item is the instruction or data item that contains `address`. If there is none,
+/// the range is the single unclassified byte at `address`.
 pub fn item_span(program: &Program, address: u64) -> Range<u64> {
     item_at(program, address).unwrap_or(address..address.saturating_add(1))
 }
 
-/// Returns the bytes of the instruction or data item containing `address`, if any.
+/// Returns the byte range of the instruction or data item containing `address`.
+///
+/// Returns `None` if no instruction or data item contains `address`. An item with no bytes
+/// covers one byte.
 pub fn item_at(program: &Program, address: u64) -> Option<Range<u64>> {
     let within = |start: u64, length: usize| {
         let end = start.saturating_add(length.max(1) as u64);
@@ -69,6 +80,8 @@ pub fn span(program: &Program, anchor: u64, head: u64) -> Range<u64> {
 }
 
 /// Returns the first unclassified mapped byte after the item at `from`.
+///
+/// Returns `None` if no unclassified mapped byte follows `from`.
 pub fn next_unclassified(program: &Program, from: u64) -> Option<u64> {
     let end = |address: u64, length: usize| address.saturating_add(length.max(1) as u64);
     let mut at = item_span(program, from).end;
@@ -113,9 +126,10 @@ pub fn next_data(program: &Program, from: u64) -> Option<u64> {
     program.data.get(index).map(|d| d.address)
 }
 
-/// Returns the first instruction of the next run of code after the run at `from`.
+/// Returns the address of the first instruction of a run of code that starts after `from`.
 ///
-/// Contiguous instructions count as a single run.
+/// Contiguous instructions form one run. If `from` is inside a run, the search skips the rest
+/// of that run.
 pub fn next_code(program: &Program, from: u64) -> Option<u64> {
     let mut index = program.instructions.partition_point(|i| i.address <= from);
     if let Some(previous) = index.checked_sub(1).map(|i| &program.instructions[i])
@@ -134,9 +148,10 @@ pub fn next_code(program: &Program, from: u64) -> Option<u64> {
 
 // Returns the address where the cursor lands in `row`.
 //
-// - If `last` is true in an unclassified or padding row, the cursor lands on its last byte.
-// - In an unclassified row, it lands on `column`, clamped to the bytes of the row.
-// - Otherwise it lands on the start of the item.
+// - With `last`, the cursor lands on the last byte of an unclassified or padding row.
+// - On an unclassified row, the cursor lands on `column` within its 16-byte line, clamped to
+//   the row. Without a `column`, it lands on the row's first byte.
+// - On any other row, the cursor lands on the start of its item.
 fn land(row: &Row, column: Option<u64>, last: bool) -> u64 {
     match *row {
         Row::Undefined { end, .. } | Row::Padding { end, .. } if last => end - 1,
@@ -147,9 +162,9 @@ fn land(row: &Row, column: Option<u64>, last: bool) -> u64 {
     }
 }
 
-// Returns the nearest selectable row at or beyond `index` in the `forward` direction.
+// Returns the first selectable row at `index` or beyond it in the `forward` direction.
 //
-// If there is none in that direction, searches the other way.
+// If there is none in that direction, searches from `index` in the other direction.
 fn nearest(listing: &Listing, index: u64, forward: bool) -> Option<(u64, Row)> {
     let ahead = |forward: bool| {
         let mut at = index as i64;
@@ -170,8 +185,8 @@ fn nearest(listing: &Listing, index: u64, forward: bool) -> Option<(u64, Row)> {
 
 /// Returns the cursor address after `motion` from `from`, or `None` if it cannot move.
 pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> Option<u64> {
-    // A function heading shares the address of its entry, and the cursor is on the entry
-    // row below the heading.
+    // A function heading shares the address of its entry. The cursor sits on the entry row
+    // below the heading.
     let mut index = listing.row_for_address(from)?;
     let mut row = listing.row(index)?;
 
@@ -194,7 +209,8 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
             return Some(to);
         }
 
-        // The rows of an array or record are its interior, so the cursor steps past them.
+        // The rows of an array or record belong to that item, so a vertical move steps past
+        // all of them.
         let (_, past) = if rows > 0 {
             nearest(listing, listing.row_for_address(item.end)?, true)?
         } else {
@@ -237,7 +253,7 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
         }
     }?;
 
-    // An item's interior is never a cursor position.
+    // The cursor never rests inside an item, so an address inside one moves to the item's start.
     let to = item_span(program, to).start;
 
     (to != from).then_some(to)
@@ -249,7 +265,7 @@ mod tests {
     use kirin_core::program::{DefinedData, Instruction, MemoryBlock, ReferenceKind};
 
     // Builds a program with a 3-byte instruction at 0x1000, unclassified bytes from 0x1003
-    // to 0x1030, a u32 at 0x1030, and unclassified bytes from 0x1034 to 0x1040.
+    // to 0x1030, a 4-byte data item at 0x1030, and unclassified bytes from 0x1034 to 0x1040.
     fn program() -> Program {
         let mut program = kirin_core::program::sample();
         program.regions.truncate(1);
@@ -295,7 +311,7 @@ mod tests {
         assert_eq!(go(0x100f, Move::Right), Some(0x1010));
         assert_eq!(go(0x1010, Move::Left), Some(0x100f));
 
-        // Columns survive vertical moves and clamp in a partial row.
+        // Vertical moves keep the column, clamped inside a partial row.
         assert_eq!(go(0x1015, Move::Down), Some(0x1025));
         assert_eq!(go(0x1015, Move::Up), Some(0x1005));
         assert_eq!(go(0x1011, Move::Up), Some(0x1003));

@@ -1,7 +1,8 @@
-//! Stores user classifications of byte ranges as code, data or undefined.
+//! Stores user classifications of byte ranges as code, data, or undefined.
 //!
 //! Classifications are layered over automatic analysis. Each range is stored as two
-//! assertions at its start: the classification and the exclusive end address.
+//! assertions keyed by its start address: one for the classification and one for the
+//! exclusive end address.
 
 use super::*;
 use kirin_core::data::DataType;
@@ -10,15 +11,16 @@ use std::{collections::BTreeMap, ops::Range};
 const KIND: &str = "analysis.classification";
 const END: &str = "analysis.range-end";
 
-/// User interpretation of a byte range.
+/// How the user interprets a byte range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
+    /// Bytes that are disassembled as instructions.
     Code,
 
     /// Bytes that are neither code nor data, whatever analysis finds.
     Undefined,
 
-    /// Items of this type tile the range, except that a string fills the whole range.
+    /// Items of this type that cover the range. A string is one item over the whole range.
     Data(DataType),
 }
 
@@ -26,6 +28,7 @@ pub enum Classification {
 ///
 /// Larger tables belong in an array, which costs one object instead of one per element.
 pub const MAX_ITEMS_PER_RANGE: u64 = 0x1_0000;
+
 impl Classification {
     fn value(self) -> String {
         match self {
@@ -43,8 +46,8 @@ impl Classification {
         }
     }
 
-    // Returns the size of a single item, or `None` if the classification has no item
-    // structure or a single item takes the whole range, as for strings.
+    // Returns the size of one item, or `None` for a type with no fixed item size, such as a
+    // string.
     fn unit(self, program: &Program) -> Option<u64> {
         match self {
             Self::Data(kind) => kind.unit(program.layout, &program.types),
@@ -89,15 +92,17 @@ impl Classification {
     }
 }
 
-/// Byte range together with its user classification.
+/// A range of virtual addresses and the user classification that covers it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassifiedRange {
+    /// Virtual addresses that the classification covers.
     pub range: Range<u64>,
+    /// Classification of every byte in `range`.
     pub classification: Classification,
 }
 
 impl Knowledge {
-    /// Returns the user classifications of `program`, sorted by start address.
+    /// Returns the user classifications of `program` in order of start address.
     ///
     /// Only explicit classifications are returned. Automatic analysis applies to every
     /// byte outside them.
@@ -126,8 +131,7 @@ impl Knowledge {
 
     /// Classifies `range` as one undo step.
     ///
-    /// With `None`, the user classification is removed and automatic analysis decides
-    /// the interpretation again.
+    /// With `None`, the user classification is removed, and automatic analysis applies again.
     ///
     /// # Errors
     ///
@@ -213,7 +217,7 @@ impl Knowledge {
         next.sort_by_key(|r| r.range.start);
 
         // Merges only ranges that stay within contiguous mapped memory. A named section
-        // boundary is not a hole and must not invalidate a saved classification.
+        // boundary is not a hole, so a saved classification that crosses one remains valid.
         let mut normalized: Vec<ClassifiedRange> = Vec::new();
 
         for current in next {
@@ -256,7 +260,7 @@ pub(super) fn diff(
         .collect()
 }
 
-// Parses the saved classifications of a single program, sorted by start address.
+// Parses the saved classifications of a single program in order of start address.
 fn parse_ranges(entries: Vec<(&AssertionKey, &Assertion)>) -> Result<Vec<ClassifiedRange>, String> {
     let mut fields: BTreeMap<u64, (Option<&str>, Option<&str>)> = BTreeMap::new();
     for (key, assertion) in entries {

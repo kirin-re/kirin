@@ -1,4 +1,4 @@
-//! Byte presentation shared by listings and raw-memory views.
+//! Formats bytes as the hex and ASCII columns that listings and raw-memory views show.
 
 use kirin_core::program::Program;
 
@@ -14,9 +14,10 @@ pub struct ByteRow {
     pub unavailable: usize,
 }
 
-/// Formats up to 16 bytes from `address` as a byte row.
+/// Formats up to 16 of the `length` bytes at `address` as a row.
 ///
-/// Unknown contents stay distinct from zero and nonprinting bytes.
+/// Unknown bytes show as `??` in hex and `?` in ASCII. Nonprinting bytes show as `.`, so an
+/// unknown byte is never confused with zero.
 pub fn row(program: &Program, address: u64, length: u64) -> ByteRow {
     let mut result = ByteRow {
         hex: String::new(),

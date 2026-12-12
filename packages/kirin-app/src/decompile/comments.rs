@@ -1,7 +1,7 @@
 //! Inserts saved function and local comments into decompiler output.
 //!
-//! These comments attach to the function or to its locals rather than to instruction
-//! mappings, so they are placed by Kirin instead of the engine.
+//! The engine places comments on instructions. These comments attach to the function or to
+//! its locals, so Kirin places them itself.
 
 use kirin_core::decompiler::{CommentKind, CommentSpan, DecompilerOutput};
 
@@ -119,8 +119,8 @@ pub(super) fn apply_locals(
     Ok(())
 }
 
-// Moves `line` references in located warnings (`… · line N · …`) past an insertion of
-// `lines` lines after line `after`.
+// Shifts the line numbers in located warnings (`… · line N · …`) for an insertion of `lines`
+// lines after line `after`. Numbers greater than `after` increase by `lines`.
 fn shift_warnings(result: &mut DecompilerOutput, after: usize, lines: usize) {
     for warning in &mut result.warnings {
         if let Some((prefix, rest)) = warning.rsplit_once(" · line ") {
@@ -158,8 +158,8 @@ pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
         comment.range = comment.range.start + header.len()..comment.range.end + header.len();
     }
 
-    // The Kuna adapter formats located warnings with a `· line N` suffix. Their addresses
-    // and messages stay, while the displayed line references move.
+    // The engine appends a `· line N` suffix to located warnings. Only that line number
+    // moves, and the address and message are unchanged.
     shift_warnings(result, 0, lines);
     result.identifiers.replace(0..0, header.len());
     result.shift_tokens(0..0, header.len());

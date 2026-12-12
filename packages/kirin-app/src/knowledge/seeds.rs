@@ -1,8 +1,8 @@
 //! Stores analysis seeds, the addresses where the user started disassembly.
 //!
-//! Automatic analysis grows from a seed in the same way it grows from an entry point.
-//! The seed is user knowledge, while the code, functions and calls found from it are
-//! derived and rebuilt with the analysis.
+//! Automatic analysis starts decoding at a seed the same way it does at an entry point.
+//! The seed is user knowledge. The code, functions and calls found from it are derived and
+//! rebuilt with the analysis.
 
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -12,13 +12,15 @@ const KIND: &str = "analysis.seed";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Seed {
-    // "arm" or "thumb" if the user chose an instruction set, otherwise analysis decides.
+    // Instruction set the user chose, either "arm" or "thumb". Analysis decides when it is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     isa: Option<String>,
 }
 
 impl Knowledge {
     /// Returns the seeds of `program`, mapping each address to its chosen instruction set.
+    ///
+    /// The instruction set is `None` when the user did not choose one.
     ///
     /// # Errors
     ///
@@ -50,8 +52,13 @@ impl Knowledge {
     ///
     /// # Errors
     ///
-    /// Returns a message if the revision is stale, `address` is not in executable memory,
-    /// `isa` is unknown, the same seed already exists, or the commit fails.
+    /// Returns a message if:
+    ///
+    /// - the revision is stale;
+    /// - `address` is not in executable memory;
+    /// - `isa` is unknown;
+    /// - the same seed already exists;
+    /// - the commit fails.
     pub fn add_seed(
         &self,
         expected_revision: u64,

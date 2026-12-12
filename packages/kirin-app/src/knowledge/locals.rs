@@ -1,8 +1,8 @@
 //! Stores user names for local variables of decompiled functions.
 //!
 //! Each name is bound to its variable by evidence from the unannotated decompiler
-//! output. A record that no longer resolves stays in the project and is never rebound
-//! to a variable by spelling alone.
+//! output. Kirin keeps a record that no longer resolves in the project, and it never rebinds
+//! that record to a variable by spelling alone.
 
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Variable};
@@ -16,11 +16,14 @@ pub struct LocalName {
     version: u32,
     engine: String,
 
-    /// Name of the variable in the baseline output, which also forms the record key.
+    /// Name that the baseline prints for the variable, such as `a0`. The record key is built
+    /// from it.
     pub selector: String,
+
+    /// Name that the user gave the variable.
     pub name: String,
 
-    /// Variable as reported in the baseline, normalized by `evidence`.
+    /// The variable as the baseline reports it, normalized by the `evidence` function.
     pub evidence: Variable,
 }
 
@@ -30,7 +33,7 @@ pub struct ResolvedNames {
     /// Names that match exactly one variable of the baseline.
     pub names: Vec<LocalName>,
 
-    /// Saved records that stay in the project but need explicit reconciliation.
+    /// Saved records that are kept in the project but need explicit reconciliation.
     pub unresolved: Vec<LocalName>,
 }
 
@@ -39,7 +42,7 @@ pub(super) fn identifier(name: &str) -> bool {
     crate::decompile::labels::validate_local_label(name).is_ok()
 }
 
-// Returns the parts of `variable` that identify it across annotated decompiles.
+// Returns a copy of `variable` without the parts that change between annotated decompiles.
 pub(crate) fn evidence(variable: &Variable) -> Variable {
     let mut variable = variable.clone();
 
@@ -89,7 +92,7 @@ impl Knowledge {
     /// Splits the saved local names of the function into resolved and unresolved records.
     ///
     /// `baseline` must be a fresh, unannotated output, before any renames apply. A record
-    /// resolves if it was saved by the current engine version and matches exactly one
+    /// counts as resolved if it was saved by the current engine version and matches exactly one
     /// variable.
     ///
     /// # Errors
@@ -118,14 +121,17 @@ impl Knowledge {
 
     /// Checks that `name` can be given to `variable` without clashing with other locals.
     ///
-    /// Runs before asking the engine to regenerate output or committing an edit. An empty
-    /// `name` stands for the selector, which is the name the variable falls back to.
+    /// Callers run this before they commit an edit. An empty `name` means the variable keeps
+    /// its selector as its name.
     ///
     /// # Errors
     ///
-    /// Returns a message if the selector or name is invalid, the variable is absent or
-    /// ambiguous, the selector does not identify the variable, or the name is already
-    /// used by another local or argument.
+    /// Returns a message if:
+    ///
+    /// - the selector or the name is invalid;
+    /// - the variable is absent from `baseline` or ambiguous in it;
+    /// - the selector does not identify the variable;
+    /// - another local or argument already uses the name.
     pub fn validate_local_name(
         &self,
         baseline: &DecompilerOutput,
@@ -188,9 +194,12 @@ impl Knowledge {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::validate_local_name`], and a message if `baseline`
-    /// is stale, a saved name needs reconciliation, the revision is stale, or the commit
-    /// fails.
+    /// Returns the errors of [`Self::validate_local_name`], and a message if:
+    ///
+    /// - `baseline` is stale;
+    /// - a saved name needs reconciliation;
+    /// - the revision is stale;
+    /// - the commit fails.
     pub fn edit_local_name(
         &self,
         expected_revision: u64,

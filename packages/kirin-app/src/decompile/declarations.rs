@@ -1,10 +1,10 @@
 //! Edits declarations in decompiled C as draft regions.
 //!
 //! The function prototype and each local declaration can be edited as text in the
-//! decompiler, changing types and names together and saving them as one change.
+//! decompiler. One edit can change types and names together, and saving it makes one change.
 //!
 //! The edited text is split with the output-language parser, which needs no type
-//! knowledge. Renaming a variable whose type only the engine knows (`struct_2 *v1`)
+//! knowledge. Renaming a variable whose type exists only in the engine (`struct_2 *v1`)
 //! therefore still works. The type text is parsed as a Kirin type only when it changed.
 
 use super::fields::LocalField;
@@ -23,10 +23,10 @@ pub struct Region {
     /// If true, the region is the function prototype rather than a local declaration.
     pub prototype: bool,
 
-    /// Byte range from the first type word to the end of the declarator, excluding `;`.
+    /// Byte range from the first type word to the end of the declarator. The `;` is not included.
     pub range: Range<usize>,
 
-    /// Byte ranges of the names in the region, in order.
+    /// Byte ranges of the names in the region. The ranges follow the order of the names.
     ///
     /// A prototype lists the function name, then each parameter name. A local lists its
     /// variable name. Unnamed parameters are `None`.
@@ -62,10 +62,11 @@ impl Plan {
     }
 }
 
-/// Returns the editable declarations of a C result, ordered by position.
+/// Returns the editable declarations of a C result.
 ///
-/// These are the prototype and every local declared alone on a single line, such as
-/// `long v1;` but not `int a, b;` or `int a = 0;`. Other languages have no regions.
+/// The regions are ordered by position. They are the prototype and every local declared alone
+/// on a single line, such as `long v1;` but not `int a, b;` or `int a = 0;`. Other languages
+/// have no regions.
 pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
     if result.language != "c" {
         return Vec::new();
@@ -250,8 +251,11 @@ fn normalize(text: &str) -> String {
 ///
 /// # Errors
 ///
-/// Returns a user-facing message if `text` is not a single declaration of the right
-/// kind, if its types cannot be parsed, or if the region is no longer in `result`.
+/// Returns a user-facing message if:
+///
+/// - `text` is not a single declaration of the right kind,
+/// - its types cannot be parsed, or
+/// - the region is no longer in `result`.
 pub fn plan(
     result: &DecompilerOutput,
     region: &Region,
@@ -313,7 +317,7 @@ pub fn plan(
             return Err("Write a prototype, such as long walk(struct Node *list)".into());
         };
 
-        // Parameters that are locals keep their names as local names, so each name is
+        // Names of parameters that are locals are saved as local names, so each name is
         // stored in one place.
         for (index, parameter) in signature.params.iter_mut().enumerate() {
             if region.fields.get(index + 1).is_some_and(Option::is_some) {
@@ -390,7 +394,7 @@ mod tests {
             .iter()
             .map(|r| &result.code[r.range.clone()])
             .collect();
-        // `int i = 0` has an initializer and stays protected.
+        // `int i = 0` has an initializer, so it gets no region.
         assert_eq!(texts, ["long walk(struct_2 *a0, int a1)", "long v1"]);
         assert_eq!(regions[0].names.len(), 3);
         assert!(regions[0].fields[0].is_none());
@@ -436,8 +440,8 @@ mod tests {
         let signature = plan.signature.unwrap();
         assert_eq!(signature.params.len(), 3);
 
-        // Existing parameters keep their names as local names; a new one
-        // has no variable, so its name stays in the signature.
+        // Existing parameters have their names saved as local names. A new one has no variable,
+        // so its name is saved in the signature.
         assert_eq!(signature.params[0].name, "");
         assert_eq!(signature.params[2].name, "flags");
         assert_eq!(plan.renames[0].1, "list");

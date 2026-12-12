@@ -1,4 +1,7 @@
-//! Recursive-descent parser that turns C tokens into type definitions.
+//! Recursive-descent parser that turns the tokens of a C text into type definitions.
+//!
+//! The lexer supplies the tokens and the comments. This module also evaluates the constant
+//! expressions of array lengths, bit field widths and enum values.
 
 use super::lexer::{Comment, Kind, Token, lex, number};
 use super::{ParseError, Parsed, Scope};
@@ -11,7 +14,6 @@ use std::{
     collections::{BTreeMap, HashMap},
 };
 
-// Recursive-descent parser over the tokens of a C text.
 pub(super) struct Parser<'a> {
     tokens: Vec<Token>,
     comments: Vec<Comment>,
@@ -19,18 +21,19 @@ pub(super) struct Parser<'a> {
     table: &'a TypeTable,
     layout: DataLayout,
     provenance: Provenance,
-    // Every visible type name: existing types, then those this text defines. Borrowed
-    // from the scope until the text defines a name.
+    // Type names that the text can use, which are those of the scope and those that the text
+    // defines. The map is borrowed from the scope until the first new name copies it.
     names: Cow<'a, HashMap<String, TypeId>>,
     defs: BTreeMap<TypeId, TypeDef>,
-    // Tags referenced before or without their definition, opaque until defined.
+    // Tags used without a definition so far. A tag that no definition follows becomes an
+    // opaque type in `finish`.
     created: BTreeMap<String, TypeId>,
     next: u32,
     constants: Cow<'a, HashMap<String, i64>>,
     pack: Vec<Option<u64>>,
     warnings: Vec<String>,
     anonymous: usize,
-    // Type defined last, which receives the comment above its declaration.
+    // The type defined by the last declaration, which gets that declaration's leading comment.
     last: Option<TypeId>,
 }
 
@@ -164,7 +167,7 @@ impl<'a> Parser<'a> {
     }
 
     // Skips attributes, `__declspec(…)`, storage classes, qualifiers and calling
-    // conventions. Returns true if an attribute said `packed`.
+    // conventions. Returns true if one of the attributes is `packed`.
     fn attributes(&mut self) -> bool {
         let mut packed = false;
 
@@ -404,7 +407,8 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    // Resolves a reference to tag `name` (`struct name`), which stays opaque until defined.
+    // Resolves a reference to the tag `name` (`struct name`). The result is opaque until a
+    // definition of the tag follows.
     fn tag(&mut self, name: &str) -> TypeId {
         if let Some(id) = self.names.get(name) {
             return *id;
@@ -504,8 +508,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // Resolves a single-word type name: a user type, a Kirin short name, or a stdint or
-    // Windows name.
+    // Resolves a single-word type name to a user type, a Kirin short name, or a stdint
+    // or Windows name.
     fn named(&mut self, word: &str) -> PResult<TypeExpr> {
         if let Some(id) = self.names.get(word) {
             return Ok(TypeExpr::Named(*id));
@@ -752,7 +756,8 @@ impl<'a> Parser<'a> {
     //
     // MARK: Records
     //
-    // Parses the rest of a `struct`, `union` or `enum` specifier: a reference or a definition.
+    // Parses the rest of a `struct`, `union` or `enum` specifier, which is either a reference
+    // or a definition.
     fn record(&mut self, keyword: &str, parent: Option<&str>) -> PResult<TypeExpr> {
         let mut packed = self.attributes();
         let tag = self.ident();
@@ -769,7 +774,7 @@ impl<'a> Parser<'a> {
         let comment_start = self.pos;
         self.expect("{")?;
 
-        // `// 0x48 bytes` on the opening line states the size.
+        // The parser reads a `// 0x48 bytes` comment on the opening line as the size.
         let open_line = self.tokens[comment_start].line;
         let stated_size = self
             .comments
@@ -806,7 +811,7 @@ impl<'a> Parser<'a> {
             }
             let member_start = self.pos;
 
-            // `/* 0x10 */` right before a member states its offset.
+            // A `/* 0x10 */` comment right before a member is read as its offset.
             let offset = self
                 .comments
                 .iter()
@@ -868,7 +873,7 @@ impl<'a> Parser<'a> {
                 if !more {
                     self.expect(";")?;
 
-                    // `// text` on the last line of the member becomes its comment.
+                    // A `// text` comment on the last line of a member is read as its comment.
                     if let Some(field) = fields.last_mut()
                         && let Some(comment) = self
                             .comments
@@ -883,7 +888,7 @@ impl<'a> Parser<'a> {
         }
         packed |= self.attributes();
 
-        // Stated offsets win. Members without one follow C placement rules.
+        // Members with a stated offset keep it. The others follow C placement rules.
         let max_align = if packed {
             Some(1)
         } else {
@@ -932,8 +937,8 @@ impl<'a> Parser<'a> {
             fields = natural.1;
         }
 
-        // A stated size keeps tail space but never cuts a field off, so adding a member
-        // in C grows the record.
+        // Tail space after a stated size is kept. The size never ends before a field does, so
+        // a member added in C can grow the record.
         let end = fields
             .iter()
             .map(|f| f.offset + table.size_of(&f.ty, self.layout).unwrap_or(1))
@@ -1022,8 +1027,8 @@ impl<'a> Parser<'a> {
             }
         }
 
-        // A negative value forces a signed enum. Without an explicit type, values above
-        // `i32::MAX` make it unsigned, and values above `u32::MAX` widen it to 8 bytes.
+        // The enum is signed if any value is negative. A 4-byte enum is unsigned when a value
+        // is above `i32::MAX`, and 8 bytes wide when a value is above `u32::MAX`.
         if members.iter().any(|m| m.value < 0) {
             signed = true;
         } else if size == 4 && members.iter().any(|m| m.value > i64::from(i32::MAX)) {

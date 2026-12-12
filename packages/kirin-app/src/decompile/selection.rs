@@ -1,6 +1,6 @@
-//! Decompiled text and the addresses it stands for: the selection a span of
-//! text maps to, the function an address is decompiled as, and the bytes
-//! of a function the user marked unclassified.
+//! Maps decompiled text to the addresses it stands for. It covers the selection of a span of
+//! text, the function that an address is decompiled as, and the bytes that the user marked
+//! unclassified.
 
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 
@@ -18,10 +18,10 @@ pub fn manually_unclassified(
     })
 }
 
-/// Returns a warning about bytes inside a function that the user marked unclassified.
+/// Returns a warning about the bytes that the user marked unclassified inside `function`.
 ///
-/// The decompiler reads a function's bytes itself, so it decodes those bytes anyway. The
-/// warning says which bytes rather than hiding them.
+/// The decompiler decodes a function's bytes whatever the user marked. The warning therefore
+/// names those bytes instead of hiding them. The ranges of `body` count as part of the function.
 pub(super) fn unclassified_warning(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
@@ -60,10 +60,16 @@ pub(super) fn unclassified_warning(
     ))
 }
 
-/// Converts line mappings to one address selection, including the final instruction's
-/// bytes.
+/// Returns the selection of the instructions that the text range `text` maps to.
 ///
-/// Sparse mappings retain separate ranges, and unrelated intervening code is excluded.
+/// The selection covers each mapped instruction in full, including the bytes of the last one.
+/// Sparse mappings produce separate ranges. Unrelated code between them stays out of the
+/// selection. An empty `text` selects the object at its first address, if that address is mapped.
+///
+/// # Returns
+///
+/// Returns `None` if `result` comes from another image, address space, or program revision, if
+/// no address maps into `text`, or if a mapped address is outside a decoded instruction.
 pub fn selection_for_text(
     result: &DecompilerOutput,
     program: &Program,
@@ -105,8 +111,15 @@ pub fn selection_for_text(
 
 /// Returns the start of the function to decompile for `address`.
 ///
-/// Uses `preferred`, the result already shown, when it is current and holds the address.
-/// `from_preferred` selects the function that contains the address in that result.
+/// The function of `preferred`, the result already on screen, wins when all of these hold:
+///
+/// - `preferred` is from the same image and address space, and it contains `address`.
+/// - `preferred` names a function that still exists in `program`.
+/// - Either `from_preferred` is set, or `preferred` is from the current revision and `address`
+///   does not start a function.
+///
+/// Otherwise the start of the function that contains `address` is returned, or `None` if no
+/// function contains it.
 pub fn function_for_address(
     program: &Program,
     address: u64,

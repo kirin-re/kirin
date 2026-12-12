@@ -2,8 +2,8 @@
 
 use super::DecompilerOutput;
 
-// Returns a token of `kind` over each whole-word occurrence of `word` in `code`, as the
-// engine marks a name it prints.
+// Returns a token of `kind` for each whole-word occurrence of `word` in `code`. Each token
+// has no variable or declaration.
 pub(crate) fn word_tokens(
     code: &str,
     word: &str,
@@ -33,7 +33,8 @@ pub(crate) fn word_tokens(
         .collect()
 }
 
-// Returns an engine output saved in `tests/fixtures/identifiers`, placed in `program`.
+// Parses the engine output in `json` and places it at address 0x1000 of `program`. The output
+// is saved under `tests/fixtures/identifiers`.
 pub(crate) fn fixture(json: &str, program: &kirin_core::program::Program) -> DecompilerOutput {
     let mut result: DecompilerOutput = serde_json::from_str(json).unwrap();
     result.function = program.location(0x1000);
@@ -41,11 +42,11 @@ pub(crate) fn fixture(json: &str, program: &kirin_core::program::Program) -> Dec
     result
 }
 
-// Returns `result`, a small C function, with the token map the engine gives it.
+// Returns `result` with a token map lexed from its code. The code is a small C function.
 //
-// Parameters bind to argument rows by position and locals to rows by name, as the engine
-// binds them. A spelling that names two rows stays unbound. A local's declaration covers
-// its type and name, a name after `->` or `.` is a field and a name before `(` is a call.
+// A parameter binds to the argument row at its position, and any other name binds to the row
+// with its name. A name that matches two rows stays unbound. A local's declaration covers its
+// type and name. A name after `->` or `.` is a field, and a name before `(` is a call.
 pub(crate) fn c_tokens(mut result: DecompilerOutput) -> DecompilerOutput {
     use kirin_core::decompiler::{Declaration, Token, TokenKind};
     let code = result.code.clone();

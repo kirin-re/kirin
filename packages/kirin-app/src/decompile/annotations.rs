@@ -1,8 +1,9 @@
-//! Builds the directives a decompile request passes to the engine about a function.
+//! Builds the directives that a decompile request passes to the engine about a function.
 //!
-//! The directives cover saved names, types and comments, the prototypes of called
-//! functions, and the types of globals the function reads. This module also chooses the
-//! type set that the engine is loaded with.
+//! The directives cover the saved comments, types, splits, union fields, and display formats
+//! of the function. The types include the prototypes of called functions and the types of
+//! the globals that the function reads. This module also chooses the type set that the
+//! engine is loaded with.
 
 use super::fields;
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
@@ -83,11 +84,11 @@ pub(super) fn prepare_annotations(
 // - the saved signature and local types;
 // - the saved signatures of callees and call sites;
 // - `data` types for typed globals and byte strings the function uses;
-// - for C debug info, which Kirin supplies to the decompiler, the debug-info knowledge
-//   beneath the user's.
+// - for C debug info, the types that Kirin reads from it, which rank below the user's
+//   knowledge.
 //
-// Records are declared in the subset the engine understands. The returned notes say
-// which layouts the engine can only approximate.
+// Records are declared in the subset the engine understands. The returned notes list
+// the layouts that the engine can only approximate.
 fn type_annotations(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
@@ -99,8 +100,8 @@ fn type_annotations(
         types::Spelling,
     };
 
-    // Uses the project table rather than the program table, because a type edit reaches
-    // the project before the recomposed program does.
+    // Uses the project table rather than the program table, because a type edit is applied
+    // to the project before the recomposed program is built.
     let table = knowledge.types(program);
     let types = &table;
 
@@ -119,8 +120,8 @@ fn type_annotations(
     let mut annotations = Vec::new();
     let mut roots = Vec::new();
 
-    // Directives name a local as the output prints it (`a0`), which can differ from
-    // the name in the variable inventory (`param_1`).
+    // The name in a directive is the one the output prints (`a0`), which can differ from the
+    // name in the variable inventory (`param_1`).
     let printed = if locals.is_empty() {
         Vec::new()
     } else {
@@ -136,7 +137,7 @@ fn type_annotations(
             continue;
         };
 
-        // A saved signature already types, and may rename, its parameters.
+        // A saved signature already gives its parameters types and can rename them.
         if let (Some(signature), Some(argument)) = (&signature, baseline.variables[index].arg_index)
             && (argument as usize) < signature.params.len()
         {
@@ -187,8 +188,9 @@ fn type_annotations(
                 continue;
             };
 
-            // The engine changes the width of a scalar local only to grow a record or
-            // array over it, and reads no array of pointers.
+            // A record or an array of non-pointers may differ in size from the variable.
+            // Any other type must match the size of the variable. Other arrays, such as arrays
+            // of pointers, are skipped.
             let resolved = types.resolve(&local.ty);
             let aggregate = match resolved {
                 kirin_core::types::TypeExpr::Array(element, count) => {
@@ -215,8 +217,7 @@ fn type_annotations(
             }
             let declaration = types.declare(&local.ty, "", Spelling::Engine);
 
-            // The local already has this type, and a retype would only meet the engine
-            // storage checks.
+            // The variable already has this type, so a retype would change nothing.
             if variable.ty.as_deref() == Some(declaration.as_str()) {
                 continue;
             }
@@ -264,9 +265,9 @@ fn type_annotations(
         .collect();
     roots.extend(globals.iter().map(|(_, (id, _))| *id));
 
-    // Saved signatures of callees let the engine type the arguments and return values,
-    // like Ghidra propagating a callee prototype into its callers. Locals with a saved
-    // type keep it, because their own directives win.
+    // Saved signatures of callees give the engine the types of the arguments and return values
+    // at each call. A local with a saved type is typed by its own directive, which takes
+    // precedence.
     let mut callees: std::collections::BTreeSet<u64> = baseline
         .tokens
         .iter()
@@ -285,8 +286,8 @@ fn type_annotations(
         let ty = kirin_core::types::TypeExpr::Function(Box::new(signature));
         let named = crate::knowledge::signatures::named_types(&ty);
 
-        // A signature naming a deleted type would make the engine refuse every
-        // annotation of this function, not only this one.
+        // Skips a signature that uses a type missing from `types`, because its declaration
+        // would refer to a type that the engine does not have.
         if !types
             .closure(&named)
             .iter()
@@ -308,8 +309,8 @@ fn type_annotations(
         prototyped.insert(address);
     }
 
-    // A call signature is the prototype used to read a single call. The engine ignores
-    // the name in the declaration.
+    // A call signature gives the prototype used to read a single call. Its declaration is
+    // named `call`, which is only a placeholder.
     for (address, signature) in knowledge.call_signatures(&program.location(function)) {
         let ty = kirin_core::types::TypeExpr::Function(Box::new(signature));
         let named = crate::knowledge::signatures::named_types(&ty);
@@ -331,8 +332,8 @@ fn type_annotations(
         });
     }
 
-    // Debug-info knowledge sits beneath the user knowledge, so user signatures and
-    // typed globals take precedence.
+    // The debug-info directives rank below the user's knowledge. User signatures and typed
+    // globals take precedence.
     let debug = if program.debug.from_kirin() {
         debug_directives(
             program,
@@ -351,14 +352,15 @@ fn type_annotations(
             },
         )
     } else {
-        // The engine reads the debug info itself and holds its types.
+        // The engine reads debug info that Kirin does not supply. Its debug types are therefore
+        // left out of `roots`.
         roots.retain(|id| program.debug.types.get(*id).is_none());
         (Vec::new(), Vec::new())
     };
     roots.extend(debug.1);
 
-    // Types byte strings the function refers to, so the engine reads them as text rather
-    // than as numbers. Debug-info types take precedence.
+    // Gives the byte strings that the function refers to an array type. The engine then prints
+    // them as text. Strings with a debug-info type are skipped.
     let strings: Vec<_> = used
         .iter()
         .filter(|address| !program.debug.globals.contains_key(address))
@@ -372,10 +374,11 @@ fn type_annotations(
                 return None;
             };
 
-            // Only byte strings are typed. The engine prints wide text only as its own
-            // `wchar_t`, whose width comes from its compiler spec (often 2 bytes where
-            // the program uses 4), and Kirin cannot know that width. An integer array
-            // would stop the engine printing the literal it finds itself.
+            // Only byte strings get a type. The engine prints wide text only with its own
+            // `wchar_t`, whose width comes from its compiler spec. That width can differ from
+            // the program's, for example 2 bytes where the program uses 4. `DataLayout` does not
+            // record it. An integer array would stop the engine from printing the literal it
+            // finds itself.
             if !matches!(
                 encoding,
                 kirin_core::data::Encoding::Ascii | kirin_core::data::Encoding::Utf8
@@ -396,8 +399,8 @@ fn type_annotations(
         return (Vec::new(), notes);
     }
 
-    // The engine holds every type (`engine_types`). Only the types named by this
-    // function's directives get a note about approximation.
+    // The engine is loaded with every type in `engine_types`. Only the types that this
+    // function's directives name get notes about approximated layouts.
     let (_, approximated) =
         EngineTypes::build(types, &roots, program.layout, &engine_has(program, types));
     let mut annotations: Vec<_> = annotations.into_iter().chain(debug.0).collect();
@@ -414,7 +417,7 @@ fn type_annotations(
         };
         annotations.push(Annotation::GlobalType {
             address,
-            // The engine reads `data` declarations without a semicolon.
+            // The engine reads a `data` declaration without a trailing semicolon.
             declaration: types.declare(&ty, &name, Spelling::Engine),
         });
     }
@@ -436,8 +439,8 @@ fn type_annotations(
     (annotations, notes)
 }
 
-// Returns the name declared by a callee prototype directive.
-// Uses the callee name if it is a C identifier, or `fun_<address>` otherwise.
+// Returns the name to declare for a callee prototype.
+// Uses the callee's name if it is a C identifier, and `fun_<address>` otherwise.
 fn callee_name(program: &Program, knowledge: &crate::knowledge::Knowledge, address: u64) -> String {
     crate::symbols::name(program, Some(knowledge), address)
         .filter(|name| kirin_core::types::identifier(name))
@@ -448,8 +451,8 @@ fn callee_name(program: &Program, knowledge: &crate::knowledge::Knowledge, addre
 // MARK: Debug layer
 //
 // Builds debug-info directives for decompiling `function` without user knowledge.
-// They cover the signatures of the function and its callees and the types of the globals
-// it uses. Returns nothing unless Kirin supplies the debug info to the decompiler (C).
+// The directives give the signatures of the function and its callees and the types of the
+// globals it uses. Returns nothing unless Kirin supplies the debug info to the decompiler (C).
 pub(super) fn debug_baseline(
     program: &Program,
     function: u64,
@@ -475,17 +478,18 @@ pub(super) fn debug_baseline(
     (directives, notes)
 }
 
-/// Returns every type the engine is loaded with for decompiles of `program` with `table`.
+/// Returns the types that the engine is loaded with when it decompiles `program` with `table`.
 ///
-/// For C debug info, which Kirin supplies, this is the whole table. Otherwise it holds
-/// only types that do not come from debug info, because the engine reads debug info of
-/// other languages itself. Results are cached for the last few tables.
+/// For C debug info, which Kirin supplies, this is the whole table. Otherwise it excludes the
+/// types that come from debug info, because the engine reads that debug info itself.
+/// Results are cached for the four most recent calls, keyed by the image, the debug-info
+/// mode, and the table.
 pub fn engine_types(program: &Program, table: &kirin_core::types::TypeTable) -> EngineTypes {
     use kirin_core::types::TypeTable;
     use std::sync::Mutex;
 
-    // Every decompile asks for these, and the table rarely changes. Comparing tables
-    // costs far less than writing out every record.
+    // Every decompile needs these, and the table rarely changes. Comparing two tables
+    // costs far less than building the engine types.
     type Entry = (String, bool, TypeTable, EngineTypes);
     static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
     let own = program.debug.from_kirin() && program.debug.files.is_empty();
@@ -527,8 +531,9 @@ pub(super) fn display_types(
 }
 
 // Returns the debug-info stack local that matches `variable`.
-// The variable must not be a parameter, and must be alone at its stack offset among both
-// the engine locals and the debug-info locals.
+//
+// The variable must not be a parameter. No other engine local may share its stack offset,
+// and exactly one debug-info local must sit at that offset.
 pub(super) fn debug_local<'a>(
     locals: &'a [kirin_core::types::DebugLocal],
     output: &DecompilerOutput,
@@ -553,11 +558,13 @@ pub(super) fn debug_local<'a>(
     }
 }
 
-// Returns a predicate that is true for records the engine holds exactly as `table` has them.
+// Returns a predicate that is true for the records the engine already has in exactly the
+// form that `table` gives them.
 //
-// These are unedited records from the program's own DWARF. The engine interns those
-// layouts even with its debug-info pass off, and keeps them where Kirin could only
-// approximate them. The engine reads no PDB, so it holds no PDB records.
+// These are unedited records from the program's own DWARF, which the engine interns even
+// with its debug-info pass off. Kirin can only approximate some layouts. The engine's own
+// copy of those records has the exact form. PDB records never match, because the engine
+// reads only names and procedure extents from a PDB.
 fn engine_has<'a>(
     program: &'a Program,
     table: &'a kirin_core::types::TypeTable,
@@ -604,11 +611,11 @@ fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u6
 }
 
 // Builds debug-info signature and global type directives for decompiling `function`.
-// Returns the directives and the types they name.
+// Returns the directives and the types they refer to.
 //
-// `taken` marks addresses the user already typed, and `label` gives saved names. A
-// signature or global that names a type missing from `table`, such as a type the user
-// deleted, is left out.
+// `taken` reports the addresses that the user already typed, and `label` gives the saved
+// name of an address. A signature or global that uses a type missing from `table`, such
+// as a type the user deleted, is skipped.
 fn debug_directives(
     program: &Program,
     table: &kirin_core::types::TypeTable,
@@ -675,8 +682,9 @@ fn debug_directives(
         });
     }
 
-    // Globals the code names directly, at a field inside them, or through a pointer held
-    // in data the code reads, such as a literal pool.
+    // Finds the globals that the code uses. These are the globals that the code names
+    // directly, the globals that contain an address the code uses, and the globals that
+    // pointers in data the code reads point to, such as a literal pool.
     let layout = program.layout;
     let containing = |address: u64| {
         let (&start, (_, ty)) = debug.globals.range(..=address).next_back()?;
@@ -731,8 +739,7 @@ fn debug_directives(
         }
         let (name, ty) = &debug.globals[&address];
 
-        // The engine reads no zero-length array, such as an extern `t[]` whose storage is
-        // elsewhere.
+        // Zero-length arrays are skipped, such as an extern `t[]` whose storage lies elsewhere.
         if !complete(ty) || matches!(table.resolve(ty), TypeExpr::Array(_, 0)) {
             continue;
         }

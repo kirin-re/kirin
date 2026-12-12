@@ -1,5 +1,5 @@
-//! Static libraries: members imported into one project, saved and reopened,
-//! with isolated project and cache directories.
+//! Static libraries. Their members are imported into one project. The test saves and reopens that
+//! project, with isolated project and cache directories.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::{
@@ -107,7 +107,7 @@ fn archive_members_share_one_project_across_reopening() {
     project::save(&knowledge, &file).unwrap();
     project::discard(&knowledge);
 
-    // Without the cache or the library, the project opens both members.
+    // Without the cache or the library file, the project still opens both members.
     std::fs::remove_dir_all(root.join("cache")).unwrap();
     std::fs::remove_file(&library).unwrap();
     let reopened = project::open(&file).unwrap();
@@ -142,8 +142,8 @@ fn archive_members_share_one_project_across_reopening() {
 
     project::discard(&reopened.knowledge);
 
-    // A thin archive names its members' files: each is imported as its own
-    // object file, so the project embeds those files.
+    // A thin archive names its members' files on disk. Each member is imported as its own object
+    // file, so the project embeds those files.
     let status = Command::new("ar")
         .current_dir(&root)
         .args(["qT", "libthin.a", "one.o", "two.o"])
@@ -274,8 +274,8 @@ fn coff_objects_and_libraries_load() {
         };
         assert_eq!(start("first"), 0x40_0000);
         assert!(start("second") > start("first"));
-        // Past the sections (well under 4 KiB here): the next 4 KiB
-        // boundary plus 4 KiB, where the engine calls it.
+        // The engine places the external after the sections. The sections here are small, so the
+        // external is placed at 0x40_2000.
         let external = program
             .linkage
             .imports

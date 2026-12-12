@@ -1,13 +1,14 @@
-//! Applies the SVD file of the analysis options to a program.
+//! Applies the CMSIS-SVD file of the analysis options to a program.
 //!
-//! The registers of the file name accesses in the listing. Registers in mapped memory are
-//! also typed as data, like the data symbols of a loader.
+//! The file declares the peripheral registers of a device. The engine names the accesses to
+//! those registers in the listing. Registers in mapped memory are also typed as data, like the
+//! data symbols of a loader.
 
 use kirin_core::{analysis::AnalysisOptions, program::Program};
 
-/// Sets `options` as the analysis options of `program`, with the registers of their SVD file.
+/// Sets `options` on `program` and loads the peripheral registers of their SVD file.
 ///
-/// Data is inferred again when the registers change, so mapped registers become data items.
+/// Data is inferred again when the registers change, so the mapped registers become data items.
 ///
 /// # Errors
 ///
@@ -25,7 +26,7 @@ pub fn set_options(program: &mut Program, options: &AnalysisOptions) -> Result<(
     Ok(())
 }
 
-/// Checks that the engine reads the file with content identity `svd` as an SVD file.
+/// Checks that the engine reads the file with content identity `svd` as a CMSIS-SVD file.
 ///
 /// # Errors
 ///

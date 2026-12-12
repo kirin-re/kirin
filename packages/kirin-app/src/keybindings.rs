@@ -1,17 +1,19 @@
 //! Manages keyboard shortcuts for commands.
 //!
-//! The module holds the built-in defaults, the user overrides, and the effective
-//! binding table that the keymap, menus, command palette and shortcut sheet all read.
-//! Overrides live in `keybindings.json` beside `preferences.json`. A command that has
-//! no override keeps its defaults.
+//! It stores the built-in shortcuts of commands, the user overrides of them, and the effective
+//! binding table. The keymap, the menus, the command palette, and the shortcut sheet all read
+//! that table.
 //!
-//! Keys are written as chords such as `ctrl-shift-p`, `alt-left` or `*`, and
-//! are normalized so that each key has a single spelling. `secondary` stands for the
-//! platform command key, which is Cmd on macOS and Ctrl elsewhere. Defaults use
-//! `secondary` where macOS uses Cmd, and normalizing replaces it with the platform key.
+//! Overrides are saved in `keybindings.json`, beside `preferences.json`. A command without
+//! an override uses its defaults.
 //!
-//! Program listing keys that are not commands, such as cursor motion, zoom and copy,
-//! cannot be rebound. They are listed in [`crate::commands::listing_keys`].
+//! Keys are written as chords, such as `ctrl-shift-p`, `alt-left`, or `*`. Normalization
+//! gives each key a single spelling. `secondary` stands for the platform command key, which
+//! is Cmd on macOS and Ctrl elsewhere. The defaults use `secondary` wherever macOS uses Cmd,
+//! and normalization replaces it with the platform key.
+//!
+//! Keys of the program listing that are not commands, such as cursor motion, zoom, and copy,
+//! cannot be rebound. [`crate::commands::listing_keys`] lists them.
 
 use crate::commands::{self, Command};
 use serde::{Deserialize, Serialize};
@@ -107,22 +109,27 @@ pub static DEFAULTS: &[(&Command, &str, Scope)] = &[
     (&commands::TOGGLE_GRAPH, "space", Scope::Program),
 ];
 
-/// Binding in effect after applying the user overrides, with a normalized key.
+/// Key that runs a command, after the user overrides are applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
+    /// ID of the command that the key runs.
     pub command: String,
+    /// Normalized key, such as `ctrl-shift-p`.
     pub key: String,
+    /// Focus area in which the key runs the command.
     pub scope: Scope,
 }
 
-/// User changes to the default bindings.
+/// Overrides of the default bindings, as saved in `keybindings.json`.
 ///
 /// A command listed in `overrides` has exactly the listed keys. An empty list removes
 /// every key from the command.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keybindings {
+    /// Version of the file format, which is 1.
     #[serde(default = "version")]
     pub version: u32,
+    /// Keys of each command that the user changed, keyed by command ID.
     #[serde(default)]
     pub overrides: BTreeMap<String, Vec<String>>,
 }
@@ -141,7 +148,7 @@ impl Default for Keybindings {
 }
 
 impl Keybindings {
-    /// Returns the keys of `command` in order, taking overrides into account.
+    /// Returns the keys of `command`, using its override if it has one.
     pub fn keys(&self, command: &str) -> Vec<String> {
         match self.overrides.get(command) {
             Some(keys) => keys.clone(),
@@ -248,7 +255,7 @@ impl Keybindings {
         }
     }
 
-    /// Returns the override keys that are not valid normalized keys, as `(command, key)`.
+    /// Returns the `(command, key)` pairs of override keys that are not in normalized form.
     pub fn invalid(&self) -> Vec<(String, String)> {
         self.overrides
             .iter()
@@ -302,8 +309,8 @@ fn defaults(command: &str) -> Vec<String> {
 /// Returns the scope in which `key` runs `command`.
 ///
 /// The scope is the built-in scope of the command, or [`Scope::Workspace`] for a command
-/// without defaults. A key that types a character without Ctrl, Alt or Super always
-/// gets [`Scope::Program`], because it would otherwise steal typing from other panels.
+/// without defaults. A key that types a character, without Ctrl, Alt, or Super, gets
+/// [`Scope::Program`] instead. Such a key would otherwise take typing away from other panels.
 pub fn scope(command: &str, key: &str) -> Scope {
     let base = DEFAULTS
         .iter()
@@ -324,9 +331,10 @@ pub fn scope(command: &str, key: &str) -> Scope {
 
 const MODIFIERS: [&str; 5] = ["ctrl", "alt", "shift", "super", "fn"];
 
-/// Display prefix of the platform command key: `⌘` on macOS and `Ctrl+` elsewhere.
+/// Display prefix of the platform command key.
 ///
-/// `format!("{COMMAND_KEY}S")` reads the same as `display("secondary-s")`.
+/// It is `⌘` on macOS and `Ctrl+` elsewhere. `format!("{COMMAND_KEY}S")` gives the same text as
+/// `display("secondary-s")`.
 pub const COMMAND_KEY: &str = if cfg!(target_os = "macos") {
     "⌘"
 } else {
@@ -340,8 +348,8 @@ const SECONDARY: &str = if cfg!(target_os = "macos") {
     "ctrl"
 };
 
-// Splits a key such as `ctrl-shift-p` into sorted modifiers and a lowercase key.
-// `ctrl--` parses as Ctrl and minus.
+// Splits a key such as `ctrl-shift-p` into its modifiers and a lowercase key. The key
+// `ctrl--` is Ctrl and minus.
 fn parse(key: &str) -> Option<(Vec<&'static str>, String)> {
     let key = key.trim();
     if key.is_empty() || key.contains(char::is_whitespace) {
@@ -474,10 +482,9 @@ fn named(key: &str) -> String {
     }
 }
 
-/// Returns `true` if `key` uses Ctrl, Alt or Super, or is a function key.
+/// Returns `true` if `key` uses Ctrl, Alt, or Super, or is a function key.
 ///
-/// A text field never types such a key. macOS lets a menu take a key before the text
-/// field does, so macOS menus show only these keys.
+/// A text field never types such a key.
 pub fn takes_modifier(key: &str) -> bool {
     parse(key).is_some_and(|(modifiers, key)| {
         modifiers
@@ -501,8 +508,8 @@ mod tests {
     #[test]
     fn defaults_are_normalized() {
         for (_, key, _) in DEFAULTS {
-            // Spelled as normalized, but for `secondary`, which becomes
-            // this platform's key.
+            // The defaults are written normalized, except that `secondary` stands for this
+            // platform's key.
             let platform = key.replace("secondary-", &format!("{SECONDARY}-"));
             assert!(normalize(key).is_some(), "{key}");
             assert_eq!(normalize(key), normalize(&platform), "{key}");

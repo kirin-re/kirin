@@ -1,4 +1,5 @@
-//! End-to-end project knowledge → Kuna → displayed decompiler output.
+//! Checks project annotations from end to end. Each annotation is stored in a project,
+//! passed to the engine with the decompile request, and shown in the displayed output.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
@@ -120,7 +121,8 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     assert_eq!(output.display.comments.len(), 1);
     let comment = &output.display.comments[0];
     assert_eq!(comment.address, function.start);
-    // The second line is indented to the comment's column, and reads back without it.
+    // A multiline comment's second line is indented to the comment's column in the code.
+    // Reading the comment back removes that indent.
     assert!(
         output.display.code[comment.range.clone()].contains("\n "),
         "{}",
@@ -182,8 +184,8 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .is_err()
     );
 
-    // Seed an invalid annotation through storage, bypassing input validation, to verify
-    // that rejected saved records remain recoverable.
+    // Writes an invalid annotation straight to storage, skipping input validation. The test can
+    // then check that a rejected saved record can be recovered.
     let mut store = kirin_project::Store::open(&path).unwrap();
     let key = kirin_project::AssertionKey {
         location: baseline.function.clone(),
@@ -221,7 +223,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .any(|w| w.contains("Saved local label"))
     );
 
-    // The rejected record stays durable for correction, rather than disappearing.
+    // The rejected record is kept in the project so that it can be corrected.
     assert_eq!(
         rejected.local_names(&baseline.function).unwrap()[0].name,
         "two words"
@@ -786,7 +788,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
         && &reedited.display.code[local.range.clone()] == "input::改訂"));
 }
 
-// Returns the text the comment editor reads back from the comment at `index` of `output`.
+// Returns the text of the comment at `index` as the comment editor shows it.
 fn shown_comment(output: &kirin_core::decompiler::DecompilerOutput, index: usize) -> String {
     let range = output.comments[index].range.clone();
     let column = kirin_app::decompile::fields::comment_column(&output.code, range.clone());

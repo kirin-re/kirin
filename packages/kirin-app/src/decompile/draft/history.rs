@@ -1,4 +1,4 @@
-//! Keeps undo and redo transactions for an annotation field, independent of the UI buffer.
+//! Records the undo and redo steps of a draft field, independently of the UI text buffer.
 //!
 //! Consecutive single-character typing within a short pause is grouped into one change.
 
@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-// Single transaction on the field value.
+// One edit of the field value, with what undo and redo need to restore it.
 #[derive(Clone, Debug)]
 struct Change {
     before: String,
@@ -17,11 +17,12 @@ struct Change {
     selection: Range<usize>,
     // Byte offset in `after` just past the inserted text, where redo places the caret.
     cursor: usize,
-    // If true, the change typed a single character and can absorb further typing.
+    // If true, the change inserted a single typed character, so later typing can join it.
     typing: bool,
     at: Instant,
 }
 
+/// Undo and redo stacks of the changes made to one draft field.
 #[derive(Clone, Debug, Default)]
 pub(super) struct History {
     undo: VecDeque<Change>,
@@ -29,7 +30,7 @@ pub(super) struct History {
 }
 
 impl History {
-    /// Records a change of the field value from `before` to `after` and clears redo.
+    /// Records a change of the field value from `before` to `after` and clears the redo steps.
     pub fn record(&mut self, before: &str, after: &str) {
         self.record_at(before, after, Instant::now());
     }
@@ -79,8 +80,8 @@ impl History {
             });
         }
 
-        // Cancelling restores the original from `Draft`, so old entries can be dropped.
-        // The bound holds even when a user repeatedly pastes maximum-size comments.
+        // Cancel restores the original text from `Draft`, so the oldest entries are not needed.
+        // The limits cap memory use when a user pastes maximum-size comments repeatedly.
         while self.undo.len() > 128
             || self
                 .undo

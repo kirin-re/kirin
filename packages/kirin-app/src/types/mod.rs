@@ -1,8 +1,10 @@
-//! Owns user-type workflows beyond the domain model.
+//! Workflows on user types that go beyond the domain model in `kirin_core`.
 //!
-//! This covers C declaration text in and out, debug-info import (DWARF and PDB, read by
-//! `kirin_analysis::debug_info`),
-//! engine type suggestions, and lookups of the typed field at an address.
+//! The submodules parse and print C declarations (`c`), complete type names as the user types
+//! them (`complete`), import the types of DWARF and PDB debug info read by
+//! `kirin_analysis::debug_info` (`debug`), offer the records that the engine recovers
+//! (`suggest`), and recover record layouts from how a function uses a pointer (`uses`). The
+//! functions in this module find the typed field at an address or path.
 
 pub mod c;
 pub mod complete;
@@ -16,7 +18,7 @@ use kirin_core::{
     types::{TypeExpr, TypeId, TypeTable},
 };
 
-/// Identifies a field of a user type, as named by a listing row or an address.
+/// A field of a user type, found by its address or by its listing path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldTarget {
     /// Structure or union that declares the field.
@@ -49,7 +51,7 @@ fn item_at(
 
 /// Returns the innermost named field that starts at `address` inside a typed item.
 ///
-/// Returns `None` at the start of the item, because that address names the item itself.
+/// Returns `None` at the start of the item, because that address belongs to the item as a whole.
 /// For arrays, the offset is taken within the element that contains `address`.
 pub fn field_at(program: &Program, table: &TypeTable, address: u64) -> Option<FieldTarget> {
     let (item, _) = item_at(program, address)?;
@@ -77,7 +79,7 @@ pub fn field_at(program: &Program, table: &TypeTable, address: u64) -> Option<Fi
     })
 }
 
-/// Returns the field at `path` inside the typed item that starts at or contains `item`.
+/// Returns the field at `path` inside the typed item that contains the address `item`.
 pub fn field_by_path(
     program: &Program,
     table: &TypeTable,

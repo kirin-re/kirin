@@ -1,7 +1,7 @@
-//! Export of named functions as a FLIRT or Function ID signature file.
+//! Exports named functions as FLIRT or Function ID signature files.
 //!
 //! Other programs built from the same code can then be named from the file. This module
-//! decides which functions go in, and the engine writes the file
+//! chooses which functions go in. The engine writes the file
 //! (`kirin_analysis::signatures::export`).
 
 use crate::knowledge::Knowledge;
@@ -11,20 +11,19 @@ use kirin_core::{
 };
 use std::{collections::BTreeSet, path::Path};
 
-/// Summary of a written signature file.
+/// Summary of a signature file that an export wrote.
 pub use kirin_analysis::signatures::export::Exported;
 
 /// Returns the start and name of every function that an export writes.
 ///
 /// A function is exported if its name is real rather than made up by analysis:
 ///
-/// - a name the user gave, in any spelling;
-///
-/// - a name from the program ([`NameSource`]), such as a symbol, debug information,
+/// - A name the user gave, in any spelling.
+/// - A name from the program ([`NameSource`]), such as a symbol, debug information,
 ///   or a signature match.
 ///
-/// Import stubs and externals are left out, because they hold no code of the library
-/// they name.
+/// Import stubs and externals are left out, because they contain no code of the library
+/// being exported.
 pub fn exportable(program: &Program, knowledge: Option<&Knowledge>) -> Vec<(u64, String)> {
     let imports: BTreeSet<u64> = crate::linkage::resolve(program)
         .imports
@@ -48,7 +47,7 @@ pub fn exportable(program: &Program, knowledge: Option<&Knowledge>) -> Vec<(u64,
 
 /// Writes `functions` of `program`, as returned by [`exportable`], to a signature file at `path`.
 ///
-/// A FLIRT file names its library after the file stem.
+/// The file stem of `path` becomes the library name in the signature file.
 ///
 /// # Errors
 ///
@@ -174,7 +173,8 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let (knowledge, path) = fresh(&program);
 
-        // A signature alone names nothing, because the files hold only names.
+        // Without a name, a signature alone is not exported, because each entry in a signature
+        // file is a name.
         let signature = kirin_core::types::Signature {
             ret: kirin_core::types::TypeExpr::Bool,
             params: vec![],

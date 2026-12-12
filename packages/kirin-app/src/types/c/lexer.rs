@@ -1,24 +1,45 @@
-//! Splits C text into tokens and comments, and evaluates numeric `#define`s and `#pragma pack`.
+//! Splits C text into tokens and comments. Numeric `#define`s are evaluated, and `#pragma pack`
+//! changes are recorded as tokens.
 
 use super::ParseError;
 use std::{borrow::Cow, collections::HashMap};
 
+/// Kind of a token, with its value when it has one.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Kind {
+    /// Identifier or keyword.
     Ident(String),
+
+    /// Integer or character literal.
     Number(i128),
+
+    /// Punctuation or operator from `PUNCTS`.
     Punct(&'static str),
-    // `#pragma pack` change. `Some(cap)` pushes an alignment cap, where `Some(None)` pushes
-    // no cap. `None` pops the previous state.
+
+    /// A `#pragma pack` change.
+    ///
+    /// `Some(Some(cap))` pushes an alignment cap, `Some(None)` pushes a state with no cap,
+    /// and `None` pops the previous state.
     Pack(Option<Option<u64>>),
 }
+
+/// A token in the C source.
 #[derive(Clone, Debug)]
 pub(super) struct Token {
+    /// Kind of the token.
     pub(super) kind: Kind,
+
+    /// Line where the token starts, counted from 1.
     pub(super) line: usize,
+
+    /// Column where the token starts, counted from 1.
     pub(super) column: usize,
 }
+
 impl Token {
+    /// Returns the text of the token.
+    ///
+    /// Numbers are shown in decimal, and a pack change is shown as `#pragma`.
     pub(super) fn text(&self) -> String {
         match &self.kind {
             Kind::Ident(name) => name.clone(),
@@ -29,19 +50,38 @@ impl Token {
     }
 }
 
-// Comment in the source, positioned by the number of tokens before it.
+/// A comment in the source, placed among the tokens by its `after` count.
 pub(super) struct Comment {
+    /// Number of tokens before the comment.
     pub(super) after: usize,
+
+    /// Line where the comment starts.
     pub(super) line: usize,
+
+    /// Text of the comment, without its delimiters and surrounding space.
     pub(super) text: String,
+
+    /// If true, the comment is a `/* */` block comment.
     pub(super) block: bool,
 }
 
+/// Punctuation that `lex` recognizes.
+///
+/// Longer entries come before their prefixes, so the first match is the longest one.
 const PUNCTS: &[&str] = &[
     "...", "<<", ">>", "::", "{", "}", "(", ")", "[", "]", ";", ",", "*", ":", "=", "+", "-", "/",
     "%", "&", "|", "^", "~", "!", "<", ">", "?", ".",
 ];
 
+/// Returns the tokens and comments of `text`.
+///
+/// Numeric `#define`s are added to `constants`. A message is added to `warnings` for each macro
+/// or directive that is not evaluated.
+///
+/// # Errors
+///
+/// Returns an error for an unterminated comment, an invalid number or character literal, and an
+/// unexpected character.
 pub(super) fn lex(
     text: &str,
     constants: &mut Cow<'_, HashMap<String, i64>>,
@@ -110,7 +150,7 @@ pub(super) fn lex(
                     }
                 }
 
-                // Preprocessor line markers (`# 12 "file.h"`) carry no declarations.
+                // Preprocessor line markers (`# 12 "file.h"`) declare nothing.
                 Some(word) if word.chars().all(|c| c.is_ascii_digit()) => {}
                 Some("include") => warnings.push(format!(
                     "line {line}: #include not followed; import the included header too, or use a preprocessor"
@@ -245,6 +285,9 @@ pub(super) fn lex(
     Ok((tokens, comments))
 }
 
+/// Parses a C integer literal in hexadecimal, binary, octal, or decimal form.
+///
+/// Trailing `u` and `l` suffixes are ignored. Returns `None` if the digits are not valid.
 pub(super) fn number(word: &str) -> Option<i128> {
     let word = word.trim_end_matches(['u', 'U', 'l', 'L']);
     if let Some(hex) = word.strip_prefix("0x").or_else(|| word.strip_prefix("0X")) {

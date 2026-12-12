@@ -1,8 +1,8 @@
 //! Reads user knowledge from the project store and commits edits to it.
 //!
 //! [`Knowledge`] is an immutable snapshot of a project file. Each edit commits a
-//! transaction to the store and returns a new snapshot. The submodules add edits and
-//! queries for one kind of knowledge each, such as types, locals or classifications.
+//! transaction to the store and returns a new snapshot. Each submodule adds the edits and
+//! queries for one kind of knowledge, such as types, locals, or classifications.
 
 pub mod call_signatures;
 pub mod constant_display;
@@ -40,8 +40,11 @@ use std::{
 /// Kind of free-text annotation stored at an address.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Property {
+    /// The name of the address, which symbol lookup and `goto` use.
     Name,
+    /// A comment on the address.
     Comment,
+    /// A comment on the function that starts at the address.
     FunctionComment,
 }
 
@@ -66,8 +69,8 @@ impl Property {
 
 /// Returns a single-line preview of an annotation, cut to 120 characters.
 ///
-/// Whitespace becomes spaces and an ellipsis marks a cut, which keeps result rows
-/// compact. The Context panel and the editor show the complete annotation.
+/// Each whitespace character becomes a space, and an ellipsis marks a cut. Result rows use
+/// the short form to stay compact. The Context panel and the editor show the complete annotation.
 pub fn annotation_preview(value: &str) -> String {
     let mut chars = value
         .chars()
@@ -79,7 +82,9 @@ pub fn annotation_preview(value: &str) -> String {
     preview
 }
 
-/// Snapshot of the user knowledge in a project file, together with the path of that file.
+/// Snapshot of the user knowledge in a project file.
+///
+/// Edits commit to the database at the path of the snapshot.
 #[derive(Clone)]
 pub struct Knowledge {
     project: Project,
@@ -89,10 +94,10 @@ pub struct Knowledge {
     index: Arc<Index>,
 }
 
-// Image and address space of a program, which scope most knowledge.
+// Image and address space of a program. Most knowledge is scoped by it.
 type Scope = (String, String);
 
-// Facts of one kind for every program of a project, or the error that reading them gave.
+// Facts of one kind for each program of a project, or the error from reading them.
 type Facts<T> = HashMap<Scope, Result<T, String>>;
 
 /// Typed knowledge parsed from a single snapshot.
@@ -109,10 +114,13 @@ struct Index {
     /// Named addresses, before they are filtered to the regions of a program.
     names: OnceLock<HashMap<Scope, Vec<u64>>>,
 
-    /// User type overrides by image. `None` deletes a debug-info type.
+    /// User type overrides, keyed by image. A `None` value deletes a debug-info type.
     types: OnceLock<HashMap<String, BTreeMap<TypeId, Option<TypeDef>>>>,
 
-    /// Type table last composed over a debug layer, which stays alive as the cache key.
+    /// Type table last composed, with the debug layer it was composed over.
+    ///
+    /// The layer is matched by pointer. The `Arc` keeps the layer alive, so no other
+    /// layer can reuse that address while this cache holds it.
     composed: Mutex<Option<(Arc<DebugInfo>, Arc<TypeTable>)>>,
 }
 

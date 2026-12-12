@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Returns a file-name fragment that no other call in any running process returns.
 ///
-/// The fragment combines the process ID, a per-process counter and the current time.
-/// The counter matters because tests run in parallel and macOS reads the time in
-/// microseconds, so two tests can read the same time.
+/// The fragment combines the process ID, a per-process counter, and the current time.
+/// Each call takes a new counter value, so two calls differ even when the clock reads the
+/// same time. That can happen when tests run in parallel.
 #[doc(hidden)]
 pub fn unique() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);

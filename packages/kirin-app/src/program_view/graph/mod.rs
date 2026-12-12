@@ -1,4 +1,9 @@
-//! Control-flow graph layout and node/edge geometry.
+//! Lays out the control-flow graph of one function and provides geometry queries about it.
+//!
+//! `Graph::layout` makes a `Node` for each block, including its instruction rows. It then places
+//! the nodes and routes the edges with triskel. The `overview` submodule scales the drawing for
+//! the fixed-size overview, and `spatial` contains the rectangle indexes behind the viewport and
+//! hit-test queries.
 
 pub mod overview;
 
@@ -17,11 +22,13 @@ pub const INSTRUCTION_HEIGHT: f32 = 24.;
 /// Space around the drawing.
 const MARGIN: f32 = 24.;
 
-/// Between blocks side by side, and between rows: room for edges and labels.
+/// Space between blocks side by side, which leaves room for edges and labels.
 const NODE_GAP: f64 = 48.;
+
+/// Space between rows of blocks, which leaves room for edges and labels.
 const LAYER_GAP: f64 = 64.;
 
-/// One block in the control-flow graph, with its placement and contents.
+/// One basic block of a laid-out graph, drawn as a box with its instruction rows.
 #[derive(Clone, Debug)]
 pub struct Node {
     /// Start address of the block.
@@ -36,7 +43,8 @@ pub struct Node {
     /// Width and height in layout coordinates.
     pub size: [f32; 2],
 
-    /// The heading: the block's name and address.
+    /// Heading above the block. It shows the name and start address, or `Block` and the address
+    /// when the block has no name.
     pub title: String,
 
     /// Instruction rows in address order.
@@ -46,34 +54,35 @@ pub struct Node {
     pub function_comment: Option<String>,
 }
 
-/// One instruction row in a block.
+/// One instruction row of a block, drawn below its label row when it has one.
 #[derive(Clone, Debug)]
 pub struct InstructionLine {
-    /// Index of the instruction in the block.
+    /// Index of the instruction in `program.instructions`.
     pub index: usize,
 
-    /// Vertical offset of the instruction, after its optional label.
+    /// Vertical offset of the instruction row from the top of the block, below any label row.
     pub offset: f32,
 
     /// Label shown above the instruction.
     pub label: Option<String>,
 
-    /// Rendered assembly and its semantic spans.
+    /// Text of the instruction and the kind of each token span in it.
     pub assembly: crate::assembly::Line,
 
-    /// Byte ranges of `assembly` that name an address, and that address.
+    /// Byte ranges of `assembly.text` that contain an address, each paired with that address.
     pub links: Vec<(std::ops::Range<usize>, u64)>,
 }
 
 /// The part of a block under a point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
+    /// The block's heading.
     Header,
 
     /// The function comment below the entry block's heading.
     Comment,
 
-    /// An instruction row, or the label above it: an index into `lines`.
+    /// An instruction row, or the label above it, as an index into `Node::lines`.
     Line(usize),
 }
 
@@ -102,7 +111,9 @@ impl Node {
         &self.lines[first..end.max(first)]
     }
 
-    /// Returns what lies `y` below the block's top edge.
+    /// Returns the part of the block that lies `y` below its top edge.
+    ///
+    /// Returns `None` when `y` is outside the block.
     pub fn hit(&self, y: f32) -> Option<Hit> {
         if !(0. ..self.size[1]).contains(&y) {
             return None;
@@ -147,10 +158,10 @@ pub struct Edge {
 /// Laid-out control-flow graph of one function.
 #[derive(Clone, Debug)]
 pub struct Graph {
-    /// Blocks in layout order.
+    /// Blocks, in the order of `Function::blocks`.
     pub nodes: Vec<Node>,
 
-    /// Edges in layout order.
+    /// Routed edges, grouped by their source block in block order.
     pub edges: Vec<Edge>,
 
     /// Width and height of the whole drawing.
@@ -373,18 +384,19 @@ impl Graph {
         }
     }
 
-    /// Returns the indices of nodes intersecting the rectangle from `low` to `high`.
+    /// Returns the indices of the nodes that intersect the rectangle from `low` to `high`.
     pub fn visible_nodes(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
         self.node_index.intersecting(spatial::Rect(low, high))
     }
 
-    /// Returns the indices of edges intersecting the rectangle from `low` to `high`.
+    /// Returns the indices of the edges that intersect the rectangle from `low` to `high`.
     pub fn visible_edges(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
         self.edge_index.intersecting(spatial::Rect(low, high))
     }
 
-    /// Returns the block under `point`, in layout coordinates, by index, and the part
-    /// of the block there.
+    /// Returns the index of the block under `point` and the part of that block at `point`.
+    ///
+    /// `point` is in layout coordinates.
     pub fn hit(&self, point: [f32; 2]) -> Option<(usize, Hit)> {
         self.node_index
             .intersecting(spatial::Rect(point, point))
@@ -411,8 +423,12 @@ impl Graph {
 
     /// Returns the centre and scale that fit the whole graph in `area`.
     ///
-    /// `area` is `[x, y, width, height]` in viewport pixels. The graph is centred in
-    /// the area for a viewport whose centre shows the returned centre.
+    /// `area` is `[x, y, width, height]` in viewport pixels. The returned centre is the layout
+    /// point to draw at the middle of the viewport, which puts the middle of the graph at the
+    /// middle of `area`.
+    ///
+    /// The scale stays between 0.15 and 1. A small graph is not enlarged, and a large one can
+    /// extend past `area`.
     pub fn fit_within(&self, viewport: [f32; 2], area: [f32; 4]) -> ([f32; 2], f32) {
         let scale = (area[2] / self.size[0])
             .min(area[3] / self.size[1])
@@ -426,8 +442,13 @@ impl Graph {
         )
     }
 
-    /// Returns the centre that reveals an instruction with minimal pan, preserving zoom
-    /// and visible context.
+    /// Returns the centre that shows the instruction at `address` with the least panning.
+    ///
+    /// The scale does not change. A row that already lies in view with a 16-pixel margin
+    /// keeps `center`. A row taller than the viewport keeps its start in view.
+    ///
+    /// `center` is returned unchanged when `scale` or a side of `viewport` is not a positive,
+    /// finite number, or when no block or row contains `address`.
     pub fn reveal_instruction(
         &self,
         program: &Program,
@@ -456,7 +477,8 @@ impl Graph {
         for axis in 0..2 {
             let half = (viewport[axis] / 2. - 16.).max(1.) / scale;
 
-            // If a row exceeds the viewport, prioritize its address and beginning.
+            // A row taller than the viewport leaves only one valid centre, which keeps the
+            // row's start visible.
             let end = origin[axis] + size[axis].min(half * 2.);
             center[axis] = center[axis].clamp(end - half, origin[axis] + half);
         }
@@ -467,11 +489,11 @@ impl Graph {
 //
 // MARK: Placement
 //
-// Places `nodes` (sized, at the origin) and routes the function's edges with triskel.
+// Places the sized `nodes` and routes the function's edges with triskel.
 //
-// Single-entry, single-exit regions, such as an `if` or a loop body, are laid out as
-// units, so nesting reads as nesting, and edges are orthogonal. Returns the edges and
-// the drawing's size.
+// triskel lays out each single-entry, single-exit region (such as an `if` or a loop body) as a
+// unit. Nesting in the code therefore shows as nesting in the graph. Its edges are orthogonal.
+// Returns the edges and the size of the drawing.
 fn place(
     function: &Function,
     indices: &BTreeMap<u64, usize>,
@@ -483,7 +505,7 @@ fn place(
         graph.add_node(f64::from(node.size[0]), f64::from(node.size[1]));
     }
 
-    // Edges by triskel's identity, in insertion order.
+    // Edges keyed by triskel's identity in insertion order.
     let mut routed = Vec::new();
 
     for (index, block) in function.blocks.iter().enumerate() {
@@ -537,9 +559,10 @@ fn place(
     (edges, [layout.size.width as f32, layout.size.height as f32])
 }
 
-// Lays out blocks in one column in address order, with edges drawn directly.
+// Stacks the blocks in one column in the order of `function.blocks` and joins each edge
+// with a straight line from the source's bottom to the target's top.
 //
-// This is what the graph shows if triskel fails.
+// This layout is the fallback when triskel fails.
 fn stacked(
     function: &Function,
     indices: &BTreeMap<u64, usize>,
@@ -616,7 +639,7 @@ mod tests {
         assert!(indices(132., 200.).is_empty());
         assert!(indices(100., 100.).is_empty());
 
-        // The label row above line 1 belongs to it.
+        // The label row above line 1 belongs to line 1.
         let hits = [-1., 0., 35., 36., 60., 83., 84., 131., 140., 156.].map(|y| node.hit(y));
         assert_eq!(
             hits,

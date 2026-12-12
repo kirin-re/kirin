@@ -1,4 +1,7 @@
-//! Saves and restores open windows, panel layouts, and workspace state.
+//! Writes the application's state files, such as the session, recent files, preferences, and
+//! keyboard shortcuts.
+//!
+//! Every write replaces the file atomically, so readers never see a partial file.
 
 use std::{fs, io, path::Path};
 
@@ -26,7 +29,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 ///
 /// The output goes to a temporary file beside `path`. The temporary file is renamed over
 /// `path` only after `write` succeeds and the data is synced to disk. On failure the
-/// temporary file is removed and `path` keeps its previous contents.
+/// temporary file is removed, and `path` still has its previous contents.
 pub(crate) fn atomic_write_with(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> io::Result<()>,
@@ -49,10 +52,11 @@ pub(crate) fn atomic_write_with(
     result
 }
 
-/// Serializes background saves of one file and drops saves that a newer request supersedes.
+/// Writes the state file for save requests, skipping requests older than the latest one.
 ///
-/// A final save on shutdown can wait behind a write already in progress, and an older
-/// request can never overwrite it afterwards.
+/// Writes take a lock, so they run one at a time. A final save on shutdown can wait behind a
+/// write that is already in progress. An older request that is still waiting for the lock is
+/// then skipped, so it cannot overwrite the newer state.
 pub struct Writer {
     path: std::path::PathBuf,
     generation: std::sync::atomic::AtomicU64,
@@ -71,7 +75,8 @@ impl Writer {
 
     /// Starts a new save request and returns its generation.
     ///
-    /// Every earlier generation becomes stale, so its [`Writer::write`] call does nothing.
+    /// Every earlier generation is then stale. A [`Writer::write`] call with one of them writes
+    /// nothing.
     pub fn request(&self) -> u64 {
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
@@ -85,8 +90,10 @@ impl Writer {
 
     /// Writes `state` if `generation` is still the latest request.
     ///
-    /// Returns `Ok(true)` if the file was written and `Ok(false)` if a newer request
-    /// superseded this one.
+    /// # Returns
+    ///
+    /// Returns `Ok(true)` if the file was written, and `Ok(false)` if a newer request has
+    /// started since `generation`.
     ///
     /// # Errors
     ///

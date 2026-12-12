@@ -1,7 +1,8 @@
-//! Fallback Ctrl+click lookup for decompiler tokens without direct instruction evidence.
+//! Looks up the decompiler tokens that Ctrl+click follows and that the references do not link.
 //!
-//! Resolves symbols or globals discovered elsewhere in the program, or explains
-//! why a token can't be followed (unmapped, ambiguous, or missing).
+//! A token resolves by name to a place in the program, such as a function, data, an export, or an
+//! import. A token that does not resolve gets an explanation, such as an unmapped address, an
+//! ambiguous name or an unknown name.
 
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::{
@@ -15,23 +16,23 @@ use std::{
 
 use super::references::Reference;
 
-/// Result of resolving a token.
+/// What a token of decompiled text resolves to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// One mapped address.
+    /// The token resolves to one mapped address.
     Address(u64),
 
-    /// More than one place has this name.
+    /// The name is shared by this many places.
     Ambiguous(usize),
 
-    /// An address outside every mapped region.
+    /// The token resolves to an address outside every mapped region.
     Unmapped(u64),
 
-    /// Nothing in the program has this name.
+    /// No place in the program has the name.
     Unknown,
 }
 
-/// One token of decompiled text and what it resolves to.
+/// A token of decompiled text that Ctrl+click follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
     /// Byte range of the token in the decompiled text.
@@ -45,7 +46,9 @@ pub struct Token {
 }
 
 impl Token {
-    /// Returns why following the token does nothing, for a toast.
+    /// Returns why following the token does nothing, as a message for a toast.
+    ///
+    /// Returns `None` if the token resolves to a mapped address.
     pub fn explanation(&self) -> Option<String> {
         let text = &self.text;
 
@@ -69,8 +72,10 @@ impl Token {
     }
 }
 
-/// Returns every identifier and integer literal of `result` that `resolved` does not
-/// already link, other than locals and the function's own name.
+/// Returns the identifiers and integer literals of `result` that Ctrl+click can follow.
+///
+/// Tokens that `resolved` already links, locals and the function's own name are left out.
+/// The result is empty when `result` comes from another image or address space.
 pub fn tokens(
     result: &DecompilerOutput,
     program: &Program,
@@ -88,8 +93,8 @@ pub fn tokens(
         excluded.extend(locals.into_iter().map(|field| field.range));
     }
 
-    // The engine's own links: the function a call names, the global a name
-    // reads. Exact where a name lookup can only guess.
+    // The engine links calls and global reads itself. Those links are exact where a
+    // name lookup can only guess.
     let mut linked = Vec::new();
 
     for token in &result.tokens {
@@ -132,7 +137,7 @@ pub fn tokens(
                     continue;
                 }
                 // A name in a declaration is declared there, not used. The engine prints
-                // some expressions as one token, and a null pointer as a variable token.
+                // some expressions as one token. It prints a null pointer as a variable token.
                 if token.declaration.is_some()
                     || !kirin_core::types::identifier(text)
                     || matches!(text, "NULL" | "nil")
@@ -179,7 +184,7 @@ fn mapped(program: &Program, address: u64) -> bool {
         .any(|region| region.contains(address))
 }
 
-// Parses an integer literal such as `0x401000`, `4096`, `0x10U` or `0x10ULL`.
+// Parses an integer literal such as `0x401000`, `4096`, `0x10U`, or `0x10ULL`.
 fn integer(text: &str) -> Option<u64> {
     let text = text.replace(['_', '\''], "");
     let text = text.trim_end_matches(['u', 'U', 'l', 'L']);
@@ -197,7 +202,7 @@ fn integer(text: &str) -> Option<u64> {
     }
 }
 
-// Names of every place in the program, as the Inventory lists them.
+// Maps each name to the places that carry it, as the Inventory lists them.
 struct Names {
     by_name: BTreeMap<String, BTreeSet<u64>>,
 }
@@ -240,10 +245,12 @@ impl Names {
             }
         }
 
-        // Exports by their link names, and demangled as the Inventory shows them.
-        // An import's name means the one place the Inventory shows it, which is
-        // its stub or otherwise its slot, even where the engine also named the
-        // slot after it.
+        // Exports are named by their link names and their demangled names, as the Inventory
+        // shows them.
+        //
+        // Imports are placed at the address that `linkage::resolve` gives them, as the Inventory
+        // shows them. That place replaces any other with the same name, such as one the engine
+        // named after the import's slot, unless the user named the import.
         for export in &program.linkage.exports {
             for name in std::iter::once(&export.name).chain(&export.demangled) {
                 by_name
@@ -336,8 +343,8 @@ mod tests {
         }
     }
 
-    // Returns `result` with engine tokens over each listed word, where the first
-    // occurrence of a word declares it.
+    // Returns `result` with engine tokens over each listed word. The first occurrence of
+    // a word takes the declaration given for it.
     fn tokenized(
         mut result: DecompilerOutput,
         words: &[(&str, TokenKind, Option<Declaration>)],
@@ -442,8 +449,8 @@ mod tests {
         let region = &program.regions[0];
         let slot = region.start + 8;
 
-        // The engine also named an entry at the slot after the import, which
-        // alone would make the name ambiguous.
+        // The engine also named an entry at the slot after the import. That entry alone would
+        // make the name ambiguous.
         let mut at_slot = program.functions[1].clone();
         at_slot.start = slot;
         at_slot.end = slot + 8;

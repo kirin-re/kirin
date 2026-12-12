@@ -1,10 +1,11 @@
-//! Stores values split out of merged decompiler variables.
+//! Stores the values that the user split out of merged decompiler variables.
 //!
-//! This is the Ghidra Split Out As New Variable feature. A split is a
-//! `kirin_core::decompiler::Split`, the engine data-flow anchor of a single value, kept
-//! per function. Every decompile of the function sends its splits, including the
-//! unannotated baseline. A split-out variable is therefore a local like any other, and
-//! names, types and comments find it by its evidence in the baseline.
+//! This is Ghidra's Split Out As New Variable feature. A split is one value, stored as a
+//! `kirin_core::decompiler::Split` with the engine data-flow hash of that value and the
+//! address that the hash is anchored at. The project stores the splits of each
+//! function, and every decompile of that function receives them, including the unannotated
+//! baseline. A split-out variable is then an ordinary local. Local names, types, and comments
+//! are matched to it by evidence in the baseline, the same way as for any other local.
 
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Split, Variable};
@@ -12,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.local-split.";
 
-/// Property prefixes of the local records bound by evidence, which a split carries over.
+/// Property prefixes of the local records that a split may move to other variables.
 const LOCAL_RECORDS: [&str; 3] = [
     "annotation.local-name.",
     "annotation.local-type.",
@@ -27,7 +28,9 @@ struct Record {
 }
 
 impl Knowledge {
-    /// Returns the splits saved for `function`, sorted and without duplicates.
+    /// Returns the splits saved for `function`. They are sorted and contain no duplicates.
+    ///
+    /// Records written by another version are skipped.
     pub fn local_splits(&self, function: &Location) -> Vec<Split> {
         let mut splits: Vec<Split> = self
             .project
@@ -42,18 +45,22 @@ impl Knowledge {
         splits
     }
 
-    /// Saves `split` for the function of `before` and moves local records to match `after`.
+    /// Saves `split` for the function of `before` and carries its local records over to `after`.
     ///
-    /// `before` is the baseline the split was found in, and `after` is the baseline with
-    /// the split applied. A split can renumber other locals, so the local names, types and
-    /// comments of the function are carried over to `after`. The split variable keeps its
-    /// records on the part that does not hold `at`, the instruction of the token that the
-    /// user split. The whole edit is a single undo step.
+    /// `before` is the baseline the split was found in, and `after` is the baseline with the split
+    /// applied. Because a split can renumber other locals, the local names, types, and comments of
+    /// the function are carried over to `after`. `at` is the address where the split token appears.
+    /// Records without an identity match in `after` are carried to the part of their variable that
+    /// does not use `at`. The whole edit is a single undo step.
     ///
     /// # Errors
     ///
-    /// Returns a message if the baselines belong to a stale or different function, the
-    /// value is already split, the revision is stale, or the commit fails.
+    /// Returns a message if:
+    ///
+    /// - the baselines belong to a stale or different function;
+    /// - the value is already split;
+    /// - the revision is stale;
+    /// - the commit fails.
     pub fn split_local(
         &self,
         expected_revision: u64,
@@ -102,14 +109,13 @@ impl Knowledge {
     // Returns the changes that rebind the local records of the function from `before` to
     // `after`.
     //
-    // - A record that already resolves in `after` stays.
-    // - A record that resolved in `before` moves to the variable of `after` with the same
-    //   identity apart from its printed name.
-    // - Otherwise the record moves to the part of its variable that does not hold `at` and
-    //   shares the most instructions with it.
-    //
-    // Records written by another engine version, records with no single target, and
-    // records that would clash on the same key stay as they are.
+    // This function leaves a record in place when its engine version differs, when its
+    // evidence already matches exactly one variable in `after`, or when its evidence matched
+    // no single variable in `before`. Otherwise it moves the record to the variable of `after`
+    // with the same identity, apart from the printed name. If no variable has that identity,
+    // it moves the record to the part of its variable that does not use `at` and shares the
+    // most instructions with it. It also leaves in place each record with no single target and
+    // each record whose new key clashes with another.
     fn carry_locals(
         &self,
         before: &DecompilerOutput,
@@ -150,10 +156,10 @@ impl Knowledge {
                 return Some(index);
             }
 
-            // Picks the other part of the split variable: same kind and size, without
-            // `at`, sharing the most instructions with it. The merge pass may join that
-            // part to the values of a neighbour, so it need not be a subset of the
-            // original variable.
+            // Picks the other part of the split variable. That part has the same kind and
+            // size as `old`, does not use `at`, and shares the most instructions with `old`.
+            // The merge pass may join that part with the values of a neighbour, so its
+            // instructions need not be a subset of `old`'s.
             let shared = |i: usize| {
                 let v = &after.variables[i];
                 if v.kind != old.kind || v.size != old.size || v.addresses.contains(&at) {
@@ -220,7 +226,7 @@ impl Knowledge {
             moved.push((key.clone(), new_key, new));
         }
 
-        // If two records of the same kind land on the same key, both stay where they were.
+        // Records whose new keys collide are left under their old keys.
         let mut desired: std::collections::BTreeMap<AssertionKey, Assertion> = Default::default();
         let mut clashes = std::collections::BTreeSet::new();
 

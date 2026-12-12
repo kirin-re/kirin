@@ -1,5 +1,7 @@
-//! Incoming references come from the engine's reference walk, which background analysis
-//! runs beside decoding, and answer as `kuna xrefs` does.
+//! Tests the incoming references against the engine.
+//!
+//! Incoming references come from the reference walk, which background analysis runs beside
+//! decoding. The calls that the walk finds match the ones `kuna xrefs` reports.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::analysis::decode::background::BackgroundAnalysis;
 use kirin_core::program::ReferenceKind;
@@ -23,7 +25,7 @@ fn background_analysis_indexes_the_calls_that_kuna_xrefs_reports() {
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture");
 
-    // `helper` is called from two functions and its address is taken in a third.
+    // `helper` is called from `twice` and from `main`. `main` also stores its address in `slot`.
     std::fs::write(
         &source,
         "__attribute__((noinline)) int helper(int x) { return x * 3 + 1; }\n\
@@ -93,7 +95,7 @@ fn background_analysis_indexes_the_calls_that_kuna_xrefs_reports() {
             .any(|reference| reference.kind == ReferenceKind::Address)
     );
 
-    // The engine answers its other arguments as the `kuna` command line does.
+    // Runs the engine's `xrefs` command to list the same calls.
     let output = Command::new(&engine)
         .arg("xrefs")
         .arg(&binary)
@@ -122,8 +124,8 @@ fn the_walk_starts_again_from_functions_the_user_creates() {
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture");
 
-    // Without symbols or unwind tables, nothing leads the engine to `orphan`, which sits
-    // behind padding in a section of its own.
+    // The binary is stripped and has no unwind tables, so the walk does not reach `orphan` on
+    // its own. `orphan` sits in a section of its own, behind 13 bytes of padding.
     std::fs::write(
         &source,
         "__attribute__((noinline)) int helper(int x) { return x * 3 + 1; }\n\

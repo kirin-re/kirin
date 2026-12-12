@@ -1,7 +1,7 @@
 //! Stores user comments on local variables of decompiled functions.
 //!
-//! A comment is bound to its variable by evidence from the unannotated baseline, in the
-//! same way as local names in [`super::locals`].
+//! Like local names in [`super::locals`], a comment is bound to its variable by evidence from
+//! the unannotated baseline.
 
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Variable};
@@ -17,6 +17,7 @@ pub struct LocalComment {
 
     /// Name of the variable in the baseline output when the comment was saved.
     pub selector: String,
+    /// Text of the comment, which can span several lines.
     pub text: String,
 
     /// Variable as reported in the baseline, normalized by `locals::evidence`.
@@ -31,8 +32,11 @@ impl LocalComment {
     ///
     /// # Returns
     ///
-    /// Returns `None` if the comment was saved by another engine version, or if no
-    /// variable or several variables match its evidence.
+    /// Returns `None` in these cases:
+    ///
+    /// - The comment was saved by another engine version.
+    /// - No variable in `baseline` matches the evidence of the comment.
+    /// - Several variables in `baseline` match the evidence of the comment.
     pub fn resolve(&self, baseline: &DecompilerOutput) -> Option<usize> {
         if self.engine != kirin_analysis::ENGINE {
             return None;
@@ -64,7 +68,7 @@ impl Knowledge {
                 Some((|| {
                     let mut record: LocalComment = serde_json::from_str(&assertion.value)
                         .map_err(|_| "Invalid saved local comment")?;
-                    // Normalizes stored evidence so that it compares equal to the
+                    // Normalizes the stored evidence so that it compares equal to
                     // evidence computed from fresh output.
                     record.evidence = locals::evidence(&record.evidence);
                     if record.version != 1

@@ -1,4 +1,7 @@
-//! End-to-end: a user type applied to a global reaches the decompiler.
+//! Tests that user types show up in the decompiler output.
+//!
+//! Each test compiles a small C program, runs the engine on it, and checks the decompiled code.
+//! The tests are ignored by default because they need `kirin-engine` and a C toolchain.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{
@@ -225,7 +228,7 @@ fn local_types_and_signatures_name_fields() {
         retyped.warnings
     );
 
-    // A signature names the parameter as well.
+    // A function signature also contains the parameter name.
     let signature = match c::parse(
         "long walk(struct Node *list);",
         &knowledge.types(baseline_program),
@@ -285,7 +288,7 @@ fn recovered_records_adopt_and_rename_fields() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("rec.c");
 
-    // Straight-line reads: the engine declines a pointer that reaches a phi.
+    // The reads are straight-line code, because the engine declines a pointer that reaches a phi.
     std::fs::write(
         &source,
         "struct Item { int kind; short flags; char tag; char *name; long size; struct Item *next; };\n\
@@ -344,7 +347,7 @@ fn recovered_records_adopt_and_rename_fields() {
         )
         .unwrap();
 
-    // Naming a field reaches the decompiler through the adopted local type.
+    // Naming a field changes the decompiler output through the adopted local type.
     if let kirin_core::types::TypeKind::Struct { fields, .. } = &mut def.kind {
         fields.iter_mut().find(|f| f.offset == 0).unwrap().name = "kind".into();
     }
@@ -369,8 +372,8 @@ fn recovered_records_adopt_and_rename_fields() {
         typed.warnings
     );
 
-    // Once adopted, score's record is offered only as already applied, and
-    // weigh, which reads a subset of it, is offered the same type.
+    // Once adopted, the suggestion for score's record is offered as already applied. `weigh`
+    // reads a subset of that record, so the same type is offered to `weigh`.
     let table = knowledge.types(program);
     let offered = suggest::suggestions(&plain, &table, program.layout);
     assert_eq!(offered[0].existing, Some(id));
@@ -398,7 +401,7 @@ fn recovered_records_adopt_and_rename_fields() {
         .unwrap();
     assert_eq!(knowledge.undo_label(), Some("Use type score_rec0"));
 
-    // A second field renamed: both functions read both names.
+    // The second rename of `size` appears in both functions, since each reads `kind` and `size`.
     let mut def = knowledge.types(program).get(id).unwrap().clone();
     if let kirin_core::types::TypeKind::Struct { fields, .. } = &mut def.kind {
         fields.iter_mut().find(|f| f.offset == 0x10).unwrap().name = "size".into();
@@ -423,9 +426,11 @@ fn recovered_records_adopt_and_rename_fields() {
     }
 }
 
-/// Adopts a recovered record on an installed binary (`KIRIN_INSTALLED_BINARY`, default
-/// `/usr/bin/ls`), applies it where other functions read part of it, renames two fields
-/// and reads the names in each.
+/// Adopts a recovered record from an installed binary and renames two of its fields.
+///
+/// The binary is `KIRIN_INSTALLED_BINARY`, or `/usr/bin/ls` when that is unset. The test adopts
+/// a record with at least three fields that other functions also read. It then renames the first
+/// two fields that every user reads. It checks the output of each user for the new names.
 #[test]
 #[ignore = "requires kirin-engine and an installed binary; decompiles many functions"]
 fn installed_binary_records_share_adopted_names() {
@@ -543,9 +548,11 @@ fn installed_binary_records_share_adopted_names() {
     );
 }
 
-/// Creates a structure from a loop walker's uses, where the engine makes no record for a
-/// pointer through a phi, then auto-fills it from another function that reads a field the
-/// first never touches.
+/// Builds a structure from a loop walker's uses, then auto-fills it from another function.
+///
+/// The engine makes no record for a pointer that reaches a phi, as in a loop walker. The test
+/// therefore builds the structure from the uses. Auto fill then adds a field that only the other
+/// function reads.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn structures_from_uses_and_auto_fill() {
@@ -625,7 +632,7 @@ fn structures_from_uses_and_auto_fill() {
         "{code}"
     );
 
-    // Auto fill from `extra`, typed with the structure, adds `extra` at 0x18.
+    // Once its argument is typed with the structure, auto fill from `extra` adds a field at 0x18.
     let other = request.run(&binary, program, start("extra")).unwrap();
     let argument = other
         .variables
@@ -737,7 +744,8 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         .find(|region| region.prototype)
         .expect("the prototype is a region");
 
-    // Name, parameter type and parameter name in one edit.
+    // The declaration text sets the function name, the parameter type, and the parameter name in
+    // one edit.
     let (saved, output) = request
         .edit_declaration(
             &binary,
@@ -760,7 +768,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
     );
     assert_eq!(saved.undo_label(), Some("Edit prototype"));
 
-    // A member read in the body renames the structure's field.
+    // Renaming the member `val` in the body renames the structure's field.
     let saved = {
         use kirin_app::decompile::{MemberRename, members};
         let table = saved.types(&program);
@@ -865,7 +873,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
 
-    // What opening the program does: the debug info becomes a type layer.
+    // Opening a program stores its debug info as a type layer, so the test does the same.
     analysis.program.debug =
         std::sync::Arc::new(kirin_app::types::debug::layer(&analysis.program, &binary).unwrap());
     let baseline = &analysis.program;
@@ -894,7 +902,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let code = &before.display.code;
     assert!(code.contains("->val") && code.contains("->next"), "{code}");
 
-    // The engine's token map names the debug type's fields.
+    // Kirin finds the member through the engine's token map, so its owner is the debug-info type.
     let members = kirin_app::decompile::members::members(&before.display, &table);
     assert!(
         members
@@ -903,7 +911,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         "{code}\n{members:?}"
     );
 
-    // Renaming a field of the debug-info type reaches the prototype the
+    // Renaming a field of the debug-info type also changes the prototype the
     // engine built from the same debug info.
     let mut def = table.get(node).unwrap().clone();
     let kirin_core::types::TypeKind::Struct { fields, .. } = &mut def.kind else {
@@ -933,8 +941,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         after.display.rejected
     );
 
-    // Renaming the type itself: the engine still adopts it under its
-    // debug-info name, and the output reads the new one.
+    // Renaming the type changes its name in the output.
     let table = edited.types(baseline);
     let mut def = table.get(node).unwrap().clone();
     def.name = "list_node".into();
@@ -1021,7 +1028,8 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
         .map(|m| (code[m.range].to_owned(), m.index))
         .collect();
 
-    // `weight` from its token; the bit-fields from the text.
+    // `weight` is matched by its token. The bit-fields have no token offset, so they are matched
+    // by name alone.
     for (name, index) in [("kind", 1), ("mark", 2), ("weight", 3)] {
         assert!(
             found.contains(&(name.to_owned(), index)),
@@ -1039,8 +1047,8 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("regs.c");
 
-    // Both unnamed records are 8 bytes of two members: Kuna gives both the
-    // first one's layout unless Kirin declares `regs`.
+    // Both unnamed records are 8 bytes with two members each, so their shapes match. The
+    // `y[1].d` checks that each record keeps its own fields.
     std::fs::write(
         &source,
         "struct regs { struct { unsigned a; unsigned b; } x[2]; struct { unsigned c; unsigned d; } y[2]; };\n\
@@ -1095,8 +1103,11 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
     );
 }
 
-/// A global the debug info types and names is renamed where the decompiler
-/// reads it, inside its fields too, and the new name reaches the engine.
+/// Renames a global that has a type and a name from debug info.
+///
+/// The test then checks the new name in the output.
+///
+/// The new name also replaces the global in the field accesses that the code makes.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn debug_info_globals_are_renamed_in_the_decompiler() {
@@ -1153,7 +1164,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
     let code = &before.display.code;
     assert!(code.contains("settings.mode"), "{code}");
 
-    // Every use of the global is editable, though the code reads its fields.
+    // Each use of the global is editable, even where the code reads one of its fields.
     let fields = kirin_app::decompile::symbols::fields(&before.display, program);
     let uses: Vec<_> = fields
         .iter()
@@ -1195,8 +1206,10 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
     );
 }
 
-/// A callee's saved signature types what its callers pass it and receive
-/// from it, as Ghidra propagates a prototype into its callers.
+/// Checks that a callee's saved signature sets the types of the arguments its callers pass
+/// and the results they receive.
+///
+/// The test follows Ghidra, which propagates a prototype into its callers.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn callee_signatures_type_their_callers() {
@@ -1306,7 +1319,7 @@ fn callee_signatures_type_their_callers() {
             .unwrap();
     }
 
-    // An argument the caller builds, and a result it reads.
+    // `build` builds the argument that `total` receives, and `reader` reads the result of `make`.
     let build = decompile(&knowledge, "build");
     assert!(
         build.code.contains("Pair ") && build.code.contains(".first = "),

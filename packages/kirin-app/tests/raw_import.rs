@@ -1,4 +1,7 @@
-//! Exercise durable import provenance with isolated project/cache directories.
+//! Tests the provenance of a raw import in the project, across cache loss and memory edits.
+//!
+//! The two tests that re-run themselves give the child process its own XDG data, state, and
+//! cache directories.
 
 use kirin_app::{
     analysis::open::{self, OpenRequest, Target},
@@ -43,8 +46,8 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         ..Default::default()
     };
 
-    // Importing only loads it: analysis is the user's choice, as for any
-    // other file, and a project of it reopens unanalyzed.
+    // Importing loads the program without analysis. As with any other file, the user chooses
+    // whether to analyze it. A project created from the import reopens unanalyzed.
     let loaded = OpenRequest::default()
         .load(Target::Raw {
             file: &input,
@@ -109,8 +112,8 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     project::save(&updated, &file).unwrap();
     project::discard(&updated);
 
-    // Without the cache or the original file, the project still opens: its
-    // embedded bytes are unpacked for the engine.
+    // Without the cache or the original file, the project still opens. Its embedded bytes
+    // are unpacked for the engine.
     std::fs::remove_dir_all(root.join("cache")).unwrap();
     std::fs::rename(&input, root.join("moved.bin")).unwrap();
     let reloaded = project::open(&file).unwrap();
@@ -161,7 +164,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .unwrap();
     assert_ne!(other.program.image, opened.program.image);
 
-    // A second file backs a region of the same import.
+    // A second file backs the region at 0x9000 of the same import.
     let rom = root.join("rom.bin");
     std::fs::write(&rom, [0x90, 0xb8, 7, 0, 0, 0, 0xc3]).unwrap();
     let rom_file = project::identify(&rom).unwrap();
@@ -212,7 +215,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     assert_eq!(block.bytes.as_ref(), [0xb8, 7, 0, 0, 0, 0xc3]);
     assert_eq!(block.source.as_deref(), Some(rom_file.id.as_str()));
 
-    // The project embeds both files and reopens without either original.
+    // The project embeds both files, so it reopens after the rom file and the cache are gone.
     let knowledge = project::create(&both.program, Some(&source)).unwrap();
     assert_eq!(knowledge.sources().len(), 2);
     let file = root.join("two.kirin");
@@ -241,8 +244,10 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     project::discard(&again.knowledge);
 }
 
-/// A raw image without an entry opens unanalysed; a seed grows analysis
-/// through its calls, and an image with an entry grows from that.
+/// Checks that a raw image without an entry is analyzed only from its seeds.
+///
+/// Analysis decodes from each seed. Calls that a seed reaches grow the analysis into functions.
+/// An entry starts analysis without any seeds.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn raw_import_without_entry_grows_from_seeds() {
@@ -314,15 +319,15 @@ fn raw_import_without_entry_grows_from_seeds() {
         program
     };
 
-    // Nothing to grow from: nothing is decoded.
+    // Without seeds, nothing is decoded.
     let idle = grow(opened.program.clone(), &Default::default());
     assert!(idle.instructions.is_empty());
     let seeds = [(0x4000, None)].into();
     let grown = grow(opened.program, &seeds);
     assert_eq!(grown.seeds, seeds);
 
-    // Disassembling makes code, not a function: the seed's code belongs to
-    // none, and only the call target becomes one.
+    // Decoding from a seed makes no function. The code at 0x4000 belongs to no function, and
+    // only the call target becomes one.
     let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
     assert_eq!(starts, [0x400c], "the call target becomes a function");
     assert!(grown.function_at(0x4000).is_none());
@@ -336,7 +341,7 @@ fn raw_import_without_entry_grows_from_seeds() {
 
     assert!(!grown.instructions.iter().any(|i| i.address == 0x4006));
 
-    // Firmware based at zero grows through calls in its first page too.
+    // Firmware based at zero also grows through calls in its first page.
     let mut zero = raw.clone();
     zero.regions[0].address = 0;
     let opened = OpenRequest::default()
@@ -353,7 +358,7 @@ fn raw_import_without_entry_grows_from_seeds() {
     assert_eq!(starts, [0xc]);
     assert!(grown.instructions.iter().any(|i| i.address == 0));
 
-    // An entry is where analysis starts on its own.
+    // An entry starts analysis without any seeds.
     let at_entry = kirin_core::analysis::AnalysisOptions {
         entry: Some(0x4000),
         ..Default::default()
@@ -372,8 +377,10 @@ fn raw_import_without_entry_grows_from_seeds() {
     assert!(grown.instructions.iter().any(|i| i.address == 0x400c));
 }
 
-/// A function that only a pointer in data reaches is decoded. The engine walk follows no
-/// pointers in data, so analysis gives it the function that the pointer reveals.
+/// Decodes a function that only a pointer in data reaches.
+///
+/// The reference walk does not follow pointers in data, so Kirin finds the function from the
+/// pointer instead.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn raw_functions_reached_only_through_data_pointers_are_decoded() {
@@ -543,8 +550,9 @@ fn raw_arm_code_calls_into_thumb_functions() {
     }
 }
 
-/// MMIO registers keep every access: two reads of one register stay two reads, where
-/// zero-filled memory folds them into one.
+/// The engine keeps every read of a register in a volatile MMIO region.
+///
+/// When a zero-filled region is not volatile, the engine folds two reads of one register into one.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn mmio_regions_keep_every_register_read() {
@@ -599,9 +607,11 @@ fn mmio_regions_keep_every_register_read() {
     assert_eq!((plain, device), (1, 2));
 }
 
-/// An SVD file names peripheral registers wherever code reaches them. A register in mapped
-/// memory becomes data, and every access is noted in the listing. The project embeds the
-/// file, so a reopened project names the registers after the original file is gone.
+/// Names the peripheral registers that an SVD file describes, wherever code reaches them.
+///
+/// A register in mapped memory is listed as data, and each access is annotated with the
+/// register name in the listing. The project embeds the SVD file. A reopened project still
+/// shows the register names after the original file is deleted.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn svd_files_name_registers_and_travel_with_the_project() {

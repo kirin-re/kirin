@@ -1,9 +1,9 @@
 //! Stores the union fields forced where a function reads a union.
 //!
 //! This is the Ghidra Force Union Field feature. Each entry is a
-//! `kirin_core::decompiler::UnionField`, the engine data-flow anchor of the operation
-//! and slot that read the union. Entries are kept per function and sent with every
-//! annotated decompile of that function.
+//! `kirin_core::decompiler::UnionField`. It contains the address of the instruction that reads the
+//! union, the data-flow hash of that read, and the field to use. Entries are stored per function
+//! and sent with each annotated decompile of that function.
 
 use super::*;
 use kirin_core::decompiler::{UnionEdge, UnionField};
@@ -19,7 +19,9 @@ struct Record {
 }
 
 impl Knowledge {
-    /// Returns the union fields forced in `function`, in sorted order.
+    /// Returns the union fields forced in `function`.
+    ///
+    /// The fields are sorted.
     pub fn union_fields(&self, function: &Location) -> Vec<UnionField> {
         let mut fields: Vec<UnionField> = self
             .project

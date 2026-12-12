@@ -1,4 +1,4 @@
-//! Downsampled address-space overview for the memory map.
+//! Builds a downsampled overview of each address space for the memory map.
 
 use crate::memory::layout::Layout;
 use std::{collections::BTreeMap, sync::Arc};
@@ -21,13 +21,13 @@ pub struct Space {
     /// Lowest block start in the space.
     pub start: u64,
 
-    /// Highest block end in the space, exclusive.
+    /// Exclusive end of the highest block in the space.
     pub end: u64,
 
-    /// Block index covering the most of each bin, or `None` for a gap.
+    /// Index of the block that covers the most of each bin, or `None` for a gap.
     pub bins: Vec<Option<usize>>,
 
-    /// Block extents as `(start, end, block index)`, sorted by start.
+    /// Block extents as `(start, end, block index)` in order of start.
     spans: Vec<(u64, u64, usize)>,
 }
 
@@ -70,8 +70,8 @@ impl Overview {
                             as usize)
                             .min(BIN_COUNT);
                         for i in first..last {
-                            // Keep fractional-byte coverage in scaled integer coordinates.
-                            // Tiny spaces must not acquire false gaps from rounding each bin.
+                            // Overlaps are measured in scaled integer coordinates. Rounding each
+                            // bin to whole bytes would leave false gaps in tiny spaces.
                             let left = length * i as u128;
                             let right = length * (i + 1) as u128;
                             let a = (a - start) as u128 * BIN_COUNT as u128;
@@ -107,8 +107,8 @@ impl Space {
 
     /// Returns the block index at `fraction` of the space, or `None` for a gap.
     ///
-    /// Hit testing uses real addresses rather than bins, so a bin painted for a block
-    /// never turns a gap into that block.
+    /// Hit testing checks the block extents instead of the bins. A bin is painted for the block
+    /// that covers most of it. A bin can therefore cover a gap as well.
     pub fn hit(&self, fraction: f64) -> Option<usize> {
         if !fraction.is_finite() || !(0.0..1.0).contains(&fraction) {
             return None;

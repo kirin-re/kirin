@@ -1,6 +1,6 @@
-//! Memory map model for the memory window.
+//! Models the memory map that the memory window shows.
 //!
-//! - `layout` holds the memory blocks that the user edits.
+//! - `layout` defines the memory blocks that the user edits.
 //! - `overview` downsamples the layout for painting.
 //!
 //! [`labels`] builds the captions shown for blocks.

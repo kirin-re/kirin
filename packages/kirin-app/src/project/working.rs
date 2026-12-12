@@ -1,10 +1,11 @@
-//! Working copies, the private file that an open project edits.
+//! Manages the working copies that open projects edit.
 //!
-//! While a working copy is open, its process holds a lock on `COPY.lock`, and
-//! `COPY.json` records which project file it belongs to and which revision that file
-//! holds ([`Owner`]). A copy that no process holds was left by a Kirin that stopped
-//! without closing its project. [`orphans`] lists those with changes that the project
-//! file lacks, for the user to recover ([`recover`]) or discard ([`discard_orphan`]).
+//! While a working copy is open, the process that opened it holds a lock on `COPY.lock`.
+//! The [`Owner`] of a copy is written to `COPY.json` beside it. It contains the project file
+//! and that file's revision. A copy that no process holds was left by a Kirin that stopped
+//! without closing its project. [`orphans`] lists the copies with changes that are not in
+//! their project file. The user can recover each one with [`recover`] or discard it with
+//! [`discard_orphan`].
 
 use super::{Directories, EXTENSION, Opened, open_in};
 use crate::knowledge::Knowledge;
@@ -18,16 +19,16 @@ pub fn working_directory() -> Result<PathBuf, String> {
         .join("working"))
 }
 
-/// Project and revision that a working copy belongs to, kept beside it as `COPY.json`.
+/// The project that a working copy belongs to, stored beside the copy as `COPY.json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Owner {
-    /// The project file; `None` while untitled.
+    /// The project file. It is `None` while the project is untitled.
     pub file: Option<PathBuf>,
 
     /// The project's name, for the recovery prompt.
     pub name: String,
 
-    /// The revision the project file holds (or the copy started at).
+    /// The revision that the project file contains, or the revision the copy started at.
     pub saved: u64,
 }
 
@@ -38,7 +39,10 @@ fn sidecar(working: &Path, extension: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// Locks held on working copies this process has open, by copy.
+/// File locks that this process holds on open working copies, keyed by the copy path.
+///
+/// A lock lasts only while its file stays open, so each file is kept open until the copy
+/// is released.
 static LOCKS: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, std::fs::File>>> =
     std::sync::Mutex::new(None);
 
@@ -50,8 +54,8 @@ fn claim(working: &Path) -> bool {
         .write(true)
         .open(sidecar(working, "lock"))
     else {
-        // Without a lock file the copy can still be used; it is just not
-        // protected from a second Kirin's recovery prompt.
+        // If the lock file cannot be created, the copy is still used, but another Kirin may
+        // offer it for recovery.
         return true;
     };
     if lock.try_lock().is_err() {
@@ -65,13 +69,17 @@ fn claim(working: &Path) -> bool {
     true
 }
 
+/// Releases the lock that this process holds on `working`.
 pub(super) fn release(working: &Path) {
     if let Some(locks) = LOCKS.lock().unwrap().as_mut() {
         locks.remove(working);
     }
 }
 
-/// Records what the working copy at `working` belongs to.
+/// Writes `owner` to the `COPY.json` sidecar of the working copy at `working`.
+///
+/// The owner is written to a partial file and then renamed over the sidecar, so the sidecar
+/// is never left half written. A failed write leaves the previous owner in place.
 pub(super) fn record_owner(working: &Path, owner: &Owner) {
     if let Ok(text) = serde_json::to_vec_pretty(owner) {
         let path = sidecar(working, "json");
@@ -86,7 +94,11 @@ fn read_owner(working: &Path) -> Option<Owner> {
     serde_json::from_slice(&std::fs::read(sidecar(working, "json")).ok()?).ok()
 }
 
-/// Returns a fresh, unique working-copy path, locked by this process.
+/// Returns a new, unique working copy path in `directory`, locked by this process.
+///
+/// # Errors
+///
+/// Returns a message if `directory` cannot be created.
 pub(super) fn new_working_path(directory: &Path) -> Result<PathBuf, String> {
     let path = unique_working_path(directory)?;
     claim(&path);
@@ -106,20 +118,21 @@ fn unique_working_path(directory: &Path) -> Result<PathBuf, String> {
     )))
 }
 
-/// A working copy left by a Kirin that stopped without closing its project, holding
-/// changes that its project file lacks.
+/// A working copy left by a Kirin that stopped without closing its project.
+///
+/// The copy has changes that are not in its project file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Orphan {
     /// Path of the working copy.
     pub working: PathBuf,
 
-    /// The project file; `None` for an untitled project.
+    /// The project file. It is `None` for an untitled project.
     pub file: Option<PathBuf>,
 
     /// Project name for the recovery prompt.
     pub name: String,
 
-    /// The revision the project file holds.
+    /// The revision of the project file.
     pub saved: u64,
 
     /// When the copy last changed.
@@ -127,15 +140,17 @@ pub struct Orphan {
 }
 
 /// Returns the working copies that no running Kirin holds and that have changes to
-/// recover, newest first.
+/// recover. The newest copy comes first.
 ///
-/// Copies with nothing unsaved are removed. Each one listed stays locked by this process
-/// until it is recovered or discarded, so a second Kirin does not offer it too.
+/// Copies with nothing unsaved are removed. Each returned copy is locked by this process
+/// until it is recovered or discarded, so that another Kirin does not offer it too.
 pub fn orphans() -> Vec<Orphan> {
     working_directory().map_or_else(|_| Vec::new(), |dir| orphans_in(&dir))
 }
 
-/// Returns the orphaned working copies in `directory`, newest first.
+/// Returns the orphaned working copies in `directory`. The newest copy comes first.
+///
+/// Unreadable copies are deleted.
 pub fn orphans_in(directory: &Path) -> Vec<Orphan> {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return Vec::new();
@@ -155,7 +170,7 @@ pub fn orphans_in(directory: &Path) -> Vec<Orphan> {
             continue;
         }
         let Ok(store) = Store::open(&path) else {
-            // Unreadable: nothing can be recovered from it.
+            // The copy cannot be read, so nothing in it can be recovered.
             log::warn!(target: "kirin::project", "Removing unreadable working copy {}", path.display());
             discard_orphan(&path);
             continue;
@@ -209,13 +224,14 @@ pub(super) fn remove_working_files(working: &Path) {
     let _ = std::fs::remove_file(journal);
 }
 
-/// Opens the left working copy `orphan` as its project, with the changes that its file
-/// lacks still unsaved, and deletes the left copy.
+/// Opens the left working copy `orphan` as its project, and deletes the left copy.
+///
+/// The changes missing from the project file are unsaved in the recovered project.
 pub fn recover(orphan: &Orphan) -> Result<Opened, String> {
     recover_in(&Directories::standard()?, orphan)
 }
 
-/// Opens `orphan` like [`recover`], with `dirs` as its directories.
+/// Opens `orphan` like [`recover`], using `dirs` for its working copy and unpacked sources.
 pub fn recover_in(dirs: &Directories, orphan: &Orphan) -> Result<Opened, String> {
     let opened = open_in(dirs, &orphan.working)?;
     record_owner(
@@ -233,7 +249,7 @@ pub fn recover_in(dirs: &Directories, orphan: &Orphan) -> Result<Opened, String>
 
 /// Deletes a project's working copy once its project is closed.
 ///
-/// Only files named like working copies are removed.
+/// Nothing is deleted unless the file is a `.kirin` file in a folder named `working`.
 pub fn discard(knowledge: &Knowledge) {
     let path = knowledge.project_path();
     let working = path
@@ -284,7 +300,7 @@ mod tests {
         let clean = open_in(&dirs, &file).unwrap();
         let clean_path = clean.knowledge.project_path().to_owned();
 
-        // Open copies are someone's: not offered.
+        // Copies that open projects hold are not offered.
         assert!(orphans_in(&dirs.working).is_empty());
 
         // Kirin stops without closing either.
@@ -305,7 +321,7 @@ mod tests {
         assert_eq!(found[0].saved, created.revision());
         drop(held);
 
-        // Unchanged since its save: removed quietly.
+        // A copy that is unchanged since its save is removed quietly.
         release(&left);
         let again = orphans_in(&dirs.working);
         assert_eq!(again.len(), 1);
@@ -322,7 +338,7 @@ mod tests {
         assert_eq!(owner.file.as_deref(), Some(file.as_path()));
         assert_eq!(owner.saved, created.revision());
 
-        // The file itself still lacks the change until saved.
+        // The project file does not have the change until it is saved.
         let reopened = open_in(&dirs, &file).unwrap();
         assert_eq!(reopened.knowledge.value(&location, Property::Name), None);
         discard(&reopened.knowledge);

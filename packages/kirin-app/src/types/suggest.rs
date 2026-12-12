@@ -1,8 +1,9 @@
-//! Offers records recovered by the engine (`struct_N`) as types to adopt.
+//! Offers the records that the engine recovers (`struct_N`) as types to adopt.
 //!
-//! The engine numbers these records anew in every run, so a suggestion is identified by
-//! its layout and never by its name. When a project type already holds every field of a
-//! recovered record, the suggestion applies that project type instead of creating one.
+//! The engine numbers these records anew in every run. A name such as `struct_0` therefore has
+//! meaning only within one result, and a suggestion belongs to the result it was made from.
+//! When a project type already contains every field of a recovered record, adopting the
+//! suggestion applies that type instead of creating one.
 use super::c;
 use crate::decompile::fields::local_fields;
 use kirin_core::{
@@ -26,13 +27,14 @@ pub struct Suggestion {
     /// Printed names of the locals in the result that use the record.
     pub users: Vec<String>,
 
-    /// Project type that already holds every field the engine found.
+    /// Project type that already contains every field the engine found.
     ///
     /// When set, adopting the suggestion applies this type instead of creating one.
     pub existing: Option<TypeId>,
 }
 
-/// Returns a suggestion for every record the engine synthesized in `result`.
+/// Returns a suggestion for each record that the engine synthesized in `result`, except records
+/// whose fields cannot be translated into project types.
 ///
 /// A record that an existing project type already covers is offered as that type.
 pub fn suggestions(
@@ -52,7 +54,7 @@ pub fn suggestions(
             continue;
         };
 
-        // The smallest project type holding every field the engine found.
+        // Chooses the smallest project type that contains every field the engine found.
         let existing = table
             .iter()
             .filter(|(_, existing)| contains(existing, &def, table, layout))
@@ -73,7 +75,7 @@ pub fn suggestions(
             }
         };
 
-        // Names as the code prints them (`a0`), not as the variable inventory names them.
+        // Users are named as the code prints them (`a0`), not by their inventory names.
         let users = result
             .variables
             .iter()
@@ -97,9 +99,9 @@ pub fn suggestions(
     out
 }
 
-/// Computes what adopting `suggestion` from `baseline` changes.
+/// Computes the changes that adopting `suggestion` makes to the locals of `baseline`.
 ///
-/// Returns the type identity to create or reuse, and the locals to retype. Each local
+/// Returns the identity of the type to create or reuse and the locals to retype. Each local
 /// comes with its printed selector and its new type.
 pub fn adoption(
     baseline: &DecompilerOutput,
@@ -146,7 +148,8 @@ pub fn adoption(
     (id, locals)
 }
 
-// Parses the types of `result` into a standalone table and lists its synthesized records.
+// Parses the types of `result` into a table of their own. Returns that table with the ids of
+// the synthesized records.
 fn engine_table(
     result: &DecompilerOutput,
     layout: DataLayout,
@@ -183,8 +186,10 @@ fn names(ty: &str, name: &str) -> bool {
         .any(|word| word == name)
 }
 
-// Converts the engine record `engine_id` into a project type with identity `new`.
-// The name is derived from the function name and made unique in `table`.
+// Converts the engine record `engine_id` into a project type definition. References to the
+// record itself use the identity `new`.
+// The name comes from the function name, or from the address when that is not an identifier.
+// It is made unique in `table`.
 fn adopted(
     engine: &TypeTable,
     engine_id: TypeId,
@@ -201,8 +206,8 @@ fn adopted(
     let mut adopted = Vec::new();
 
     for field in fields {
-        // The engine fills unread bytes with fields like `char field_0x5[1]`. Kirin
-        // leaves those bytes undefined.
+        // The engine fills unread bytes with fields such as `char field_0x5[1]`. These fields are
+        // dropped, so the bytes stay undefined.
         if field.name.starts_with("field_0x")
             && matches!(&field.ty, TypeExpr::Array(element, _) if matches!(**element, TypeExpr::Char | TypeExpr::Scalar(Scalar::Unsigned(1)) | TypeExpr::Scalar(Scalar::Signed(1))))
         {
@@ -304,12 +309,12 @@ fn table_with(table: &TypeTable, id: TypeId, def: &TypeDef) -> TypeTable {
     table
 }
 
-// Returns true if `outer` is at least as large as `inner` and holds every field of
-// `inner` at the same offset and size. This means the engine measured a subset of a
-// record that the project already describes.
+// Returns true if `outer` is at least as large as `inner` and has every field of `inner` at
+// the same offset and size. In that case, the engine measured only part of a record that the
+// project already describes.
 //
-// `inner` needs at least two fields, because a single leading word would match many
-// unrelated records.
+// `inner` needs at least two fields. With one field, the check would match too many unrelated
+// types.
 fn contains(outer: &TypeDef, inner: &TypeDef, table: &TypeTable, layout: DataLayout) -> bool {
     let shape = |def: &TypeDef| -> Option<(u64, Vec<(u64, u64)>)> {
         let (TypeKind::Struct { size, fields } | TypeKind::Union { size, fields }) = &def.kind
@@ -324,8 +329,8 @@ fn contains(outer: &TypeDef, inner: &TypeDef, table: &TypeTable, layout: DataLay
                 .map(|f| {
                     (
                         f.offset,
-                        // Pointers compare by pointer size whatever they point to, so a
-                        // self pointer matches.
+                        // Pointers compare by pointer size whatever they point to. This lets a
+                        // self pointer match.
                         if matches!(f.ty, TypeExpr::Pointer(_)) {
                             u64::from(layout.pointer_bytes)
                         } else {
@@ -405,7 +410,7 @@ mod tests {
             panic!()
         };
 
-        // The filler is undefined; the self pointer names the new type.
+        // The filler bytes stay undefined, and the self pointer points to the new type.
         assert_eq!(
             fields.iter().map(|f| f.offset).collect::<Vec<_>>(),
             [0, 8, 0x10, 0x18]
@@ -415,7 +420,7 @@ mod tests {
             TypeExpr::Pointer(Box::new(TypeExpr::Named(table.next_id())))
         );
 
-        // Once a type holds those fields, the suggestion applies it.
+        // Once a project type contains those fields, the suggestion applies that type.
         let mut adopted = table.clone();
         let mut named = suggestion.def.clone();
         named.name = "Item".into();

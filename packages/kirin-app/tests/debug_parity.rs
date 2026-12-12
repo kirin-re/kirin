@@ -1,11 +1,12 @@
-//! C debug info reaches the decompiler as Kirin's directives, with the
-//! engine's own debug-info pass off (`Program::debug`). This compares that
-//! with the engine reading the debug info itself, for every function of
-//! `fixtures/debug_parity*.c` built several ways: what differs is written to
-//! `target/debug-parity/`, and the test fails where Kirin's way loses
-//! something (a directive refused, a function that no longer decompiles).
+//! Compares the C debug info that Kirin passes to the decompiler as directives
+//! (`Program::debug`) with the engine reading the same debug info itself.
 //!
-//! `KIRIN_PARITY_INPUT=PATH` compares an extra binary too.
+//! The comparison covers every function of `fixtures/debug_parity*.c`, built several
+//! ways. The test writes a report for each build to `target/debug-parity/`, listing the
+//! functions whose output differs. The test fails when Kirin loses something, such as a
+//! directive the engine refuses or a function that no longer decompiles.
+//!
+//! Setting `KIRIN_PARITY_INPUT=PATH` adds one more binary to the comparison.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
@@ -93,7 +94,7 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
     std::fs::write(&script, LINK).unwrap();
 
     for (name, target) in [
-        // Hard float throughout: soft float would need a runtime to link.
+        // Every target uses hard float, because soft float needs a runtime that this link lacks.
         (
             "clang-thumb-O1",
             vec![
@@ -157,7 +158,7 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
         }
     }
 
-    // PE programs with a PDB: clang-cl, linked by rust-lld as link.exe.
+    // PE programs with a PDB, built by clang-cl and linked by rust-lld in its link.exe mode.
     let stub = dir.join("fltused.c");
     std::fs::write(&stub, "int _fltused = 0;\n").unwrap();
 
@@ -180,7 +181,7 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
         let binary = dir.join(format!("{name}.exe"));
         if compiled
             && run(Command::new(&lld)
-                // The linker adds i686's underscore itself.
+                // i686 decorates C names with a leading underscore, which the linker adds itself.
                 .args(["-flavor", "link", "/nologo", "/debug", "/entry:_start"])
                 .args(["/subsystem:console", "/nodefaultlib", "/safeseh:no"])
                 .arg(format!("/out:{}", binary.display()))
@@ -203,10 +204,10 @@ struct Tally {
     identical: usize,
     different: usize,
 
-    /// The engine's own reading decompiled it; Kirin's did not.
+    /// Functions that decompile from the engine's reading but not from Kirin's directives.
     lost: Vec<String>,
 
-    /// Kirin's directives the engine refused.
+    /// Directives from Kirin's debug info that the engine declined to apply.
     refused: Vec<String>,
 }
 
@@ -344,9 +345,10 @@ fn kirins_debug_info_reads_as_well_as_the_engines() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Debug info of a language Kirin's C model cannot state is the engine's to
-/// read: its types are listed but cannot be edited, and the decompiler keeps
-/// its own debug-info pass.
+/// Debug info in a language that Kirin's C model cannot state is left to the engine.
+///
+/// Its types are listed but cannot be edited, and the names in the decompiled output still
+/// come from the engine's reading of the debug info.
 #[test]
 #[ignore = "requires kirin-engine and g++ or rustc"]
 fn other_languages_debug_info_is_the_engines() {
@@ -427,7 +429,7 @@ fn other_languages_debug_info_is_the_engines() {
             "{binary:?}"
         );
         assert!(!debug.from_kirin());
-        // Reference only: no signatures, globals or locals are handed over.
+        // The layer has only types, with no signatures, globals, or locals.
         assert!(debug.functions.is_empty() && debug.globals.is_empty() && debug.locals.is_empty());
         let (id, shape) = debug
             .types
@@ -454,7 +456,7 @@ fn other_languages_debug_info_is_the_engines() {
             .err()
             .unwrap_or_else(|| panic!("{language}: a debug type was edited"));
         assert!(error.contains(&format!("{language} debug info")), "{error}");
-        // The engine still reads the debug info: its own names appear.
+        // The names in the decompiled output come from the engine's reading of the debug info.
         let measure = program
             .functions
             .iter()
@@ -471,8 +473,8 @@ fn other_languages_debug_info_is_the_engines() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A PE's PDB is read beside it, embedded in its project, and found from
-/// the project once the program has moved away from it.
+/// A PE's PDB is stored in its project. The project finds the PDB again after the program
+/// moves without it.
 #[test]
 #[ignore = "requires kirin-engine, clang-cl and rust-lld"]
 fn a_pdb_travels_with_its_project() {
@@ -516,7 +518,7 @@ fn a_pdb_travels_with_its_project() {
     let file = dir.join("p.kirin");
     project::save(&knowledge, &file).unwrap();
 
-    // The program moves; its PDB stays behind and is then gone.
+    // The program moves without its PDB, which is then deleted from the original folder.
     let moved = dir.join("elsewhere");
     std::fs::create_dir_all(&moved).unwrap();
     let copy = moved.join("program.exe");
@@ -538,9 +540,10 @@ fn a_pdb_travels_with_its_project() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A PE whose PDB is not where it says reports it missing by name; a PDB
-/// the user chooses is read only when it is the one the program was linked
-/// with, and the analysis then reads it.
+/// A PE whose PDB is not where it points is reported as missing, with the PDB's name.
+///
+/// A PDB that the user chooses is read only when the program was linked with it. Once the
+/// PDB is chosen, the analysis reads it.
 #[test]
 #[ignore = "requires kirin-engine, clang-cl and rust-lld"]
 fn a_chosen_pdb_must_match_its_program() {
@@ -572,7 +575,7 @@ fn a_chosen_pdb_must_match_its_program() {
         }
     );
 
-    // Moved away under another name, so no search finds it.
+    // The PDB moves under another name and folder, where the search does not find it.
     let hidden = dir.join("hidden");
     std::fs::create_dir_all(&hidden).unwrap();
     let chosen = hidden.join("symbols.pdb");
@@ -601,7 +604,7 @@ fn a_chosen_pdb_must_match_its_program() {
     let read = layer(&program, &binary).unwrap();
     assert!(read.from_kirin(), "the chosen PDB was not read");
 
-    // Where the engine does not find it, its functions are named from it.
+    // Functions that the engine named `sub_*` take their names from the debug info.
     let mut named = program.clone();
     for function in named.functions.iter_mut() {
         function.name = format!("sub_{:x}", function.start);
@@ -611,7 +614,7 @@ fn a_chosen_pdb_must_match_its_program() {
     kirin_app::types::debug::name_functions(&mut named);
     assert!(named.functions.iter().any(|f| f.name == "sum"));
 
-    // An ELF with DWARF offers DWARF and no PDB; stripped, nothing.
+    // An ELF with DWARF has only DWARF debug info, and a stripped copy has none.
     let elf = exe("gcc-x86_64-O0");
     let program = Engine::discover()
         .analyze_with(&elf, None, &Default::default(), &cancel)

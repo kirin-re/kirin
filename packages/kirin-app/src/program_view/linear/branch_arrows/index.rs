@@ -1,4 +1,4 @@
-//! Interval index of inclusive branch extents, built while a program snapshot is prepared.
+//! Interval index over the branches of a program, built once per snapshot by the reference index.
 
 use super::{Branch, Program, ReferenceKind};
 
@@ -8,15 +8,20 @@ pub struct Index {
     /// Branches sorted by low endpoint, then high endpoint.
     branches: Vec<Branch>,
 
-    /// Segment tree of the highest endpoint under each node, rooted at index 1.
+    /// Segment tree over `branches`. Each node contains the highest endpoint under it. The root
+    /// is at index 1.
     reach: Vec<u64>,
 }
 
 impl Index {
-    /// Indexes every branch whose both endpoints lie in a single function.
+    /// Indexes the branches whose endpoints both lie in one function.
+    ///
+    /// A branch whose endpoints share no function has no entry. A jump to its own address has no
+    /// entry either.
     pub fn new(program: &Program) -> Self {
-        // Any function containing both endpoints permits an arrow. Prefix maxima preserve
-        // ownership by the outer function when function extents overlap.
+        // A branch needs one function that contains both endpoints. Each end is replaced by the
+        // largest end so far. A search then finds an outer function even when a nested function
+        // starts later.
         let mut functions: Vec<_> = program.functions.iter().map(|f| (f.start, f.end)).collect();
         functions.sort_unstable();
         let mut reach = 0;
@@ -79,7 +84,9 @@ impl Index {
         reach
     }
 
-    /// Returns the branches whose extents intersect `low..=high`, in index order.
+    /// Returns the branches whose extents intersect `low..=high` in index order.
+    ///
+    /// Returns an empty list when `low` is greater than `high`.
     pub fn crossing(&self, low: u64, high: u64) -> Vec<Branch> {
         let mut found = Vec::new();
         if low <= high && !self.branches.is_empty() {

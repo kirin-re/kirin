@@ -1,9 +1,11 @@
-//! Exact global rows with bounded local coordinates for a virtualized listing.
+//! Scroll positions and the window of rows that a virtualized listing lays out.
 //!
-//! Never convert a global row number to pixels. Even `f64` cannot tell adjacent rows
-//! apart near the end of a 64-bit address space.
+//! Row numbers are kept as exact `u64` values, since adjacent rows near the end of a 64-bit
+//! address space cannot be told apart as `f64` values. Only the offsets inside a [`Window`] are
+//! converted to pixels.
 
-/// Scroll position as a top row and the fraction of that row already above the viewport.
+/// A scroll position in a listing. It is the top row and the fraction of that row above the
+/// viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Position {
     row: u64,
@@ -21,14 +23,14 @@ impl Position {
         self.row
     }
 
-    /// Returns the fraction of the top row above the viewport, from 0 to 1.
+    /// Returns the fraction of the top row above the viewport, in `0.0..1.0`.
     pub fn fraction(self) -> f64 {
         self.fraction
     }
 
     /// Returns the position moved by `delta` rows, clamped to the first and last top row.
     ///
-    /// `rows` is the row count, including any trailing blank rows the caller wants.
+    /// `rows` is the number of rows, including any trailing blank rows that the caller adds.
     pub fn advance(self, delta: f64, rows: u64) -> Self {
         if rows == 0 {
             return Self::default();
@@ -58,14 +60,16 @@ impl Position {
 
     /// Returns the signed distance in rows from `other`.
     ///
-    /// Integer rows are subtracted first, so nearby positions stay exact even at the end
-    /// of the address space.
+    /// The integer rows are subtracted first. The distance between nearby positions is then exact,
+    /// even at the end of the address space.
     pub fn distance_from(self, other: Self) -> f64 {
         (i128::from(self.row) - i128::from(other.row)) as f64 + (self.fraction - other.fraction)
     }
 }
 
-/// Bounded segment of a listing that is laid out locally, including trailing blank rows.
+/// Bounded segment of a listing, laid out in local coordinates.
+///
+/// The segment covers the global rows from `origin` to `origin + len`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     origin: u64,
@@ -75,7 +79,7 @@ pub struct Window {
 impl Window {
     /// Maximum number of rows in a window.
     pub const CAPACITY: u64 = 8192;
-    /// Distance from a window edge, in rows, at which the window is moved.
+    /// Distance from a window edge, in rows, at which the window recenters.
     const MARGIN: u64 = Self::CAPACITY / 4;
 
     /// Returns the global row of the first window row.
@@ -95,8 +99,8 @@ impl Window {
 
     /// Recenters the window on `top` once the viewport approaches either edge.
     ///
-    /// Returns `true` if the window moved. The caller must then translate its local
-    /// scroll offset and cached selection bounds before laying out another frame.
+    /// Returns `true` if the origin or the length changed. The caller must then translate its
+    /// local scroll offset and cached selection bounds before laying out another frame.
     pub fn rebase(&mut self, top: Position, rows: u64) -> bool {
         let len = rows.min(Self::CAPACITY) as usize;
         let top = top.row.min(rows.saturating_sub(1));
@@ -139,7 +143,8 @@ impl Window {
 
     /// Returns the pixel offset of `position` from the top of this window of rows.
     ///
-    /// Only a bounded row difference enters the float.
+    /// Only the row offset inside the window is converted to a float. The window has at most
+    /// `CAPACITY` rows, so that offset is small enough for the float to be precise.
     ///
     /// # Returns
     ///
@@ -154,6 +159,13 @@ impl Window {
     }
 
     /// Returns the exact global position at `pixels` from the top of this window of rows.
+    ///
+    /// # Returns
+    ///
+    /// - `None` if the window is empty, if `pixels` is not finite, or if `row_height` is not a
+    ///   finite number above zero.
+    /// - The first row, for offsets above the window.
+    /// - The last row with no fraction, for offsets past the last row.
     pub fn position(self, pixels: f32, row_height: f32) -> Option<Position> {
         if self.is_empty() || !pixels.is_finite() || !row_height.is_finite() || row_height <= 0. {
             return None;

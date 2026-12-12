@@ -1,15 +1,17 @@
 //! Parses C declarations for the type editor, header import and engine suggestions.
 //!
-//! The parser reads what headers and the C view contain: records, enums, typedefs,
-//! function prototypes, pointers, arrays, function pointers, bit fields,
-//! `__attribute__((packed))` and `#pragma pack`. The C that Kirin writes round-trips:
+//! The parser accepts the C that headers and the C view contain. That covers records, enums,
+//! typedefs, function prototypes, pointers, arrays, function pointers, bit fields,
+//! `__attribute__((packed))` and `#pragma pack`. Kirin's own C output parses back to the same
+//! definitions. These comments and names have a meaning to the parser:
 //!
-//! - `/* 0x10 */` before a member fixes its offset;
-//! - `_gap_…` byte arrays are undefined space;
-//! - `// comment` after a member is its comment.
+//! - A `/* 0x10 */` comment before a member is read as its offset.
+//! - A `_gap_…` byte array is read as undefined space.
+//! - A `// comment` after a member is read as its comment.
 //!
-//! It is not a preprocessor. Numeric `#define`s become constants, and other directives
-//! are skipped with a warning. Headers that depend on them need a preprocessor first.
+//! The parser is not a preprocessor. Numeric `#define`s become constants, and other directives
+//! are skipped with a warning. Headers whose types depend on skipped directives need a
+//! preprocessor first.
 
 mod lexer;
 mod parser;
@@ -21,8 +23,13 @@ use std::collections::HashMap;
 /// Error in C text, with the 1-based line and column of the offending token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
+    /// 1-based line of the offending token.
     pub line: usize,
+
+    /// 1-based column of the offending token.
     pub column: usize,
+
+    /// Description of the error, shown to the user.
     pub message: String,
 }
 impl std::fmt::Display for ParseError {
@@ -31,12 +38,14 @@ impl std::fmt::Display for ParseError {
     }
 }
 
-/// Types defined by a C text.
+/// Types defined by a C text, with their identities.
 ///
-/// Names already in the table keep their identity, and the text replaces their
-/// definition. New names get new identities.
+/// If `table` already has the name, its type keeps its identity and the text replaces the
+/// definition. A new name gets a new identity.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parsed {
+    /// Defined types in ascending identity order. Tags that were used but not defined are
+    /// included as opaque types.
     pub types: Vec<(TypeId, TypeDef)>,
 
     /// User-facing notes about skipped directives, variables and undefined tags.
@@ -56,8 +65,8 @@ impl Parsed {
 
 /// Parses C declarations against the types in `table`.
 ///
-/// New types get `provenance`. Redefined types keep the provenance they have in `table`.
-/// Tags used but never defined become opaque types.
+/// Each new type gets `provenance`. A type already in `table` keeps its own provenance.
+/// A tag that is used but never defined becomes an opaque type.
 ///
 /// # Errors
 ///
@@ -74,7 +83,10 @@ pub fn parse(
     Ok(parser.finish())
 }
 
-/// Parses C declarations like [`parse`], numbering new types from `first`.
+/// Parses C declarations like [`parse`], but numbers new types from `first`.
+///
+/// Loading debug info passes [`DERIVED_BASE`] as `first`.
+/// This keeps those types apart from user types, which are numbered from 1.
 ///
 /// # Errors
 ///
@@ -95,7 +107,7 @@ pub fn parse_numbered(
 
 /// Parses a single type use, such as `struct Node *`, `u32[4]` or `int (*)(void *)`.
 ///
-/// The type columns of the editor use this. Kirin short names are accepted.
+/// The type columns of the editor call this. Kirin's short names, such as `u32`, are accepted too.
 ///
 /// # Errors
 ///
@@ -127,10 +139,11 @@ pub fn parse_declaration(
     Scope::new(table, layout).declaration(text)
 }
 
-/// Type names and enum constants of a table, gathered once to parse many declarations.
+/// Names and enum constants of a table, gathered once for parsing many declarations.
 ///
-/// Gathering them walks the whole table, which dominates the cost of parsing a single
-/// declaration against a large table. The scope also holds the next free type identity.
+/// Gathering walks the whole table, which costs more than parsing one declaration against a
+/// large table. Gathering also finds the next free type identity. Parsing a declaration leaves
+/// the scope unchanged, so each declaration parsed with it is independent.
 #[derive(Clone)]
 pub struct Scope<'a> {
     table: &'a TypeTable,
@@ -179,8 +192,12 @@ impl<'a> Scope<'a> {
 
 /// Returns the byte range of the function name `name` in the prototype `text`.
 ///
-/// The name is the first whole occurrence of `name` that a parameter list follows, so a type
-/// with the same name is skipped. Returns `None` if `name` is empty or not found.
+/// The match is the first whole occurrence of `name` that a parameter list follows. An
+/// occurrence of a type with the same name is skipped.
+///
+/// # Returns
+///
+/// Returns `None` if `name` is empty or does not occur as a function name.
 pub fn function_name_span(text: &str, name: &str) -> Option<std::ops::Range<usize>> {
     if name.is_empty() {
         return None;
@@ -197,8 +214,9 @@ pub fn function_name_span(text: &str, name: &str) -> Option<std::ops::Range<usiz
 
 /// Parses a function prototype such as `long walk(struct Node *list)` for the function `name`.
 ///
-/// Analysis names are not always C identifiers, so `name` is parsed as a stand-in. Another
-/// name in its place must be a C identifier, and it is ignored.
+/// Analysis names are not always C identifiers, such as `std::walk`. When `text` contains
+/// `name` as a function name, that occurrence is replaced by a C identifier before parsing.
+/// The name that the text itself declares is not compared with `name`.
 ///
 /// # Errors
 ///
@@ -247,7 +265,7 @@ mod tests {
         );
         assert!(scope.declaration("struct { int y; } inline_record").is_ok());
         assert!(scope.declaration("int values[FAST]").is_ok());
-        // A tag the previous declaration referred to stays unknown to the next one.
+        // An undefined tag is an error in every declaration that uses it, not only the first.
         assert!(scope.declaration("struct missing *p").is_err());
         assert!(scope.declaration("struct missing *p").is_err());
         assert!(scope.declaration("struct node *again").is_ok());
@@ -355,8 +373,8 @@ mod tests {
         }
     }
 
-    /// A 30-type header with forward declarations and function pointers imports and
-    /// round-trips through Kirin C, and editing one type in C updates only that type.
+    /// Imports a 30-type header with forward declarations and function pointers, and checks
+    /// that it round-trips through Kirin C. Editing one type in C then changes only that type.
     #[test]
     fn thirty_type_header_round_trips() {
         let header = r#"
@@ -469,7 +487,7 @@ struct port { u16_t number; struct stats stats; };
             merged.insert(id, def);
         }
 
-        // Packed `wire` is hand-placed by C rules of its own and stays put.
+        // Packed `wire` follows its own C placement rules, so the reflow does not move it.
         assert_eq!(
             merged
                 .def_size(merged.by_name("wire").unwrap(), LP64)
@@ -589,7 +607,7 @@ struct port { u16_t number; struct stats stats; };
 
     #[test]
     fn engine_definitions_parse() {
-        // As Kuna prints recovered records.
+        // Records in the form that Kuna prints for recovered types.
         let (table, _) = parse_ok(
             "struct struct_26 {\n    char *field_0x0;\n    char field_0x8[104];\n    long field_0x70;\n    long field_0x78;\n    char field_0x80[40];\n    int field_0xa8;\n    unsigned int field_0xac;\n};\n",
         );

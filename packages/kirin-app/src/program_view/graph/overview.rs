@@ -1,4 +1,4 @@
-//! A bounded drawing for the graph's fixed-size overview, prepared off-thread.
+//! Scales the block rectangles of a graph into the fixed-size overview that the graph view draws.
 
 use super::Node;
 
@@ -8,7 +8,9 @@ pub const WIDTH: usize = 136;
 /// Height of the overview in pixels.
 pub const HEIGHT: usize = 72;
 
-/// Largest number of blocks drawn as exact rectangles before rasterizing.
+/// Largest number of blocks whose rectangles are kept as they are.
+///
+/// A graph with more blocks than this is rasterized instead.
 const EXACT_LIMIT: usize = 512;
 
 /// Rectangle in overview coordinates.
@@ -17,7 +19,7 @@ pub struct Rect {
     /// Top-left corner.
     pub origin: [f32; 2],
 
-    /// Width and height.
+    /// Width and height, each at least one pixel.
     pub size: [f32; 2],
 }
 
@@ -31,6 +33,7 @@ impl Rect {
     }
 }
 
+/// Returns the overview rectangles for `nodes`, scaled to fit a drawing of `size`.
 pub(super) fn build(nodes: &[Node], size: [f32; 2]) -> Vec<Rect> {
     let scale = (WIDTH as f32 / size[0]).min(HEIGHT as f32 / size[1]);
     let rects = nodes.iter().map(|node| Rect::node(node, scale));
@@ -40,9 +43,10 @@ pub(super) fn build(nodes: &[Node], size: [f32; 2]) -> Vec<Rect> {
     raster(rects)
 }
 
+/// Rasterizes `rects` into one-pixel-high runs of the overview pixels they cover.
 fn raster(rects: impl Iterator<Item = Rect>) -> Vec<Rect> {
-    // Four updates per block, regardless of its projected area. Prefix sums
-    // recover occupied pixels without painting overlapping blocks repeatedly.
+    // Each block costs four updates, whatever its size. The covered pixels of each row then
+    // come from prefix sums, so overlapping blocks add no painting work.
     let stride = WIDTH + 1;
     let mut coverage = vec![0i64; stride * (HEIGHT + 1)];
 

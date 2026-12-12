@@ -1,12 +1,12 @@
-//! Creates, opens and saves projects.
+//! Creates, opens, and saves projects.
 //!
-//! A project is a single `.kirin` file per analysis. It holds the user knowledge and the
+//! A project is a single `.kirin` file per analysis, containing the user knowledge and the
 //! bytes of every file that backs program memory.
 //!
-//! An open project edits a private working copy. Every edit and its undo history is
-//! durable at once, while the project file changes only on Save. Closing a project,
-//! saved or not, deletes its working copy. The `working` submodule manages the locks,
-//! owners and recovery of working copies.
+//! An open project edits a private working copy. Each edit is written to the working copy
+//! at once, together with its undo history, while the project file changes only when the
+//! user saves. Closing a project, saved or not, deletes its working copy. The `working`
+//! submodule manages the locks, owners, and recovery of working copies.
 
 mod working;
 
@@ -38,7 +38,7 @@ pub fn is_project(path: &Path) -> bool {
         })
 }
 
-/// Returns the folder for embedded sources unpacked for the engine, which reads files by path.
+/// Returns the folder for unpacked sources, because the engine reads files by path.
 pub fn unpacked_directory() -> PathBuf {
     kirin_analysis::paths::cache().join("sources")
 }
@@ -48,12 +48,15 @@ pub fn unpacked_directory() -> PathBuf {
 /// Tests pass their own folders, and the application uses [`Directories::standard`].
 #[derive(Clone, Debug)]
 pub struct Directories {
+    /// Folder that holds the working copies of open projects.
     pub working: PathBuf,
+
+    /// Folder that holds the files unpacked from embedded sources.
     pub unpacked: PathBuf,
 }
 
 impl Directories {
-    /// Returns the standard folders in the Kirin state and cache folders.
+    /// Returns the folders in the Kirin state and cache directories.
     ///
     /// # Errors
     ///
@@ -66,7 +69,7 @@ impl Directories {
     }
 }
 
-/// Returns a short display name for each path that still tells apart files with equal names.
+/// Returns a short display name for each path that still distinguishes files with equal names.
 ///
 /// Each name is the file name with as many parent folders as needed to distinguish it,
 /// such as `a.o` and `sub/a.o`. VS Code names editor tabs the same way.
@@ -108,8 +111,6 @@ pub fn distinct_names(paths: &[&Path]) -> Vec<String> {
         }
     }
 }
-
-// Returns the file name of `path` without its folders.
 
 fn image_identity(program: &Program, source: Option<&Path>) -> ImageIdentity {
     let primary = program.source_identity();
@@ -231,7 +232,7 @@ pub fn create_in(
 //
 // MARK: Raw imports
 //
-/// Project extension that holds the raw import settings of each image.
+/// Project extension with the raw import settings of each image.
 ///
 /// The value has the shape `{"images": {image: settings}}`.
 const RAW_IMPORT: &str = "kirin.raw-import";
@@ -257,11 +258,11 @@ fn raws_of(
     }
 }
 
-// Returns the other files that a program needs, with their bytes.
+// Returns the other files that `program` needs, with their bytes.
 //
 // - Files that the regions of a raw import read, as chosen in the import wizard.
-// - Separate debug files that the debug info was read from, such as a PDB, or a split
-//   DWARF file and its dwz supplementary file.
+// - Separate debug files that the debug info was read from, such as a PDB or a split DWARF
+//   file with its dwz supplementary file.
 // - The SVD file that the analysis options name.
 fn other_files(
     program: &Program,
@@ -294,7 +295,7 @@ fn other_files(
 //
 // MARK: Members
 //
-/// Project extension that names the static-library member of each image.
+/// Project extension with the static-library member selector of each image.
 ///
 /// The value has the shape `{"members": {image: selector}}`.
 const MEMBERS: &str = "kirin.members";
@@ -321,13 +322,12 @@ fn members_of(
 //
 // MARK: Analyses
 //
-/// Project extension that records how each image was analyzed.
+/// Project extension with the analysis options of each image.
 ///
 /// The value has the shape `{"images": {image: options}, "manual": [image]}`.
 ///
-/// - An image missing from `images` is only loaded, and it opens that way until the user
-///   analyzes it.
-/// - An image in `manual` is labeled by hand, so it does not ask to be analyzed.
+/// - An image missing from `images` is only loaded until the user analyzes it.
+/// - An image listed in `manual` is labeled by hand and is left unanalyzed on purpose.
 const ANALYSIS: &str = "kirin.analysis";
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -357,8 +357,8 @@ fn analyses_of(
 
 /// Marks `image` as labeled by hand, or clears that mark if `manual` is false.
 ///
-/// An image labeled by hand opens unanalyzed without asking to be analyzed. The change
-/// is not an undoable edit.
+/// An image labeled by hand opens unanalyzed. Setting or clearing the mark is not an
+/// undoable edit.
 ///
 /// # Errors
 ///
@@ -382,11 +382,13 @@ pub fn set_manual(knowledge: &Knowledge, image: &str, manual: bool) -> Result<Kn
     Knowledge::open_working(knowledge.project_path())
 }
 
-/// Records the analysis options of `program` and embeds files that the analysis read.
+/// Records the analysis options of `program` and embeds the files that the analysis read.
 ///
-/// Embedded files include the PDB that the debug info came from and the SVD file of the
-/// options, if the project lacks them. Recording an analysis also clears the labeled-by-hand mark. Does nothing if
-/// `program` is not analyzed.
+/// Files missing from the project are embedded, such as the PDB that the debug info came from
+/// and the SVD file of the options. Recording an analysis also clears the labeled-by-hand
+/// mark.
+///
+/// Does nothing if `program` is not analyzed.
 ///
 /// # Errors
 ///
@@ -401,7 +403,7 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
     let snapshot = store.snapshot().map_err(|e| e.to_string())?;
     let mut analyses = analyses_of(&snapshot.extensions)?;
 
-    // An analyzed image is not labeled by hand.
+    // An image labeled by hand is not unchanged, so analyzing it clears that mark.
     let unchanged = analyses.images.get(&program.image) == Some(options)
         && !analyses.manual.contains(&program.image);
     let missing: Vec<_> = other_files(program, &cancel)?
@@ -438,8 +440,8 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
 /// Adds a program just imported from `source` to an open project.
 ///
 /// The program may be another member of a static library or any other file. Its source
-/// and the other files it needs are embedded unless the project already holds them.
-/// Does nothing if the project already holds the image.
+/// and the other files it needs are embedded unless the project already contains them.
+/// Does nothing if the project already contains the image.
 ///
 /// # Errors
 ///
@@ -506,18 +508,18 @@ pub fn add_program(
     Knowledge::open_working(knowledge.project_path())
 }
 
-/// Program of an opened project.
+/// A program in an opened project, with the settings that it was imported and analyzed with.
 #[derive(Clone, Debug)]
 pub struct ProjectProgram {
     /// Image identity of the program.
     pub image: String,
 
-    /// Display name: the archive member name, or otherwise a distinct file name.
+    /// Name shown for the program. It is the archive member name, or else a distinct file name.
     pub name: String,
 
-    /// Path that holds the source bytes for the engine.
+    /// Path to a file with the source bytes, which the engine reads.
     ///
-    /// This is the original file if it is unchanged, or otherwise an unpacked copy. It is
+    /// The original file is used if it is unchanged, or else an unpacked copy. The path is
     /// `None` for a program without a file.
     pub source: Option<PathBuf>,
 
@@ -535,9 +537,9 @@ pub struct ProjectProgram {
 }
 
 impl ProjectProgram {
-    /// Describes `program`, read from `source`, as a project records it before any edit.
+    /// Creates the entry for `program`, read from `source`, before any edit.
     ///
-    /// The name is the program name, and the program is not labeled by hand.
+    /// The entry is named after the program, and the program starts without a manual mark.
     pub fn new(program: &Program, source: Option<PathBuf>) -> Self {
         Self {
             image: program.image.clone(),
@@ -554,8 +556,9 @@ impl ProjectProgram {
     }
 }
 
-/// Project file opened into a working copy, ready to be analyzed.
+/// A project file opened into a working copy, along with the programs it contains.
 pub struct Opened {
+    /// Knowledge of the project, read from its working copy.
     pub knowledge: Knowledge,
 
     /// Programs of the project, in the order they were added.
@@ -569,7 +572,7 @@ pub struct Opened {
 ///
 /// # Errors
 ///
-/// Returns a message if the file cannot be read or describes no program.
+/// Returns a message if the file cannot be read or contains no program.
 pub fn images_of(file: &Path) -> Result<Vec<String>, String> {
     let images: Vec<_> = Store::open(file)
         .and_then(|store| store.snapshot())
@@ -591,7 +594,7 @@ pub fn images_of(file: &Path) -> Result<Vec<String>, String> {
 ///
 /// # Errors
 ///
-/// Returns a message if the file is not a Kirin project, describes no program, or a
+/// Returns a message if the file is not a Kirin project, contains no program, or a
 /// source cannot be located. No working copy is left behind on failure.
 pub fn open(file: &Path) -> Result<Opened, String> {
     open_in(&Directories::standard()?, file)
@@ -625,8 +628,8 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
         for source in &snapshot.sources {
             let path = locate(&store, &snapshot.sources, &source.id, &dirs.unpacked)?;
 
-            // A PDB is found by the GUID that its program names, and a separate debug
-            // file by its build ID, wherever they are.
+            // Registration makes a PDB findable by its GUID and age, and a separate debug
+            // file by its build ID or debug link CRC, wherever its program is read from.
             if source.name.to_ascii_lowercase().ends_with(".pdb") {
                 kirin_analysis::debug_info::pdb::register(&path);
             } else if !snapshot
@@ -715,7 +718,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
     result
 }
 
-// Returns a path that holds the bytes of source `id` and registers it.
+// Returns a path with the bytes of source `id`, and registers that path.
 //
 // Registration lets the engine and memory regions read the file by its identity.
 fn locate(
@@ -729,8 +732,8 @@ fn locate(
     Ok(path)
 }
 
-// Returns the original file if it still holds the bytes of `id`, or otherwise a copy
-// unpacked from the project. An unpacked copy is reused while it still verifies.
+// Returns the original file if it still has the bytes of `id`, or else a copy unpacked from
+// the project. An unpacked copy is reused while it still verifies.
 fn find(
     store: &Store,
     sources: &[SourceFile],
@@ -777,10 +780,10 @@ fn find(
     Ok(unpacked)
 }
 
-/// Returns the identity, name and size of a file that memory regions may read.
+/// Returns the identity, name, and size of a file that memory regions may read.
 ///
-/// The raw import wizard uses this before a project holds the file. The file is
-/// registered, so the import can read it and the new project embeds it.
+/// The import forms call this before a project contains the file. The file is
+/// registered so that the import can read it, and the new project then embeds it.
 ///
 /// # Errors
 ///
@@ -800,9 +803,9 @@ pub fn identify(path: &Path) -> Result<SourceFile, String> {
     })
 }
 
-/// Returns the file name of the file with content identity `id`.
+/// Returns the file name of the source with content identity `id`.
 ///
-/// Returns `None` if the file has not been chosen, imported or unpacked in this session.
+/// Returns `None` if the file has not been chosen, imported, or unpacked in this session.
 pub fn registered_name(id: &str) -> Option<String> {
     kirin_analysis::source::location(id).map(|path| crate::text::file_name(&path))
 }
@@ -874,7 +877,9 @@ fn stem(file: &Path) -> String {
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
 }
 
-/// Returns `path` with the project extension added, as when a save dialog omits it.
+/// Returns `path` with the project extension appended, unless `path` already has it.
+///
+/// Any other extension is kept. For example, `analysis.txt` becomes `analysis.txt.kirin`.
 pub fn with_extension(path: &Path) -> PathBuf {
     if path.extension().is_some_and(|ext| ext == EXTENSION) {
         path.to_owned()
@@ -935,7 +940,7 @@ mod tests {
         assert!(opened.programs[0].manual);
         assert!(opened.programs[0].analysis.is_none());
 
-        // Analyzing it ends that.
+        // Analyzing the image clears the manual mark.
         program.analysis = Some(Default::default());
         let analyzed = record_analysis(&opened.knowledge, &program).unwrap();
         save(&analyzed, &file).unwrap();
@@ -1008,7 +1013,7 @@ mod tests {
 
         discard(&later);
 
-        // The original is gone: the embedded bytes are unpacked instead.
+        // The original is gone, so the embedded bytes are unpacked instead.
         std::fs::remove_file(&binary).unwrap();
         let moved = open_in(&dirs, &file).unwrap();
         assert!(
@@ -1031,7 +1036,7 @@ mod tests {
         assert_ne!(changed.programs[0].source.as_ref(), Some(&binary));
         discard(&changed.knowledge);
 
-        // Not a project: refused, and no working copy is left behind.
+        // A file that is not a project is refused, and no working copy is left behind.
         let bogus = dir.0.join("bogus.kirin");
         std::fs::write(&bogus, b"not sqlite").unwrap();
         assert!(open_in(&dirs, &bogus).is_err());
@@ -1110,13 +1115,13 @@ mod tests {
         assert_eq!(memory.bytes.as_ref(), b"CONT");
         assert_eq!(memory.source.as_deref(), Some(file.id.as_str()));
 
-        // The layout survives a round trip through the editor's model.
+        // The layout is unchanged by a round trip through the editor's model.
         assert_eq!(
             Layout::from_program(&mapped).blocks[0].backing,
             layout.blocks[0].backing
         );
 
-        // Saved and reopened without the original: the copy is unpacked.
+        // When the project is reopened without the original, the embedded copy is unpacked.
         let saved = dir.0.join("fw.kirin");
         save(&edited, &saved).unwrap();
         discard(&edited);

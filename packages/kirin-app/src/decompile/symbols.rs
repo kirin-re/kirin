@@ -4,7 +4,7 @@ use crate::knowledge::{Knowledge, Property};
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;
 
-/// One external symbol span in decompiled text.
+/// An external symbol in decompiled text, with the native address it names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     /// Byte range of the symbol in the text.
@@ -14,7 +14,7 @@ pub struct Field {
     pub address: u64,
 }
 
-/// Returns the external symbol spans in a result.
+/// Returns the references in `result` whose targets are native addresses.
 pub fn fields(result: &DecompilerOutput, program: &Program) -> Vec<Field> {
     super::references::resolve(result, program)
         .into_iter()
@@ -28,6 +28,8 @@ pub fn fields(result: &DecompilerOutput, program: &Program) -> Vec<Field> {
         .collect()
 }
 
+/// Returns an error if the local `name` clashes with this function or with a function or global
+/// that `result` references.
 pub(super) fn validate_local_reference_collisions(
     result: &DecompilerOutput,
     program: &Program,
@@ -49,6 +51,9 @@ pub(super) fn validate_local_reference_collisions(
     Ok(())
 }
 
+/// Returns an error if `name` cannot label the reference at `address` in `result`.
+///
+/// The function's own address stands for its declaration.
 pub(super) fn validate(
     result: &DecompilerOutput,
     program: &Program,
@@ -96,6 +101,11 @@ fn validate_fields(
     Ok(())
 }
 
+/// Replaces the referenced symbols in `result` with their names.
+///
+/// A name from `proposed` or from the user's knowledge is applied unless it collides. A collision
+/// with a saved name adds a warning to `result`. A name that analysis derived is applied only
+/// when it does not collide. Otherwise the engine's spelling stays.
 pub(super) fn apply(
     result: &mut DecompilerOutput,
     program: &Program,
@@ -136,8 +146,8 @@ pub(super) fn apply(
             &fields,
             &bindings,
         ) {
-            // A label analysis made is only a better spelling; keep the
-            // engine's quietly when it would collide.
+            // A name that analysis derived is only a better spelling. When it collides, the
+            // engine's spelling stays without a warning.
             if saved.is_none() {
                 continue;
             }
@@ -162,8 +172,8 @@ pub(super) fn apply(
         {
             continue;
         }
-        // A generated name such as `dat_2000` spells its address. Once relabelled, the
-        // token keeps the address as the global it names.
+        // A generated name such as `dat_2000` spells its address. After the rename, the
+        // token keeps that address as its global.
         for token in &mut result.tokens {
             if token.range == range && token.callee.is_none() {
                 token.global.get_or_insert(address);
@@ -189,12 +199,12 @@ pub(super) fn apply(
 //
 // - A call through an import's slot reads as a call to the import (`write()`).
 // - Any other use of a slot reads as the slot (`__imp_write`).
-// - An object's external, or a function named only by its symbol, reads as that name.
+// - Any other address reads as the name that analysis gave it.
 // - Kirin's own placeholders (`sub_…`, `dat_…`, `str_…`) are not names.
 //
-// The engine names a slot after its import, so a call in a function with the import's
-// name, such as a Mach-O stub, reads as the slot. Otherwise the stub would read as calling
-// itself (`__cxa_throw` calling `__cxa_throw`).
+// Inside an import's stub, a call to the import reads as the slot (`__imp_write`). Written
+// as the import's name, it would read as the stub calling itself (`__cxa_throw` calling
+// `__cxa_throw`).
 fn derived_label<'a>(
     result: &DecompilerOutput,
     program: &'a Program,
@@ -230,7 +240,8 @@ pub(super) fn analysis_name(program: &Program, address: u64) -> Option<&str> {
         .filter(|label| !label.is_empty() && !placeholder(label))
 }
 
-/// Returns `true` for a generated name: a prefix and the address in hexadecimal.
+/// Returns `true` if `name` is a generated name, which is a placeholder prefix followed by an
+/// address in hexadecimal.
 pub(super) fn placeholder(name: &str) -> bool {
     ["dat_", "s_", "str_", "sub_", "fun_", "FUN_", "DAT_"]
         .iter()
@@ -250,8 +261,8 @@ mod tests {
 
     #[test]
     fn calls_through_an_import_slot_read_as_the_import_except_in_its_stub() {
-        // A Mach-O stub jumps through its slot, and the engine names the slot after the
-        // import, so the stub would read as calling itself.
+        // A Mach-O stub jumps through its slot. The slot is named after the import, so a call to
+        // the import inside the stub would read as calling itself.
         use kirin_core::{
             decompiler::{Token, TokenKind},
             linkage::{Import, SymbolKind},
@@ -461,8 +472,8 @@ mod tests {
         apply(&mut result, &program, &knowledge, None);
         assert!(result.code.contains("calculate() + message"));
 
-        // Without a saved name, a real label analysis gave the data replaces
-        // the engine's placeholder; Kirin's own placeholders do not.
+        // Without a saved name, a real label that analysis gave the data replaces the
+        // engine's placeholder. Kirin's own placeholders do not.
         let mut named = program.clone();
         let data = |label: &str| kirin_core::program::DefinedData {
             address: 0x2000,

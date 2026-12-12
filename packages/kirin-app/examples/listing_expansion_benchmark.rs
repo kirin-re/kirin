@@ -1,4 +1,7 @@
-//! Compare repeated expansion changes with one batched restore on synthetic arrays.
+//! Compares collapsing synthetic arrays one at a time with one batched `set_folds` call.
+//!
+//! Only the fold changes are timed. Building the listing, cloning it, and the minimap are
+//! excluded.
 
 use kirin_app::program_view::linear::{FoldKind, Listing};
 use kirin_core::{

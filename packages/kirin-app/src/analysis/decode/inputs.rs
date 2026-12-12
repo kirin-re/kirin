@@ -18,8 +18,8 @@ pub struct Inputs {
     /// Starts of user-created functions.
     pub created: BTreeSet<u64>,
 
-    /// If true, the baseline grew from a seed the project removed or changed, so the
-    /// baseline must be rebuilt.
+    /// If true, the baseline grew from a seed that the project removed or changed. The baseline
+    /// must then be rebuilt.
     pub reset: bool,
 
     /// If true, the project has seeds that the baseline has not grown from yet.
@@ -31,10 +31,14 @@ pub struct Inputs {
 
 /// Inputs prepared for a specific baseline and knowledge document.
 ///
-/// Retains both input allocations, so equal revision numbers from a reopened project
-/// cannot match an earlier preparation.
+/// The preparation holds both `Arc`s, so their allocations stay alive and `matches` can compare
+/// pointers. Revision numbers repeat when a project is reopened, so comparing them cannot tell two
+/// preparations apart.
 pub struct Prepared {
+    /// Program that the inputs were derived from.
     pub baseline: Arc<Program>,
+
+    /// Knowledge document that the inputs were read from.
     document: Arc<Knowledge>,
 
     /// Derived inputs, or the error from reading knowledge.
@@ -44,7 +48,8 @@ pub struct Prepared {
 impl Prepared {
     /// Derives the inputs from `document` and `baseline`.
     ///
-    /// Parses knowledge and scans the baseline, so call it on a worker.
+    /// Parses knowledge and scans the baseline, so call it on a worker. A read error is kept in
+    /// `result` instead of being returned.
     pub fn new(baseline: Arc<Program>, document: Arc<Knowledge>) -> Self {
         let result = (|| {
             let ranges = document.classifications(&baseline)?;

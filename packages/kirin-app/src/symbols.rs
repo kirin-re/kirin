@@ -1,4 +1,5 @@
-//! Resolves display names by layering user labels over analysis symbols.
+//! Resolves the names and operand text that the listing, the references, and the search show for
+//! an address. User names are preferred over the analysis symbols.
 
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::program::{Program, ReferenceKind};
@@ -14,7 +15,7 @@ pub fn user_name<'a>(
         .filter(|name| !name.is_empty())
 }
 
-/// Returns the label at `address`: the user-assigned name, or otherwise the loader symbol.
+/// Returns the user's name for `address`, or else the loader symbol there.
 pub fn label<'a>(
     program: &'a Program,
     knowledge: Option<&'a Knowledge>,
@@ -26,19 +27,14 @@ pub fn label<'a>(
 
 /// Returns the best available name for `address`.
 ///
-/// Sources are tried in this order:
+/// The sources are tried in this order:
 ///
-/// - the user-assigned name;
-///
-/// - the name of a function that starts at `address`;
-///
-/// - a loader label;
-///
-/// - the label of a data item at `address`;
-///
-/// - a peripheral register that starts at `address`, which names unmapped registers;
-///
-/// - an external symbol of an object file that the engine placed at `address`.
+/// - The user-assigned name.
+/// - The name of a function that starts at `address`.
+/// - A loader label.
+/// - The label of a data item at `address`.
+/// - A peripheral register that starts at `address`. It can name an unmapped register.
+/// - An external symbol of an object file that the engine placed at `address`.
 pub fn name<'a>(
     program: &'a Program,
     knowledge: Option<&'a Knowledge>,
@@ -72,17 +68,17 @@ pub fn name<'a>(
         })
 }
 
-/// Returns the automatic `loc_<address>` label of an unnamed branch target.
+/// Returns the automatic `loc_<address>` label of an unnamed instruction.
 ///
-/// IDA and Binary Ninja use the same naming.
+/// The address is in hexadecimal. IDA and Binary Ninja use the same naming.
 pub fn local_label(address: u64) -> String {
     format!("loc_{address:x}")
 }
 
 /// Returns the display name of a branch or reference target.
 ///
-/// An unnamed instruction is shown as its `loc_` label, as on its label row. Any other
-/// unnamed address is shown as by [`place`].
+/// An unnamed instruction shows its `loc_` label, as its label row does. Any other unnamed
+/// address gets the description that [`place`] returns.
 pub fn destination(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> String {
     name(program, knowledge, address)
         .map(str::to_owned)
@@ -98,8 +94,9 @@ pub fn destination(program: &Program, knowledge: Option<&Knowledge>, address: u6
 
 /// Returns a description of `address` for the source column of a reference.
 ///
-/// The description is the name of `address`, or otherwise its function and offset such
-/// as `main+0x13`, or otherwise the bare address. It is never a `loc_` label.
+/// The description is the name of `address`, or else its function and offset such as
+/// `main+0x13`, or else the bare address. Unlike [`destination`], it never returns a `loc_`
+/// label.
 pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> String {
     name(program, knowledge, address)
         .map(str::to_owned)
@@ -115,23 +112,22 @@ pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> 
         .unwrap_or_else(|| format!("0x{address:x}"))
 }
 
-/// Returns the operand text of the instruction at `address` with names substituted.
+/// Returns the operand text of the instruction at `address`, with names substituted.
 ///
-/// Only two kinds of substitution happen:
+/// Names replace two kinds of operand text:
 ///
-/// - The entire operand text is replaced by the target name when it is the analysis
-///   target, written as a number or as the engine-given name.
-/// - A hexadecimal literal that the instruction references is replaced by the name of
-///   that address, so `push 0x4012` reads `push message`.
+/// - The whole operand becomes the display name of `target` (see [`destination`]) when the
+///   operand is that address as a number, or as the engine-given name.
+/// - A hexadecimal literal that the instruction references becomes the name of its address,
+///   so `push 0x4012` reads `push message`.
 ///
-/// A computed call through an import slot names the import instead of the slot, so
-/// `call [__imp_getenv]` reads `call [getenv]`. A name the user gave the slot is kept.
+/// A computed call through an import slot names the import, so `call [__imp_getenv]` reads
+/// `call [getenv]`. A name the user gave the slot is kept.
 ///
-/// A peripheral register that the instruction reads or writes without naming it in a
-/// literal, as `ldr r0, [r1]` does, is noted after the operands: `[r1]  ; RCC_CR`, or
-/// `; RCC_CR+0x2` for an access inside the register.
-///
-/// All other operands and architecture-specific syntax keep the engine text.
+/// A peripheral register that the instruction reads or writes without naming it in a literal
+/// is noted after the operands. For `r0, [r1]`, the output is `r0, [r1]  ; RCC_CR`. An access
+/// inside the register adds an offset to the note, such as `; RCC_CR+0x2`. Other operands are
+/// shown as the engine gives them.
 pub fn operands(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -151,7 +147,7 @@ pub fn operands(
 
 // Returns the name of `address` in the operands of an instruction.
 //
-// The pointer that a computed call goes through is named for the import it holds.
+// A computed call through an import slot is named for the import that fills the slot.
 fn operand_name<'a>(
     program: &'a Program,
     knowledge: Option<&'a Knowledge>,
@@ -192,7 +188,7 @@ fn named_operands(
     let mut shown = String::with_capacity(original.len());
     let mut named = Vec::new();
 
-    // A trailing comment keeps the engine text.
+    // Names are not substituted in a trailing comment.
     let code = original
         .find([';'])
         .into_iter()
@@ -280,10 +276,10 @@ fn literal(text: &str) -> Option<(std::ops::Range<usize>, u64)> {
     None
 }
 
-/// Returns the clickable ranges of a data row that hold the pointer `target`.
+/// Returns the clickable ranges of a data row that show the pointer `target`.
 ///
-/// The ranges are the stored pointer value and the destination name after the `→`
-/// arrow. Nothing is clickable unless `target` is non-null and mapped.
+/// The ranges cover the stored pointer value and the destination name after the `→` arrow.
+/// The result is empty unless `target` is non-null and mapped.
 pub fn data_reference_ranges(
     program: &Program,
     line: &crate::assembly::Line,
@@ -315,9 +311,9 @@ pub fn data_reference_ranges(
 
 /// Returns the clickable ranges in the rendered `line` of `instruction`, with their targets.
 ///
-/// A range must agree with analysis facts: it is the analysis target or a memory
-/// reference of the instruction. A number that only looks like an address is never
-/// clickable, and relative displacements stay plain text.
+/// Each range must match an analysis fact, which is either the analysis target or a memory
+/// reference of the instruction. A number that only looks like an address is never clickable.
+/// Relative displacements are plain text.
 ///
 /// # Returns
 ///
@@ -575,7 +571,7 @@ mod tests {
         );
         assert_eq!(named("[0x2000], 0x2000").0, "[greeting], greeting");
 
-        // Without a name, the number stays.
+        // With no name for the address, the number is left as written.
         let unnamed = [reference(0x2001)];
         assert_eq!(
             named_operands(&program, None, "0x2001", None, &unnamed, false).0,

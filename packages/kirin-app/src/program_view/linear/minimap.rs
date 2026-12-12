@@ -1,18 +1,30 @@
-//! Downsampled listing overview for the scrollbar minimap.
+//! Overview of the listing that the scrollbar minimap draws.
+//!
+//! The overview bins the listing rows by kind and places labels for the mapped regions. The
+//! functions here also compute the scrollbar thumb and the row that a dragged thumb selects.
 
 use crate::program_view::linear::{Listing, ListingKind};
 
-/// Kinds of listing rows that fall into a minimap bin.
+/// The kinds of listing rows that fall into one minimap bin.
 #[derive(Clone, Copy, Default)]
 pub struct Bin {
+    /// If true, the bin contains a function heading.
     pub functions: bool,
+
+    /// If true, the bin contains instruction rows and labels.
     pub code: bool,
+
+    /// If true, the bin contains data rows.
     pub data: bool,
+
+    /// If true, the bin contains unclassified bytes, gaps, or padding without code.
     pub undefined: bool,
+
+    /// If true, the bin contains unmapped space or a region heading.
     pub unmapped: bool,
 }
 
-/// Downsampled listing for the scrollbar minimap.
+/// Summary of the listing that the scrollbar minimap draws.
 pub struct Overview {
     /// At most 2048 bins spread evenly over the listing rows.
     pub bins: Vec<Bin>,
@@ -20,10 +32,11 @@ pub struct Overview {
     /// Number of listing rows.
     pub rows: u64,
 
-    /// First listing row and name of each mapped region, sorted by row.
+    /// First listing row and name of each mapped region in order of row.
     pub regions: Vec<(u64, String)>,
 
-    /// Indexes into `regions`, largest region first.
+    /// Indexes into `regions`, ordered by how many listing rows each region covers.
+    /// The largest region comes first.
     label_priority: Vec<usize>,
 }
 
@@ -79,11 +92,14 @@ impl Overview {
         }
     }
 
-    /// Returns region labels that fit a minimap of `height`, with their y positions.
+    /// Returns the region labels that fit a minimap of `height`, with their y positions.
     ///
-    /// `content_height` is the height the overview spans. When labels collide, larger
-    /// regions win over tiny neighboring fragments. Occupancy tracking stays bounded
-    /// regardless of the number of regions.
+    /// `content_height` is the height the overview is drawn at, and each label's y position is
+    /// scaled to it. When labels collide, the label of the larger region is kept, and a tiny
+    /// neighboring fragment loses its label instead.
+    ///
+    /// Each label is 14 pixels high and occupies 18 pixels, so neighboring labels are at least
+    /// 18 pixels apart.
     pub fn labels(&self, content_height: f32, height: f32) -> Vec<(f32, &str)> {
         if self.rows == 0
             || !height.is_finite()
@@ -94,6 +110,7 @@ impl Overview {
             return Vec::new();
         }
 
+        // Slots are about 6 pixels tall, and there are at most 2048 of them.
         let slots = (height / 6.).ceil().clamp(1., 2048.) as usize;
         let mut occupied = vec![false; slots];
         let mut labels = Vec::new();
@@ -119,10 +136,11 @@ impl Overview {
     }
 }
 
-/// Returns the offset and size of the scrollbar thumb over a full-height overview.
+/// Returns the offset and length of the scrollbar thumb in a track of `height` pixels.
 ///
-/// The thumb covers the rows on screen and reaches the bottom when the last row is visible.
-/// Trailing listing space below the last row keeps the thumb at the bottom.
+/// The thumb covers the `visible_rows` on screen. It reaches the bottom of the track at the
+/// last top row. That is the first top row that shows the final row. The thumb is at least 18
+/// pixels long, unless the track is shorter.
 pub fn thumb(height: f32, total_rows: u64, visible_rows: f32, top_row: f32) -> (f32, f32) {
     let rows = total_rows as f32;
     let size = (height * visible_rows / rows.max(1.))
@@ -138,7 +156,9 @@ pub fn thumb(height: f32, total_rows: u64, visible_rows: f32, top_row: f32) -> (
     ((height - size).max(0.) * fraction, size)
 }
 
-/// Returns the top row shown when a thumb grabbed `grab` pixels below its top is at `pointer`.
+/// Returns the top row to show when a dragged thumb's grab point is at `pointer`.
+///
+/// `grab` is the distance in pixels from the top of the thumb to the point where it was grabbed.
 pub fn scroll_row(
     pointer: f32,
     grab: f32,
@@ -147,11 +167,12 @@ pub fn scroll_row(
     rows: u64,
     visible_rows: f32,
 ) -> u64 {
+    // A thumb that fills the track leaves no room to scroll, so the divisor is at least one pixel.
     let fraction = ((pointer - grab) / (height - thumb_size).max(1.)).clamp(0., 1.);
     ((fraction * last_top(rows, visible_rows)).round() as u64).min(rows.saturating_sub(1))
 }
 
-// Returns the first top row at which the final row is on screen.
+// Returns the first top row that shows the final row. It is the bottom of the thumb's travel.
 fn last_top(rows: u64, visible_rows: f32) -> f32 {
     (rows as f32 - visible_rows.max(0.)).max(0.).ceil()
 }

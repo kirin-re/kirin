@@ -1,4 +1,4 @@
-//! Block ownership resolved once so rendering never scans block extents.
+//! Resolves which block owns each address once, so that rendering does not scan block extents.
 
 use std::collections::BTreeSet;
 
@@ -8,7 +8,9 @@ pub(super) struct Addresses {
 }
 
 impl Addresses {
-    /// Builds the index from block extents, in layout order.
+    /// Builds the index from block extents given in layout order.
+    ///
+    /// The index of an extent is its position in `extents`. An empty extent owns no address.
     pub fn new(extents: impl Iterator<Item = (u64, u64)>) -> Self {
         let mut events = Vec::new();
 
@@ -54,7 +56,7 @@ impl Addresses {
         Self { spans }
     }
 
-    /// Returns the block containing `address`.
+    /// Returns the index of the block that contains `address`, or `None` if no block does.
     ///
     /// If blocks overlap, the first block in layout order owns the address.
     pub fn at(&self, address: u64) -> Option<usize> {

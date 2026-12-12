@@ -1,12 +1,13 @@
-//! Automatic data typing on installed binaries. Prints what was inferred so
-//! changes to the heuristics can be compared; asserts only structural facts.
+//! Checks automatic data typing on installed binaries. The test prints what it infers,
+//! so that changes to the heuristics can be compared. Its assertions cover structural
+//! facts only.
 
 use kirin_app::program_view::linear::Listing;
 use kirin_core::data::{DataType, Scalar};
 use kirin_core::program::Program;
 use std::path::Path;
 
-// Returns `program` once background decoding of it from `source` is idle.
+// Runs background decoding on `program` until it is idle and returns the result.
 fn decoded(source: &Path, program: Program) -> Program {
     let background = kirin_app::analysis::decode::background::BackgroundAnalysis::default();
     let mut shared = std::sync::Arc::new(program);
@@ -80,7 +81,7 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
                     ..
                 }
         )));
-        // Data may sit in executable memory, but never over code.
+        // Data may lie in executable memory, but no data overlaps code.
         assert!(program.data.iter().all(|d| {
             let end = d.address + d.bytes.len() as u64;
             !program
@@ -95,8 +96,8 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
     }
 }
 
-/// A flat image has no symbols, relocations or string inventory, and Kuna maps
-/// it as one executable block. Instruction references alone must type its data.
+/// A flat binary has no object file, so it has no symbols or relocations. Its data is typed
+/// from instruction references. Its strings come from a scan of its memory.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn raw_images_type_data_from_instruction_references() {
@@ -106,7 +107,7 @@ fn raw_images_type_data_from_instruction_references() {
         target: "x86:LE:64:default:gcc".into(),
         isa: None,
         source_identity: kirin_app::analysis::open::source_identity(&input).unwrap(),
-        // Partitioned as the import wizard would: code, then read-only data.
+        // Split into code and read-only data, as the import wizard does.
         regions: vec![
             kirin_core::raw_image::RawRegion {
                 name: "code".into(),
@@ -146,10 +147,11 @@ fn raw_images_type_data_from_instruction_references() {
         .program;
     assert_eq!(program.regions.len(), 2);
 
-    // Background decoding grows a raw image from its entry.
+    // Background decoding starts from the entry that `analyze_raw` turns into a function.
     let mut program = decoded(&input, program);
 
-    // As raw open does: Kuna has no string inventory without object metadata.
+    // Raw open gets its strings from a scan of the memory, because a raw image has no object
+    // sections for Kuna's string inventory.
     program.evidence.strings = kirin_analysis::data::scan_strings(&program);
     kirin_analysis::data::infer(&mut program);
     Listing::new(&program).unwrap();
@@ -175,9 +177,9 @@ fn raw_images_type_data_from_instruction_references() {
     );
 }
 
-/// A fixed-address executable names its data by absolute immediates, and its relocations
-/// cover only import slots. GNU ld without separate code puts `.rodata` in the executable
-/// load segment.
+/// A fixed-address executable refers to its data by absolute immediates, and its relocations
+/// cover only import slots. Linked with `-z noseparate-code`, GNU ld places `.rodata` in the
+/// executable load segment.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn fixed_address_executables_type_strings_and_pointer_tables() {
@@ -241,7 +243,7 @@ int main(int argc, char **argv) {
         .unwrap()
         .program;
 
-    // Background decoding reads the references of each instruction.
+    // Background decoding gives each instruction its memory references, which inference reads.
     let mut program = decoded(&binary, program);
     kirin_analysis::data::infer(&mut program);
     let kind = |address| {
@@ -264,7 +266,7 @@ int main(int argc, char **argv) {
     assert_eq!(kind(address("table")).as_deref(), Some("ptr[3]"));
     assert_eq!(kind(address("current")).as_deref(), Some("ptr"));
 
-    // The switch reads its absolute jump table through the case index.
+    // The switch jumps through an absolute table with one entry for each of its eight cases.
     let jump = program
         .instructions
         .iter()

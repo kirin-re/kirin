@@ -1,6 +1,6 @@
 //! Row text and width estimates for the linear listing.
 //!
-//! Width estimates read program items and listing runs rather than rows, so sparse
+//! Width estimates are computed from program items and listing runs instead of rows, so sparse
 //! ranges are never materialized.
 
 use crate::knowledge::{Knowledge, Property, annotation_preview};
@@ -13,36 +13,39 @@ pub struct WidthHint {
     /// Estimated width of the widest row text, in character cells.
     pub text_columns: usize,
 
-    /// If true, the listing has unclassified or unmapped rows that show raw bytes.
+    /// If true, the listing has unclassified or unmapped rows, and the layout reserves room for
+    /// the raw bytes beside their text.
     pub raw_rows: bool,
 
     /// If true, some region ends above 4 GiB, so addresses need 16 hex digits.
     pub wide_addresses: bool,
 }
 
-/// Returns the number of character cells `text` occupies.
+/// Estimates the number of character cells that `text` occupies.
 pub(crate) fn columns(text: &str) -> usize {
-    // Reserve two cells for non-ASCII glyphs, including wide CJK and emoji labels.
+    // Non-ASCII characters count as two cells. That covers wide CJK and emoji glyphs.
     text.chars()
         .map(|ch| if ch.is_ascii() { 1 } else { 2 })
         .sum()
 }
 
-/// Cancellable listing-width estimation, meant to run on a worker.
+/// Width estimation of a listing that another thread can cancel.
 #[derive(Clone, Default)]
 pub struct WidthRequest {
     cancellation: kirin_analysis::Cancellation,
 }
 
 impl WidthRequest {
-    /// Cancels the estimate.
+    /// Cancels the estimate, so that a running [`WidthRequest::run`] returns `None`.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
 
     /// Estimates the width of `listing`, including comment widths if `comments` is true.
     ///
-    /// Returns `None` if the request was cancelled, so no partial estimate is published.
+    /// # Returns
+    ///
+    /// Returns `None` if the request was cancelled, so that a partial estimate is never returned.
     pub fn run(
         &self,
         program: &Program,
@@ -185,14 +188,14 @@ fn array_row_columns(
 
 /// Returns the text of a data row.
 ///
-/// A pointer into mapped memory also names its destination.
+/// A pointer into mapped memory also shows its destination, after an arrow.
 pub fn data_text(
     program: &Program,
     knowledge: Option<&Knowledge>,
     display: &str,
     target: Option<u64>,
 ) -> String {
-    // Null is a sentinel even when an image maps its headers at zero.
+    // Zero is a null pointer even when an image maps its headers at address zero.
     match target.filter(|t| *t != 0 && program.regions.iter().any(|r| r.contains(*t))) {
         Some(target) => format!(
             "{display}  ; → {}",
@@ -204,14 +207,14 @@ pub fn data_text(
 
 /// Returns the comment shown on `row`.
 ///
-/// Function headings show the function comment, and their entry instructions show the
-/// address comment. A field row shows the comment from its type.
+/// A function heading shows the function's comment, and the instruction at the entry address
+/// shows the comment of that address. A field row shows the comment from its type.
 pub fn row_comment<'a>(
     program: &Program,
     row: &'a crate::program_view::linear::Row,
     knowledge: Option<&'a Knowledge>,
 ) -> Option<&'a str> {
-    // A field's comment belongs to its type, not to the address.
+    // A field's comment comes from its type, so it is not looked up by address.
     if let crate::program_view::linear::Row::Field { comment, .. } = row {
         return (!comment.is_empty()).then_some(comment.as_str());
     }
@@ -223,10 +226,10 @@ pub fn row_comment<'a>(
     knowledge?.value(&program.location(row.address()), property)
 }
 
-/// Returns the line of a composite field row in aligned name, type and value columns.
+/// Returns the line of a composite field row, with its name, type, and value in aligned columns.
 ///
-/// The name is the last part of the field path, indented by nesting level. A pointer value
-/// also names its destination. A gap has no name.
+/// The name is the last part of the field path, indented by the nesting level. A pointer value
+/// also shows its destination. A field with an empty path, such as a gap, has no name.
 ///
 /// # Panics
 ///
@@ -257,10 +260,10 @@ pub fn field_line(
     )
 }
 
-/// Returns the line of an array row: the element index, then the values in columns.
+/// Returns the line of an array row, with the element index and the values in aligned columns.
 ///
-/// A repeated run reads `[16]–[47]` and `0x00 × 32`. A pointer value also names its
-/// destination.
+/// A repeated run shows its index range and its value times its count, such as `[16]–[47]` and
+/// `0x00 × 32`. A pointer value also shows its destination.
 ///
 /// # Panics
 ///
@@ -298,12 +301,12 @@ pub fn elements_line(
     )
 }
 
-/// Returns the name shown on the label row at `address`.
+/// Returns the name shown on the label row at `address`, and whether that name is automatic.
 ///
 /// # Returns
 ///
-/// Returns the user name or loader label, with `false`. An address with neither gets its
-/// automatic `loc_` name, with `true`.
+/// Returns the user name or loader label with `false`. If the address has neither, returns its
+/// automatic `loc_` name with `true`.
 pub fn label_name(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -315,7 +318,11 @@ pub fn label_name(
     }
 }
 
-/// Returns where control reaches a label from, such as `from 4010ab, 4010b5, +3`.
+/// Returns the sources of the references to `address` as text, such as `from 4010ab, 4010b5, +3`.
+///
+/// Lists at most three sources and counts the rest as `+N`.
+///
+/// # Returns
 ///
 /// Returns `None` if nothing refers to `address`.
 pub fn label_sources(references: &crate::references::Index, address: u64) -> Option<String> {
@@ -386,10 +393,10 @@ pub fn padding_text(start: u64, end: u64, fill: &crate::program_view::linear::Fi
     }
 }
 
-/// Returns the selectable text runs of `row` in document order: label, body, and comment.
+/// Returns the selectable text parts of `row` in document order: its label, body, and comment.
 ///
-/// Virtualized character copying uses the same runs, so rows that are not painted
-/// remain copyable.
+/// Copying characters from the virtualized listing uses the same parts, so rows outside the
+/// painted area can still be copied.
 pub fn selection_parts(
     program: &Program,
     row: &crate::program_view::linear::Row,
@@ -399,9 +406,9 @@ pub fn selection_parts(
     use crate::program_view::linear::Row;
     let address = row.address();
     let name = crate::symbols::name(program, knowledge, address);
+    // Regions, gaps, padding, and unclassified bytes have no label in their body. Their label
+    // is therefore the first part. Other rows put the label in the body.
     let label = crate::symbols::label(program, knowledge, address)
-        // Instructions and items have rows that name them. Unclassified bytes show their
-        // label inline.
         .filter(|_| {
             matches!(
                 row,
@@ -412,6 +419,7 @@ pub fn selection_parts(
                     | Row::Padding { .. }
             )
         })
+        // A function heading at this address already shows the name.
         .filter(|_| !program.functions.starting_at(address).is_some())
         .map(|label| crate::assembly::label(label).text);
     let body = match row {
@@ -441,7 +449,7 @@ pub fn selection_parts(
             .text
         }
 
-        // The bytes are separate cells, so the text is only a warning.
+        // The bytes are separate cells, so the body only reports bytes that are unavailable.
         Row::Undefined { start, end } => {
             let bytes = crate::program_view::linear::bytes::row(program, *start, end - start);
             if bytes.unavailable == 0 {
@@ -451,7 +459,7 @@ pub fn selection_parts(
             }
         }
         Row::Unmapped { start, end } => format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
-        // These rows are rendered in the byte column, level with the hex around them.
+        // These rows draw their text in the byte column, beside the hex, so the body is empty.
         Row::Gap { .. } | Row::Padding { .. } | Row::Region { .. } => String::new(),
         Row::Field { .. } => field_line(program, knowledge, row).text,
         Row::Elements { .. } => elements_line(program, knowledge, row).text,

@@ -1,8 +1,8 @@
 //! Completes type names wherever the user types a type.
 //!
-//! This covers field types, typedef targets, retyped locals, prototypes and data
+//! This covers field types, typedef targets, retyped locals, prototypes, and data
 //! definitions. The identifier at the cursor is completed only where a type name can
-//! stand, from the project types and the built-in names that the parser accepts.
+//! stand. Candidates come from the project types and the built-in names that the parser accepts.
 
 use kirin_core::{
     data::DataLayout,
@@ -16,10 +16,10 @@ pub struct Candidate {
     /// Text that replaces the word being typed.
     pub name: String,
 
-    /// Kind label: `struct`, `union`, `enum`, `typedef`, `opaque`, `function` or `built-in`.
+    /// Kind label: `struct`, `union`, `enum`, `typedef`, `opaque`, `function`, or `built-in`.
     pub kind: &'static str,
 
-    /// Size such as `0x18 bytes` for project types, or size and note for built-ins.
+    /// Size text such as `0x18 bytes`, with a note after it for built-ins.
     ///
     /// Empty when the size of a project type cannot be computed.
     pub detail: String,
@@ -28,18 +28,20 @@ pub struct Candidate {
     pub user: bool,
 }
 
-/// Completion candidates for the word being typed.
+/// The word being typed and the type names that can replace it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Completion {
     /// Byte range of the word in the text, which a chosen candidate replaces.
     pub range: Range<usize>,
+
+    /// Text of the word at `range`.
     pub word: String,
 
     /// Candidates ordered best match first.
     pub items: Vec<Candidate>,
 }
 
-// Built-in C names with their sizes in bytes and a note, Kirin short spellings first.
+// Built-in C names with their sizes in bytes and a note. Kirin's short spellings come first.
 // A size of 0 means pointer-sized, except for `void`.
 const BUILT_INS: &[(&str, u64, &str)] = &[
     ("u8", 1, "unsigned"),
@@ -67,7 +69,7 @@ const BUILT_INS: &[(&str, u64, &str)] = &[
     ("double", 8, "float"),
 ];
 
-// Built-in names that Define data accepts, with their sizes in bytes and a note.
+// Built-in names that a data definition accepts, with their sizes in bytes and a note.
 // A size of 0 means pointer-sized for `ptr` and variable-length for strings.
 const DATA_BUILT_INS: &[(&str, u64, &str)] = &[
     ("u8", 1, "unsigned"),
@@ -94,19 +96,21 @@ pub enum Vocabulary {
     #[default]
     C,
 
-    /// Data definition: a built-in or project type, optionally followed by `[N]`.
+    /// A data definition is a built-in or project type, optionally followed by `[N]`.
     Data,
 }
 
-// Words that a type name may follow without the word itself being a type name.
+// C qualifiers that can precede a type name, such as `const` in `const Node`.
 const QUALIFIERS: &[&str] = &["const", "volatile", "unsigned", "signed"];
 
 /// Returns C type-name candidates for the word at byte offset `cursor` in `text`.
 ///
 /// # Returns
 ///
-/// Returns `None` where no type name can stand, such as a parameter name, a name
-/// after `*`, or a number. Also returns `None` when nothing matches.
+/// Returns `None` in these cases:
+///
+/// - No type name can stand at `cursor`, such as at a parameter name, after `*`, or at a number.
+/// - No candidate matches the word.
 pub fn complete(
     text: &str,
     cursor: usize,
@@ -145,7 +149,7 @@ pub fn complete_in(
         return None;
     }
 
-    // The text before the word decides whether a type name can stand here.
+    // Whether a type name can stand here depends on the text before the word.
     let before = text[..start].trim_end();
     let previous_word = before
         .rsplit(|c: char| !word_char(c))
@@ -334,7 +338,7 @@ mod tests {
         assert_eq!(names(complete("kind", 4, &table, LP64)), ["node_kind"]);
         assert_eq!(names(complete("u3", 2, &table, LP64)), ["u32"]);
 
-        // An empty field shows everything, the project's types first.
+        // An empty field shows everything. The project's types come first.
         let all = names(complete("", 0, &table, LP64));
         assert_eq!(all[0], "Node");
         assert!(all.contains(&"u8".to_owned()));
@@ -355,7 +359,7 @@ mod tests {
         assert!(complete("long walk(Node *list, u32 c", 27, &table, LP64).is_none());
         assert!(complete("u8[4", 4, &table, LP64).is_none());
 
-        // Parameters of a prototype are.
+        // A parameter type can follow `(` or `,`.
         assert_eq!(
             names(complete("long walk(Node *list, u3", 24, &table, LP64)),
             ["u32"]
@@ -384,7 +388,7 @@ mod tests {
         let table = table();
         let text = "struct Nxx *";
 
-        // Cursor inside the word: the whole word is replaced.
+        // With the cursor inside the word, the whole word is replaced.
         let completion = complete(text, 8, &table, LP64).unwrap_or(Completion {
             range: 7..10,
             word: "Nxx".into(),

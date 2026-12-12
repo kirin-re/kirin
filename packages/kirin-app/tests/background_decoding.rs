@@ -1,4 +1,5 @@
-//! Live worker checks. Requires kirin-engine and a system ELF.
+//! Checks the background decoding worker against a live engine.
+//! Needs kirin-engine and a system ELF file.
 
 use kirin_app::{
     analysis::decode::{background::BackgroundAnalysis, undecoded_function},

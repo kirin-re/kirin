@@ -1,6 +1,6 @@
-//! Call signatures (Ghidra's "Override Signature"): the prototype one call
-//! is decompiled with, here a variadic call whose format string the
-//! decompiler cannot see without it.
+//! Call signatures, which Ghidra calls "Override Signature". A call signature is
+//! the prototype that one call is decompiled with. The test gives a variadic call
+//! its prototype, so that its format argument gets a type.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
@@ -97,13 +97,13 @@ fn a_call_signature_types_one_call() {
         .and_then(|t| t.call.clone())
         .unwrap_or_else(|| panic!("no call in {}", before.code));
 
-    // The form starts from the call as the decompiler reads it, which parses.
+    // The prototypes the decompiler prints for a direct and an indirect call must parse as C.
     signature(&call.prototype, &knowledge, &program);
     let indirect = decompile(&knowledge, "dispatch");
     let pointer = indirect.tokens.iter().find_map(|t| t.call.clone()).unwrap();
     signature(&pointer.prototype, &knowledge, &program);
 
-    // A variadic call signature gives the format its type.
+    // The variadic prototype gives the format argument its type.
     let typed = signature("int logf_(char *fmt, ...)", &knowledge, &program);
     let knowledge = knowledge
         .edit_call_signature(
@@ -120,7 +120,7 @@ fn a_call_signature_types_one_call() {
     let reported = after.tokens.iter().find_map(|t| t.call.clone()).unwrap();
     assert_eq!(reported.prototype, "int logf_(char *fmt, ...)");
 
-    // Undo is the way back.
+    // Undoing the edit hides the format string again.
     let undone = knowledge.undo(knowledge.revision()).unwrap();
     assert!(!decompile(&undone, "report").code.contains("\"x\""));
 }

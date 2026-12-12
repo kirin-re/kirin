@@ -1,4 +1,7 @@
-//! Reproducible startup/background benchmark, with the real adapter and view indexes.
+//! Benchmarks the startup and background analysis of one program.
+//!
+//! It uses the same open and background analysis code as the application, and it prints its
+//! timings and memory use as one JSON line.
 
 use kirin_app::analysis::{
     decode::background::BackgroundAnalysis,
@@ -16,9 +19,9 @@ fn main() {
         .unwrap_or(10);
     let start = Instant::now();
 
-    // `KIRIN_BENCH_RAW=target:base` imports the input as a raw image;
-    // `KIRIN_BENCH_ISA` (arm/thumb), `KIRIN_BENCH_ENTRY` (hex) and
-    // `KIRIN_BENCH_REGIONS` (a JSON array of raw regions) refine it.
+    // Setting `KIRIN_BENCH_RAW` to `target:base` imports the input as a raw image.
+    // Setting `KIRIN_BENCH_ISA` (arm or thumb) or `KIRIN_BENCH_REGIONS` (a JSON array of raw
+    // regions) adjusts that import. Setting `KIRIN_BENCH_ENTRY` (hex) gives the entry point.
     let opened = match std::env::var("KIRIN_BENCH_RAW") {
         Ok(spec) => {
             let (target, base) = spec.rsplit_once(':').expect("target:base");
@@ -99,8 +102,8 @@ fn main() {
         }
     }
 
-    // Sample across the inventory, including late entries. This measures the
-    // domain lookup used by menu availability, not end-to-end UI latency.
+    // Samples the function list evenly, including its late entries. The timed part is the
+    // domain lookup that menu availability uses, not end-to-end UI latency.
     let mut lookup_ns = Vec::new();
 
     if !program.functions.is_empty() {
@@ -114,7 +117,8 @@ fn main() {
         }
     }
 
-    // `KIRIN_BENCH_DUMP=path` writes the discovered functions for comparison.
+    // Setting `KIRIN_BENCH_DUMP` to `path` writes the functions found before and after background
+    // decoding, along with the instructions, notes, and data, to that file for comparing runs.
     if let Ok(path) = std::env::var("KIRIN_BENCH_DUMP") {
         let dump = serde_json::json!({
             "initial_functions": initial_functions,
@@ -139,7 +143,7 @@ fn main() {
     let lookup_p95_ns = lookup_ns.get(lookup_ns.len() * 95 / 100).copied();
     let progress = analysis.progress();
 
-    // This process only; GNU time's figure also folds in engine children.
+    // Reads the memory of this process only, not the engine children that GNU time also counts.
     let kirin_hwm_kib = std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|status| {
@@ -156,7 +160,8 @@ fn main() {
                 })
         });
 
-    // Mapped source pages count as resident but are reclaimable; heap is not.
+    // The kernel can reclaim mapped source pages even though they count as resident. Heap memory
+    // cannot be reclaimed that way, so the two counts are reported separately.
     let status_kib = |field: &str| {
         std::fs::read_to_string("/proc/self/status")
             .ok()

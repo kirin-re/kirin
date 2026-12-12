@@ -1,6 +1,7 @@
-//! Forcing a union field where code reads the union (Ghidra's "Force Union
-//! Field"): the decompiler reads it through the field chosen, Automatic
-//! lets it choose again, and undo restores what was there.
+//! Forcing a union field where code reads the union (Ghidra's "Force Union Field").
+//!
+//! The decompiler reads the union through the field chosen. Choosing Automatic lets the
+//! decompiler pick the field again. Undoing restores the forced field.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{
@@ -27,7 +28,8 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture.so");
 
-    // `put` stores through `.u`; the decompiler reads the int as `.i`.
+    // `put` stores through `.u`. Before any field is forced, the decompiler prints that store
+    // through `.i`.
     std::fs::write(
         &source,
         "union val { int i; float f; unsigned int u; };\n\
@@ -107,7 +109,7 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
         output.display.warnings
     );
 
-    // Automatic lets the decompiler choose again.
+    // Choosing Automatic lets the decompiler pick the field again.
     let (automatic, output) = force(&forced, None);
     assert!(automatic.union_fields(&location).is_empty());
     assert!(
@@ -116,7 +118,7 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
         output.display.code
     );
 
-    // Undo restores the forced field.
+    // Undoing restores the forced field.
     let undone = automatic.undo(automatic.revision()).unwrap();
     assert_eq!(undone.union_fields(&location), vec![edge.force(2)]);
     let output = request

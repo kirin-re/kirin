@@ -1,19 +1,26 @@
-//! Tracks which program and location each dependent panel follows.
+//! Tracks which program and selection each dependent panel shows.
 //!
-//! Dependent panels are panels such as the decompiler and references that show
-//! information about the selection in a program panel.
+//! Dependent panels, such as the decompiler and references, show information about the
+//! selection in a program panel. Each one has a `Binding` that picks the program panel to
+//! follow, and the panel stores the last context it showed.
 
 use crate::navigation::{Binding, PanelId, Sources, WindowId};
 use kirin_core::{Selection, program::Program};
 use std::{collections::BTreeMap, sync::Arc};
 
-/// Program and selection published by a program panel for dependent panels.
+/// Program and selection that a program panel publishes to its dependent panels.
 #[derive(Clone)]
 pub struct ProgramContext {
     /// Program panel that published this context.
     pub source: PanelId,
+
+    /// Program snapshot that the selection belongs to.
     pub program: Arc<Program>,
+
+    /// Reference index of `program`.
     pub references: Arc<crate::references::Index>,
+
+    /// Selection in `program` that the dependent panels show.
     pub selection: Selection,
 }
 
@@ -24,11 +31,12 @@ impl ProgramContext {
     }
 }
 
-/// Binding of a dependent panel together with the context it currently shows.
+/// Context that a dependent panel shows, together with the binding that chooses it.
 pub struct BoundContext {
+    /// Chooses the program panel that the dependent panel follows.
     pub binding: Binding,
 
-    /// Context shown by the panel, kept after its source panel closes.
+    /// Context that the panel shows. It is kept after its source panel closes.
     pub retained: Option<ProgramContext>,
 
     /// If true, the program panel behind `retained` has closed.
@@ -48,22 +56,23 @@ impl Default for BoundContext {
 impl BoundContext {
     /// Updates `retained` and `source_closed` from the current program panels.
     ///
-    /// Runs when program panels open, close, activate or change selection, not on focus
+    /// Runs when program panels open, close, activate, or change selection, not on focus
     /// changes in ordinary controls.
     ///
     /// - A pinned binding restores its selection from a context with the same image,
-    ///   address space and revision, and otherwise keeps what it retained.
-    /// - Other bindings retain the context of the panel they resolve to, and keep the
-    ///   previous context with `source_closed` set if that panel is gone.
+    ///   address space, and revision.
+    ///   Without such a context, the panel's current content is kept.
+    /// - Other bindings take the context of the panel they resolve to.
+    ///   If that panel is gone, the previous context is kept and `source_closed` is set.
     pub fn refresh(
         &mut self,
         sources: &Sources,
         contexts: &BTreeMap<PanelId, ProgramContext>,
         window: WindowId,
     ) {
-        // A `FollowView` binding keeps its retained content while a restored layout
+        // A `FollowView` binding shows its retained content while a restored layout
         // registers its panels asynchronously. Once the window has an active panel
-        // with a context, the binding follows the active panel like any linked panel.
+        // with a context, the binding switches to `FollowActive`.
         if matches!(self.binding, Binding::FollowView(_))
             && sources
                 .resolve(&Binding::FollowActive, window)
@@ -232,7 +241,7 @@ mod tests {
         assert_eq!(retained.address(), 0x1000);
         assert!(Arc::ptr_eq(&retained.program, &program));
 
-        // A surviving handle reattached during layout recovery clears the warning.
+        // Reattaching a surviving handle during layout recovery clears the warning.
         sources.programs.insert(1, 1);
         contexts.insert(1, original);
         bound.refresh(&sources, &contexts, 1);

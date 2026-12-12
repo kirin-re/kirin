@@ -1,7 +1,7 @@
-//! Stores user function edits, which create, delete or correct functions.
+//! Stores the user's function edits, which create, delete, or correct functions.
 //!
-//! Each edit is an assertion at the function start. Edits apply over every analysis
-//! result, so reanalysis never undoes them.
+//! Each edit is an assertion keyed by the function start. Kirin applies the edits over every
+//! analysis result. A new analysis does not undo them.
 
 use super::*;
 use crate::knowledge::Classification;
@@ -11,9 +11,9 @@ use std::{collections::BTreeMap, ops::Range};
 
 const KIND: &str = "analysis.function";
 
-/// User assertion about the function that starts at an address.
+/// User edits to the function that starts at an address.
 ///
-/// Fields left `None` keep what analysis found.
+/// Fields that are `None` use the value that analysis found.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionEdit {
     /// If true, no function starts here, whatever analysis finds. The code itself stays.
@@ -23,6 +23,7 @@ pub struct FunctionEdit {
     /// Exclusive end address of the function.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<u64>,
+    /// Controls whether the function never returns to its caller.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noreturn: Option<bool>,
 
@@ -31,7 +32,9 @@ pub struct FunctionEdit {
     pub isa: Option<String>,
 }
 
-/// Name and signature saved in the same undo step as a function edit.
+/// Changes to a function's name and signature.
+///
+/// [`Knowledge::edit_function`] saves them in the same undo step as the edit.
 #[derive(Clone, Debug, Default)]
 pub struct Prototype {
     /// New name of the function, or `None` to keep the current name.
@@ -175,11 +178,11 @@ impl Knowledge {
 /// Applies `edits` to `program.functions`.
 ///
 /// - Deleted functions are removed.
-/// - Edited functions take the asserted fields.
+/// - The fields that an edit sets replace the analysed values of its function.
 /// - Created functions are added, named by a loader label, a signature match, or `sub_…`.
 ///
-/// A changed end or instruction set clears the blocks of the function, because they no
-/// longer describe it.
+/// A changed end or instruction set clears the blocks of the function, because the blocks were
+/// decoded for the old extent or instruction set.
 pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
     if edits.is_empty() {
         return;
@@ -196,16 +199,16 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
                 let end = edit.end.unwrap_or_else(|| default_end(program, *start));
                 use kirin_core::program::NameSource;
 
-                // A loader label names the function, just as a symbol names the
-                // functions that analysis finds. Otherwise a signature match from
-                // background analysis names it.
+                // A loader label is a program symbol, so the function takes its name from
+                // the label with `NameSource::Symbol`. Otherwise the name comes from a
+                // signature match in background analysis.
                 let (name, name_source) = program
                     .labels
                     .get(start)
                     .map(|label| (label.clone(), NameSource::Symbol))
                     .or_else(|| {
-                        // A match names the function only while its signature file is
-                        // still enabled.
+                        // The library match is used for the name only while its
+                        // signature file is still enabled.
                         let matched = program.library_functions.get(start)?;
                         let file = matched.file.as_ref()?;
                         program
@@ -290,8 +293,8 @@ mod tests {
             },
         );
 
-        // Inside the first function's code: a created function ends at its
-        // contiguous code or the next function.
+        // A function created inside the first function's code ends at its contiguous
+        // code or at the next function.
         let inner = program
             .instructions
             .iter()

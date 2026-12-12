@@ -1,4 +1,7 @@
-//! Memory layout that the user edits: regions, their permissions, and their byte sources.
+//! Models the memory layout that the user edits.
+//!
+//! A layout is a list of blocks, one for each region. Each block has its permissions and
+//! the source of the bytes that it maps.
 
 use kirin_core::program::{MemoryBlock, MemoryOverlay, Program, Region};
 use serde::{Deserialize, Serialize};
@@ -11,7 +14,7 @@ pub enum Backing {
     File {
         /// Content identity (`sha256:<hex>`) of another file in the project.
         ///
-        /// `None` refers to the primary file of the program.
+        /// `None` reads the primary file of the program.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
         /// File offset of the first block byte.
@@ -25,9 +28,8 @@ pub enum Backing {
 
     /// Memory-mapped I/O registers, which read as zero in the listing.
     ///
-    /// Every access has an effect, so the decompiler keeps each read and write instead of
-    /// folding repeated reads or dropping writes. Only a raw image hands its memory to the
-    /// decompiler, so only the raw-import wizard offers this backing.
+    /// The engine treats the region as volatile, so the decompiler keeps each read and write
+    /// to it. Only the raw-import wizard offers this backing.
     Mmio,
 
     /// Mapped addresses without known contents.
@@ -37,15 +39,23 @@ pub enum Backing {
 /// Memory region as the user edits it in the memory window.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Block {
+    /// Name of the region. Names that repeat within a space get the start address as a suffix
+    /// when they are shown.
     pub name: String,
 
     /// Name of the address space holding the block.
     pub space: String,
+    /// First address of the block.
     pub start: u64,
+    /// Number of bytes in the block.
     pub length: u64,
+    /// If true, the block can be read.
     pub readable: bool,
+    /// If true, the block can be written.
     pub writable: bool,
+    /// If true, the block can be executed.
     pub executable: bool,
+    /// Source of the bytes that the block maps.
     pub backing: Backing,
 }
 
@@ -74,8 +84,8 @@ impl Block {
 
     /// Splits the block at `address` into two blocks with the same permissions.
     ///
-    /// The second block gets the name suffix ` (2)` and continues the file bytes of the
-    /// first block, if any.
+    /// The second block gets the name suffix ` (2)`. If the first block maps file bytes, the
+    /// second block continues them.
     ///
     /// # Errors
     ///
@@ -122,7 +132,7 @@ impl Block {
 
     /// Joins this block with `next`, which must immediately follow it.
     ///
-    /// The result keeps the name and permissions of this block.
+    /// The resulting blocks have the name and permissions of this block.
     ///
     /// # Errors
     ///
@@ -195,6 +205,7 @@ impl Block {
 pub struct Layout {
     /// Format version. Only version 1 is valid.
     pub version: u32,
+    /// Regions of every address space.
     pub blocks: Vec<Block>,
 }
 
@@ -206,7 +217,9 @@ enum ByteSource {
 }
 
 impl Layout {
-    /// Describes the regions and overlays of `program` as a sorted layout.
+    /// Describes the regions and overlays of `program` as a layout.
+    ///
+    /// The blocks are sorted by address space and start address.
     pub fn from_program(program: &Program) -> Self {
         let mut blocks = describe(&program.address_space, &program.regions, &program.memory);
 
@@ -232,9 +245,14 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// Returns a message for the user if the version is unsupported, the primary space has
-    /// no block, a name or space is invalid, a block is empty or overflows, blocks overlap
-    /// in a space, or file bytes do not fit their block.
+    /// Returns a message for the user if:
+    ///
+    /// - The version is unsupported.
+    /// - The primary space has no block.
+    /// - A name or space is invalid.
+    /// - A block is empty or overflows.
+    /// - Blocks overlap in a space.
+    /// - File bytes do not fit their block.
     pub fn validate(&self, primary: &str) -> Result<(), String> {
         if self.version != 1 {
             return Err("Unsupported memory layout version".into());
@@ -293,14 +311,21 @@ impl Layout {
     /// Returns `baseline` with its memory replaced by this layout.
     ///
     /// `baseline` must be the unedited loader baseline. File mappings that match the
-    /// baseline reuse its byte allocations. Instructions, data, and functions survive
-    /// unless they overlap a range whose bytes changed, which becomes an analysis exclusion.
-    /// `source` is the primary file, needed only when a new mapping reads from it.
+    /// baseline reuse its byte allocations.
+    ///
+    /// Instructions, data, and functions are kept unless they overlap a range whose bytes
+    /// changed. Those changed ranges are stored as analysis exclusions.
+    ///
+    /// `source` is the path of the primary file. It is needed only when a file mapping reads
+    /// the primary file.
     ///
     /// # Errors
     ///
-    /// Returns an error if the baseline already has exclusions, the layout is invalid, or
-    /// a file cannot be read or does not hold the mapped range.
+    /// Returns an error if:
+    ///
+    /// - The baseline already has exclusions.
+    /// - The layout is invalid.
+    /// - A file cannot be read or does not hold the mapped range.
     pub fn apply(&self, baseline: &Program, source: Option<&Path>) -> Result<Program, String> {
         if !baseline.analysis_exclusions.is_empty() {
             return Err("Memory edits require the original loader baseline".into());
@@ -598,7 +623,7 @@ mod tests {
         zero.backing = Backing::Unavailable;
         assert!(block.merge(&zero).is_err());
 
-        // MMIO registers split and merge as one kind, and never join plain memory.
+        // Splits and merges keep MMIO separate from plain memory.
         let mmio = Block {
             backing: Backing::Mmio,
             ..zero.clone()

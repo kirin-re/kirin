@@ -1,32 +1,30 @@
 //! Headless application layer shared by all windows of the desktop frontend.
 //!
 //! The crate owns navigation, panel bindings, commands, project and knowledge editing,
-//! decompiler interaction and workspace persistence. GUI toolkit details and Kuna
+//! decompiler interaction, and workspace persistence. GUI toolkit details and Kuna
 //! engine internals stay out of its public API.
 //!
 //! # Top-level modules
 //!
-//! - Application state: `commands`, `keybindings`, `preferences`, `session`, `recent`,
-//!   `diagnostics`.
-//! - Panel tracking: `navigation`, `context` and `identity` decide which view each
-//!   panel follows.
-//! - Addresses: `symbols`, `references`, `linkage`, `search` and `goto` name addresses
-//!   and resolve what they refer to.
-//! - Table rows: `inventory`, `strings` and `reference_listing` build rows for panels
-//!   and windows.
-//! - Text: `assembly` splits engine assembly text into syntax tokens, and `text` formats
-//!   numbers, sizes, paths and times.
-//! - Tests: `scratch` creates unique temporary file names.
+//! - `commands`, `keybindings`, `preferences`, `session`, `recent`, and `diagnostics` cover
+//!   the application state.
+//! - `navigation`, `context`, and `identity` track which view each panel follows.
+//! - `symbols`, `references`, `linkage`, `search`, and `goto` name addresses and resolve
+//!   what they refer to.
+//! - `inventory`, `strings`, and `reference_listing` build the rows of panels and windows.
+//! - `assembly` splits engine assembly text into syntax tokens, and `text` formats numbers,
+//!   sizes, paths, and times.
+//! - `scratch` creates unique temporary file names.
 //!
 //! # Module folders
 //!
-//! - `analysis`: derived facts, such as opening programs, background decoding and data
-//!   inference.
-//! - `project`, `knowledge` and `types`: the facts the user records.
-//! - `classification`: user classifications layered over the analysis.
-//! - `program_view`: the linear listing and the graph.
-//! - `decompile`: decompiler requests and the edits made from decompiler output.
-//! - `memory`: the memory map, including region edits and the memory overview.
+//! - `analysis` covers derived facts, such as opening programs, background decoding, and
+//!   data inference.
+//! - `project`, `knowledge`, and `types` store the facts that the user records.
+//! - `classification` layers user classifications over the analysis.
+//! - `program_view` covers the linear listing and the graph.
+//! - `decompile` covers decompiler requests and the edits made from decompiler output.
+//! - `memory` covers the memory map, including region edits and the memory overview.
 
 pub mod analysis;
 pub mod assembly;
@@ -57,5 +55,5 @@ pub mod symbols;
 pub mod text;
 pub mod types;
 
-/// Folders where Kirin keeps its files.
+/// Folder locations and raw import guesses, re-exported from `kirin_analysis`.
 pub use kirin_analysis::{paths, raw_guess};

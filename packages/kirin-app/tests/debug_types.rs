@@ -1,6 +1,7 @@
-//! Types from debug info: DWARF written as C that the type parser reads back
-//! with the compiler's layouts, from an executable and from a relocatable
-//! object (whose DWARF needs its relocations).
+//! Checks the types read from debug info. The DWARF is written out as C declarations, and
+//! type parser reads them back with the compiler's layouts. The test covers an
+//! executable, a relocatable object, and a member of a static library. A relocatable
+//! object's DWARF needs its relocations applied.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::debug_info::dwarf;
@@ -114,7 +115,7 @@ fn debug_info_types_import_with_their_layouts() {
             panic!("wire is not a structure");
         };
         assert_eq!((size, fields[1].offset), (5, 1));
-        // A typedef of an anonymous structure names it.
+        // The typedef gives the anonymous structure its name, point_t.
         assert!(matches!(
             def("point_t").kind,
             TypeKind::Struct { size: 4, .. }
@@ -136,8 +137,8 @@ fn debug_info_types_import_with_their_layouts() {
             def("node").provenance == Provenance::Imported("debug info".into()),
             "imported types say where they came from"
         );
-        // Standard names stay the parser's own, and reserved ones nothing
-        // uses are left out.
+        // The parser already defines standard names such as uint16_t, so they are not
+        // imported. Reserved names that no type uses, such as __uint16_t, are left out.
         assert!(table.by_name("uint16_t").is_none());
         assert!(
             table.by_name("__uint16_t").is_none(),
@@ -148,8 +149,8 @@ fn debug_info_types_import_with_their_layouts() {
         assert_eq!(where_field[0].ty, TypeExpr::Scalar(Scalar::Unsigned(2)));
     }
 
-    // The same file as a program's derived layer: numbered above every user
-    // type, marked as debug info.
+    // The same file is also used for a program's derived layer. Its types are numbered from
+    // DERIVED_BASE, above every user type, and are marked with debug-info provenance.
     let mut program = kirin_core::program::sample();
     program.raw_image = None;
     program.member = None;

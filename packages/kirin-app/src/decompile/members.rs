@@ -1,9 +1,9 @@
-//! Structure members in decompiled code (`list->next`, `cfg.mode`) resolved to the user
-//! type that declares them, so a member name can be renamed where it is read.
+//! Resolves structure members in decompiled code, such as `list->next` or `cfg.mode`, to the
+//! user type that declares them. A member can then be renamed wherever the code reads it.
 //!
-//! The engine's field tokens name their owner type as the engine spells it. Only user
-//! structures and unions are resolved: an engine-made record (`struct_2`) has no field
-//! to rename until it is adopted.
+//! The engine names the owner of each field token by its own spelling of the type. Only user
+//! structures and unions resolve. An engine-made record such as `struct_2` has no field to
+//! rename until the user adopts it.
 
 use kirin_core::{
     decompiler::{DecompilerOutput, TokenKind},
@@ -11,10 +11,10 @@ use kirin_core::{
 };
 use std::ops::Range;
 
-/// One member name in a result's text and the field it names.
+/// A member name in decompiled text that resolves to a field of a user type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
-    /// Byte range of the member name in the result text.
+    /// Byte range of the member name in the decompiled text.
     pub range: Range<usize>,
 
     /// The structure or union declaring the field.
@@ -24,10 +24,10 @@ pub struct Member {
     pub index: usize,
 }
 
-/// Returns every member name of a result that names a field of a user type.
+/// Returns the member names in `result` that resolve to a field of a user type.
 ///
-/// A field token names its owner and the field offset, which is a member position in
-/// a union. The owner is resolved through typedefs, and the field must also agree by name.
+/// The owner type is resolved through typedefs. A token for a bit-field has no offset, so only
+/// its name is compared. For a union, the token gives a member position instead of an offset.
 pub fn members(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
     let owner = |name: &str| {
         let mut id = table.by_name(name)?;
@@ -52,12 +52,12 @@ pub fn members(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
             let fields = table.get(id)?.kind.fields();
             let union = matches!(table.get(id)?.kind, TypeKind::Union { .. });
 
-            // The name must agree: a layout the engine read differently
-            // (its fused `anon_struct_*`) names no field of Kirin's.
+            // The engine may read a layout differently, as with its fused `anon_struct_*`. Kirin
+            // declares no field there to rename.
             let index = fields.iter().enumerate().position(|(index, field)| {
                 field.name == text
                     && match token.field {
-                        // A bit-field token names no offset.
+                        // A bit-field token has no offset.
                         None => true,
                         Some(at) if union => at == index as i64,
                         Some(at) => at == field.offset as i64,
@@ -72,9 +72,12 @@ pub fn members(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
         .collect()
 }
 
-/// Checks whether `name` can replace field `index` of `owner`.
+/// Checks that `name` can replace field `index` of `owner`.
 ///
-/// The name must be a C identifier that no other field of the type already has.
+/// # Errors
+///
+/// Returns a user-facing message if `name` is not a C identifier, if the type or the field no
+/// longer exists, or if another field of the type already has `name`.
 pub fn validate_rename(
     table: &TypeTable,
     owner: TypeId,
@@ -191,7 +194,7 @@ mod tests {
             field("val", 0, "Node", Some(0)),
             field("head", 0, "Pair", Some(8)),
             field("next", 0, "Node", Some(8)),
-            // An unnamed bit-field: the owner names it by name alone.
+            // A bit-field with no offset, matched by name alone.
             field("bits", 0, "Pair", None),
             // The engine read another layout or field than Kirin declares.
             field("other", 0, "Node", Some(8)),

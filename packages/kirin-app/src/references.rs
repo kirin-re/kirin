@@ -1,5 +1,5 @@
-//! Indexes cross-references from decoded instructions, the engine's reference walk and typed
-//! pointer data.
+//! Indexes the cross-references of a program from three sources: decoded instructions, the
+//! engine's reference walk, and pointers in typed data.
 
 use kirin_core::{
     data::{DataType, Scalar},
@@ -11,11 +11,18 @@ use kirin_core::{
 pub struct Reference {
     /// Address of the referring instruction or pointer element.
     pub source: u64,
+
+    /// Address that the reference points to.
     pub target: u64,
+
+    /// Object that holds the reference.
     pub origin: Origin,
 
     /// Size in bytes of the referring object that starts at `source`.
     pub length: u64,
+
+    /// Kind of the reference. For a branch from the walk, the kind comes from decoding its
+    /// instruction.
     pub kind: ReferenceKind,
 }
 
@@ -24,6 +31,8 @@ pub struct Reference {
 pub enum Origin {
     /// Instruction that refers, or `None` while background decoding has not reached it.
     Instruction(Option<usize>),
+
+    /// Data item that holds a pointer, as an index into `Program::data`.
     Data(usize),
 }
 
@@ -72,12 +81,12 @@ impl Reference {
 ///
 /// The two directions come from different analyses:
 ///
-/// - Outgoing references are those that decoding found in each instruction, which the
-///   listing shows and navigation follows. They are sorted by source, keeping references
-///   from one source in the order they were found.
+/// - Outgoing references are those that decoding found in each instruction. The listing
+///   shows them, and navigation follows them. They are sorted by source, and within one
+///   source they are in the order they were found.
 ///
-/// - Incoming references are those that the engine's reference walk found in the whole
-///   program (`Program::references`). They are sorted by target, then by source.
+/// - Incoming references are those that the engine's reference walk found
+///   (`Program::references`). They are sorted by target, then by source.
 ///
 /// Pointers stored in typed data are references in both directions.
 ///
@@ -85,14 +94,15 @@ impl Reference {
 /// million references and each program snapshot rebuilds the index.
 #[derive(Default)]
 pub struct Index {
+    /// Interval index of the branches that the listing draws as arrows.
     pub branches: crate::program_view::linear::branch_arrows::Index,
     incoming: Vec<Reference>,
     outgoing: Vec<Reference>,
 }
 
 impl Index {
-    /// Builds the index from the instructions, the reference walk and the pointer data of
-    /// `program`.
+    /// Builds the index of `program` from its instructions, its reference walk, and its
+    /// pointer data.
     pub fn new(program: &Program) -> Self {
         let mut index = Self {
             branches: crate::program_view::linear::branch_arrows::Index::new(program),
@@ -118,7 +128,7 @@ impl Index {
             }
         }
 
-        // Provisional answers of the reference walk can repeat a reference.
+        // The walk can report the same reference more than once, so a set removes the repeats.
         let walked: std::collections::BTreeSet<_> = program.references.iter().collect();
         index.incoming = walked
             .into_iter()
@@ -128,8 +138,8 @@ impl Index {
                     .binary_search_by_key(&reference.source, |i| i.address)
                     .ok();
                 let decoded = instruction.map(|index| &program.instructions[index]);
-                // The walk reports conditional and plain branches alike, and decoding tells
-                // them apart.
+                // The walk reports conditional and plain branches alike. The kind is taken from the
+                // decoded instruction instead.
                 let kind = match decoded {
                     Some(decoded)
                         if reference.kind == ReferenceKind::Branch
@@ -143,16 +153,16 @@ impl Index {
                     source: reference.source,
                     target: reference.target,
                     origin: Origin::Instruction(instruction),
-                    // Only outgoing references are looked up by the bytes they span, so the
-                    // length of an incoming reference from undecoded code is never read.
+                    // Only outgoing references are looked up by the bytes they span. The length
+                    // of an incoming reference from undecoded code is therefore never read.
                     length: decoded.map_or(1, |decoded| decoded.bytes.len() as u64),
                     kind,
                 }
             })
             .collect();
 
-        // Stored pointers become references only when they point into mapped
-        // memory; null and sentinel words are ordinary values.
+        // A stored pointer becomes a reference only when it points into mapped memory.
+        // Null and other values outside the mapped regions are left as ordinary data.
         let size = Scalar::Pointer.size(program.layout);
 
         for (position, data) in program.data.iter().enumerate() {
@@ -189,7 +199,7 @@ impl Index {
             }
         }
 
-        // Stable sorts keep each source's references in the order found.
+        // Stable sorts keep the references of one source in the order they were found.
         index.outgoing.sort_by_key(|reference| reference.source);
         index
             .incoming
@@ -198,7 +208,7 @@ impl Index {
         index
     }
 
-    // Returns the references of `list`, sorted by `key`, whose key lies in `range`.
+    // Returns the references of `list` whose `key` lies in `range`. `list` is sorted by `key`.
     fn within(
         list: &[Reference],
         key: impl Fn(&Reference) -> u64,
@@ -209,7 +219,7 @@ impl Index {
         &list[start..end]
     }
 
-    // Returns the references of `list`, sorted by `key`, whose key equals `value`.
+    // Returns the references of `list` whose `key` equals `value`. `list` is sorted by `key`.
     fn equal(list: &[Reference], key: impl Fn(&Reference) -> u64, value: u64) -> &[Reference] {
         let start = list.partition_point(|reference| key(reference) < value);
         let end = start + list[start..].partition_point(|reference| key(reference) == value);
@@ -253,10 +263,10 @@ impl Index {
 
     /// Returns the incoming references of the item that starts at `address`.
     ///
-    /// For a data item, the result also includes references into its interior, which
-    /// Ghidra calls offcut references, such as a constant index or a field offset. They
-    /// are ordered by target, so references to the item start come first. Loops over an
-    /// array usually address its base, so most array references are exact.
+    /// For a data item, the result also includes references into its interior. Ghidra calls
+    /// these offcut references. Examples are a constant index or a field offset.
+    ///
+    /// The result is ordered by target, so references to the item start come first.
     pub fn incoming_item(&self, program: &Program, address: u64) -> Vec<Reference> {
         let item = program
             .data

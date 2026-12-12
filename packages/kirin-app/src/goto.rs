@@ -1,14 +1,15 @@
 //! Resolves Go To expressions to addresses.
 //!
-//! An expression is an exact symbol name or an address, followed by offsets. All
-//! addresses and offsets are hexadecimal.
+//! An expression is an exact symbol name or an address, optionally followed by `+` and `-`
+//! offsets. Addresses and offsets are hexadecimal, with or without a `0x` prefix.
 
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::program::Program;
 use std::collections::BTreeSet;
 
-// Returns the address with the exact name `query` among functions, data labels and
-// user names, or an error if several addresses share that name.
+// Returns the one address named exactly `query` among functions, data labels, and user
+// names. Returns an error if several addresses share that name. Returns `None` if no address
+// has it.
 fn symbol(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -50,7 +51,7 @@ fn hex(text: &str) -> Result<u64, String> {
     .map_err(|_| "Enter a hexadecimal address or exact symbol name".into())
 }
 
-// Parses an address operand: `0x` forces hexadecimal, otherwise a symbol wins over hex.
+// Parses an address operand. A `0x` prefix forces hexadecimal. Without it, a symbol wins over hex.
 fn base(program: &Program, knowledge: Option<&Knowledge>, text: &str) -> Result<u64, String> {
     let text = text.trim();
     if text.starts_with("0x") || text.starts_with("0X") {
@@ -59,12 +60,19 @@ fn base(program: &Program, knowledge: Option<&Knowledge>, text: &str) -> Result<
     symbol(program, knowledge, text)?.map_or_else(|| hex(text), Ok)
 }
 
-/// Returns the mapped address that `query` names, with `origin` as the start of relative offsets.
+/// Resolves `query` to an address inside a mapped region.
+///
+/// A query that starts with an offset, such as `+40`, is relative to `origin`.
 ///
 /// # Errors
 ///
-/// Returns a message for the user if `query` is empty, does not parse, names an ambiguous
-/// symbol, overflows, or resolves to an address outside every region.
+/// Returns a message for the user if `query`:
+///
+/// - is empty,
+/// - does not parse,
+/// - names an ambiguous symbol,
+/// - overflows the 64-bit address space, or
+/// - resolves to an address outside every region.
 pub fn resolve(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -87,8 +95,8 @@ pub fn resolve(
 }
 
 // Evaluates `query` as a symbol or hex address followed by `+hex` or `-hex` offsets,
-// applied left to right. A leading offset starts from `origin`. An exact symbol match
-// on the whole query wins because names may contain `+` or `-`.
+// applied left to right. A query that starts with an offset starts from `origin`.
+// An exact symbol match on the whole query wins, because names may contain `+` or `-`.
 fn evaluate(
     program: &Program,
     knowledge: Option<&Knowledge>,

@@ -1,8 +1,13 @@
-//! Immutable rectangle index built with the graph, off the GUI thread.
+//! Rectangle index that finds the nodes and edges of a graph inside a rectangle.
+//!
+//! `Graph::layout` builds both indexes off the GUI thread. A built index is never changed, and
+//! queries only read it.
 
+/// Axis-aligned rectangle from its low corner to its high corner.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Rect(pub [f32; 2], pub [f32; 2]);
 impl Rect {
+    /// Returns `true` if the rectangles overlap or touch.
     fn intersects(self, other: Self) -> bool {
         (0..2).all(|axis| self.0[axis] <= other.1[axis] && self.1[axis] >= other.0[axis])
     }
@@ -15,25 +20,29 @@ impl Rect {
     }
 }
 
+// A tree node, with the bounds of everything below it.
 #[derive(Clone, Debug)]
 struct Branch {
     bounds: Rect,
     kind: Kind,
 }
 
+// Leaves contain one item id each, and splits contain the positions of their two children.
 #[derive(Clone, Debug)]
 enum Kind {
     Leaf(usize),
     Split(usize, usize),
 }
 
+/// Rectangle index that returns the ids of the items intersecting a query rectangle.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Index {
+    /// Tree nodes in preorder, with the root at index 0.
     branches: Vec<Branch>,
 }
 
 impl Index {
-    /// Builds an index over `items`, each of which pairs an index with its bounds.
+    /// Builds an index over `items`, each an id with its bounds.
     pub fn new(mut items: Vec<(usize, Rect)>) -> Self {
         let mut index = Self::default();
         if !items.is_empty() {
@@ -55,6 +64,8 @@ impl Index {
         });
 
         if items.len() > 1 {
+            // Splits along the longer side of the bounds, at the median centre. Each half has
+            // the same number of items, so the tree is balanced.
             let axis = usize::from(bounds.1[1] - bounds.0[1] > bounds.1[0] - bounds.0[0]);
             let mid = items.len() / 2;
             items.select_nth_unstable_by(mid, |a, b| {
@@ -70,7 +81,7 @@ impl Index {
         position
     }
 
-    /// Returns the indices of items that intersect `bounds`, in their original order.
+    /// Returns the ids of the items that intersect `bounds` in ascending order.
     pub fn intersecting(&self, bounds: Rect) -> Vec<usize> {
         let mut found = Vec::new();
         if !self.branches.is_empty() {

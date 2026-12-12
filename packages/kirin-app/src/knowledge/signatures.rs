@@ -1,8 +1,8 @@
 //! Stores function signatures and local variable types.
 //!
-//! The decompiler applies both as `prototype` and `type` directives. A local type is
-//! bound to the variable evidence in the unannotated output, just like a local name, so
-//! it is never rebound to another variable by spelling alone.
+//! The decompiler applies both as `prototype` and `type` directives. Local types are matched
+//! to variables by evidence in the unannotated output, as local names are. A type is never
+//! rebound to another variable by spelling alone.
 
 use super::locals::evidence;
 use super::*;
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 const LOCAL_PREFIX: &str = "annotation.local-type.";
 const SIGNATURE: &str = "annotation.signature";
 
-/// Cancellable job that spells the saved prototypes for listing headings.
+/// Cancellable request for the C declarations of the saved signatures, used in listing headings.
 #[derive(Clone, Default)]
 pub struct DeclarationRequest {
     cancellation: kirin_analysis::Cancellation,
@@ -27,9 +27,9 @@ impl DeclarationRequest {
         self.cancellation.cancel();
     }
 
-    /// Returns the C declaration of every function with a saved signature, by start address.
+    /// Returns the C declaration of every function with a saved signature, keyed by start address.
     ///
-    /// Runs on a worker thread, because types and signatures may be large.
+    /// Callers run this on a worker thread, since it declares every saved signature in turn.
     ///
     /// # Returns
     ///
@@ -49,18 +49,24 @@ pub struct LocalType {
     version: u32,
     engine: String,
 
-    /// Name of the variable in the baseline output, which also forms the record key.
+    /// Name that the baseline prints for the variable, such as `a0`. The record key is built
+    /// from it.
     pub selector: String,
+
+    /// Type given to the variable.
     pub ty: TypeExpr,
 
-    /// Variable as reported in the baseline, normalized by `locals::evidence`.
+    /// The variable as the baseline reports it, normalized by `locals::evidence`.
     pub evidence: Variable,
 }
 
 /// Parts of a declaration edited in the decompiler, for [`Knowledge::edit_declaration`].
 #[derive(Default)]
 pub struct DeclarationParts<'a> {
+    /// New name of the function, if the edit renames it.
     pub function_name: Option<&'a str>,
+
+    /// New signature of the function, if the edit changes it.
     pub signature: Option<&'a Signature>,
 
     /// Variable, selector and new type of a retyped local.
@@ -112,7 +118,7 @@ impl Knowledge {
         serde_json::from_str(&self.project.assertion(&key)?.value).ok()
     }
 
-    /// Returns every saved signature of `program`, keyed by function start address.
+    /// Returns each saved signature of `program`, with the start address of its function.
     pub fn signatures(&self, program: &Program) -> Vec<(u64, Signature)> {
         self.project
             .assertions()
@@ -242,7 +248,10 @@ impl Knowledge {
             .find(|record| record.evidence == wanted)
     }
 
-    /// Returns the local types saved for `function`, skipping records that do not parse.
+    /// Returns the local types saved for `function`.
+    ///
+    /// Records that do not parse, that have another version, or whose selector differs from
+    /// their key are skipped.
     pub fn local_types(&self, function: &Location) -> Vec<LocalType> {
         self.project
             .assertions()
@@ -258,9 +267,9 @@ impl Knowledge {
 
     /// Splits the saved local types into resolved and unresolved records.
     ///
-    /// The first list holds records that were saved by the current engine version and
-    /// identify exactly one variable of `baseline`. The second list holds records that
-    /// need reconciliation.
+    /// The first list contains the records saved by the current engine version, each matched
+    /// to exactly one variable of `baseline`. The second list contains the records that need
+    /// reconciliation.
     pub fn resolve_local_types(
         &self,
         baseline: &DecompilerOutput,
@@ -284,9 +293,14 @@ impl Knowledge {
     ///
     /// # Errors
     ///
-    /// Returns a message if `baseline` belongs to a different function, the selector is
-    /// invalid, the type names a missing type, the variable is absent or ambiguous, the
-    /// revision is stale, or the commit fails.
+    /// Returns a message if:
+    ///
+    /// - `baseline` belongs to a different function;
+    /// - the selector is invalid;
+    /// - the type refers to a missing type;
+    /// - the variable is absent or ambiguous;
+    /// - the revision is stale;
+    /// - the commit fails.
     pub fn edit_local_type(
         &self,
         expected_revision: u64,
@@ -378,13 +392,18 @@ impl Knowledge {
 
     /// Adds `def` as type `id` and gives each listed local of `baseline` its type.
     ///
-    /// Both happen in a single undo step. The label says "Use type" if `id` already holds
-    /// `def`, and "Adopt type" otherwise.
+    /// Both happen in a single undo step. The undo label starts with "Use type" if `id` already
+    /// holds `def`, and with "Adopt type" otherwise.
     ///
     /// # Errors
     ///
-    /// Returns a message if the revision is stale, the type is invalid, a local names a
-    /// missing type or cannot be resolved, or the commit fails.
+    /// Returns a message if:
+    ///
+    /// - the revision is stale;
+    /// - the type is invalid;
+    /// - a local refers to a missing type;
+    /// - a local cannot be resolved;
+    /// - the commit fails.
     pub fn adopt_type(
         &self,
         expected_revision: u64,
@@ -400,7 +419,8 @@ impl Knowledge {
         let name = def.name.clone();
         let reused = self.types(program).get(id) == Some(&def);
 
-        // The locals name a type that exists only after this edit commits.
+        // The new type is in the project only after this edit commits. The locals are therefore
+        // checked against a copy of the table that already has it.
         let mut table = (*self.types(program)).clone();
         table.insert(id, def.clone());
         let mut changes = self.type_changes(program, &[super::types::TypeEdit::Set(id, def)])?;
@@ -420,10 +440,10 @@ impl Knowledge {
     }
 }
 
-// Returns an error message if `ty` names a type that `table` lacks.
+// Returns an error message if `ty` refers to a type that `table` lacks.
 //
-// Callers check against the project type table, because an edit reaches the project
-// before the recomposed program does.
+// Callers pass the project's type table, because an edit reaches the project before the
+// recomposed program does.
 fn missing_type(table: &kirin_core::types::TypeTable, ty: &TypeExpr) -> Option<String> {
     let mut ids = Vec::new();
     collect(ty, &mut ids);
@@ -447,7 +467,7 @@ fn collect(ty: &TypeExpr, out: &mut Vec<kirin_core::types::TypeId>) {
     }
 }
 
-/// Returns the IDs of the types that a signature or local type names.
+/// Returns the IDs of the types that a signature or local type refers to.
 pub fn named_types(ty: &TypeExpr) -> Vec<kirin_core::types::TypeId> {
     let mut ids = Vec::new();
     collect(ty, &mut ids);

@@ -1,7 +1,9 @@
-//! Debug info outside a program's own sections: compressed sections, a
-//! separate debug file (found by `.gnu_debuglink` or build ID, or chosen),
-//! and dwz's supplementary file. Needs gcc, objcopy, dwz and the pinned
-//! Kuna (`KIRIN_ENGINE`).
+//! Tests reading debug info that lives outside a program's own sections.
+//!
+//! The cases are compressed sections, separate debug files, and dwz's supplementary file. A
+//! separate debug file is found through its `.gnu_debuglink` or build ID, or the user chooses it.
+//! The tests need gcc, objcopy, dwz, and the pinned Kuna engine, found through `KIRIN_ENGINE`
+//! or the search path.
 
 use kirin_analysis::{
     Cancellation, Engine,
@@ -24,7 +26,10 @@ fn run(command: &mut Command) {
     assert!(status.success(), "{command:?} failed");
 }
 
-/// Returns `name` built from a program using the shared header, with `flags`.
+/// Builds `name` in `dir` from a C program that uses the shared header.
+///
+/// Returns the path of the binary. The program defines `function`, and `main` calls it.
+/// The header is also written to `dir`, and `flags` are passed to gcc.
 fn build(dir: &Path, name: &str, function: &str, flags: &[&str]) -> PathBuf {
     std::fs::write(dir.join("shape.h"), HEADER).unwrap();
     let source = dir.join(format!("{name}.c"));
@@ -106,7 +111,7 @@ fn a_separate_debug_file_is_found_checked_and_chosen() {
 
     let loaded = program(&stripped);
 
-    // Found beside it by its link.
+    // The debug file is found beside the binary through its debug link.
     assert_eq!(
         available(&loaded, &stripped),
         Available {
@@ -128,7 +133,7 @@ fn a_separate_debug_file_is_found_checked_and_chosen() {
     );
     assert!(info.names.values().any(|name| name == "area_of"));
 
-    // Under a debug root by build ID.
+    // The same file is found under a debug root, by build ID.
     let root = dir.join("root");
     let bytes = std::fs::read(&stripped).unwrap();
     let id = {
@@ -155,7 +160,8 @@ fn a_separate_debug_file_is_found_checked_and_chosen() {
         _ => panic!("not found by build ID"),
     }
 
-    // Missing, then chosen: another build's file is refused.
+    // Without the file, the debug info is missing. Choosing a file from another build, or the
+    // program itself, is refused.
     assert_eq!(
         available(&loaded, &stripped).dwarf_file,
         Some(DebugFile::Missing {
@@ -200,7 +206,7 @@ fn dwz_supplementary_files_are_followed() {
     let info = layer(&program(&a), &a).unwrap();
     assert_eq!(info.files.len(), 1, "the supplementary file is embedded");
 
-    // Split too: the debug file names the supplementary file.
+    // Split the debug info too. The debug file still needs the supplementary file.
     let debug = dir.join("a.debug");
     let stripped = dir.join("a.stripped");
 
@@ -219,7 +225,7 @@ fn dwz_supplementary_files_are_followed() {
     assert_eq!(info.files.len(), 2, "debug file and supplementary file");
     assert!(types_text(&stripped).contains("struct point"));
 
-    // Without the supplementary file, it is missing by name.
+    // Without the supplementary file, the debug file is reported missing as `common.dwz`.
     std::fs::rename(dir.join("common.dwz"), dir.join("moved.dwz")).unwrap();
     assert_eq!(
         available(&program(&stripped), &stripped).dwarf_file,
@@ -231,8 +237,10 @@ fn dwz_supplementary_files_are_followed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A separate debug file is embedded in the project and found from it by
-/// build ID once the program has moved and the file is gone.
+/// Checks that a separate debug file embedded in the project keeps the debug info after a move.
+///
+/// The program is copied elsewhere and the original debug file is deleted. The debug info is
+/// found again once the project is opened.
 #[test]
 #[ignore = "requires gcc, objcopy and the kirin-engine"]
 fn a_separate_debug_file_travels_with_its_project() {

@@ -1,9 +1,9 @@
 //! Stores how constants print in the decompiled code of a function.
 //!
-//! This is the Binary Ninja Display As feature. A constant prints in a chosen format or
-//! as members of an enumeration that spell its value. Choices are kept per function,
-//! keyed by the instruction that reads the constant and by its value, and are sent with
-//! every annotated decompile of the function.
+//! This is the Binary Ninja Display As feature. A constant prints in a chosen number format, or as
+//! an enumeration whose member names spell its value. Each choice is stored on its function, keyed
+//! by the address of the instruction that reads the constant and by the value that instruction
+//! reads. Kirin sends the choices with each annotated decompile of the function.
 
 use super::*;
 use kirin_core::decompiler::{Constant, DisplayAs};
@@ -19,7 +19,7 @@ struct Record {
 }
 
 impl Knowledge {
-    /// Returns the display choices for constants in `function`, sorted by constant.
+    /// Returns the display choices for constants in `function` in order of constant.
     pub fn constant_displays(&self, function: &Location) -> Vec<(Constant, DisplayAs)> {
         let mut displays: Vec<(Constant, DisplayAs)> = self
             .project
