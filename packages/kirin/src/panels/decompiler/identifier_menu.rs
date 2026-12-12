@@ -160,14 +160,19 @@ impl Decompiler {
         };
         entries.extend([
             Entry::Separator,
+            // The editor handles these keys itself.
             Entry::item(tr!("cut"), command(Command::Cut(Clipboard::Standard)))
+                .with_shortcut("secondary-x")
                 .disabled_if(!editable || !selected),
             Entry::item(tr!("copy"), command(Command::Copy(Clipboard::Standard)))
+                .with_shortcut("secondary-c")
                 .disabled_if(!selected),
             Entry::item(tr!("paste"), command(Command::Paste(Clipboard::Standard)))
+                .with_shortcut("secondary-v")
                 .disabled_if(!editable),
             Entry::Separator,
-            Entry::item(tr!("select-all"), command(Command::SelectAll)),
+            Entry::item(tr!("select-all"), command(Command::SelectAll))
+                .with_shortcut("secondary-a"),
         ]);
         entries
     }

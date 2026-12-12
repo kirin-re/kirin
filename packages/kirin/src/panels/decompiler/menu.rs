@@ -77,6 +77,17 @@ impl Entry {
         }
     }
 
+    /// Returns the same item, showing `key` (a key in the form of the key bindings, e.g.
+    /// `secondary-c`) as its shortcut.
+    ///
+    /// Other entries are returned unchanged.
+    pub fn with_shortcut(mut self, key: &str) -> Self {
+        if let Self::Item { shortcut, .. } = &mut self {
+            *shortcut = Some(kirin_app::keybindings::display(key));
+        }
+        self
+    }
+
     /// Returns the same entry, greyed out if `disabled` is true.
     ///
     /// Labels, separators, and submenus are returned unchanged.

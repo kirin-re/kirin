@@ -1,5 +1,6 @@
 //! Context menu of the layout table, whose actions apply to the selected rows.
 
+use kirin_app::keybindings::display;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
@@ -37,15 +38,16 @@ pub(crate) fn RowMenu(model: Model, shape: Memo<Option<Shape>>) -> impl IntoView
     let delete = StoredValue::new_local(delete);
     let first = if on_item { tr!("types-edit-cell") } else { add };
     AnyView::new(view! {
-        MenuItem(disabled = many, on_select = act(|m| m.start_edit(None))) {{first}}
+        // The shortcuts are the keys that `grid_key` handles for the same actions.
+        MenuItem(disabled = many, shortcut = display("enter"), on_select = act(|m| m.start_edit(None))) {{first}}
         if move || on_item && shape.movable {
-            MenuItem(disabled = many, on_select = act(|m| m.move_item(-1))) {{tr!("move-up")}}
-            MenuItem(disabled = many, on_select = act(|m| m.move_item(1))) {{tr!("move-down")}}
+            MenuItem(disabled = many, shortcut = display("alt-up"), on_select = act(|m| m.move_item(-1))) {{tr!("move-up")}}
+            MenuItem(disabled = many, shortcut = display("alt-down"), on_select = act(|m| m.move_item(1))) {{tr!("move-down")}}
         } else {}
         if move || on_item {
             MenuSeparator()
-            MenuItem(on_select = act(Model::copy_rows)) {{copy.get_value()}}
-            MenuItem(destructive = true, on_select = act(Model::remove_item)) {
+            MenuItem(shortcut = display("secondary-c"), on_select = act(Model::copy_rows)) {{copy.get_value()}}
+            MenuItem(destructive = true, shortcut = display("delete"), on_select = act(Model::remove_item)) {
                 {delete.get_value()}
             }
         } else {}
