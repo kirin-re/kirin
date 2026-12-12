@@ -51,11 +51,6 @@ pub fn open(frame: Frame, find: bool) {
     }));
 }
 
-/// Closes the palette. The dialog puts focus back where it was.
-pub fn close(frame: Frame) {
-    frame.palette.set(None);
-}
-
 /// Shows the palette dialog of `frame`'s window, while it is open.
 #[component]
 pub fn Palette(frame: Frame) -> impl IntoView {
@@ -64,7 +59,7 @@ pub fn Palette(frame: Frame) -> impl IntoView {
         Signal::derive_local(move || serial.get().is_some()),
         move |open: bool| {
             if !open {
-                close(frame);
+                frame.palette.set(None);
             }
         },
     );

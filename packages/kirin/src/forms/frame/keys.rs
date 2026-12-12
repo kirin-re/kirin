@@ -51,7 +51,8 @@ pub fn autofocus(node: NodeRef) {
 }
 
 /// Runs the app-wide command bound to the pressed key, in the main window focused last.
-pub(super) fn app_command(app: App, ev: &mut EventCx<'_, events::KeyDown>, _here: &WindowHandle) {
+pub(super) fn app_command(ev: &mut EventCx<'_, events::KeyDown>, _here: &WindowHandle) {
+    let app = App::get();
     let chords = crate::state::keys::chords(ev);
     if chords.is_empty() {
         return;

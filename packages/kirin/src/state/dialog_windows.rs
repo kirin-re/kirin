@@ -54,14 +54,16 @@ impl DialogWindows {
             return Some(handle);
         }
         let windows = self.registry()?;
-        let parent = crate::workspace::shell::focused_handle();
+        let parent = crate::workspace::workspaces::Workspaces::get()
+            .focused
+            .get_untracked()
+            .and_then(crate::workspace::shell::handle);
         if let Some(parent) = &parent {
             options = options.with_parent(parent);
         }
         let view = std::rc::Rc::new(view);
         let handle = windows.open(options, move || {
             let view = std::rc::Rc::clone(&view);
-            let app = crate::state::App::get();
             let here = try_use_window();
             zgui::view! {
                 ThemeRoot {
@@ -69,7 +71,7 @@ impl DialogWindows {
                     column(
                         class = "kirin-dialog-root",
                         style = "height: 100%; min-height: 0;",
-                        on:key_down = move |event| global_keys(app, here.clone(), event)
+                        on:key_down = move |event| global_keys(here.clone(), event)
                     ) {
                         {view()}
                     }
@@ -87,26 +89,15 @@ impl DialogWindows {
         self.open.update_value(|o| o.retain(|_, h| h.is_open()));
         self.open.with_value(|o| o.get(key).cloned())
     }
-
-    /// Closes the window `key`.
-    pub fn close(self, key: &str) {
-        if let Some(handle) = self.open.try_update_value(|o| o.remove(key)).flatten() {
-            handle.close();
-        }
-    }
 }
 
 /// Runs application commands such as Quit and Preferences from the keys of a dialog window.
 ///
 /// They run for the main window focused last, through the same path as in a workspace. Keys that
 /// a dialog handles itself stop before they get here.
-fn global_keys(
-    app: crate::state::App,
-    _here: Option<WindowHandle>,
-    event: &EventCx<'_, events::KeyDown>,
-) {
+fn global_keys(_here: Option<WindowHandle>, event: &EventCx<'_, events::KeyDown>) {
     let chords = crate::state::keys::chords(event);
-    let Some(id) = app
+    let Some(id) = crate::state::App::get()
         .keymap
         .resolve(&chords, crate::state::keys::Scopes::default())
     else {

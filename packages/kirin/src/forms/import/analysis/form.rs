@@ -39,12 +39,10 @@ pub struct Form {
     /// A debug file was chosen by hand in this dialog, which only analyzing reads.
     pub chose_file: RwSignal<bool, LocalStorage>,
     pub modal: Modal,
-    app: App,
 }
 
 impl Form {
     pub fn new(
-        app: App,
         targets: Vec<Target>,
         start: AnalysisOptions,
         current: Option<AnalysisOptions>,
@@ -75,7 +73,6 @@ impl Form {
             debug: RwSignal::new_local(None),
             chose_file: RwSignal::new_local(false),
             modal,
-            app,
         };
         form.scan();
         form.detect();
@@ -372,7 +369,7 @@ impl Form {
             svd: None,
             ..choice.options.clone()
         };
-        self.app
+        App::get()
             .prefs
             .edit(move |preferences| preferences.analysis = defaults);
         let targets = self.targets.get_value();

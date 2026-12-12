@@ -3,6 +3,7 @@
 //! It is built once from its [`RowData`], and while it stays on screen only its selection styling
 //! changes.
 
+use crate::state::App;
 use std::sync::Arc;
 
 use std::rc::Rc;
@@ -211,7 +212,7 @@ pub fn ListingRow(
         }
         // The prototype is looked up for this heading alone: decompiled this session first,
         // else saved.
-        let (app, start) = (model.app, data.address);
+        let (app, start) = (App::get(), data.address);
         let image = model.program.with_untracked(|p| p.image.clone());
         let text = move || {
             let signature = app
@@ -247,7 +248,7 @@ pub fn ListingRow(
             box(class = "kl-gutter-space", class:kl-hidden = move || !gutter()) {}
             {chevron}
             text(class = "kl-address") {{address}}
-            box(class = bytes_class, class:kl-hidden = move || !(show_bytes || app_bytes(listing))) {{bytes}}
+            box(class = bytes_class, class:kl-hidden = move || !(show_bytes || listing.columns.with(|c| c.bytes))) {{bytes}}
             box(class = "kl-body") {
                 {raw_text}
                 {label}
@@ -258,8 +259,4 @@ pub fn ListingRow(
             }
         }
     }
-}
-
-fn app_bytes(listing: Listing) -> bool {
-    listing.columns.with(|c| c.bytes)
 }

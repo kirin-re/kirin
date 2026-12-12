@@ -1,5 +1,6 @@
 //! Opens the windows the Inventory links to: Memory regions and Types.
 
+use crate::state::App;
 use kirin_core::Selection;
 use kirin_core::types::TypeId;
 use zgui::prelude::*;
@@ -9,7 +10,7 @@ use crate::windows::types::NewKind;
 
 /// Opens Memory regions, editing the region at `edit` when given.
 pub fn memory(context: Context, edit: Option<u64>) {
-    let app = context.app;
+    let app = App::get();
     let Some(retained) = context.companion.bound.context() else {
         return;
     };
@@ -24,8 +25,8 @@ pub fn memory(context: Context, edit: Option<u64>) {
     if let Some(address) = edit {
         current.selection = Selection::Object(current.program.location(address));
     }
-    let source = crate::panels::program::source(app, current.source);
-    crate::windows::memory_regions::open(app, current, source, edit.is_some());
+    let source = crate::panels::program::source(current.source);
+    crate::windows::memory_regions::open(current, source, edit.is_some());
 }
 
 /// Opens the Types window. If `select` names a type, the window selects it.
@@ -34,7 +35,7 @@ pub fn types(context: Context, select: Option<u64>) {
         return;
     };
     let select = select.and_then(|id| u32::try_from(id).ok()).map(TypeId);
-    crate::windows::types::open(context.app, retained, select);
+    crate::windows::types::open(retained, select);
 }
 
 /// Opens the Types window and starts a type of `kind` in it.
@@ -42,13 +43,13 @@ pub fn create_type(context: Context, kind: NewKind) {
     let Some(retained) = context.companion.bound.context() else {
         return;
     };
-    crate::windows::types::create(context.app, retained, kind);
+    crate::windows::types::create(retained, kind);
 }
 
 /// Copies type `id` as C.
 pub fn copy_type(context: Context, id: u64) {
     if let Some(retained) = context.companion.bound.context() {
-        crate::windows::types::copy_as_c(context.app, &retained.program, TypeId(id as u32));
+        crate::windows::types::copy_as_c(&retained.program, TypeId(id as u32));
     }
 }
 
@@ -56,6 +57,6 @@ pub fn copy_type(context: Context, id: u64) {
 pub fn delete_type(context: Context, id: u64) {
     if let Some(retained) = context.companion.bound.context() {
         let here = context.here().as_ref().map(WindowHandle::id);
-        crate::windows::types::delete(context.app, retained, TypeId(id as u32), here);
+        crate::windows::types::delete(retained, TypeId(id as u32), here);
     }
 }

@@ -17,36 +17,38 @@ use crate::panels::program::model::ProgramModel;
 const NO_PROGRAM: &str = "Open a program first";
 
 /// Returns the active program view of the window that ran the command.
-pub fn active(app: App, invocation: &Invocation) -> Option<ProgramModel> {
+pub fn active(invocation: &Invocation) -> Option<ProgramModel> {
+    let app = App::get();
     let id = app
         .hub
         .sources
         .with(|s| s.last_active.get(&invocation.window).copied())?;
-    model(app, id)
+    model(id)
 }
 
 fn register_view(
-    app: App,
     command: &Command,
     run: impl Fn(ProgramModel, &Invocation) + 'static,
     state: impl Fn(ProgramModel) -> Result<(), String> + 'static,
 ) {
+    let app = App::get();
     app.commands.register_with_state(
         command,
         move |invocation| {
-            if let Some(model) = active(app, invocation) {
+            if let Some(model) = active(invocation) {
                 run(model, invocation);
                 model.focus();
             }
         },
-        move |invocation| match active(app, invocation) {
+        move |invocation| match active(invocation) {
             Some(model) => CommandState::from_result(state(model)),
             None => CommandState::disabled(NO_PROGRAM),
         },
     );
 }
 
-pub(super) fn register(app: App) {
+pub(super) fn register() {
+    let app = App::get();
     for (command, jump) in [
         (&commands::FUNCTION_START, Jump::FunctionStart),
         (&commands::NEXT_FUNCTION, Jump::NextFunction),
@@ -58,7 +60,6 @@ pub(super) fn register(app: App) {
         (&commands::NEXT_CODE, Jump::NextCode),
     ] {
         register_view(
-            app,
             command,
             move |model, _| model.jump(jump),
             move |model| {
@@ -69,7 +70,6 @@ pub(super) fn register(app: App) {
         );
     }
     register_view(
-        app,
         &commands::FOLLOW_TARGET,
         |model, _| model.follow_at(model.selected_address()),
         |model| {
@@ -94,7 +94,6 @@ pub(super) fn register(app: App) {
     );
     for (command, back) in [(&commands::BACK, true), (&commands::FORWARD, false)] {
         register_view(
-            app,
             command,
             move |model, _| model.history(back),
             move |model| {
@@ -116,7 +115,7 @@ pub(super) fn register(app: App) {
     app.commands.register_with_state(
         &commands::TOGGLE_GRAPH,
         move |invocation| {
-            if let Some(model) = active(app, invocation) {
+            if let Some(model) = active(invocation) {
                 let mode = match model.presentation.get_untracked() {
                     Presentation::Graph => Presentation::Linear,
                     _ => Presentation::Graph,
@@ -126,7 +125,7 @@ pub(super) fn register(app: App) {
             }
         },
         move |invocation| {
-            let Some(model) = active(app, invocation) else {
+            let Some(model) = active(invocation) else {
                 return CommandState::disabled(NO_PROGRAM);
             };
             let graph = model.presentation.get() == Presentation::Graph;
@@ -152,10 +151,10 @@ pub(super) fn register(app: App) {
                 .sources
                 .with_untracked(|s| s.last_active.get(&invocation.window).copied());
             if let Some(source) = source {
-                super::duplicate(app, invocation.window, source);
+                super::duplicate(invocation.window, source);
             }
         },
-        move |invocation| match active(app, invocation) {
+        move |invocation| match active(invocation) {
             Some(_) => CommandState::READY,
             None => CommandState::disabled(NO_PROGRAM),
         },

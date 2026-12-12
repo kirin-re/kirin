@@ -17,7 +17,6 @@ use crate::state::App;
 use crate::widgets::alerts::Tone;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{Classification, Knowledge};
-use kirin_core::data::DataType;
 use kirin_core::program::Program;
 use zgui::prelude::*;
 
@@ -83,12 +82,12 @@ fn instructions_in(program: &Program, ranges: &[Range<u64>]) -> usize {
 /// Disassembling at an unclassified cursor decodes the code reachable from it. Defining data over
 /// instructions asks first. `source` is the file the engine reads, needed to disassemble.
 pub fn apply_to_selection(
-    app: App,
     context: ProgramContext,
     kind: Option<Classification>,
     source: Option<PathBuf>,
     at: Option<WindowId>,
 ) {
+    let app = App::get();
     let Some(document) = crate::project::knowledge::document(&context.program.image) else {
         app.toasts.show(
             at,
@@ -105,7 +104,7 @@ pub fn apply_to_selection(
         && kirin_app::program_view::linear::cursor::item_at(&context.program, context.address())
             .is_none()
     {
-        return seed(app, context, document, None, at);
+        return seed(context, document, None, at);
     }
     let ranges = match target_ranges(&context, kind) {
         Ok(ranges) => ranges,
@@ -134,15 +133,10 @@ pub fn apply_to_selection(
         ranges,
     };
     if replaced == 0 {
-        edit.commit(app, at);
+        edit.commit(at);
     } else {
-        confirm::replace_code(at, replaced, move || edit.commit(app, at));
+        confirm::replace_code(at, replaced, move || edit.commit(at));
     }
-}
-
-/// Defines data of a preset type at the selection.
-pub fn define(app: App, context: ProgramContext, kind: DataType, at: Option<WindowId>) {
-    apply_to_selection(app, context, Some(Classification::Data(kind)), None, at);
 }
 
 /// Starts automatic analysis at the cursor, in the chosen `isa` on ARM images.
@@ -150,7 +144,6 @@ pub fn define(app: App, context: ProgramContext, kind: DataType, at: Option<Wind
 /// Analysis follows the flow from there and adds functions at its calls, as from an entry
 /// point.
 pub fn seed(
-    app: App,
     context: ProgramContext,
     document: Arc<Knowledge>,
     isa: Option<String>,
@@ -158,7 +151,7 @@ pub fn seed(
 ) {
     let address = context.address();
     let program = context.program;
-    crate::forms::function::commit(app, program.image.clone(), at, move || {
+    crate::forms::function::commit(program.image.clone(), at, move || {
         document.add_seed(document.revision(), &program, address, isa)
     });
 }
@@ -174,7 +167,7 @@ struct Edit {
 }
 
 impl Edit {
-    fn commit(self, app: App, at: Option<WindowId>) {
+    fn commit(self, at: Option<WindowId>) {
         let Edit {
             document,
             context,
@@ -183,7 +176,7 @@ impl Edit {
             ranges,
         } = self;
         let program = context.program;
-        crate::forms::function::commit(app, program.image.clone(), at, move || {
+        crate::forms::function::commit(program.image.clone(), at, move || {
             apply(&document, &program, source.as_deref(), &ranges, kind)
         });
     }
@@ -204,7 +197,7 @@ fn apply(
                 kirin_app::classification::validate_decode(source, program, range.clone())?;
             }
             Some(Classification::Undefined | Classification::Data(_)) => {
-                kirin_app::classification::validate_undefine(program, range.clone())?;
+                kirin_app::classification::validate_clear(program, range)?;
             }
             None => {}
         }

@@ -76,7 +76,7 @@ pub fn ReferencesView(companion: Companion) -> impl IntoView {
         }
         if let Some(context) = bound.context() {
             references.jumped.set_value(Some(address));
-            actions::go(app, &context, address, false);
+            actions::go(&context, address, false);
         }
     });
     let source = Signal::derive_local(move || bound.source_state());

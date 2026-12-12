@@ -150,20 +150,15 @@ pub fn run(workspace: Workspace, path: PathBuf, raw: Option<RawImage>) {
 /// Shows the raw-import wizard. `detected` says the file had no executable header.
 fn raw_wizard(workspace: Workspace, path: PathBuf, detected: bool) {
     let again = path.clone();
-    crate::forms::import::raw::open(
-        App::get(),
-        workspace.frame.window_id(),
-        path,
-        detected,
-        move |raw| run(workspace, again.clone(), Some(raw)),
-    );
+    crate::forms::import::raw::open(workspace.frame.window_id(), path, detected, move |raw| {
+        run(workspace, again.clone(), Some(raw))
+    });
 }
 
 /// Shows the static-library member picker, then imports the chosen members into one project.
 fn archive_picker(workspace: Workspace, path: PathBuf, members: Vec<Member>) {
     let archive = path.clone();
     crate::forms::import::archive::pick(
-        App::get(),
         workspace.frame.window_id(),
         path,
         members,
@@ -296,7 +291,12 @@ fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedP
     crate::project::knowledge::set_busy(&project, true);
     let programs = prepared
         .iter()
-        .map(crate::forms::import::target::project_program)
+        .map(|prepared| {
+            kirin_app::project::ProjectProgram::new(
+                &prepared.view.program,
+                Some(prepared.source.clone()),
+            )
+        })
         .collect();
     spawn_local(async move {
         let (result, prepared) = blocking(move || {
@@ -314,7 +314,7 @@ fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedP
                 crate::project::knowledge::set_busy(&project, false);
                 workspace.frame.toast(
                     Tone::Error,
-                    crate::forms::import::target::add_failed(&error),
+                    format!("The file could not be added to the project: {error}"),
                 );
             }
         }

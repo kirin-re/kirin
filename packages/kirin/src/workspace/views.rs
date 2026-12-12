@@ -38,19 +38,8 @@ pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<Pat
 
 fn create(prepared: PreparedProgram) -> PanelId {
     let id = kirin_app::identity::allocate();
-    crate::panels::program::create(
-        App::get(),
-        id,
-        prepared.view,
-        prepared.notes,
-        Some(prepared.source),
-    );
+    crate::panels::program::create(id, prepared.view, prepared.notes, Some(prepared.source));
     id
-}
-
-/// Moves program view `id` to `address`.
-pub fn navigate(id: PanelId, address: u64) {
-    crate::panels::program::navigate(App::get(), id, address);
 }
 
 /// Shows program `image` of the project.
@@ -108,7 +97,7 @@ pub fn open_sample(workspace: Workspace) {
         }
     };
     let id = kirin_app::identity::allocate();
-    crate::panels::program::create(App::get(), id, view, Vec::new(), None);
+    crate::panels::program::create(id, view, Vec::new(), None);
     crate::workspace::shell::add_panel(workspace.key, id);
     crate::workspace::layout::remove_welcome(workspace);
 }

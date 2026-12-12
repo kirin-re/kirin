@@ -71,11 +71,6 @@ impl AnalysisMemory {
     }
 }
 
-/// Returns the automatic analysis memory allowance on this machine, in bytes.
-pub fn automatic_analysis_memory() -> Option<u64> {
-    crate::analysis::decode::background::allowance::automatic_allowance()
-}
-
 /// Number of analysis engines that decode in the background at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "count")]

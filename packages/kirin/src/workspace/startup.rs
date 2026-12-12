@@ -49,7 +49,8 @@ pub const MIN_SIZE: (f32, f32) = (400.0, 320.0);
 /// Opens every window of the saved session, or one with the default layout.
 ///
 /// The first window takes the command line. Saving the session starts as it changes.
-pub fn start(app: App, arguments: Arguments) {
+pub fn start(arguments: Arguments) {
+    let app = App::get();
     // Runs once: what it reads decides what opens, and nothing reruns it. The windows' views are
     // built later, when each window opens.
     let _zone = zgui::reactive::enter_non_reactive_zone();
@@ -74,7 +75,7 @@ pub fn start(app: App, arguments: Arguments) {
     if let Some(path) = arguments.import {
         crate::workspace::import::begin(first, path, arguments.raw);
     }
-    crate::forms::import::recovery::check(app, first.frame.window_id());
+    crate::forms::import::recovery::check(first.frame.window_id());
     // Saved shortly after anything in it changes.
     let effect = RenderEffect::new(move |_| {
         let session = snapshot();

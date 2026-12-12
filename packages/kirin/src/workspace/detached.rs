@@ -301,7 +301,7 @@ pub fn close(frame: Frame) {
                 })
             }
             Decision::Discard => {
-                crate::project::files::close(&image);
+                crate::project::knowledge::close(&image);
                 close_now(frame);
             }
             Decision::Cancel => {}
@@ -340,11 +340,6 @@ pub fn remove(frame: Frame) {
         .detached
         .update(|d| d.retain(|d| d.frame.own != frame.own));
     workspaces.close_and_dispose(frame.own, frame.handle());
-}
-
-/// Notes where window `frame` heard the pointer (see [`dropped_outside`]).
-pub fn heard(workspaces: Workspaces, frame: Frame, x: f32, y: f32) {
-    workspaces.heard_pointer(frame.own, x, y);
 }
 
 /// Shows a detached window: a slim header that moves the window, the dock, and what floats over it.
@@ -398,8 +393,8 @@ fn DetachedRoot(detached: Detached) -> impl IntoView {
                     node_ref = root,
                     tabindex = Focus::Programmatic,
                     on:key_down = keys,
-                    on:pointer_enter = move |ev| heard(workspaces, frame, ev.position.x.0, ev.position.y.0),
-                    on:pointer_move = move |ev| heard(workspaces, frame, ev.position.x.0, ev.position.y.0)
+                    on:pointer_enter = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0),
+                    on:pointer_move = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0)
                 ) {
                     box(class = "kirin-content") {
                         DockView(frame = frame)

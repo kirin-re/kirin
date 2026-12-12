@@ -14,7 +14,6 @@ pub use body::{FormBodyProps, FormFooterProps};
 pub use keys::{autofocus, is_escape, on_enter};
 pub use submission::{CancelButtonProps, SaveButtonProps, Submission};
 
-use crate::state::App;
 use crate::widgets::dialogs::Form;
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
@@ -82,9 +81,8 @@ pub fn FormFrame(
     children: Children,
 ) -> AnyView {
     style::install();
-    let app = App::get();
     if let Some(form) = Form::current() {
-        return popover_frame(app, form, title, busy, focus_window, children);
+        return popover_frame(form, title, busy, focus_window, children);
     }
     let window = use_window();
     let guard = on_close_request(move || {
@@ -118,7 +116,7 @@ pub fn FormFrame(
                 ev.stop_propagation();
                 close();
             } else {
-                keys::app_command(app, ev, &window);
+                keys::app_command(ev, &window);
             }
         }
     };
@@ -140,7 +138,6 @@ pub fn FormFrame(
 ///
 /// Escape closes the popover, and the window's app-wide keys still work.
 fn popover_frame(
-    app: App,
     form: Form,
     title: Signal<String, LocalStorage>,
     busy: Signal<bool, LocalStorage>,
@@ -150,7 +147,7 @@ fn popover_frame(
     let saving = RenderEffect::new(move |_| form.set_busy(busy.get()));
     on_cleanup_local(move || drop(saving));
     let window = use_window();
-    let on_key = move |ev: &mut EventCx<'_, events::KeyDown>| keys::app_command(app, ev, &window);
+    let on_key = move |ev: &mut EventCx<'_, events::KeyDown>| keys::app_command(ev, &window);
     let root = NodeRef::new();
     if focus_window {
         autofocus(root);

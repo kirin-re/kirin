@@ -55,16 +55,17 @@ fn key(image: &str) -> String {
 }
 
 /// Opens or raises the Types window of `context`'s program, on `select` when given.
-pub fn open(app: App, context: ProgramContext, select: Option<TypeId>) {
-    request(app, context, select.map(Request::Select));
+pub fn open(context: ProgramContext, select: Option<TypeId>) {
+    request(context, select.map(Request::Select));
 }
 
 /// Opens the program's Types window and creates a type of `kind` in it.
-pub fn create(app: App, context: ProgramContext, kind: NewKind) {
-    request(app, context, Some(Request::Create(kind)));
+pub fn create(context: ProgramContext, kind: NewKind) {
+    request(context, Some(Request::Create(kind)));
 }
 
-fn request(app: App, context: ProgramContext, request: Option<Request>) {
+fn request(context: ProgramContext, request: Option<Request>) {
+    let app = App::get();
     let image = context.program.image.clone();
     let open = app.dialogs.get(&key(&image)).is_some();
     let model = WINDOWS.with(|w| {
@@ -116,7 +117,6 @@ fn apply(model: Model, request: Request) {
 /// when the window goes away.
 #[component]
 fn TypesWindow(image: String) -> impl IntoView {
-    let app = App::get();
     let entry = WINDOWS.with(|w| {
         w.borrow_mut()
             .get_mut(&image)
@@ -125,7 +125,7 @@ fn TypesWindow(image: String) -> impl IntoView {
     let Some((context, pending)) = entry else {
         return AnyView::new(());
     };
-    let model = Model::new(app, context);
+    let model = Model::new(context);
     model.window.set_value(try_use_window());
     WINDOWS.with(|w| {
         if let Some(entry) = w.borrow_mut().get_mut(&image) {

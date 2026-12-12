@@ -33,7 +33,8 @@ pub struct Bound {
 
 impl Bound {
     /// Follows `binding` from now on, for as long as the current owner lives.
-    pub fn new(app: App, binding: Binding) -> Self {
+    pub fn new(binding: Binding) -> Self {
+        let app = App::get();
         let binding = RwSignal::new_local(binding);
         let window = RwSignal::new_local(None::<WindowKey>);
         let retained = RwSignal::new_local(None::<ProgramContext>);

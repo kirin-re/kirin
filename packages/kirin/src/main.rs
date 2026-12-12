@@ -69,14 +69,14 @@ fn main() -> Result<(), zgui::Error> {
         if let Some(windows) = try_use_windows() {
             app.dialogs.attach(windows);
         }
-        register(app);
+        register();
         if workspace::native_menu::NATIVE {
             let workspaces = workspace::workspaces::Workspaces::get();
             std::mem::forget(zgui::desktop::on_menu(move |id| {
                 workspace::native_menu::picked(workspaces, id)
             }));
         }
-        workspace::startup::start(app, arguments);
+        workspace::startup::start(arguments);
     });
     #[cfg(feature = "headless")]
     if let Some(script) = std::env::var_os("KIRIN_HEADLESS") {
@@ -92,19 +92,19 @@ fn main() -> Result<(), zgui::Error> {
 /// Registers the panel kinds and commands of every screen module.
 ///
 /// The workspace registers last, adding fallbacks for shared commands that no module handles.
-fn register(app: App) {
-    analysis::register(app);
-    panels::unavailable::register(app);
-    panels::program::register(app);
-    panels::decompiler::register(app);
-    panels::sidebar::register(app);
-    windows::types::register(app);
-    forms::register(app);
-    forms::import::register(app);
+fn register() {
+    analysis::register();
+    panels::unavailable::register();
+    panels::program::register();
+    panels::decompiler::register();
+    panels::sidebar::register();
+    windows::types::register();
+    forms::register();
+    forms::import::register();
     workspace::workspaces::Workspaces::provide();
-    workspace::shell::install(app);
-    workspace::panel_kinds::register(app);
-    workspace::commands::register(app);
+    workspace::shell::install();
+    workspace::panel_kinds::register();
+    workspace::commands::register();
 }
 
 /// Erases a view's type, for code that picks one of several views.

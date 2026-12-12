@@ -209,16 +209,6 @@ pub async fn discard_orphan(working: PathBuf) {
     zgui::reactive::blocking(move || project::discard_orphan(&working)).await;
 }
 
-/// Returns the first image of the project in `window`.
-///
-/// This read is tracked, unlike the other functions here.
-pub fn of_window(window: WindowKey) -> Option<String> {
-    App::get()
-        .hub
-        .projects
-        .with(|p| p.of_window(window).map(|(image, _)| image.clone()))
-}
-
 /// A project that was saved: where, and what the recent files list says about it.
 #[derive(Clone, Debug)]
 pub struct Saved {
@@ -424,9 +414,7 @@ pub fn still_open(image: &str) -> bool {
 /// changes.
 pub fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
     let hub = App::get().hub;
-    let image = hub
-        .contexts
-        .with_untracked(|c| c.get(&panel).map(|context| context.program.image.clone()))?;
+    let image = hub.image_of_untracked(panel)?;
     let (images, modified, title) = hub.projects.with_untracked(|p| {
         p.get(&image)
             .map(|project| (project.images(), project.modified(), project.title()))
@@ -436,13 +424,6 @@ pub fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
             .any(|(other, context)| *other != panel && images.contains(&context.program.image))
     });
     (!others && modified).then_some((image, title))
-}
-
-/// Forgets the project holding `image` and deletes its working copy, without asking.
-///
-/// The workspace closes its views afterwards, so that their closing does not ask again.
-pub fn close(image: &str) {
-    crate::project::knowledge::close(image);
 }
 
 /// Finishes quitting once every modified project was saved or discarded.

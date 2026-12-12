@@ -2,7 +2,6 @@
 //!
 //! The edit changes the type itself, so every item and decompilation that uses the type updates.
 
-use crate::state::App;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::types::TypeEdit;
 use kirin_app::types::FieldTarget;
@@ -103,7 +102,6 @@ fn FieldForm(
     initial: String,
     title: String,
 ) -> impl IntoView {
-    let app = App::get();
     let window = frame::use_close();
     let value = RwSignal::new_local(initial);
     let submission = Submission::new();
@@ -126,7 +124,7 @@ fn FieldForm(
                 return;
             }
         };
-        let program = crate::windows::types::edit_program(app, &context.program);
+        let program = crate::windows::types::program_untracked(&context.program);
         let window = window.clone();
         submission.run(
             crate::windows::types::commit(program, label, vec![edit]),

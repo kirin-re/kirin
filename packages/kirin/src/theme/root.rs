@@ -25,7 +25,8 @@ struct Applied {
     mono: String,
 }
 
-fn applied(app: App) -> Option<Applied> {
+fn applied() -> Option<Applied> {
+    let app = App::get();
     let (choice, ui_font, mono_font) = app
         .prefs
         .values
@@ -105,9 +106,8 @@ const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 /// Wraps a window's content in the chosen theme. Every Kirin window starts with it.
 #[component]
 pub fn ThemeRoot(children: Children) -> impl IntoView {
-    let app = App::get();
     install_stylesheet("kirin-base", BASE);
-    let current = Memo::new(move |_| applied(app));
+    let current = Memo::new(move |_| applied());
     let light = Signal::derive_local(move || {
         current.with(|a| {
             a.as_ref()

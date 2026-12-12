@@ -126,7 +126,6 @@ pub(crate) fn Header(model: Model) -> impl IntoView {
 /// Shows the type's less common actions.
 #[component]
 fn More(model: Model) -> impl IntoView {
-    let app = model.app;
     view! {
         DropdownMenu {
             Tooltip {
@@ -138,14 +137,14 @@ fn More(model: Model) -> impl IntoView {
                 TooltipContent {"More"}
             }
             DropdownMenuContent {
-                MoreItems(model = model, app = app)
+                MoreItems(model = model)
             }
         }
     }
 }
 
 #[component]
-fn MoreItems(model: Model, app: crate::state::App) -> impl IntoView {
+fn MoreItems(model: Model) -> impl IntoView {
     let Some((id, def)) = model.current_untracked() else {
         return AnyView::new(());
     };
@@ -153,7 +152,7 @@ fn MoreItems(model: Model, app: crate::state::App) -> impl IntoView {
     let record = matches!(def.kind, TypeKind::Struct { .. } | TypeKind::Union { .. });
     let disabled = Signal::derive_local(move || !model.ready());
     AnyView::new(view! {
-        MenuItem(on_select = UnsyncCallback::new(move |()| crate::windows::types::copy_as_c(app, &model.program(), id))) {
+        MenuItem(on_select = UnsyncCallback::new(move |()| crate::windows::types::copy_as_c(&model.program(), id))) {
             {format!("Copy {kind} as C")}
         }
         MenuItem(disabled = disabled, on_select = UnsyncCallback::new(move |()| model.duplicate(id))) {
@@ -169,7 +168,7 @@ fn MoreItems(model: Model, app: crate::state::App) -> impl IntoView {
             on_select = UnsyncCallback::new(move |()| {
                 let context = model.context.get_value();
                 let window = model.window.get_value().map(|w| w.id());
-                crate::windows::types::delete(app, context, id, window);
+                crate::windows::types::delete(context, id, window);
             })
         ) {{format!("Delete {kind}")}}
     })

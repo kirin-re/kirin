@@ -47,7 +47,7 @@ impl ProgramModel {
     /// if it is visible, and otherwise the top left corner of the view does.
     pub fn zoom_by(self, factor: Option<f32>, anchor: Option<(f32, f32)>) {
         if self.presentation.get_untracked() == Presentation::Graph {
-            crate::panels::program::graph::host::zoom_by(self, factor, anchor);
+            self.graph.zoom(factor);
             return;
         }
         let Some(timers) = self.timers.get_value() else {

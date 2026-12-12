@@ -1,6 +1,7 @@
 //! Estimates the width of the listing's content on a worker for each snapshot. Only the latest
 //! request runs.
 
+use crate::state::App;
 use std::sync::Arc;
 
 use crate::state::reactive::Shared;
@@ -52,7 +53,7 @@ impl Width {
 }
 
 pub(super) fn start(model: ProgramModel) {
-    let app = model.app;
+    let app = App::get();
     let key = Memo::new(move |_| {
         let program = model.program.get();
         let knowledge = app.hub.knowledge(&program.image).map(|k| k.revision());

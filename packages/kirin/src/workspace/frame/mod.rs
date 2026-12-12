@@ -261,10 +261,7 @@ impl Workspace {
     /// Returns the image of this window's active program.
     pub fn active_image(self) -> Option<String> {
         let id = self.active_view()?;
-        App::get()
-            .hub
-            .contexts
-            .with(|c| c.get(&id).map(|c| c.program.image.clone()))
+        App::get().hub.image_of(id)
     }
 
     /// Returns the program views in this window and its detached windows.

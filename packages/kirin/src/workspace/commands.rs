@@ -16,7 +16,8 @@ fn workspace(invocation: &Invocation) -> Option<Workspace> {
     Workspaces::get().workspace_untracked(invocation.window)
 }
 
-fn on_workspace(app: App, command: &Command, run: impl Fn(Workspace) + 'static) {
+fn on_workspace(command: &Command, run: impl Fn(Workspace) + 'static) {
+    let app = App::get();
     app.commands.register(command, move |invocation| {
         if let Some(workspace) = workspace(invocation) {
             run(workspace);
@@ -24,7 +25,8 @@ fn on_workspace(app: App, command: &Command, run: impl Fn(Workspace) + 'static) 
     });
 }
 
-fn on_frame(app: App, command: &Command, run: impl Fn(Frame, Workspace) + 'static) {
+fn on_frame(command: &Command, run: impl Fn(Frame, Workspace) + 'static) {
+    let app = App::get();
     app.commands.register(command, move |invocation| {
         if let (Some(frame), Some(workspace)) = (
             Workspaces::get().asked_in(invocation),
@@ -35,67 +37,53 @@ fn on_frame(app: App, command: &Command, run: impl Fn(Frame, Workspace) + 'stati
     });
 }
 
-pub fn register(app: App) {
+pub fn register() {
+    let app = App::get();
     // Windows and projects.
-    on_workspace(app, &commands::NEW_WINDOW, |_| {
+    on_workspace(&commands::NEW_WINDOW, |_| {
         crate::workspace::startup::open_window(None);
     });
-    on_frame(app, &commands::CLOSE_WINDOW, |frame, workspace| {
+    on_frame(&commands::CLOSE_WINDOW, |frame, workspace| {
         if frame.is_detached() {
             crate::workspace::detached::close(frame);
         } else {
             crate::workspace::projects::close_window(workspace);
         }
     });
-    on_frame(app, &commands::QUIT, |frame, _| {
+    on_frame(&commands::QUIT, |frame, _| {
         crate::workspace::projects::quit(frame)
     });
-    on_workspace(app, &commands::IMPORT, |w| {
+    on_workspace(&commands::IMPORT, |w| {
         crate::workspace::import::choose(w, false)
     });
-    on_workspace(app, &commands::OPEN_PROJECT, choose_project);
+    on_workspace(&commands::OPEN_PROJECT, choose_project);
     for (id, choose) in [(&commands::SAVE, false), (&commands::SAVE_AS, true)] {
-        on_workspace(app, id, move |workspace| {
+        on_workspace(id, move |workspace| {
             if let Some(image) = workspace.project() {
                 crate::workspace::projects::save_project(workspace, image, choose, |_| {});
             }
         });
     }
-    on_workspace(app, &commands::CLOSE_PROJECT, |workspace| {
+    on_workspace(&commands::CLOSE_PROJECT, |workspace| {
         if let Some(image) = workspace.project() {
             crate::workspace::projects::close_project(workspace, image);
         }
     });
-    on_workspace(
-        app,
-        &commands::CANCEL_ANALYSIS,
-        crate::workspace::import::cancel,
-    );
+    on_workspace(&commands::CANCEL_ANALYSIS, crate::workspace::import::cancel);
 
     // Layout and tabs.
+    on_workspace(&commands::RESET_LAYOUT, crate::workspace::layout::reset);
+    on_workspace(&commands::RESTORE_LAYOUT, crate::workspace::layout::restore);
     on_workspace(
-        app,
-        &commands::RESET_LAYOUT,
-        crate::workspace::layout::reset,
-    );
-    on_workspace(
-        app,
-        &commands::RESTORE_LAYOUT,
-        crate::workspace::layout::restore,
-    );
-    on_workspace(
-        app,
         &commands::MOVE_PANEL,
         crate::workspace::panel_movement::open,
     );
-    on_frame(app, &commands::DETACH_PANEL, |frame, _| {
+    on_frame(&commands::DETACH_PANEL, |frame, _| {
         crate::workspace::detached::detach_focused(frame)
     });
-    on_frame(app, &commands::NEXT_TAB, |frame, _| {
-        crate::workspace::tabs::step(frame, true)
-    });
-    on_frame(app, &commands::PREVIOUS_TAB, |frame, _| {
-        crate::workspace::tabs::step(frame, false)
+    on_frame(&commands::NEXT_TAB, |frame, _| frame.dock.next_tab(true));
+    on_frame(&commands::PREVIOUS_TAB, |frame, _| {
+        frame.dock.next_tab(false)
     });
     let tabs = [
         &commands::TAB_1,
@@ -109,26 +97,24 @@ pub fn register(app: App) {
         &commands::TAB_9,
     ];
     for (index, command) in tabs.into_iter().enumerate() {
-        on_frame(app, command, move |frame, _| {
-            crate::workspace::tabs::select(frame, index + 1)
-        });
+        on_frame(command, move |frame, _| frame.dock.tab(index + 1));
     }
-    on_frame(app, &commands::CLOSE_TAB, crate::workspace::tabs::close);
+    on_frame(&commands::CLOSE_TAB, crate::workspace::tabs::close);
 
     // The palette and the finder open in the window that asked.
-    on_frame(app, &commands::COMMANDS, |frame, _| {
+    on_frame(&commands::COMMANDS, |frame, _| {
         crate::workspace::palette::open(frame, false)
     });
-    on_frame(app, &commands::FIND, |frame, _| {
+    on_frame(&commands::FIND, |frame, _| {
         crate::workspace::palette::open(frame, true)
     });
 
-    on_workspace(app, &commands::UNDO_KNOWLEDGE, |w| {
+    on_workspace(&commands::UNDO_KNOWLEDGE, |w| {
         if let Some(context) = w.active_context() {
             crate::project::knowledge::undo(&context);
         }
     });
-    on_workspace(app, &commands::REDO_KNOWLEDGE, |w| {
+    on_workspace(&commands::REDO_KNOWLEDGE, |w| {
         if let Some(context) = w.active_context() {
             crate::project::knowledge::redo(&context);
         }
@@ -151,7 +137,7 @@ pub fn register(app: App) {
         },
     );
     let clipboard = try_use_clipboard();
-    on_workspace(app, &commands::COPY_ADDRESS, move |workspace| {
+    on_workspace(&commands::COPY_ADDRESS, move |workspace| {
         if let (Some(context), Some(clipboard)) = (workspace.active_context(), &clipboard) {
             clipboard.set_text(
                 ClipboardKind::Standard,
@@ -159,7 +145,7 @@ pub fn register(app: App) {
             );
         }
     });
-    on_workspace(app, &commands::SHOW_LOGS, |_| {
+    on_workspace(&commands::SHOW_LOGS, |_| {
         if let Some(folder) = kirin_app::diagnostics::logs_directory() {
             let _ = std::fs::create_dir_all(&folder);
             crate::desktop::open(&folder);
@@ -195,7 +181,7 @@ mod tests {
         let owner = Owner::new();
         owner.with(|| {
             let app = crate::state::App::provide(crate::theme::Fonts::default());
-            crate::register(app);
+            crate::register();
             let missing: Vec<_> = kirin_app::commands::BUILTINS
                 .iter()
                 .filter(|command| app.commands.command(&command.id).is_none())

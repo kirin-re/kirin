@@ -9,7 +9,8 @@ use kirin_core::Selection;
 ///
 /// When `function` is true, it also selects the whole function starting at `address`, the same as
 /// clicking the function's heading.
-pub fn go(app: App, context: &ProgramContext, address: u64, function: bool) {
+pub fn go(context: &ProgramContext, address: u64, function: bool) {
+    let app = App::get();
     app.hub.reveal.emit(&Reveal {
         source: context.source,
         address,
@@ -19,7 +20,6 @@ pub fn go(app: App, context: &ProgramContext, address: u64, function: bool) {
         && found.end > found.start
     {
         crate::panels::program::select(
-            app,
             context.source,
             Selection::Range {
                 start: context.program.location(found.start),

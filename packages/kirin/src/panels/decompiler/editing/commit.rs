@@ -304,7 +304,7 @@ impl Decompiler {
             self.spans.set(Arc::new(spans));
             self.edit.set(None);
             self.show_text(&output.display.code, selection, reversed);
-            publish_signature(app, &output.display);
+            publish_signature(&output.display);
             self.type_scope
                 .update_value(|scope| scope.show(Some(program.clone()), &output.display));
             self.result.set(Some(Arc::new(output.display)));

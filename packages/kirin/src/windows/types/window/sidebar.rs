@@ -135,7 +135,6 @@ fn TypeMenu(model: Model, menu_type: RwSignal<Option<TypeId>, LocalStorage>) -> 
     };
     let kind = kind_label(&def);
     let disabled = Signal::derive_local(move || !model.ready());
-    let app = model.app;
     AnyView::new(view! {
         MenuItem(
             disabled = disabled,
@@ -147,7 +146,7 @@ fn TypeMenu(model: Model, menu_type: RwSignal<Option<TypeId>, LocalStorage>) -> 
         MenuItem(disabled = disabled, on_select = UnsyncCallback::new(move |()| model.duplicate(id))) {
             {format!("Duplicate {kind}")}
         }
-        MenuItem(on_select = UnsyncCallback::new(move |()| crate::windows::types::copy_as_c(app, &model.program(), id))) {
+        MenuItem(on_select = UnsyncCallback::new(move |()| crate::windows::types::copy_as_c(&model.program(), id))) {
             {format!("Copy {kind} as C")}
         }
         MenuSeparator()
@@ -157,7 +156,7 @@ fn TypeMenu(model: Model, menu_type: RwSignal<Option<TypeId>, LocalStorage>) -> 
             on_select = UnsyncCallback::new(move |()| {
                 let context = model.context.get_value();
                 let window = model.window.get_value().map(|w| w.id());
-                crate::windows::types::delete(app, context, id, window);
+                crate::windows::types::delete(context, id, window);
             })
         ) {{format!("Delete {kind}")}}
     })

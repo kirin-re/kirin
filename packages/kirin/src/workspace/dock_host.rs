@@ -76,29 +76,31 @@ fn host(frame: Frame) -> DockHost {
     let app = App::get();
     let mounts = Mounts::get();
     DockHost::new(
-        move |id| title(app, id),
-        move |id| content(app, mounts, id),
+        move |id| title(id),
+        move |id| content(mounts, id),
         crate::workspace::projects::close_panel,
     )
     .with_tooltip(move |id| app.panels.spec_of(id).and_then(|spec| (spec.tooltip)(id)))
     .with_detail(crate::workspace::tabs::detail)
     .with_modified(crate::workspace::tabs::modified)
     .with_menu(move |id| menu(frame, id))
-    .with_closable(move |id| closable(app, id))
-    .with_activated(move |id| focus_content(app, mounts, id))
+    .with_closable(move |id| closable(id))
+    .with_activated(move |id| focus_content(mounts, id))
     .with_focused(move |id| focused(frame, id))
     .with_dropped_outside(move |id, at| crate::workspace::detached::dropped_outside(frame, id, at))
 }
 
 /// Returns a panel's tab title.
-pub fn title(app: App, id: PanelId) -> String {
+pub fn title(id: PanelId) -> String {
+    let app = App::get();
     match app.panels.spec_of(id) {
         Some(spec) => (spec.title)(id),
         None => "Panel".into(),
     }
 }
 
-fn content(app: App, mounts: Mounts, id: PanelId) -> AnyView {
+fn content(mounts: Mounts, id: PanelId) -> AnyView {
+    let app = App::get();
     let mounted = NodeRef::new();
     mounts.0.update_value(|m| {
         m.insert(id, mounted);
@@ -123,10 +125,10 @@ fn content(app: App, mounts: Mounts, id: PanelId) -> AnyView {
 /// Moves keyboard focus into the content of panel `id` once it is mounted.
 ///
 /// In a program view the listing takes focus. In other panels the first focusable element does.
-fn focus_content(app: App, mounts: Mounts, id: PanelId) {
+fn focus_content(mounts: Mounts, id: PanelId) {
     crate::state::tasks::run(async move {
         crate::state::tasks::sleep(std::time::Duration::from_millis(30)).await;
-        if let Some(model) = crate::panels::program::model(app, id) {
+        if let Some(model) = crate::panels::program::model(id) {
             model.focus();
             return;
         }
@@ -147,7 +149,8 @@ fn focus_content(app: App, mounts: Mounts, id: PanelId) {
 ///
 /// The welcome panel and a decompiler with an unsaved edit have no close button. Neither does the
 /// only panel of a detached window, because the window's own close button closes it.
-fn closable(app: App, id: PanelId) -> bool {
+fn closable(id: PanelId) -> bool {
+    let app = App::get();
     app.panels.kind(id) != Some(crate::workspace::panel_kinds::WELCOME)
         && !app.hub.annotation_drafts.with(|d| d.contains(&id))
 }

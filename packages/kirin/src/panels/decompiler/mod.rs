@@ -42,7 +42,8 @@ pub use view::DecompilerViewProps;
 pub const KIND: &str = "decompiler";
 
 /// Registers the decompiler panel kind and its commands. Called once at startup.
-pub fn register(app: App) {
+pub fn register() {
+    let app = App::get();
     app.panels.register_kind(
         KIND,
         KindSpec {
@@ -53,7 +54,7 @@ pub fn register(app: App) {
             }),
             tooltip: Rc::new(|_| None),
             view: Rc::new(|id| AnyView::new(view! { DecompilerView(panel = id) })),
-            menu: Some(Rc::new(move |id| view::panel_menu(app, id))),
+            menu: Some(Rc::new(move |id| view::panel_menu(id))),
             save: Rc::new(move |id| app.panels.get::<Decompiler>(id).map(Decompiler::save)),
             restore: Rc::new(move |id, value| {
                 app.panels
@@ -69,11 +70,11 @@ pub fn register(app: App) {
     );
     app.commands
         .register(&commands::DECOMPILER, move |invocation| {
-            add(app, invocation);
+            add(invocation);
         });
     app.commands
         .register(&commands::SHOW_DECOMPILER, move |invocation| {
-            show(app, invocation)
+            show(invocation)
         });
 }
 
@@ -81,7 +82,8 @@ pub fn register(app: App) {
 ///
 /// It joins the tab group of another decompiler, or the focused group. Move panel… puts it anywhere
 /// else.
-pub fn add(app: App, invocation: &Invocation) -> PanelId {
+pub fn add(invocation: &Invocation) -> PanelId {
+    let app = App::get();
     let window = invocation.window;
     let binding = app
         .hub
@@ -100,7 +102,8 @@ pub fn add(app: App, invocation: &Invocation) -> PanelId {
 /// Shows and focuses a decompiler the window has, adding one when there is none.
 ///
 /// The decompiler follows the program view, so it shows the cursor's function.
-pub fn show(app: App, invocation: &Invocation) {
+pub fn show(invocation: &Invocation) {
+    let app = App::get();
     let found = crate::workspace::shell::panels_of(invocation.window, KIND)
         .into_iter()
         .next();
@@ -116,7 +119,7 @@ pub fn show(app: App, invocation: &Invocation) {
             }
         }
         None => {
-            add(app, invocation);
+            add(invocation);
         }
     }
 }

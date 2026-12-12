@@ -89,7 +89,8 @@ impl Inventory {
     ///
     /// Its rows are rebuilt when `bound`'s program, its knowledge or the filter changes,
     /// for as long as the current owner lives.
-    pub fn new(app: App, id: PanelId, bound: Bound) -> Self {
+    pub fn new(id: PanelId, bound: Bound) -> Self {
+        let app = App::get();
         let this = Self {
             query: RwSignal::new_local(String::new()),
             collapsed: RwSignal::new_local(BTreeSet::new()),
@@ -147,7 +148,7 @@ impl Inventory {
             }));
             if !this.running.get_value() {
                 this.running.set_value(true);
-                let run = move || spawn_local(this.drain(app, id));
+                let run = move || spawn_local(this.drain(id));
                 match &owner {
                     Some(owner) => owner.with(run),
                     None => run(),
@@ -162,7 +163,8 @@ impl Inventory {
     }
 
     /// Builds what is wanted on a worker, one rebuild at a time, publishing only the latest.
-    async fn drain(self, app: App, id: PanelId) {
+    async fn drain(self, id: PanelId) {
+        let app = App::get();
         while let Some(wanted) = self.wanted.try_update_value(Option::take).flatten() {
             let published = (wanted.program.image.clone(), wanted.query.clone());
             let Wanted {

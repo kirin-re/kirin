@@ -1,19 +1,12 @@
 //! The Move panel… dialog, which moves a panel from the keyboard into another tab group or a new
 //! split beside a group.
 
-use crate::state::App;
 use kirin_app::navigation::PanelId;
 use zdock::{Edge, Place};
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
 use crate::workspace::frame::Workspace;
-
-/// Returns how many panels the dock of `workspace` holds. These are the panels Move panel… can
-/// move.
-pub fn movable_panel_count(workspace: Workspace) -> usize {
-    workspace.dock().panels().len()
-}
 
 /// Opens the Move panel dialog over `workspace`'s window.
 pub fn open(workspace: Workspace) {
@@ -60,12 +53,11 @@ fn number(labels: Vec<String>) -> Vec<String> {
 ///
 /// The same list serves as the panels to move and as the destinations.
 fn choices(workspace: Workspace) -> Vec<(PanelId, String)> {
-    let app = App::get();
     let panels: Vec<PanelId> = workspace.dock().panels();
     let labels = number(
         panels
             .iter()
-            .map(|id| crate::workspace::dock_host::title(app, *id))
+            .map(|id| crate::workspace::dock_host::title(*id))
             .collect(),
     );
     panels.into_iter().zip(labels).collect()

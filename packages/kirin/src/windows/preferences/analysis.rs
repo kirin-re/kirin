@@ -208,8 +208,8 @@ fn EnginesGroup() -> impl IntoView {
 #[component]
 fn AnalysisMemoryGroup() -> impl IntoView {
     let app = App::get();
-    let automatic =
-        preferences::automatic_analysis_memory().map_or_else(|| "60% of memory".to_owned(), gib);
+    let automatic = kirin_app::analysis::decode::background::allowance::automatic_allowance()
+        .map_or_else(|| "60% of memory".to_owned(), gib);
     let mode = move || app.prefs.values.with(|v| v.analysis_memory);
     let choices = vec![
         (

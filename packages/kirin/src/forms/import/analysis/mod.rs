@@ -19,7 +19,8 @@ use form::Form;
 use view::AnalysisDialogProps;
 
 /// Opens the Analysis options dialog for `targets` over `window`.
-pub fn ask(app: App, window: Option<WindowId>, targets: Vec<Target>) {
+pub fn ask(window: Option<WindowId>, targets: Vec<Target>) {
+    let app = App::get();
     if targets.is_empty() {
         return;
     }
@@ -56,7 +57,7 @@ pub fn ask(app: App, window: Option<WindowId>, targets: Vec<Target>) {
         many => format!("Analyze {} programs", many.len()),
     };
     show_modal(window, move |modal| {
-        let form = Form::new(app, targets, start, current, modal);
+        let form = Form::new(targets, start, current, modal);
         view! { AnalysisDialog(form, title) }
     });
 }

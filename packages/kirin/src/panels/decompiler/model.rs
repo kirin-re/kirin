@@ -204,9 +204,9 @@ impl Decompiler {
     /// Starts the effects that follow the bound program view.
     fn start(self) {
         let app = App::get();
-        let follow = RenderEffect::new(move |_| self.refresh(app));
-        let sync = RenderEffect::new(move |_| self.sync_from_program(app));
-        let activity = RenderEffect::new(move |_| self.publish_draft(app));
+        let follow = RenderEffect::new(move |_| self.refresh());
+        let sync = RenderEffect::new(move |_| self.sync_from_program());
+        let activity = RenderEffect::new(move |_| self.publish_draft());
         on_cleanup_local(move || {
             drop((follow, sync, activity));
             app.hub.annotation_drafts.update(|drafts| {
@@ -282,7 +282,7 @@ impl Decompiler {
         let context = self
             .context
             .with_untracked(|c| c.as_ref().map(|c| c.source))?;
-        crate::panels::program::source(App::get(), context)
+        crate::panels::program::source(context)
     }
 
     /// Returns true if the text can be edited, which needs a current function that is not a
@@ -334,7 +334,8 @@ impl Decompiler {
     }
 
     /// Records an open draft in the hub, so views cannot be discarded meanwhile.
-    fn publish_draft(self, app: App) {
+    fn publish_draft(self) {
+        let app = App::get();
         let open = self.edit.with(Option::is_some);
         let recorded = app
             .hub

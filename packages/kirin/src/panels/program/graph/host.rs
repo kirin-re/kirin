@@ -3,6 +3,7 @@
 //! Requests from the graph become navigation and selection in the view, and the graph's camera is
 //! stored in the view's history and session.
 
+use crate::state::App;
 use std::rc::Rc;
 
 use crate::panels::program::graph::{Camera, GraphViewProps, Request};
@@ -44,33 +45,10 @@ pub fn set_camera(model: ProgramModel, camera: Camera) {
     model.graph.set_camera(camera);
 }
 
-/// Centers the graph on the selection's block.
-pub fn center(model: ProgramModel) {
-    model.graph.center();
-}
-
-/// Brings the selection's instruction into view after a cursor move.
-pub fn reveal_selection(model: ProgramModel) {
-    model.graph.reveal();
-}
-
-/// Handles the view switching to the graph: it fits a new function, or centres the cursor's block.
-///
-/// The block is centred when it is off screen.
-pub fn presented(model: ProgramModel) {
-    model.graph.present();
-}
-
-/// Zooms the graph by `factor`, or back to 100 % for `None`.
-pub fn zoom_by(model: ProgramModel, factor: Option<f32>, anchor: Option<(f32, f32)>) {
-    let _ = anchor;
-    model.graph.zoom(factor);
-}
-
 /// Shows the graph presentation of the cursor's function.
 #[component]
 pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
-    let app = model.app;
+    let app = App::get();
     // Forms open below the cursor's row, else near the top of the surface while it is off screen.
     if let Some(root) = model.root.get_value() {
         crate::widgets::dialogs::provide_anchor(root, move || {

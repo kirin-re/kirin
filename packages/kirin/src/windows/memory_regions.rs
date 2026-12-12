@@ -39,7 +39,8 @@ fn key(image: &str) -> String {
 ///
 /// When `edit` is true, it also opens the edit page for that region. `source` is the file the
 /// engine reads.
-pub fn open(app: App, context: ProgramContext, source: Option<PathBuf>, edit: bool) {
+pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool) {
+    let app = App::get();
     let image = context.program.image.clone();
     let space = context.program.address_space.clone();
     let address = context.address();
@@ -57,7 +58,7 @@ pub fn open(app: App, context: ProgramContext, source: Option<PathBuf>, edit: bo
     // Plain values, not stored ones: the window is built after the caller's scope, such as a
     // palette row, may already be gone.
     let opened = app.dialogs.open(key(&image), options, move || {
-        let manager = Manager::new(app, context.clone(), source.clone(), edit);
+        let manager = Manager::new(context.clone(), source.clone(), edit);
         view! { MemoryWindow(manager, title = title.clone()) }
     });
     if opened.is_none() {
@@ -67,7 +68,6 @@ pub fn open(app: App, context: ProgramContext, source: Option<PathBuf>, edit: bo
 
 #[derive(Copy, Clone)]
 struct Manager {
-    app: App,
     image: StoredValue<String, LocalStorage>,
     source: StoredValue<Option<PathBuf>, LocalStorage>,
     context: StoredValue<ProgramContext, LocalStorage>,
@@ -107,7 +107,7 @@ fn files(document: &Knowledge, program: &Program) -> Vec<FileChoice> {
 }
 
 impl Manager {
-    fn new(app: App, context: ProgramContext, source: Option<PathBuf>, edit: bool) -> Self {
+    fn new(context: ProgramContext, source: Option<PathBuf>, edit: bool) -> Self {
         let image = context.program.image.clone();
         let document = crate::project::knowledge::snapshot(&image);
         let layout = document
@@ -133,7 +133,6 @@ impl Manager {
             editor.set_files(files(document, &context.program), None);
         }
         let manager = Self {
-            app,
             image: StoredValue::new_local(image),
             source: StoredValue::new_local(source),
             context: StoredValue::new_local(context),
@@ -160,7 +159,7 @@ impl Manager {
     /// Returns true if a view of the program is open.
     fn source_open(self) -> bool {
         let image = self.image();
-        self.app
+        App::get()
             .hub
             .contexts
             .with(|c| c.values().any(|context| context.program.image == image))
@@ -168,7 +167,7 @@ impl Manager {
 
     fn source_open_untracked(self) -> bool {
         let image = self.image();
-        self.app
+        App::get()
             .hub
             .contexts
             .with_untracked(|c| c.values().any(|context| context.program.image == image))
@@ -179,12 +178,12 @@ impl Manager {
     /// If analysis has not published one, returns the program a view shows.
     fn baseline(self) -> Option<Arc<Program>> {
         let image = self.image();
-        self.app
+        App::get()
             .hub
             .baselines
             .with(|b| b.get(&image).map(|b| b.view.program.clone()))
             .or_else(|| {
-                self.app.hub.contexts.with(|c| {
+                App::get().hub.contexts.with(|c| {
                     c.values()
                         .find(|context| context.program.image == image)
                         .map(|context| context.program.clone())
@@ -195,12 +194,12 @@ impl Manager {
     /// Returns the baseline without tracking.
     fn baseline_untracked(self) -> Option<Arc<Program>> {
         let image = self.image();
-        self.app
+        App::get()
             .hub
             .baselines
             .with_untracked(|b| b.get(&image).map(|b| b.view.program.clone()))
             .or_else(|| {
-                self.app.hub.contexts.with_untracked(|c| {
+                App::get().hub.contexts.with_untracked(|c| {
                     c.values()
                         .find(|context| context.program.image == image)
                         .map(|context| context.program.clone())
@@ -345,7 +344,7 @@ impl Manager {
 fn MemoryWindow(manager: Manager, title: String) -> impl IntoView {
     crate::widgets::controls::install();
     install_stylesheet("kirin-memory-regions", include_str!("memory_regions.css"));
-    let app = manager.app;
+    let app = App::get();
     let editor = manager.editor;
     let image = manager.image();
     EDITORS.with(|e| e.borrow_mut().insert(image.clone(), editor));

@@ -101,13 +101,6 @@ pub fn running_untracked(image: &str) -> bool {
     service().running.with_untracked(|r| r.contains(image))
 }
 
-/// Returns true while any classification is being prepared.
-///
-/// The status bar shows "Applying analysis changes…" during this time.
-pub fn any_running() -> bool {
-    service().running.with(|r| !r.is_empty())
-}
-
 /// Builds the view that a program view adopts from `prepared`.
 ///
 /// Expanded padding and collapsed arrays carry over from `previous`, on a worker when there are
@@ -217,7 +210,8 @@ fn set_running(service: Classification, image: &str, running: bool) {
 ///
 /// Starts a classification when the baseline or the knowledge changed since the last one, and
 /// cancels a running classification whose inputs went stale.
-pub(crate) fn refresh(app: App, image: &str) {
+pub(crate) fn refresh(image: &str) {
+    let app = App::get();
     let service = app.classification;
     let hub = app.hub;
     let Some(document) = crate::project::knowledge::snapshot(image) else {
@@ -278,18 +272,13 @@ pub(crate) fn refresh(app: App, image: &str) {
             )
         })
         .await;
-        publish(app, &image, request_id, key, result);
+        publish(&image, request_id, key, result);
         app.decode.wake();
     });
 }
 
-fn publish(
-    app: App,
-    image: &str,
-    request_id: u64,
-    key: (u64, u64),
-    result: Result<Arc<Prepared>, String>,
-) {
+fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Prepared>, String>) {
+    let app = App::get();
     let service = app.classification;
     let hub = app.hub;
     let baseline_revision = hub

@@ -7,7 +7,8 @@ use zgui_ui::prelude::*;
 use crate::forms::frame::*;
 
 /// Opens About Kirin, or raises it.
-pub fn open(app: App) {
+pub fn open() {
+    let app = App::get();
     let options = crate::widgets::window::options("About Kirin")
         .with_size(360.0, 210.0)
         .with_min_size(360.0, 210.0)

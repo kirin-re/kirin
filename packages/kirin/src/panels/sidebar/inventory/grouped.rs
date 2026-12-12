@@ -22,11 +22,6 @@ pub const SYMBOLS: [(Category, &str); 4] = [
     (Category::Data, "Data"),
 ];
 
-/// Returns true if `category` is one of Symbols' subgroups.
-pub fn in_symbols(category: Category) -> bool {
-    SYMBOLS.iter().any(|(child, _)| *child == category)
-}
-
 /// Inventory rows by group, and the number of distinct symbol addresses.
 #[derive(Default)]
 pub struct Grouped {
@@ -94,7 +89,8 @@ impl Grouped {
             .iter()
             .filter(|(category, _, _, _)| {
                 !collapsed.contains(category)
-                    && !(collapsed.contains(&Category::Symbols) && in_symbols(*category))
+                    && !(collapsed.contains(&Category::Symbols)
+                        && SYMBOLS.iter().any(|(child, _)| child == category))
             })
             .min_by_key(|(_, index, _, _)| *index)
             .map(|(_, _, address, function)| (*address, *function))

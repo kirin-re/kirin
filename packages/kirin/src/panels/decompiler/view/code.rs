@@ -119,7 +119,7 @@ impl Decompiler {
     }
 
     /// Handles the editor's selection moving without an edit.
-    fn selection_moved(self, app: App) {
+    fn selection_moved(self) {
         let Some(handle) = self.editor.get_untracked() else {
             return;
         };
@@ -143,7 +143,7 @@ impl Decompiler {
         if outside && self.focused.get_untracked() {
             self.commit_edit();
         }
-        self.sync_to_program(app, selection);
+        self.sync_to_program(selection);
     }
 
     /// Offers type names after typing in a declaration.
@@ -315,7 +315,6 @@ impl Decompiler {
 
 #[component]
 pub(crate) fn Code(model: Decompiler) -> impl IntoView {
-    let app = App::get();
     let writing = model.writing.get_value();
     // The theme's colours for the semantic styles, read off the computed style.
     let colors = RwSignal::new_local(None::<Vec<Option<zgui::canvas::zgui_color::Color>>>);
@@ -340,7 +339,7 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
             }
             EditorEvent::SelectionMoved => {
                 if !writing.get() {
-                    model.selection_moved(app);
+                    model.selection_moved();
                 }
             }
             EditorEvent::Focused => model.focused.set(true),
@@ -400,7 +399,7 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
             let Some(handle) = model.editor.get() else {
                 return;
             };
-            handle.set_decorations("kirin-selection", model.selection_marks(app));
+            handle.set_decorations("kirin-selection", model.selection_marks());
             handle.set_decorations("kirin-draft", model.draft_marks());
         }),
         RenderEffect::new(move |_| {
@@ -557,7 +556,8 @@ impl Decompiler {
     /// When this panel made the selection, the editor's own selection is marked while the editor is
     /// unfocused, since the editor hides it then. Otherwise the program's selection is marked,
     /// mapped onto the code.
-    fn selection_marks(self, app: App) -> Vec<Decoration> {
+    fn selection_marks(self) -> Vec<Decoration> {
+        let app = App::get();
         let current = self.is_current();
         let editing = self.edit.with(Option::is_some);
         let source = self.context.with(|c| c.as_ref().map(|c| c.source));

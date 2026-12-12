@@ -6,7 +6,7 @@
 use crate::widgets::dialogs::show_modal;
 use kirin_app::analysis::open::PreparedProgram;
 use kirin_app::knowledge::Knowledge;
-use kirin_app::project::{self, ProjectProgram};
+use kirin_app::project;
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
@@ -23,11 +23,6 @@ pub enum Destination {
 pub const OPEN_ALREADY: &str = "That file is open already.";
 /// Toast when the project cannot take the import now.
 pub const BUSY: &str = "The project is busy. Import the file again in a moment.";
-
-/// Returns the toast shown when adding to the project failed.
-pub fn add_failed(error: &str) -> String {
-    format!("The file could not be added to the project: {error}")
-}
 
 /// Asks where the import of `file` goes, given the window holding the project `title`.
 ///
@@ -67,11 +62,6 @@ pub fn ask(
             }
         }
     });
-}
-
-/// Returns how the project records an imported program.
-pub fn project_program(prepared: &PreparedProgram) -> ProjectProgram {
-    ProjectProgram::new(&prepared.view.program, Some(prepared.source.clone()))
 }
 
 /// Adds the imported programs to the project `document` describes, embedding their files.

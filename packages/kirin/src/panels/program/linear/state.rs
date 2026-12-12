@@ -4,6 +4,7 @@
 //! arrows. Each value is a memo, so scrolling within a row rebuilds nothing, and scrolling by one
 //! row builds one row.
 
+use crate::state::App;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -64,7 +65,7 @@ pub struct Listing {
 
 impl Listing {
     pub fn new(model: ProgramModel, node: NodeRef) -> Self {
-        let app = model.app;
+        let app = App::get();
         let knowledge = Memo::new(move |_| {
             let image = model.program.with(|p| p.image.clone());
             app.hub.knowledge(&image).map(Shared::new)

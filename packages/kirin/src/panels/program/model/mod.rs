@@ -15,7 +15,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::panels::program::graph::motion::Coast;
-use crate::state::App;
 use crate::state::hub::WindowKey;
 use crate::state::reactive::Shared;
 use kirin_app::navigation::{PanelId, Presentation};
@@ -74,7 +73,6 @@ pub struct Hover {
 
 #[derive(Copy, Clone)]
 pub struct ProgramModel {
-    pub app: App,
     pub id: PanelId,
     /// The program, its listing, references and navigation.
     pub view: RwSignal<ProgramView, LocalStorage>,
@@ -149,7 +147,6 @@ impl ProgramModel {
     /// Call it inside the panel's owner (`app.panels.insert(id, "program", ||
     /// ProgramModel::new(…))`).
     pub fn new(
-        app: App,
         id: PanelId,
         view: ProgramView,
         notes: Vec<String>,
@@ -174,7 +171,6 @@ impl ProgramModel {
             )
         });
         let model = Self {
-            app,
             id,
             view,
             source: RwSignal::new_local(source),

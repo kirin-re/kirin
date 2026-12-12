@@ -39,6 +39,7 @@ Write code for the engineer who has to change it next. The compiler and the test
 - **Do not widen visibility to make code compile:** Needing `pub(crate)` or `pub(super)` on an internal helper usually means the code is in the wrong module. Move it. Widen visibility only when the item is a deliberate part of the module interface.
 - **Do not write compatibility code:** Kirin is prerelease. Change persisted formats, identifiers, and APIs directly, and update every caller. Do not add shims, aliases, re-exports for old paths, or migration branches unless explicitly asked at this time.
 - **Build only what the task needs:** Do not add a trait with a single implementation, a configuration option that nothing sets, or a parameter for a future case.
+- **Do not add pass-through functions:** A function must earn its name with logic, a reused idea, or a crate boundary it carries a call across. Do not wrap a method or another function only to rename it, shorten a path, or give it a home in another module. Call the real function directly. If the same lookup is written out in several places, add it once as a method on the type that owns the data, such as `Hub`. A function that only supplies a default argument for a fuller form is fine when callers use it as an entry point.
 
 ### 3. Handle Only States That Can Occur
 

@@ -1,6 +1,7 @@
 //! The Import C page. The user pastes or opens a header, or takes the program's debug information,
 //! and previews the types it defines before importing them.
 
+use crate::state::App;
 use std::path::PathBuf;
 
 use crate::widgets::alerts::{AlertStripProps, Density, Tone};
@@ -102,9 +103,9 @@ impl Model {
         let image = self.image();
         let find = |p: &crate::state::hub::Projects| p.get(&image)?.program(&image)?.source.clone();
         let path = if tracked {
-            self.app.hub.projects.with(find)
+            App::get().hub.projects.with(find)
         } else {
-            self.app.hub.projects.with_untracked(find)
+            App::get().hub.projects.with_untracked(find)
         }?;
         let member = program.member.as_ref().map(|m| m.selector.clone());
         Some((path, member))

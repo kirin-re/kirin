@@ -13,15 +13,16 @@ use zgui::prelude::*;
 use crate::state::App;
 
 /// Starts recomposing and decoding every program that a view shows, for as long as Kirin runs.
-pub fn register(app: App) {
-    let driver = zgui::reactive::RenderEffect::new(move |_| drive(app));
+pub fn register() {
+    let driver = zgui::reactive::RenderEffect::new(move |_| drive());
     StoredValue::new_local(driver);
 }
 
 /// Recomposes the classification and drives the background decoding of every image a view shows.
 ///
 /// The active view of each window supplies the function to decode first.
-fn drive(app: App) {
+fn drive() {
+    let app = App::get();
     let hub = app.hub;
     app.decode.track();
     // What changes the inputs: baselines, knowledge, open views and their selections.
@@ -54,7 +55,7 @@ fn drive(app: App) {
         if !hub.baselines.with_untracked(|b| b.contains_key(&image)) {
             continue;
         }
-        classification::refresh(app, &image);
-        decode::refresh(app, &image, priority);
+        classification::refresh(&image);
+        decode::refresh(&image, priority);
     }
 }

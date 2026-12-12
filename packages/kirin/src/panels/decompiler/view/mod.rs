@@ -121,7 +121,8 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
 /// Returns the panel's ⋯ menu items: where it follows, and Follow / Unfollow program view.
 ///
 /// While a draft is open, the menu only says to finish the draft.
-pub(crate) fn panel_menu(app: App, panel: PanelId) -> AnyView {
+pub(crate) fn panel_menu(panel: PanelId) -> AnyView {
+    let app = App::get();
     use crate::widgets::source_menu::SourceMenuItemsProps;
     use zgui::reactive::UnsyncCallback;
     use zgui_ui::prelude::*;

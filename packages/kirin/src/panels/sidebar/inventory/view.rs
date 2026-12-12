@@ -3,7 +3,6 @@
 
 use std::rc::Rc;
 
-use crate::state::App;
 use crate::widgets::icons;
 use crate::widgets::panel_state::{EmptyStateProps, LoadingProps};
 use crate::widgets::source_menu::SourceToggleProps;
@@ -35,7 +34,6 @@ pub enum MenuTarget {
 /// The state that every part of the Inventory's view reads.
 #[derive(Copy, Clone)]
 pub struct Context {
-    pub app: App,
     pub companion: Companion,
     pub inventory: Inventory,
     /// The groups' layout, recomputed by frame while a group moves.
@@ -56,7 +54,7 @@ impl Context {
     /// Goes to `address` in the followed view. On a function's row, it selects the whole function.
     pub fn navigate(self, address: u64, function: bool) {
         if let Some(context) = self.companion.bound.context() {
-            actions::go(self.app, &context, address, function);
+            actions::go(&context, address, function);
         }
     }
 }
@@ -71,13 +69,11 @@ enum Body {
 
 #[component]
 pub fn InventoryView(companion: Companion) -> impl IntoView {
-    let app = App::get();
     let inventory = companion
         .inventory
         .expect("the Inventory panel has an Inventory model");
     let arranged = local_memo(move || Rc::new(arrange(inventory)));
     let context = Context {
-        app,
         companion,
         inventory,
         arranged,

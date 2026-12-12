@@ -11,20 +11,13 @@ use zgui::reactive::RenderEffect;
 
 use crate::workspace::frame::{Frame, Workspace};
 
-/// Returns the image that program view `id` shows.
-fn image_of(app: App, id: PanelId) -> Option<String> {
-    app.hub
-        .contexts
-        .with(|c| c.get(&id).map(|c| c.program.image.clone()))
-}
-
 /// Returns the line shown under a tab's name in the tab search.
 ///
 /// For a file in a multi-file project, this is the project's name. For a single-file project, it is
 /// the file name, if that differs from the project's name.
 pub fn detail(id: PanelId) -> Option<String> {
     let app = App::get();
-    let image = image_of(app, id)?;
+    let image = App::get().hub.image_of(id)?;
     let name = app
         .hub
         .contexts
@@ -45,7 +38,7 @@ pub fn detail(id: PanelId) -> Option<String> {
 /// dot.
 pub fn modified(id: PanelId) -> bool {
     let app = App::get();
-    let Some(image) = image_of(app, id) else {
+    let Some(image) = App::get().hub.image_of(id) else {
         return false;
     };
     app.hub
@@ -91,18 +84,6 @@ pub fn window_title_effect(workspace: Workspace) -> RenderEffect<()> {
             last.set_value(title);
         }
     })
-}
-
-/// Selects the next or previous tab of the focused group, in bar order.
-pub fn step(frame: Frame, forward: bool) {
-    frame.dock.next_tab(forward);
-}
-
-/// Selects tab `n` (1 to 8) of the focused group.
-///
-/// Tab 9 selects the last tab.
-pub fn select(frame: Frame, n: usize) {
-    frame.dock.tab(n);
 }
 
 /// Closes the focused panel, like its close button does.

@@ -4,6 +4,7 @@
 //! Enter or leaving the field saves, Escape cancels, and clearing the field restores the name from
 //! analysis.
 
+use crate::state::App;
 use crate::widgets::alerts::Tone;
 use kirin_app::inventory::Category;
 use kirin_app::knowledge::Property;
@@ -143,7 +144,7 @@ fn refocus(context: Context) {
 
 fn toast(context: Context, tone: Tone, message: impl Into<String>) {
     let window = context.here().map(|h| h.id());
-    context.app.toasts.show(window, tone, message);
+    App::get().toasts.show(window, tone, message);
 }
 
 /// Creates the field in place of the entry's label, with its address after it.

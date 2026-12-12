@@ -35,7 +35,8 @@ impl State {
     /// Applies `change` to the shortcuts, saves them, and returns what `change` returned.
     ///
     /// If saving fails, the error is shown as the page's problem.
-    fn edit<R>(self, app: App, change: impl FnOnce(&mut Keybindings) -> R) -> R {
+    fn edit<R>(self, change: impl FnOnce(&mut Keybindings) -> R) -> R {
+        let app = App::get();
         let mut result = None;
         let saved = app.keymap.edit(|bindings| result = Some(change(bindings)));
         self.problem.set(
@@ -49,7 +50,8 @@ impl State {
     /// Assigns `key` to the command being recorded.
     ///
     /// Notes what the key was taken from and which panel keys it shadows.
-    fn recorded(self, app: App, key: Option<String>) {
+    fn recorded(self, key: Option<String>) {
+        let app = App::get();
         let Some(command) = self.recording.get_untracked() else {
             return;
         };
@@ -57,7 +59,7 @@ impl State {
         let Some(key) = key else {
             return;
         };
-        let result = self.edit(app, |bindings| bindings.assign(&command, &key));
+        let result = self.edit(|bindings| bindings.assign(&command, &key));
         let mut notes = Vec::new();
         match result {
             Ok(taken) => {
@@ -122,7 +124,8 @@ fn modifier_only(key: &Key) -> bool {
 }
 
 /// Returns the menus' commands, each menu a section, then the commands in no menu.
-fn sections(app: App) -> Vec<(&'static str, Vec<String>)> {
+fn sections() -> Vec<(&'static str, Vec<String>)> {
+    let app = App::get();
     let mut sections: Vec<(&'static str, Vec<String>)> = commands::MENUS
         .iter()
         .map(|menu| {
@@ -154,7 +157,8 @@ fn matches(command: &kirin_app::commands::Command, keys: &[String], query: &str)
 }
 
 /// Creates the rows of a section's commands.
-fn command_rows(app: App, ids: &[String], state: State) -> Vec<AnyView> {
+fn command_rows(ids: &[String], state: State) -> Vec<AnyView> {
+    let app = App::get();
     ids.iter()
         .filter_map(|id| app.commands.command(id))
         .map(|command| AnyView::new(view! { row::CommandRow(command = command, state = state) }))
@@ -198,14 +202,14 @@ pub fn ShortcutsPane() -> impl IntoView {
             ev.prevent_default();
             let cancel = is_escape(ev);
             let key = crate::state::keys::chords(ev).into_iter().next();
-            state.recorded(app, (!cancel).then_some(key).flatten());
+            state.recorded((!cancel).then_some(key).flatten());
         }
     };
     let shown = {
         Signal::derive_local(move || {
             let query = query.get().trim().to_lowercase();
             let bindings = app.keymap.overrides.get();
-            sections(app)
+            sections()
                 .into_iter()
                 .map(|(title, ids)| {
                     let ids: Vec<String> = ids
@@ -235,7 +239,7 @@ pub fn ShortcutsPane() -> impl IntoView {
     });
     let customized = move || app.keymap.overrides.with(|b| !b.overrides.is_empty());
     let reset_all = move |_: &mut EventCx<'_, events::Click>| {
-        state.edit(app, |bindings| bindings.overrides.clear());
+        state.edit(|bindings| bindings.overrides.clear());
         state.notice.set(None);
         state.recording.set(None);
     };
@@ -266,7 +270,7 @@ pub fn ShortcutsPane() -> impl IntoView {
             for section in move || shown.get(), key = |section: &(&'static str, Vec<String>)| section.0 {
                 column(class = "kirin-shortcuts__section") {
                     text(class = "kirin-shortcuts__heading") {{section.0}}
-                    {command_rows(app, &section.1, state)}
+                    {command_rows(&section.1, state)}
                 }
             }
             if move || fixed_rows.with(|rows| !rows.is_empty()) {

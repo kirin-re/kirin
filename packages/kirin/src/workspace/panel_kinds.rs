@@ -37,7 +37,8 @@ struct Working {
     saved: Option<PanelRecord>,
 }
 
-pub fn register(app: App) {
+pub fn register() {
+    let app = App::get();
     app.panels.register_kind(
         WELCOME,
         KindSpec {
@@ -105,8 +106,12 @@ pub fn register(app: App) {
 /// Returns a panel's kind and saved state, for the session.
 ///
 /// A placeholder gives back what it stands in for.
-pub fn save(app: App, id: PanelId) -> Option<(String, serde_json::Value)> {
-    if let Some(unavailable) = crate::panels::unavailable::saved(app, id) {
+pub fn save(id: PanelId) -> Option<(String, serde_json::Value)> {
+    let app = App::get();
+    if let Some(unavailable) = App::get()
+        .panels
+        .get::<crate::panels::unavailable::Unavailable>(id)
+    {
         return Some((unavailable.name, unavailable.state));
     }
     if let Some(Working {
@@ -124,10 +129,11 @@ pub fn save(app: App, id: PanelId) -> Option<(String, serde_json::Value)> {
 ///
 /// A kind this build lacks becomes a placeholder. A panel that fails to restore becomes a working
 /// panel that says why, keeping its saved state.
-pub fn restore(app: App, record: PanelRecord) {
+pub fn restore(record: PanelRecord) {
+    let app = App::get();
     let id = identity::restore(Some(record.id));
     let Some(spec) = app.panels.spec(kind_name(&record.kind)) else {
-        crate::panels::unavailable::insert(app, id, record.kind, record.state);
+        crate::panels::unavailable::insert(id, record.kind, record.state);
         return;
     };
     if let Err(error) = (spec.restore)(id, record.state.clone()) {

@@ -10,7 +10,7 @@ The interface is assembled from three layers. Each layer covers what the layer a
 2. **Shared parts** in `kirin/src/widgets` combine those components into the parts that several Kirin screens use. They hold no application state.
 3. **Screens** live in the other modules of `kirin/src`: dock panels (`panels`), windows of their own (`windows`), forms and import flows (`forms`), and the main windows around them (`workspace`).
 
-Each screen module registers its panel kinds, commands and windows in a `register(app)` function, which `main` calls at startup. Modules call each other directly.
+Each screen module registers its panel kinds, commands and windows in a `register()` function, which `main` calls at startup. Modules call each other directly. Code reaches shared state through `App::get()`, not an `App` parameter.
 
 A read that a view tracks, such as `running(image)`, has an `_untracked` counterpart for listeners, tasks and event handlers, as zgui's own reads do (`get_untracked`). A name ending in `_now` acts at once, such as `zoom_now`, and is not a read.
 

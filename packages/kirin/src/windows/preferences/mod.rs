@@ -34,16 +34,17 @@ thread_local! {
 }
 
 /// Opens Preferences on the Keyboard shortcuts page, or raises it and shows that page.
-pub fn open_shortcuts(app: App) {
+pub fn open_shortcuts() {
     PAGE.with_borrow_mut(|page| SHORTCUTS.clone_into(page));
     if let Some(shown) = SHOWN.get() {
         shown.set(SHORTCUTS.to_owned());
     }
-    open(app);
+    open();
 }
 
 /// Opens Preferences, or raises it.
-pub fn open(app: App) {
+pub fn open() {
+    let app = App::get();
     let options = crate::widgets::window::options("Preferences")
         .with_size(880.0, 640.0)
         .with_min_size(480.0, 480.0);

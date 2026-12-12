@@ -4,6 +4,7 @@
 //! Presses are hit-tested here against the viewport and the columns, so the rows themselves need no
 //! listeners.
 
+use crate::state::App;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -234,7 +235,7 @@ fn form_anchor(listing: Listing) -> Option<Anchor> {
 #[component]
 pub fn LinearListing(model: ProgramModel) -> impl IntoView {
     install_stylesheet("kirin-listing", include_str!("listing.css"));
-    let app = model.app;
+    let app = App::get();
     let node = NodeRef::new();
     let listing = Listing::new(model, node);
     let size = node.observe_border_size();
@@ -578,6 +579,6 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
 
 fn viewport_width(model: ProgramModel) -> f32 {
     let geometry = model.geometry.get_untracked();
-    let minimap = model.app.prefs.values.with_untracked(|p| p.linear_minimap);
+    let minimap = App::get().prefs.values.with_untracked(|p| p.linear_minimap);
     geometry.width - if minimap { super::minimap::WIDTH } else { 0.0 }
 }

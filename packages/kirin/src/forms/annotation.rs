@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use crate::state::App;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{Knowledge, Property};
 use zgui::prelude::*;
@@ -18,18 +17,8 @@ use crate::forms::style::*;
 use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
-/// Opens the rename form for the item at the context's cursor.
-pub fn rename(app: App, context: ProgramContext) {
-    edit(app, context, Property::Name);
-}
-
-/// Opens the comment form for the item at the context's cursor.
-pub fn comment(app: App, context: ProgramContext) {
-    edit(app, context, Property::Comment);
-}
-
 /// Opens the comment form for the function holding the context's cursor.
-pub fn function_comment(app: App, context: ProgramContext) {
+pub fn function_comment(context: ProgramContext) {
     let Some(start) = context
         .program
         .function_at(context.address())
@@ -39,15 +28,15 @@ pub fn function_comment(app: App, context: ProgramContext) {
     };
     let mut context = context;
     context.selection = kirin_core::Selection::Object(context.program.location(start));
-    edit(app, context, Property::FunctionComment);
+    edit(context, Property::FunctionComment);
 }
 
 /// Opens the editor for `property` of the item at the context's cursor.
 ///
 /// Inside an item with a user type, names and comments belong to the field, so the field form opens
 /// instead.
-pub fn edit(app: App, context: ProgramContext, property: Property) {
-    let Some(document) = crate::forms::function::document(app, &context, None) else {
+pub fn edit(context: ProgramContext, property: Property) {
+    let Some(document) = crate::forms::function::document(&context, None) else {
         return;
     };
     if matches!(property, Property::Name | Property::Comment)

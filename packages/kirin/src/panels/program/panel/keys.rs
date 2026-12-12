@@ -4,6 +4,7 @@
 //! These keys are not commands, so they cannot be rebound. Any key the view does not handle goes on
 //! to the workspace's key bindings.
 
+use crate::state::App;
 use crate::widgets::alerts::Tone;
 use kirin_app::navigation::Presentation;
 use zgui::prelude::*;
@@ -27,7 +28,7 @@ pub fn handle(
         workspace: true,
         program: true,
     };
-    if model.app.keymap.resolve(&chords, scopes).is_some() {
+    if App::get().keymap.resolve(&chords, scopes).is_some() {
         return false;
     }
     let modifiers = ev.modifiers;
@@ -87,7 +88,7 @@ pub fn handle(
 
 /// Copies the selected rows as the listing shows them, for Ctrl+C.
 fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<WindowId>) {
-    let app = model.app;
+    let app = App::get();
     let (program, listing, selection) = model.view.with_untracked(|v| {
         (
             v.program.clone(),

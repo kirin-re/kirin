@@ -21,11 +21,4 @@ pub mod knowledge;
 pub mod signature;
 pub mod style;
 
-use crate::state::App;
-
-/// Registers the forms' commands.
-///
-/// Called once at startup.
-pub fn register(app: App) {
-    commands::register(app);
-}
+pub use commands::register;

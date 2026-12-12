@@ -24,7 +24,7 @@ impl Toasts {
     ///
     /// Call it inside the `Toaster` of the window.
     pub fn register(self) {
-        let (Some(queue), Some(window)) = (use_toaster_queue(), try_use_window()) else {
+        let (Some(queue), Some(window)) = (zgui_ui::toast::use_toaster(), try_use_window()) else {
             return;
         };
         let id = window.id();
@@ -64,8 +64,4 @@ impl Default for Toasts {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn use_toaster_queue() -> Option<ToastQueue> {
-    zgui_ui::toast::use_toaster()
 }

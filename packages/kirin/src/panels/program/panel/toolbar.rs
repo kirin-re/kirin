@@ -4,6 +4,7 @@
 //! The toolbar never shrinks. Pressing one of its buttons hands focus back to the view, so the
 //! view's keys keep working.
 
+use crate::state::App;
 use crate::state::keys::Scopes;
 use crate::widgets::icons;
 use kirin_app::commands;
@@ -26,7 +27,7 @@ fn with_key(label: &str, key: Option<String>) -> String {
 
 #[component]
 fn HistoryButton(model: ProgramModel, back: bool) -> impl IntoView {
-    let app = model.app;
+    let app = App::get();
     let (label, command, icon) = if back {
         ("Previous location", &commands::BACK.id, icons::CHEVRON_LEFT)
     } else {
@@ -59,7 +60,7 @@ fn HistoryButton(model: ProgramModel, back: bool) -> impl IntoView {
 #[allow(clippy::redundant_closure)]
 #[component]
 pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
-    let app = model.app;
+    let app = App::get();
     let breadcrumb = move || {
         let program = model.program.get();
         let selected = model.selection.with(|s| s.location().virtual_address);

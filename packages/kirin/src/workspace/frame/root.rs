@@ -71,8 +71,8 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
                     node_ref = root,
                     tabindex = Focus::Programmatic,
                     on:key_down = keys,
-                    on:pointer_enter = move |ev| crate::workspace::detached::heard(workspaces, frame, ev.position.x.0, ev.position.y.0),
-                    on:pointer_move = move |ev| crate::workspace::detached::heard(workspaces, frame, ev.position.x.0, ev.position.y.0),
+                    on:pointer_enter = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0),
+                    on:pointer_move = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0),
                     on:drag_enter = move |_| frame.dragging.set(true),
                     on:drag_leave = move |_| frame.dragging.set(false),
                     on:drop = move |event| {

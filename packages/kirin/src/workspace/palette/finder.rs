@@ -341,13 +341,13 @@ fn FindItem(
     let address = row.address;
     let (image, space) = (row.image.clone(), row.space.clone());
     let select = UnsyncCallback::new(move |()| {
-        super::close(frame);
+        frame.palette.set(None);
         let current = context(source);
         match current {
             Some(context)
                 if context.program.image == image && context.program.address_space == space =>
             {
-                crate::workspace::views::navigate(context.source, address);
+                crate::panels::program::navigate(context.source, address);
             }
             _ => frame.toast(
                 Tone::Warning,

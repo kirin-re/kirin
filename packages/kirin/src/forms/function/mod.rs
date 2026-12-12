@@ -17,11 +17,8 @@ use kirin_app::knowledge::{FunctionEdit, Knowledge, Prototype};
 use zgui::prelude::*;
 
 /// Returns the project's knowledge if it can take an edit now, otherwise shows a toast.
-pub(crate) fn document(
-    app: App,
-    context: &ProgramContext,
-    at: Option<WindowId>,
-) -> Option<Arc<Knowledge>> {
+pub(crate) fn document(context: &ProgramContext, at: Option<WindowId>) -> Option<Arc<Knowledge>> {
+    let app = App::get();
     let document = crate::project::knowledge::document(&context.program.image);
     if document.is_none() {
         app.toasts.show(
@@ -35,11 +32,11 @@ pub(crate) fn document(
 
 /// Runs `work` on a worker and reports its error as a toast in `at`.
 pub(crate) fn commit(
-    app: App,
     image: String,
     at: Option<WindowId>,
     work: impl FnOnce() -> Result<Knowledge, String> + Send + 'static,
 ) {
+    let app = App::get();
     let edit = crate::project::knowledge::edit(&image, work);
     zgui::reactive::spawn_detached(async move {
         if let Err(error) = edit.await {
@@ -54,7 +51,8 @@ pub(crate) fn commit(
 /// the last reachable instruction, before the next function.
 ///
 /// `source` is the file the engine reads, and `at` is the window toasts go to.
-pub fn create(app: App, context: ProgramContext, source: Option<PathBuf>, at: Option<WindowId>) {
+pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<WindowId>) {
+    let app = App::get();
     let program = Arc::clone(&context.program);
     let start =
         kirin_app::program_view::linear::cursor::item_span(&program, context.address()).start;
@@ -74,7 +72,7 @@ pub fn create(app: App, context: ProgramContext, source: Option<PathBuf>, at: Op
         );
         return;
     }
-    let Some(document) = document(app, &context, at) else {
+    let Some(document) = document(&context, at) else {
         return;
     };
     let Some(source) = source else {
@@ -91,7 +89,7 @@ pub fn create(app: App, context: ProgramContext, source: Option<PathBuf>, at: Op
         .instructions
         .binary_search_by_key(&start, |i| i.address)
         .is_ok();
-    commit(app, program.image.clone(), at, move || {
+    commit(program.image.clone(), at, move || {
         let reach = kirin_app::classification::reachable_code(&source, &program, start, decoded)?;
         let end = reach.iter().map(|r| r.end).max().unwrap_or(start + 1);
         let code = if decoded { vec![] } else { reach };
@@ -114,17 +112,18 @@ pub fn create(app: App, context: ProgramContext, source: Option<PathBuf>, at: Op
 }
 
 /// Deletes the function holding the cursor. Its code stays.
-pub fn delete(app: App, context: ProgramContext, at: Option<WindowId>) {
+pub fn delete(context: ProgramContext, at: Option<WindowId>) {
+    let app = App::get();
     let program = Arc::clone(&context.program);
     let Some(start) = program.function_at(context.address()).map(|f| f.start) else {
         app.toasts
             .show(at, Tone::Info, "The cursor is not in a function.");
         return;
     };
-    let Some(document) = document(app, &context, at) else {
+    let Some(document) = document(&context, at) else {
         return;
     };
-    commit(app, program.image.clone(), at, move || {
+    commit(program.image.clone(), at, move || {
         document.edit_function(
             document.revision(),
             &program,

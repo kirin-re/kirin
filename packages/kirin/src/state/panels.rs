@@ -130,18 +130,6 @@ impl Panels {
         })
     }
 
-    /// Returns every panel model of type `M`.
-    ///
-    /// The result updates when panels open or close, not when a model's contents change.
-    pub fn models<M: Clone + 'static>(self) -> Vec<(PanelId, M)> {
-        let ids = self
-            .open
-            .with(|o| o.iter().map(|(id, _)| *id).collect::<Vec<_>>());
-        ids.into_iter()
-            .filter_map(|id| Some((id, self.get::<M>(id)?)))
-            .collect()
-    }
-
     /// Disposes of panel `id`'s model and everything it owns.
     pub fn remove(self, id: PanelId) {
         let entry = self.entries.try_update_value(|e| e.remove(&id)).flatten();

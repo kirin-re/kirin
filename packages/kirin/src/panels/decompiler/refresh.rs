@@ -15,7 +15,8 @@ use crate::panels::decompiler::semantic_style;
 use crate::panels::decompiler::status::{Status, empty_status};
 
 /// Shows the prototype from `result` in the listing's heading for the function.
-pub(crate) fn publish_signature(app: App, result: &DecompilerOutput) {
+pub(crate) fn publish_signature(result: &DecompilerOutput) {
+    let app = App::get();
     let Some(signature) = decompile::signature(&result.code) else {
         return;
     };
@@ -41,7 +42,8 @@ impl Decompiler {
     }
 
     /// Follows the bound context: resolves it and decompiles what its cursor is in.
-    pub(crate) fn refresh(self, app: App) {
+    pub(crate) fn refresh(self) {
+        let app = App::get();
         let retry_count = self.retry.get();
         // Background refreshes never overwrite an open draft.
         if self.edit.with(Option::is_some) {
@@ -236,7 +238,7 @@ impl Decompiler {
         };
         let context = context.expect("a function requires a context");
         app.hub.set_activity(self.id, None);
-        let Some(source) = crate::panels::program::source(app, context.source) else {
+        let Some(source) = crate::panels::program::source(context.source) else {
             self.status.set(Some(Status::SourceUnavailable));
             return;
         };
@@ -277,19 +279,19 @@ impl Decompiler {
             if self.generation.try_get_untracked() != Some(generation) {
                 return;
             }
-            self.finish_decompile(app, result);
+            self.finish_decompile(result);
         });
     }
 
     /// Shows a decompilation that finished for the current generation.
     fn finish_decompile(
         self,
-        app: App,
         result: Result<
             (decompile::Decompilation, Vec<semantic_style::Span>),
             impl std::fmt::Display,
         >,
     ) {
+        let app = App::get();
         self.inner.update_value(|inner| inner.request = None);
         self.pending.set(false);
         app.hub.set_activity(self.id, None);
@@ -340,7 +342,7 @@ impl Decompiler {
         self.show_text(&display.code, position..position, false);
         // A preview's prototype heads no function.
         if self.preview.with_untracked(Option::is_none) {
-            publish_signature(app, &display);
+            publish_signature(&display);
         }
         let program = self
             .context
@@ -356,7 +358,8 @@ impl Decompiler {
     }
 
     /// Shows the program view's selection in the editor, when it changed there.
-    pub(crate) fn sync_from_program(self, app: App) {
+    pub(crate) fn sync_from_program(self) {
+        let app = App::get();
         let current = self.is_current();
         let editing = self.edit.with(Option::is_some);
         let closed = self.source_closed.get();
@@ -400,7 +403,8 @@ impl Decompiler {
     }
 
     /// Tells the program view that the editor's selection moved, when the editor owns the gesture.
-    pub(crate) fn sync_to_program(self, app: App, text_selection: std::ops::Range<usize>) {
+    pub(crate) fn sync_to_program(self, text_selection: std::ops::Range<usize>) {
+        let app = App::get();
         if self.edit.with_untracked(Option::is_some)
             || !self.focused.get_untracked()
             || !self.current_untracked()
@@ -431,7 +435,7 @@ impl Decompiler {
                 Some(&result),
                 owners.get(&context.source) == Some(&self.id),
             ) != Some(result.function.virtual_address)
-            || !crate::panels::program::exists(app, context.source)
+            || crate::panels::program::model(context.source).is_none()
         {
             return;
         }
@@ -442,7 +446,7 @@ impl Decompiler {
         self.inner.update_value(|inner| {
             inner.synced_selection = Some((context.source, selection.clone(), Some(self.id)))
         });
-        crate::panels::program::select(app, context.source, selection);
+        crate::panels::program::select(context.source, selection);
         app.hub.selection_owners.update_value(|owners| {
             owners.insert(context.source, self.id);
         });

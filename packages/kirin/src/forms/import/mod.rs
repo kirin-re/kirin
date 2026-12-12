@@ -17,7 +17,6 @@
 // `view!` needs a closure wherever a value changes (`if move || shown()`), which clippy
 // reads as redundant.
 
-mod active;
 pub mod analysis;
 pub mod archive;
 pub mod raw;
@@ -36,7 +35,8 @@ use zgui::prelude::*;
 /// The others are `kirin.memory-blocks`, `kirin.export-flirt` and `kirin.export-fid`.
 ///
 /// Called once at startup.
-pub fn register(app: App) {
+pub fn register() {
+    let app = App::get();
     app.commands
         .register(&commands::IMPORT_RAW, move |invocation: &Invocation| {
             let invocation = invocation.clone();
@@ -45,13 +45,13 @@ pub fn register(app: App) {
     app.commands.register_with_state(
         &commands::ANALYZE,
         move |invocation: &Invocation| {
-            let Some(panel) = active::panel(app, invocation) else {
+            let Some(panel) = App::get().hub.active_panel(invocation.window) else {
                 return;
             };
             let Some(context) = app.hub.contexts.with_untracked(|c| c.get(&panel).cloned()) else {
                 return;
             };
-            let Some(source) = active::source(app, panel) else {
+            let Some(source) = crate::panels::program::source(panel) else {
                 return;
             };
             let program = context.program;
@@ -62,9 +62,9 @@ pub fn register(app: App) {
                 program,
             };
             let window = invocation.here.as_ref().map(WindowHandle::id);
-            analysis::ask(app, window, vec![target]);
+            analysis::ask(window, vec![target]);
         },
-        move |invocation: &Invocation| match active::context(app, invocation) {
+        move |invocation: &Invocation| match App::get().hub.active_context(invocation.window) {
             Some(context) if crate::analysis::runs::running(&context.program.image) => {
                 CommandState::disabled("The program is being analyzed")
             }
@@ -73,13 +73,17 @@ pub fn register(app: App) {
     );
     app.commands
         .register(&commands::MEMORY_BLOCKS, move |invocation: &Invocation| {
-            let Some(panel) = active::panel(app, invocation) else {
+            let Some(panel) = App::get().hub.active_panel(invocation.window) else {
                 return;
             };
             let Some(context) = app.hub.contexts.with_untracked(|c| c.get(&panel).cloned()) else {
                 return;
             };
-            crate::windows::memory_regions::open(app, context, active::source(app, panel), false);
+            crate::windows::memory_regions::open(
+                context,
+                crate::panels::program::source(panel),
+                false,
+            );
         });
     for (command, kind) in [
         (&commands::EXPORT_FLIRT, SignatureKind::Flirt),
@@ -87,7 +91,7 @@ pub fn register(app: App) {
     ] {
         app.commands
             .register(command, move |invocation: &Invocation| {
-                signatures::export(app, invocation, kind)
+                signatures::export(invocation, kind)
             });
     }
 }

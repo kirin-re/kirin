@@ -19,9 +19,10 @@ use zgui::prelude::*;
 static NEXT_OWNER: AtomicU64 = AtomicU64::new(1 << 62);
 
 /// Exports the active program's named functions as a `kind` file the user names.
-pub fn export(app: App, invocation: &Invocation, kind: SignatureKind) {
+pub fn export(invocation: &Invocation, kind: SignatureKind) {
+    let app = App::get();
     let here = invocation.here.as_ref().map(WindowHandle::id);
-    let Some(panel) = crate::forms::import::active::panel(app, invocation) else {
+    let Some(panel) = App::get().hub.active_panel(invocation.window) else {
         return;
     };
     let Some(program) = app
@@ -31,7 +32,7 @@ pub fn export(app: App, invocation: &Invocation, kind: SignatureKind) {
     else {
         return;
     };
-    let Some(source) = crate::forms::import::active::source(app, panel) else {
+    let Some(source) = crate::panels::program::source(panel) else {
         return;
     };
     let knowledge = app.hub.projects.with_untracked(|p| {

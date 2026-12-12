@@ -24,7 +24,7 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
         let source = model.context.with(|c| c.as_ref().map(|c| c.source));
         // Program views publish their context when their source is known; read it again then.
         app.hub.contexts.track();
-        source.is_some_and(|source| crate::panels::program::source(app, source).is_some())
+        source.is_some_and(|source| crate::panels::program::source(source).is_some())
     });
     let current = Memo::new(move |_| model.is_current());
     let warnings = Memo::new(move |_| {

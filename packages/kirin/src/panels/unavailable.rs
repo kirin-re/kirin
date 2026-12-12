@@ -26,7 +26,8 @@ pub struct Unavailable {
 /// Adds the placeholder model for panel `id`, of a kind this build cannot restore.
 ///
 /// Saving the session writes [`saved`]'s kind and state in its place.
-pub fn insert(app: App, id: PanelId, name: impl Into<String>, state: serde_json::Value) {
+pub fn insert(id: PanelId, name: impl Into<String>, state: serde_json::Value) {
+    let app = App::get();
     let model = Unavailable {
         name: name.into(),
         state,
@@ -34,12 +35,8 @@ pub fn insert(app: App, id: PanelId, name: impl Into<String>, state: serde_json:
     app.panels.insert(id, KIND, move || model);
 }
 
-/// Returns the original kind and saved state of placeholder `id`, for the session.
-pub fn saved(app: App, id: PanelId) -> Option<Unavailable> {
-    app.panels.get::<Unavailable>(id)
-}
-
-pub(crate) fn register(app: App) {
+pub(crate) fn register() {
+    let app = App::get();
     let name = move |id: PanelId| {
         app.panels
             .get::<Unavailable>(id)

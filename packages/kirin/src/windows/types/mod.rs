@@ -11,7 +11,6 @@ mod project;
 mod window;
 
 use kirin_app::commands;
-use std::sync::Arc;
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
@@ -21,7 +20,7 @@ use kirin_core::program::Program;
 use kirin_core::types::TypeId;
 use zgui::prelude::*;
 
-pub use project::commit;
+pub use project::{commit, program_untracked};
 pub use window::{create, open};
 
 /// The kind of type that New creates.
@@ -44,19 +43,20 @@ impl NewKind {
 }
 
 /// Registers `kirin.types`. The binary calls it once at startup.
-pub fn register(app: App) {
+pub fn register() {
+    let app = App::get();
     // The command runs only with a program open and its project ready. The dispatcher checks
     // its `Knowledge` requirement.
     app.commands.register(&commands::TYPES, move |invocation| {
         if let Some(context) = app.hub.active_context(invocation.window) {
-            open(app, context, None);
+            open(context, None);
         }
     });
 }
 
 /// Copies type `id` of `program`'s project as C to the clipboard.
-pub fn copy_as_c(_app: App, program: &Program, id: TypeId) {
-    let Some(document) = project::snapshot_untracked(&program.image) else {
+pub fn copy_as_c(program: &Program, id: TypeId) {
+    let Some(document) = crate::project::knowledge::snapshot(&program.image) else {
         return;
     };
     let table = document.types(program);
@@ -72,11 +72,12 @@ pub fn copy_as_c(_app: App, program: &Program, id: TypeId) {
 /// Deletes type `id`, untyping the data typed with it.
 ///
 /// A type that another type uses is refused, with a toast in `window`, the window it was asked in.
-pub fn delete(app: App, context: ProgramContext, id: TypeId, window: Option<WindowId>) {
-    let Some(document) = project::snapshot_untracked(&context.program.image) else {
+pub fn delete(context: ProgramContext, id: TypeId, window: Option<WindowId>) {
+    let app = App::get();
+    let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
         return;
     };
-    let program = project::program_untracked(app, &context.program);
+    let program = project::program_untracked(&context.program);
     let table = document.types(&program);
     let Some(def) = table.get(id) else {
         return;
@@ -102,11 +103,4 @@ pub fn delete(app: App, context: ProgramContext, id: TypeId, window: Option<Wind
             app.toasts.show(window, Tone::Error, error);
         }
     });
-}
-
-/// Returns the program that edits of `opened`'s image compose over.
-///
-/// That is its latest baseline, or `opened` when analysis has published none.
-pub fn edit_program(app: App, opened: &Arc<Program>) -> Arc<Program> {
-    project::program_untracked(app, opened)
 }

@@ -85,21 +85,17 @@ pub fn add(workspace: Workspace, role: Role) -> Option<PanelId> {
     let app = App::get();
     let id = match role {
         Role::Inventory => crate::panels::sidebar::add_panel(
-            app,
             crate::panels::sidebar::Role::Inventory,
             workspace.key,
         ),
-        Role::Context => crate::panels::sidebar::add_panel(
-            app,
-            crate::panels::sidebar::Role::Context,
-            workspace.key,
-        ),
+        Role::Context => {
+            crate::panels::sidebar::add_panel(crate::panels::sidebar::Role::Context, workspace.key)
+        }
         Role::References => crate::panels::sidebar::add_panel(
-            app,
             crate::panels::sidebar::Role::References,
             workspace.key,
         ),
-        Role::Decompiler => crate::panels::decompiler::add(app, &workspace.invocation(None)),
+        Role::Decompiler => crate::panels::decompiler::add(&workspace.invocation(None)),
         Role::Welcome => {
             let id = identity::allocate();
             app.panels.insert(id, WELCOME, || ());

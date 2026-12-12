@@ -36,12 +36,12 @@ use crate::widgets::controls::ErrorLineProps;
 /// last decompiled this session, and failing that from `fallback`, the prototype a call reads the
 /// function with.
 pub fn edit(
-    app: App,
     context: ProgramContext,
     source: Option<PathBuf>,
     fallback: Option<String>,
     at: Option<WindowId>,
 ) {
+    let app = App::get();
     let Some(function) = context.program.function_at(context.address()).cloned() else {
         app.toasts.show(
             at,
@@ -50,7 +50,7 @@ pub fn edit(
         );
         return;
     };
-    let Some(document) = super::document(app, &context, at) else {
+    let Some(document) = super::document(&context, at) else {
         return;
     };
     let program = &context.program;

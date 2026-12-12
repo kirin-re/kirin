@@ -28,13 +28,9 @@ const RECENT: usize = 300;
 /// Number of crash reports kept, after which older reports are removed.
 const REPORTS_KEPT: usize = 20;
 
-fn state_directory() -> Option<PathBuf> {
-    kirin_analysis::paths::state()
-}
-
 /// Returns the folder that holds the log, or `None` if there is no state folder.
 pub fn logs_directory() -> Option<PathBuf> {
-    state_directory().map(|dir| dir.join("logs"))
+    kirin_analysis::paths::state().map(|dir| dir.join("logs"))
 }
 
 /// Returns the folder that holds crash reports, or `None` if there is no state folder.

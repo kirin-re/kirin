@@ -22,12 +22,12 @@ use crate::widgets::filter::FilterProps;
 ///
 /// `on_import` hears the chosen members' selectors, at least one. Cancel calls nothing.
 pub fn pick(
-    app: App,
     window: Option<WindowId>,
     path: PathBuf,
     members: Vec<Member>,
     on_import: impl Fn(Vec<String>) + 'static,
 ) {
+    let app = App::get();
     let _ = app;
     show_modal(window, move |modal| {
         let picker = Picker::new(path, members, modal, on_import);

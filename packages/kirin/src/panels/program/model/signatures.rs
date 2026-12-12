@@ -2,6 +2,7 @@
 //!
 //! Each view formats them on its own worker, once per project revision.
 
+use crate::state::App;
 use std::sync::Arc;
 
 use kirin_app::knowledge::signatures::DeclarationRequest;
@@ -11,7 +12,7 @@ use zgui::reactive::RenderEffect;
 use super::ProgramModel;
 
 pub(super) fn start(model: ProgramModel) {
-    let app = model.app;
+    let app = App::get();
     // The program and the knowledge revision the headings are spelled for.
     let key = Memo::new(move |_| {
         let program = model.program.get();

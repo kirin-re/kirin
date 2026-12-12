@@ -20,7 +20,8 @@ use kirin_app::text::{ago, tilde};
 ///
 /// Without a window, the window whose modal host registered last is used. The search runs off the
 /// UI thread.
-pub fn check(app: App, window: Option<WindowId>) {
+pub fn check(window: Option<WindowId>) {
+    let app = App::get();
     let _ = app;
     spawn_local(async move {
         let (crashes, orphans) =

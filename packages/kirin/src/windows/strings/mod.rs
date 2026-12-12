@@ -38,7 +38,8 @@ fn dialog_key(source: PanelId) -> String {
 }
 
 /// Opens the Strings window of `context`'s program view, or raises it.
-pub fn open(app: App, context: ProgramContext) {
+pub fn open(context: ProgramContext) {
+    let app = App::get();
     let source = context.source;
     let open = OPEN.with_borrow(|o| o.get(&source).copied());
     if let Some(window) = open
@@ -194,7 +195,7 @@ fn Strings(context: ProgramContext) -> impl IntoView {
         if let Some(address) = address
             && !closed.get_untracked()
         {
-            crate::panels::program::navigate(app, source, address);
+            crate::panels::program::navigate(source, address);
         }
     };
     let select = UnsyncCallback::new(navigate);

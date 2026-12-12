@@ -62,20 +62,22 @@ pub struct Companion {
 
 impl Companion {
     /// Creates panel `id`'s model in the panel store.
-    pub fn insert(app: App, id: PanelId, role: Role, binding: Binding) -> Self {
+    pub fn insert(id: PanelId, role: Role, binding: Binding) -> Self {
+        let app = App::get();
         app.panels.insert(id, role.kind(), move || {
-            let bound = Bound::new(app, binding);
+            let bound = Bound::new(binding);
             Self {
                 role,
                 bound,
-                inventory: (role == Role::Inventory).then(|| Inventory::new(app, id, bound)),
+                inventory: (role == Role::Inventory).then(|| Inventory::new(id, bound)),
                 references: (role == Role::References).then(References::new),
             }
         })
     }
 
     /// Returns panel `id`'s model, if it is a sidebar panel.
-    pub fn get(app: App, id: PanelId) -> Option<Self> {
+    pub fn get(id: PanelId) -> Option<Self> {
+        let app = App::get();
         app.panels.get::<Self>(id)
     }
 
@@ -96,7 +98,7 @@ impl Companion {
     /// Creates the model of panel `id` from its saved state.
     ///
     /// `role` comes from the panel kind. The saved value also names it.
-    pub fn restore(app: App, id: PanelId, role: Role, value: &serde_json::Value) -> Self {
+    pub fn restore(id: PanelId, role: Role, value: &serde_json::Value) -> Self {
         // "explorer" is the Inventory's name before 2026-11-28.
         let role = match value["role"].as_str() {
             Some("inventory" | "explorer") => Role::Inventory,
@@ -106,7 +108,7 @@ impl Companion {
         };
         let binding =
             serde_json::from_value(value["binding"].clone()).unwrap_or(Binding::FollowActive);
-        let this = Self::insert(app, id, role, binding);
+        let this = Self::insert(id, role, binding);
         if let Some(inventory) = this.inventory {
             let collapsed: BTreeSet<Category> =
                 serde_json::from_value(value["collapsed_groups"].clone()).unwrap_or_default();

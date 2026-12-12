@@ -78,11 +78,6 @@ impl Keymap {
         self.first(command).map(|key| keybindings::display(&key))
     }
 
-    /// Returns every effective binding.
-    pub fn bindings(self) -> Vec<Binding> {
-        self.effective.get()
-    }
-
     /// Changes the overrides and saves them.
     pub fn edit(self, change: impl FnOnce(&mut Keybindings)) -> Result<(), String> {
         self.overrides.update(change);

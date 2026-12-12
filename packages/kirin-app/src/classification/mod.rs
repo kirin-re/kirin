@@ -107,11 +107,6 @@ pub fn reachable_code(
         .map_err(|e| e.to_string())
 }
 
-/// Checks that `range` can be marked undefined.
-pub fn validate_undefine(program: &Program, range: Range<u64>) -> Result<(), String> {
-    validate_clear(program, &range)
-}
-
 //
 // MARK: Requests
 //
@@ -327,7 +322,10 @@ pub fn item_range(program: &Program, address: u64, kind: DataType) -> Result<Ran
     Ok(address..end)
 }
 
-fn validate_clear(program: &Program, range: &Range<u64>) -> Result<(), String> {
+/// Checks that the classification of `range` can be cleared.
+///
+/// Marking a range undefined or as data clears it first.
+pub fn validate_clear(program: &Program, range: &Range<u64>) -> Result<(), String> {
     let overlaps = |start: u64, length: usize| {
         start < range.end && start.saturating_add(length as u64) > range.start
     };

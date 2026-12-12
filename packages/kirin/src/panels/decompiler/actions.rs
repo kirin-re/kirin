@@ -277,10 +277,9 @@ impl Decompiler {
         };
         let mut context = context;
         context.selection = kirin_core::Selection::Object(context.program.location(target));
-        let app = App::get();
-        let source = crate::forms::knowledge::source(app, &context);
+        let source = crate::forms::knowledge::source(&context);
         let here = self.here().as_ref().map(WindowHandle::id);
-        crate::forms::function::edit(app, context, source, prototype, here);
+        crate::forms::function::edit(context, source, prototype, here);
     }
 
     /// Opens Override call signature… for the call holding the token at `offset`.
@@ -326,7 +325,7 @@ impl Decompiler {
         let app = App::get();
         match target {
             Target::Address(address) if references => {
-                crate::panels::sidebar::register::show_references(app, source, address);
+                crate::panels::sidebar::register::show_references(source, address);
             }
             Target::Address(address) => {
                 app.hub

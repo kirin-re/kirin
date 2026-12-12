@@ -41,7 +41,6 @@ pub struct Reveal {
 #[derive(Clone, Debug)]
 pub struct ViewsClosed {
     pub window: WindowKey,
-    pub views: Vec<PanelId>,
 }
 
 /// Shared program and project state.
@@ -125,6 +124,18 @@ impl Hub {
     pub fn active_context(self, window: WindowKey) -> Option<kirin_app::context::ProgramContext> {
         let panel = self.active_panel(window)?;
         self.contexts.with(|c| c.get(&panel).cloned())
+    }
+
+    /// Returns the image that program view `panel` shows.
+    pub fn image_of(self, panel: PanelId) -> Option<String> {
+        self.contexts
+            .with(|c| c.get(&panel).map(|context| context.program.image.clone()))
+    }
+
+    /// Returns the same answer as [`Self::image_of`] without tracking.
+    pub fn image_of_untracked(self, panel: PanelId) -> Option<String> {
+        self.contexts
+            .with_untracked(|c| c.get(&panel).map(|context| context.program.image.clone()))
     }
 
     /// Returns the main window that `panel` belongs to.

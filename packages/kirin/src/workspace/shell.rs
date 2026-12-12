@@ -47,11 +47,6 @@ pub fn handle(window: WindowKey) -> Option<WindowHandle> {
         .and_then(|w| w.frame.handle())
 }
 
-/// Returns the zgui window of the main window that was focused last.
-pub fn focused_handle() -> Option<WindowHandle> {
-    handle(Workspaces::get().focused.get_untracked()?)
-}
-
 /// Runs command `id` in the main window that was focused last, if it targets the application.
 ///
 /// Dialog windows have no workspace, so their keys for application commands run through the last
@@ -69,7 +64,8 @@ pub fn run_app_command(id: &str) -> bool {
 }
 
 /// Provides the dock mounts and starts handling hub events.
-pub fn install(app: App) {
+pub fn install() {
+    let app = App::get();
     crate::workspace::dock_host::provide_mounts();
     app.hub.reveal.listen(reveal);
     app.hub.views_closed.listen(|event: &ViewsClosed| {
@@ -157,5 +153,5 @@ fn reveal(event: &Reveal) {
     if let Some(frame) = Workspaces::get().frame_of(event.source) {
         frame.dock.activate(event.source);
     }
-    crate::workspace::views::navigate(event.source, event.address);
+    crate::panels::program::navigate(event.source, event.address);
 }

@@ -152,7 +152,7 @@ fn Item(frame: Frame, row: Row) -> impl IntoView {
             recent.insert(0, id.clone());
             recent.truncate(5);
         });
-        super::close(frame);
+        frame.palette.set(None);
         crate::workspace::dispatch::run(frame, &id);
     });
     view! {

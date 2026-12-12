@@ -127,7 +127,7 @@ impl ProgramModel {
         }
         self.reveal_top();
         if self.presentation.get_untracked() == Presentation::Graph {
-            crate::panels::program::graph::host::center(self);
+            self.graph.center();
         }
         self.publish(true);
     }
@@ -246,7 +246,7 @@ impl ProgramModel {
         self.graph.text_selection().clear();
         self.reveal_pending.set(true);
         if self.presentation.get_untracked() == Presentation::Graph {
-            crate::panels::program::graph::host::center(self);
+            self.graph.center();
         }
         self.publish(false);
     }
@@ -306,7 +306,7 @@ impl ProgramModel {
             self.select_address(to);
         }
         if self.presentation.get_untracked() == Presentation::Graph {
-            crate::panels::program::graph::host::reveal_selection(self);
+            self.graph.reveal();
             return;
         }
         let row = self.view.with_untracked(|v| v.listing.row_for_address(to));
@@ -349,7 +349,7 @@ impl ProgramModel {
             if !changed {
                 return;
             }
-            crate::panels::program::graph::host::presented(self);
+            self.graph.present();
         }
     }
 
@@ -361,21 +361,14 @@ impl ProgramModel {
         if targets.len() == 1 {
             self.navigate(targets[0].target);
         } else if !targets.is_empty() {
-            crate::panels::sidebar::register::show_targets(
-                crate::state::App::get(),
-                self.context_at(address),
-            );
+            crate::windows::targets::open(self.context_at(address));
         }
     }
 
     /// Shows the references to `address`.
     pub fn show_references(self, address: u64) {
         self.context_at(address);
-        crate::panels::sidebar::register::show_references(
-            crate::state::App::get(),
-            self.id,
-            address,
-        );
+        crate::panels::sidebar::register::show_references(self.id, address);
     }
 
     /// Returns the context of `address`, which becomes the selection unless it is inside it.

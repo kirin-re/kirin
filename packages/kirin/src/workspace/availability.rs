@@ -89,11 +89,7 @@ fn unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
         {
             NO_PROGRAM
         }
-        Requirement::MovablePanel
-            if crate::workspace::panel_movement::movable_panel_count(workspace) == 0 =>
-        {
-            "Open a panel first"
-        }
+        Requirement::MovablePanel if workspace.dock().panels().is_empty() => "Open a panel first",
         Requirement::PreviousLayout if workspace.previous.with(Option::is_none) => {
             "No previous layout to restore"
         }

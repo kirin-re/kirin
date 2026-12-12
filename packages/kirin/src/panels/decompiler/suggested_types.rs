@@ -124,7 +124,7 @@ impl Decompiler {
         self.spawn(async move {
             match edit.await {
                 Ok(()) if created => {
-                    crate::windows::types::open(App::get(), context, Some(id));
+                    crate::windows::types::open(context, Some(id));
                 }
                 Ok(()) => {}
                 Err(error) => App::get().toasts.show(

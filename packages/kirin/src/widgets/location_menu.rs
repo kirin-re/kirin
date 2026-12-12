@@ -64,7 +64,7 @@ pub fn LocationMenuItems(
         .map(|f| f.start..f.end);
 
     let show = UnsyncCallback::new(move |()| {
-        crate::panels::program::navigate(app, source, address);
+        crate::panels::program::navigate(source, address);
         if let Some(range) = function.clone() {
             let program = App::get()
                 .hub
@@ -72,7 +72,6 @@ pub fn LocationMenuItems(
                 .with_untracked(|c| c.get(&source).map(|c| c.program.clone()));
             if let Some(program) = program {
                 crate::panels::program::select(
-                    app,
                     source,
                     Selection::Range {
                         start: program.location(range.start),
@@ -84,7 +83,7 @@ pub fn LocationMenuItems(
         crate::workspace::shell::show_panel(source);
     });
     let references = UnsyncCallback::new(move |()| {
-        crate::panels::sidebar::register::show_references(app, source, address)
+        crate::panels::sidebar::register::show_references(source, address)
     });
     let copy = move |value: String| {
         let clipboard = clipboard.clone();
@@ -107,11 +106,11 @@ pub fn LocationMenuItems(
     };
     let form = {
         let (context, here, anchor) = (context.clone(), here.clone(), anchor.clone());
-        move |open: fn(App, ProgramContext, Option<WindowId>)| {
+        move |open: fn(ProgramContext, Option<WindowId>)| {
             let (context, here, anchor) = (context.clone(), here.clone(), anchor.clone());
             UnsyncCallback::new(move |()| {
                 anchor();
-                open(app, (*context).clone(), here.as_ref().map(WindowHandle::id));
+                open((*context).clone(), here.as_ref().map(WindowHandle::id));
             })
         }
     };
@@ -160,8 +159,8 @@ pub fn LocationMenuItems(
                 AnyView::new(view! {
                     MenuItem(
                         disabled = unavailable,
-                        on_select = form(|app, context, _| {
-                            crate::forms::annotation::edit(app, context, Property::Name)
+                        on_select = form(|context, _| {
+                            crate::forms::annotation::edit(context, Property::Name)
                         })
                     ) { "Rename…" }
                 })
@@ -169,8 +168,8 @@ pub fn LocationMenuItems(
             let comment = view! {
                 MenuItem(
                     disabled = unavailable,
-                    on_select = form(|app, context, _| {
-                        crate::forms::annotation::edit(app, context, Property::Comment)
+                    on_select = form(|context, _| {
+                        crate::forms::annotation::edit(context, Property::Comment)
                     })
                 ) { "Edit comment…" }
             };
@@ -181,7 +180,6 @@ pub fn LocationMenuItems(
                     UnsyncCallback::new(move |()| {
                         anchor();
                         crate::forms::function::edit(
-                            app,
                             (*context).clone(),
                             file.clone(),
                             None,
@@ -204,7 +202,7 @@ pub fn LocationMenuItems(
                     MenuSeparator()
                     MenuItem(
                         disabled = unavailable,
-                        on_select = form(|_, context, _| crate::forms::classify::change_type(context, None))
+                        on_select = form(|context, _| crate::forms::classify::change_type(context, None))
                     ) { "Change type…" }
                 }))
             } else {

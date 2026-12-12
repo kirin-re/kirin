@@ -25,8 +25,9 @@ const SAMPLE: &str = "kirin.sample.v1";
 /// Returns the state of program view `id` for the session.
 ///
 /// Views of untitled projects are left out, since a later session could not reopen them.
-pub fn save(app: App, id: PanelId) -> Option<Value> {
-    let model = model(app, id)?;
+pub fn save(id: PanelId) -> Option<Value> {
+    let app = App::get();
+    let model = model(id)?;
     // Tracked so that navigating or zooming saves the session. Scrolling and panning do not: the
     // position is recorded by the next save and by the save on quit.
     model.view.track();
@@ -49,8 +50,8 @@ pub fn save(app: App, id: PanelId) -> Option<Value> {
 }
 
 /// Recreates program view `id` from `value`, or says why it cannot.
-pub fn restore(app: App, id: PanelId, value: Value) -> Result<(), String> {
-    let (view, notes, source, pending) = prepare(app, &value)?;
+pub fn restore(id: PanelId, value: Value) -> Result<(), String> {
+    let (view, notes, source, pending) = prepare(&value)?;
     if let Some(saved) = value["id"]
         .as_u64()
         .filter(|saved| *saved != 0 && *saved == id)
@@ -66,7 +67,7 @@ pub fn restore(app: App, id: PanelId, value: Value) -> Result<(), String> {
         }),
         _ => None,
     };
-    super::create(app, id, view, notes, source);
+    super::create(id, view, notes, source);
     if let (Some(options), Some(target)) = (pending, target) {
         crate::analysis::runs::start(
             vec![target],
@@ -87,7 +88,8 @@ type Prepared = (
     Option<AnalysisOptions>,
 );
 
-fn prepare(app: App, value: &Value) -> Result<Prepared, String> {
+fn prepare(value: &Value) -> Result<Prepared, String> {
+    let app = App::get();
     let (program, notes, source, pending) = match value["image"].as_str() {
         Some(image) if image != SAMPLE => {
             let file = value["project"]

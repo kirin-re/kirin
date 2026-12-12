@@ -248,7 +248,7 @@ pub fn close_project(workspace: Workspace, image: String) {
 fn remove_project(image: &str) {
     let views = core_project::views_of(image);
     // Forgotten first, so its views closing do not ask again.
-    core_project::close(image);
+    crate::project::knowledge::close(image);
     for view in views {
         remove_panel(view);
     }
@@ -266,19 +266,11 @@ fn removing(id: PanelId) -> bool {
     REMOVING.with_borrow(|r| r.contains(&id))
 }
 
-/// Returns the image that program view `id` shows.
-fn image_of(id: PanelId) -> Option<String> {
-    App::get()
-        .hub
-        .contexts
-        .with_untracked(|c| c.get(&id).map(|c| c.program.image.clone()))
-}
-
 /// Returns the project of program view `panel` and its title, if the view is the project's last.
 ///
 /// Views being closed do not count. The project must also have unsaved changes.
 fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
-    let image = image_of(panel)?;
+    let image = App::get().hub.image_of_untracked(panel)?;
     let (modified, title) = core_project::modified(&image)?;
     let others = core_project::views_of(&image)
         .into_iter()
@@ -321,7 +313,7 @@ pub fn close_panel(id: PanelId) {
                 }),
                 Decision::Discard => {
                     // Forgotten first, so the view closing does not ask.
-                    core_project::close(&image);
+                    crate::project::knowledge::close(&image);
                     remove_panel(id);
                 }
                 Decision::Cancel => {}
@@ -383,7 +375,7 @@ pub fn remove_panel(id: PanelId) {
                             }
                         }),
                         Decision::Discard => {
-                            core_project::close(&image);
+                            crate::project::knowledge::close(&image);
                             dispose(id, frame);
                         }
                         Decision::Cancel => reopen(id, frame),
@@ -413,7 +405,7 @@ fn last_view_in_main(workspace: Workspace, id: PanelId) -> bool {
 ///
 /// A project left without views closes, and so does a detached window left without panels.
 fn dispose(id: PanelId, frame: Frame) {
-    let image = image_of(id);
+    let image = App::get().hub.image_of_untracked(id);
     after_unmount(move || {
         forget(id);
         REMOVING.with_borrow_mut(|r| r.remove(&id));
@@ -421,7 +413,7 @@ fn dispose(id: PanelId, frame: Frame) {
             && !core_project::still_open(&image)
             && core_project::modified(&image).is_some_and(|(modified, _)| !modified)
         {
-            core_project::close(&image);
+            crate::project::knowledge::close(&image);
         }
     });
     if frame.is_detached() && frame.dock.panels().is_empty() {
@@ -494,7 +486,7 @@ pub fn views_closed(window: WindowKey) {
         if !core_project::still_open(&image)
             && core_project::modified(&image).is_some_and(|(modified, _)| !modified)
         {
-            core_project::close(&image);
+            crate::project::knowledge::close(&image);
         }
     }
 }

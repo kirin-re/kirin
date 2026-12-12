@@ -3,6 +3,7 @@
 //! Memory with no bytes stays blank, and larger regions are labelled. The thumb marks the rows on
 //! screen and a line marks the selection. Clicking or dragging scrolls the listing.
 
+use crate::state::App;
 use std::sync::Arc;
 
 use crate::state::reactive::Shared;
@@ -150,7 +151,7 @@ pub fn Minimap(model: ProgramModel, viewport: Memo<Viewport>) -> impl IntoView {
             model.scroll_to(model.viewport_untracked().reveal(row, Reveal::Nearest));
         }
     };
-    let app = model.app;
+    let app = App::get();
     view! {
         ContextMenu {
             ContextMenuTrigger(class = "kl-minimap-area") {

@@ -3,10 +3,10 @@
 //! Every edit is one project transaction, so project undo covers it and data typed with the edited
 //! type updates too.
 
+use crate::state::App;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::state::App;
 use crate::state::reactive::Shared;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::types::TypeEdit;
@@ -73,7 +73,6 @@ pub(crate) struct Grid {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Model {
-    pub app: App,
     pub context: StoredValue<ProgramContext, LocalStorage>,
     pub image: StoredValue<String, LocalStorage>,
     pub layout: DataLayout,
@@ -121,15 +120,15 @@ pub(crate) struct Model {
 }
 
 impl Model {
-    pub fn new(app: App, context: ProgramContext) -> Self {
+    pub fn new(context: ProgramContext) -> Self {
         let layout = context.program.layout;
         let image = context.program.image.clone();
         let opened = Arc::clone(&context.program);
         let table = {
             let image = image.clone();
             Memo::new(move |_| {
-                let program = project::program(app, &opened);
-                let table = match project::snapshot(app, &image) {
+                let program = project::program(&opened);
+                let table = match App::get().hub.knowledge(&image) {
                     Some(document) => document.types(&program),
                     None => opened.types.clone(),
                 };
@@ -146,7 +145,6 @@ impl Model {
             Shared::new(Arc::new(types))
         });
         Self {
-            app,
             context: StoredValue::new_local(context),
             image: StoredValue::new_local(image),
             layout,
@@ -199,7 +197,7 @@ impl Model {
 
     /// Returns the program that edits are applied over, without tracking.
     pub fn program(self) -> Arc<Program> {
-        project::program_untracked(self.app, &self.opened())
+        project::program_untracked(&self.opened())
     }
 
     pub fn table_untracked(self) -> Arc<TypeTable> {
@@ -208,11 +206,11 @@ impl Model {
 
     /// Returns true if the project can accept an edit now.
     pub fn ready(self) -> bool {
-        project::ready(&self.image()) && !self.busy.get()
+        crate::project::knowledge::ready(&self.image()) && !self.busy.get()
     }
 
     fn ready_untracked(self) -> bool {
-        project::ready_untracked(&self.image()) && !self.busy.get_untracked()
+        crate::project::knowledge::ready_untracked(&self.image()) && !self.busy.get_untracked()
     }
 
     /// Returns the selected type.
@@ -228,7 +226,7 @@ impl Model {
     }
 
     fn knowledge_revision(self) -> u64 {
-        project::snapshot_untracked(&self.image()).map_or(0, |d| d.revision())
+        crate::project::knowledge::snapshot(&self.image()).map_or(0, |d| d.revision())
     }
 
     /// Reloads what changed underneath after an undo or another window's edit.

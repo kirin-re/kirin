@@ -4,6 +4,7 @@
 //! The view publishes its context for companion panels, the window it is in, and whether it is the
 //! active view.
 
+use crate::state::App;
 use std::sync::Arc;
 
 use kirin_app::navigation::Presentation;
@@ -26,7 +27,7 @@ impl ProgramModel {
         let Some(window) = self.window.get_untracked() else {
             return;
         };
-        let hub = self.app.hub;
+        let hub = App::get().hub;
         let id = self.id;
         let context = self.context();
         let changed = hub.contexts.with_untracked(|contexts| {
@@ -93,7 +94,7 @@ pub(super) fn start(model: ProgramModel) {
         crate::analysis::decode::adopt(&view, &notes, source);
         true
     });
-    let app = model.app;
+    let app = App::get();
     let image = model.image();
     // Background decoding's notes.
     let notes = {
@@ -165,7 +166,7 @@ pub(super) fn start(model: ProgramModel) {
         })
     };
     // Closed for good: the view leaves the workspace.
-    let (hub, id) = (model.app.hub, model.id);
+    let (hub, id) = (App::get().hub, model.id);
     on_cleanup_local(move || {
         hub.sources.update(|sources| sources.close(id));
         hub.selection_owners.update_value(|owners| {

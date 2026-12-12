@@ -34,7 +34,8 @@ fn dialog_key(source: PanelId) -> String {
 /// Opens the Follow target window for the selection in `context`.
 ///
 /// A window that is already open for the program view is pointed at the new address and raised.
-pub fn open(app: App, context: ProgramContext) {
+pub fn open(context: ProgramContext) {
+    let app = App::get();
     let source = context.source;
     let open = OPEN.with_borrow(|o| o.get(&source).copied());
     if let Some(window) = open
@@ -102,7 +103,7 @@ fn Targets(context: ProgramContext, title: String) -> impl IntoView {
         }
         let context = window.context.get_untracked();
         if context.program.regions.iter().any(|r| r.contains(address)) {
-            crate::panels::program::navigate(app, source, address);
+            crate::panels::program::navigate(source, address);
         }
     });
     let note = Signal::derive_local(move || {

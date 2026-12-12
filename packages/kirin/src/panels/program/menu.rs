@@ -229,7 +229,7 @@ fn CommandItem(
     #[prop(default = false)] disabled: bool,
     #[prop(default = false)] destructive: bool,
 ) -> impl IntoView {
-    let app = model.app;
+    let app = App::get();
     let here = try_use_window();
     let shortcut = app.keymap.label(id);
     view! {
@@ -274,7 +274,7 @@ pub fn ListingMenu(
     address: Option<u64>,
     #[prop(optional)] field: Option<String>,
 ) -> impl IntoView {
-    let app = model.app;
+    let app = App::get();
     let clipboard = try_use_clipboard();
     let Some(address) = address else {
         return ().boxed();
@@ -498,7 +498,7 @@ pub fn ListingMenu(
         items.push(
             view! {
                 ActionItem(label = "Edit type…", action = action(move || {
-                    crate::windows::types::open(app, model.context(), Some(owner))
+                    crate::windows::types::open(model.context(), Some(owner))
                 }))
             }
             .boxed(),
@@ -524,7 +524,7 @@ fn defines(model: ProgramModel, ready: bool, here: Option<WindowHandle>) -> Vec<
     let define = move |label: &'static str, kind: DataType, here: Option<WindowHandle>| {
         view! {
             ActionItem(label = label, disabled = !ready, action = action(move || {
-                crate::forms::classify::define(App::get(), model.context(), kind, here.as_ref().map(WindowHandle::id))
+                crate::forms::classify::apply_to_selection(model.context(), Some(kirin_app::knowledge::Classification::Data(kind)), None, here.as_ref().map(WindowHandle::id))
             }))
         }
         .boxed()

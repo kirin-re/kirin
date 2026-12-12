@@ -15,7 +15,8 @@ use crate::widgets::controls::ErrorLineProps;
 use crate::widgets::settings::SettingsCardProps;
 
 /// Returns the theme choices: Follow system, every theme, and a chosen theme that is missing.
-fn theme_choices(app: App) -> Vec<(String, String)> {
+fn theme_choices() -> Vec<(String, String)> {
+    let app = App::get();
     let current = app.prefs.values.with(|v| v.theme.clone());
     let mut choices = vec![(FOLLOW_SYSTEM.to_owned(), "Follow system".to_owned())];
     app.themes.catalog.with(|catalog| {
@@ -33,7 +34,8 @@ fn theme_choices(app: App) -> Vec<(String, String)> {
 }
 
 /// Returns the theme file problems, and the notice for a chosen theme that is missing.
-fn theme_problems(app: App) -> Vec<String> {
+fn theme_problems() -> Vec<String> {
+    let app = App::get();
     let current = app.prefs.values.with(|v| v.theme.clone());
     app.themes.catalog.with(|catalog| {
         let mut problems = catalog.errors.clone();
@@ -71,7 +73,7 @@ pub fn AppearancePane() -> impl IntoView {
         SettingsCard(title = "Theme") {
             SettingsItem(label = "Color theme", description = "Colors for the interface and syntax highlighting.") {
                 Choice(
-                    choices = Signal::derive_local(move || theme_choices(app)),
+                    choices = Signal::derive_local(move || theme_choices()),
                     value = Signal::derive_local(move || app.prefs.values.with(|v| v.theme.clone())),
                     on_choose = choose_theme
                 )
@@ -103,7 +105,7 @@ pub fn AppearancePane() -> impl IntoView {
                 }
             }
             ErrorLine(error = folder_error)
-            for problem in move || theme_problems(app), key = |problem: &String| problem.clone() {
+            for problem in move || theme_problems(), key = |problem: &String| problem.clone() {
                 text(class = "kirin-warning") {{problem.clone()}}
             }
         }

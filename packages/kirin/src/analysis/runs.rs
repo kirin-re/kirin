@@ -129,7 +129,7 @@ pub fn prompt(targets: Vec<Target>, here: Option<WindowHandle>) {
     if targets.is_empty() {
         return;
     }
-    crate::forms::import::analysis::ask(App::get(), here.as_ref().map(WindowHandle::id), targets);
+    crate::forms::import::analysis::ask(here.as_ref().map(WindowHandle::id), targets);
 }
 
 /// Returns the baseline that analysis last published for `image`.

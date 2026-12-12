@@ -102,7 +102,7 @@ impl Decompiler {
         self.spawn(async move {
             match edit.await {
                 Ok(()) => {
-                    crate::windows::types::open(App::get(), context, Some(id));
+                    crate::windows::types::open(context, Some(id));
                 }
                 Err(error) => App::get().toasts.show(
                     here.map(|h| h.id()),
@@ -174,7 +174,7 @@ impl Decompiler {
             app.toasts
                 .show(window, tone, fill_report(added, &conflicts));
             if added > 0 {
-                crate::windows::types::open(app, context, Some(id));
+                crate::windows::types::open(context, Some(id));
             }
         });
     }

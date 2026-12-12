@@ -29,12 +29,12 @@ use wizard::Wizard;
 /// image the user chose, validated. Cancel calls nothing. A file that cannot be read is reported
 /// in a toast.
 pub fn open(
-    app: App,
     window: Option<WindowId>,
     path: PathBuf,
     detected: bool,
     on_import: impl Fn(RawImage) + 'static,
 ) {
+    let app = App::get();
     let length = match std::fs::metadata(&path) {
         Ok(meta) => meta.len(),
         Err(error) => {

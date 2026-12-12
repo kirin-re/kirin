@@ -6,7 +6,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::state::App;
 use crate::widgets::type_input::TypeInputProps;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::types::TypeEdit;
@@ -144,7 +143,6 @@ fn TypeForm(
     initial: String,
     title: String,
 ) -> impl IntoView {
-    let app = App::get();
     let window = frame::use_close();
     let value = RwSignal::new_local(initial);
     let submission = Submission::new();
@@ -215,14 +213,14 @@ fn TypeForm(
                 TypeEdit::Set(id, def),
                 TypeEdit::Apply(range, DataType::Typed { id, count: 1 }),
             ];
-            let program = crate::windows::types::edit_program(app, &context.program);
+            let program = crate::windows::types::program_untracked(&context.program);
             let window = window.clone();
             let opened = context.clone();
             submission.run(
                 crate::windows::types::commit(program, format!("Create structure {name}"), edits),
                 move || {
                     window.close();
-                    crate::windows::types::open(app, opened, Some(id));
+                    crate::windows::types::open(opened, Some(id));
                 },
             );
         }

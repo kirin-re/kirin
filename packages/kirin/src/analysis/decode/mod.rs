@@ -410,7 +410,8 @@ pub fn shutdown() -> impl Future<Output = ()> {
 ///
 /// Prepares inputs, reconciles them with the session, and starts its loop or a rebuild.
 /// `priority` is the function that the active view of the image shows.
-pub(crate) fn refresh(app: App, image: &str, priority: Option<u64>) {
+pub(crate) fn refresh(image: &str, priority: Option<u64>) {
+    let app = App::get();
     let decode = app.decode;
     let missing = decode.states.with_value(|s| !s.contains_key(image));
     if missing {
@@ -470,8 +471,8 @@ pub(crate) fn refresh(app: App, image: &str, priority: Option<u64>) {
         Some(input.reset)
     });
     match reset.flatten() {
-        Some(true) => rebuild(app, image.to_owned(), source),
-        Some(false) => start(app, image.to_owned(), source),
+        Some(true) => rebuild(image.to_owned(), source),
+        Some(false) => start(image.to_owned(), source),
         None => {}
     }
 }
@@ -486,7 +487,8 @@ fn interactive(hub: Hub) -> bool {
     })
 }
 
-fn start(app: App, image: String, source: PathBuf) {
+fn start(image: String, source: PathBuf) {
+    let app = App::get();
     let decode = app.decode;
     let hub = decode.hub;
     let Some(analysis) = decode.with_state(&image, |state| {
@@ -697,7 +699,8 @@ fn add_note(hub: Hub, image: &str, note: String) {
 ///
 /// The remaining seeds grow again from the fresh analysis. The new baseline has a later revision,
 /// so work on the old baseline is rejected.
-fn rebuild(app: App, image: String, source: PathBuf) {
+fn rebuild(image: String, source: PathBuf) {
+    let app = App::get();
     let decode = app.decode;
     let hub = decode.hub;
     let started = decode.with_state(&image, |state| {

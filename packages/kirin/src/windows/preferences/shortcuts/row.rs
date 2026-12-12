@@ -45,7 +45,7 @@ pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
     let reset = {
         let id = id.clone();
         move |_: &mut EventCx<'_, events::Click>| {
-            state.edit(app, |bindings| bindings.reset(&id));
+            state.edit(|bindings| bindings.reset(&id));
             state.notice.set(None);
         }
     };
@@ -106,12 +106,11 @@ pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
 /// Shows one key of a command with a button that removes it.
 #[component]
 fn KeyChip(command: String, key: String, state: State) -> impl IntoView {
-    let app = App::get();
     let shown = display(&key);
     let tooltip = format!("Remove {shown}");
     let label = tooltip.clone();
     let remove = move |_: &mut EventCx<'_, events::Click>| {
-        state.edit(app, |bindings| bindings.remove(&command, &key));
+        state.edit(|bindings| bindings.remove(&command, &key));
         state.notice.set(None);
     };
     view! {

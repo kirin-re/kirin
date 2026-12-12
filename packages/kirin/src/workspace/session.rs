@@ -70,12 +70,11 @@ impl Layout {
     /// It reads the saved state of every panel, so a change to any panel counts as a change to the
     /// layout and schedules a save.
     pub fn of(dock: Dock) -> Self {
-        let app = App::get();
         let panels = dock
             .panels()
             .into_iter()
             .filter_map(|id| {
-                let (kind, state) = crate::workspace::panel_kinds::save(app, id)?;
+                let (kind, state) = crate::workspace::panel_kinds::save(id)?;
                 Some(PanelRecord { id, kind, state })
             })
             .collect();
@@ -95,7 +94,7 @@ impl Layout {
         let mut restored = BTreeSet::new();
         for record in self.panels {
             let id = record.id;
-            crate::workspace::panel_kinds::restore(app, record);
+            crate::workspace::panel_kinds::restore(record);
             if app.panels.kind(id).is_some() {
                 restored.insert(id);
             }

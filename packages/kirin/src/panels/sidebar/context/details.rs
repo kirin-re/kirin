@@ -90,7 +90,7 @@ pub fn Details(
                     class = "kirin-mono kirin-syntax-function kirin-details__link",
                     on:pointer_down = move |ev| {
                         if ev.button == Some(PointerButton::Primary) {
-                            actions::go(app, &go, start, true);
+                            actions::go(&go, start, true);
                         }
                     }
                 ) {{name}}
@@ -237,7 +237,7 @@ pub fn Details(
                         class = "kirin-details__value kirin-details__link",
                         on:pointer_down = move |ev| {
                             if ev.button == Some(PointerButton::Primary) {
-                                actions::go(app, &go, target, false);
+                                actions::go(&go, target, false);
                             }
                         }
                     ) {
@@ -293,7 +293,6 @@ pub fn Details(
                         a11y:label = tooltip,
                         on:click = move |_| {
                             crate::forms::annotation::edit(
-                                App::get(),
                                 context.clone(),
                                 property,
                             );

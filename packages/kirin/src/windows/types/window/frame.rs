@@ -3,6 +3,7 @@
 //! It draws the window's title bar with an Undo button, places the type list beside the
 //! selected type, and closes the window on Escape.
 
+use crate::state::App;
 use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
@@ -13,12 +14,10 @@ use super::model::Model;
 use super::sidebar::SidebarProps;
 use super::truncate::TruncateDialogProps;
 use crate::widgets::window::{WindowBarProps, WindowFrameProps};
-use crate::windows::types::project;
 
 #[component]
 pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
     install_stylesheet("kirin-types", include_str!("types.css"));
-    let app = model.app;
     let root = NodeRef::new();
     // Keys reach the frame while nothing in the window has focus, as when it just opened.
     let shortcut = RenderEffect::new(move |previous: Option<Option<WindowShortcut>>| {
@@ -30,7 +29,7 @@ pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
     // After undo or another window's edit, reload what changed underneath.
     let reload = RenderEffect::new(move |_| {
         let image = model.image();
-        let revision = project::snapshot(app, &image).map_or(0, |d| d.revision());
+        let revision = App::get().hub.knowledge(&image).map_or(0, |d| d.revision());
         model.table.track();
         if revision != model.revision.get_value() && !model.busy.get_untracked() {
             model.reload();
@@ -56,7 +55,10 @@ pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
         .context
         .with_value(|c| format!("Types: {}", c.program.name));
     let undo = move || {
-        project::snapshot(app, &model.image()).and_then(|d| d.undo_label().map(str::to_owned))
+        App::get()
+            .hub
+            .knowledge(&model.image())
+            .and_then(|d| d.undo_label().map(str::to_owned))
     };
     let undo_disabled = Signal::derive_local(move || !model.ready() || undo().is_none());
 
@@ -82,7 +84,7 @@ pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
                                 size = ButtonSize::IconSm,
                                 disabled = undo_disabled,
                                 a11y:label = "Undo",
-                                on:click = move |_| project::undo(&model.context.get_value())
+                                on:click = move |_| crate::project::knowledge::undo(&model.context.get_value())
                             ) {
                                 Icon(icon = icons::UNDO_2)
                             }

@@ -1,6 +1,5 @@
 //! The view of an Inventory, Context or References panel. It is rebuilt from the panel's model on every mount.
 
-use crate::state::App;
 use crate::widgets::icons;
 use crate::widgets::panel_state::{EmptyStateProps, NoticeProps, Tone};
 use kirin_app::navigation::PanelId;
@@ -24,8 +23,7 @@ enum Show {
 #[component]
 pub fn CompanionPanel(id: PanelId) -> impl IntoView {
     install_stylesheet("kirin-sidebar", include_str!("sidebar.css"));
-    let app = App::get();
-    let companion = Companion::get(app, id)?;
+    let companion = Companion::get(id)?;
     let bound = companion.bound;
     let show = crate::state::reactive::local_memo(move || {
         if bound.retained.with(Option::is_some) {
