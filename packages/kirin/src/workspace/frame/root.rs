@@ -30,7 +30,7 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     let attached = crate::workspace::chrome::attach_window(frame, &window);
     on_cleanup_local(move || drop(attached));
 
-    // Closing the window from the desktop asks about its project like the title bar's ×.
+    // Closing from the desktop runs the same close_window path as the title bar's × button.
     let guard = on_close_request(move || {
         crate::workspace::projects::close_window(workspace);
         CloseResponse::Veto
@@ -56,7 +56,7 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     let focus_kept = crate::workspace::keys::keep_focus(root);
     on_cleanup_local(move || drop(focus_kept));
     let showing_dock = move || workspace.has_views();
-    // In full screen on macOS, the menus are in the system menubar and the window buttons are gone,
+    // In full screen on macOS, the menus sit in the system menubar and the window buttons are gone,
     // so the title bar would hold only the wordmark.
     let should_show_titlebar = move || !(NATIVE_FRAME && window.fullscreen().get().is_some());
 

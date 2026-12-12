@@ -1,5 +1,5 @@
-//! Windows that exist at most once, such as forms and reference tables. Opening one that is already
-//! open raises it.
+//! Windows that exist at most once, such as the Types and Strings windows. Opening one that is
+//! already open raises it.
 
 use std::collections::HashMap;
 
@@ -8,9 +8,12 @@ use zgui::prelude::*;
 use crate::theme::ThemeRootProps;
 use crate::widgets::dialogs::FormHostProps;
 
+/// Registry of the single-instance windows of the application, each found by its key.
 #[derive(Copy, Clone)]
 pub struct DialogWindows {
+    /// The window registry, set when the first window root attaches it.
     windows: StoredValue<Option<Windows>, LocalStorage>,
+    /// The open windows by key. [`Self::get`] forgets the ones that have closed.
     open: StoredValue<HashMap<String, WindowHandle>, LocalStorage>,
 }
 
@@ -29,15 +32,19 @@ impl DialogWindows {
         }
     }
 
-    /// Returns the window registry of the application once the first window has opened.
+    /// Returns the window registry, or `None` before the first window root has attached it.
     pub fn registry(self) -> Option<Windows> {
         self.windows.get_value()
     }
 
     /// Opens the window `key` with `view` inside Kirin's theme, or raises it when it is open.
     ///
-    /// The window belongs to the main window focused last: kept above it, and floated by tiling
-    /// desktops (Hyprland, Sway) rather than tiled beside it.
+    /// The window is a child of the main window focused last, so it stays above that window.
+    /// Tiling desktops (Hyprland, Sway) float it rather than tiling it beside that window.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` before the window registry is attached.
     pub fn open<F, V>(
         self,
         key: impl Into<String>,
@@ -84,7 +91,7 @@ impl DialogWindows {
         Some(handle)
     }
 
-    /// Returns the window opened under `key` while it is open.
+    /// Returns the window opened under `key`, if it is still open.
     pub fn get(self, key: &str) -> Option<WindowHandle> {
         self.open.update_value(|o| o.retain(|_, h| h.is_open()));
         self.open.with_value(|o| o.get(key).cloned())
@@ -93,8 +100,8 @@ impl DialogWindows {
 
 /// Runs application commands such as Quit and Preferences from the keys of a dialog window.
 ///
-/// They run for the main window focused last, through the same path as in a workspace. Keys that
-/// a dialog handles itself stop before they get here.
+/// The commands run for the main window focused last, through the same path as in a workspace.
+/// A dialog handles its own keys first, so those keys never reach this function.
 fn global_keys(_here: Option<WindowHandle>, event: &EventCx<'_, events::KeyDown>) {
     let chords = crate::state::keys::chords(event);
     let Some(id) = crate::state::App::get()

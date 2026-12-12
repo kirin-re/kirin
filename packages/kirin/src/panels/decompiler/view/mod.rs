@@ -1,4 +1,6 @@
-//! The view of the decompiler panel. It is rebuilt from the panel's model on every mount.
+//! The view of the decompiler panel, built from the panel's model.
+//!
+//! The dock mounts a new view each time the panel moves, so the view keeps no state of its own.
 
 pub(crate) mod code;
 mod completion;
@@ -45,7 +47,7 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
         }
         .to_owned()
     };
-    // Forms open below the caret, else near the top of the panel while it is out of view.
+    // Forms open below the caret. Without a caret rectangle, they open near the top of the panel.
     let root = NodeRef::new();
     crate::widgets::dialogs::provide_anchor(root, move || {
         let caret = model
@@ -79,7 +81,8 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
                     create_key()
                 )))
             }
-            // Retained text stays readable while it refreshes or after a failure.
+            // Keeps the retained text on screen while the code refreshes and after a failed
+            // refresh.
             if move || !editing() && has_result() && model.pending.get() {
                 Notice(text = "Refreshing…".to_owned(), busy = true)
             }
@@ -118,9 +121,10 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
     .into_any_view()
 }
 
-/// Returns the panel's ⋯ menu items: where it follows, and Follow / Unfollow program view.
+/// Returns the items of the panel's ⋯ menu, which choose what the panel follows.
 ///
-/// While a draft is open, the menu only says to finish the draft.
+/// While an edit is open, the menu shows one disabled item that tells the user to save or cancel
+/// the edit.
 pub(crate) fn panel_menu(panel: PanelId) -> AnyView {
     let app = App::get();
     use crate::widgets::source_menu::SourceMenuItemsProps;

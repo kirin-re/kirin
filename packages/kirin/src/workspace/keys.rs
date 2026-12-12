@@ -1,8 +1,8 @@
 //! Handles keys that reach a window's root.
 //!
-//! A key press is spelled the way the binding table spells it, then looked up with the scopes that
-//! apply where it was pressed. Panels handle their fixed keys, such as cursor movement, zoom and
-//! copy, before a key gets here.
+//! Each key press is turned into chords, which are looked up in the binding table with the scopes
+//! that apply where the press happened. Panels handle their fixed keys, such as cursor movement,
+//! zoom, and copy, before a key reaches the root.
 
 use crate::state::App;
 use crate::state::keys::{Scopes, chords};
@@ -12,16 +12,16 @@ use zgui::view::current_host;
 use crate::workspace::dock_host::Mounts;
 use crate::workspace::frame::Frame;
 
-/// Keeps keyboard focus inside the window.
+/// Returns an effect that keeps keyboard focus inside the window.
 ///
 /// When nothing has focus, the root takes it so that window shortcuts keep working. This happens
-/// when the window first opens, when a dialog closes, and when the focused element is removed. Keep
-/// the returned effect alive as long as the window.
+/// when the window first opens, when a dialog closes, and when the focused element is removed. The
+/// returned effect must live as long as the window.
 pub fn keep_focus(root: NodeRef) -> zgui::reactive::RenderEffect<()> {
     let host = current_host();
     let focused = zgui::view::focused_node();
     zgui::reactive::RenderEffect::new(move |_| {
-        // The root is read tracked: the effect first runs before the root is mounted.
+        // The root is read tracked, because the effect first runs before the root is mounted.
         let node = root.get();
         if focused.get().is_none()
             && let (Some(host), Some(node)) = (host.as_ref(), node)
@@ -31,7 +31,9 @@ pub fn keep_focus(root: NodeRef) -> zgui::reactive::RenderEffect<()> {
     })
 }
 
-/// Returns the key listener for the root of `frame`'s window, whose element is `root`.
+/// Returns the key listener for `frame`'s window.
+///
+/// The listener handles keys pressed inside `root`, the window's root element.
 pub fn handler(
     frame: Frame,
     root: NodeRef,
@@ -51,6 +53,7 @@ pub fn handler(
             || workspaces
                 .workspace_untracked(frame.main)
                 .is_some_and(|w| w.frame.own == frame.own && w.moving.get_untracked());
+        // Window shortcuts wait while a text field has focus or the window waits for the user.
         let workspace = root.contains(target) && !in_text && !asking;
         let program = workspace
             && mounts.panel_holding(target).is_some_and(|panel| {

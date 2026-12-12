@@ -1,16 +1,18 @@
 //! Text selection across rows of the listing and the graph.
 //!
 //! zgui only selects text in editable fields, so the rows implement selection themselves. A
-//! selection is two carets. Each caret records a run's *order*, meaning its position in the
-//! document, such as a part of a listing row or the index of a graph instruction, and a byte offset
-//! into that run's text. The selection holds no geometry, so it survives scrolling, long jumps and
-//! runs leaving the screen. Copying rebuilds any runs that are not mounted from their order.
+//! selection is made of two carets. Each caret is a byte offset into a run of text. The run's
+//! *order* is its position in the document, such as a part of a listing row or the index of a
+//! graph instruction.
 //!
-//! The click that starts a selection also picks the token under it, such as a register, a name or a
-//! constant. Other complete occurrences of that token in view are highlighted.
+//! The selection stores no geometry. Scrolling, long jumps, and runs leaving the screen therefore
+//! do not affect it. Copying rebuilds the runs that are not mounted from their orders.
 //!
-//! Runs are drawn with `SelectableText`. It uses monospace text, so the column under the pointer is
-//! the run's width divided by its number of characters.
+//! The click that starts a selection also picks the token under the pointer, such as a register, a
+//! name, or a constant. Every other whole occurrence of that token in view is highlighted.
+//!
+//! Each run is drawn with `SelectableText`, which uses monospace text. The column under the pointer
+//! is therefore the run's width divided by its number of characters.
 
 mod run;
 
@@ -22,7 +24,9 @@ use std::rc::Rc;
 
 use zgui::prelude::*;
 
-/// A position in the document: byte `index` of the run `order`, whose text was `text`.
+/// A position in the document, given as the byte `index` within the run at `order`.
+///
+/// The caret also stores the run's text, which copying cuts the selected part from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caret {
     pub order: u64,
@@ -36,18 +40,21 @@ impl Caret {
     }
 }
 
-/// Copying stops after this many runs, which is 4,096 listing rows of three parts each, or after
-/// this much text.
+/// Copying refuses a selection whose first and last runs are this many orders apart or more.
+///
+/// Each listing row has three runs, so this limit is 4,096 rows.
 const COPY_RUNS: u64 = 4096 * 3;
+
+/// Copying refuses text longer than this many bytes.
 const COPY_BYTES: usize = 1024 * 1024;
 
-/// Why a selection was not copied.
+/// Returned when a selection is too large to copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooLarge;
 
 /// The text selection of one view.
 ///
-/// It is cheap to copy and lives as long as the owner that created it.
+/// The type is `Copy`, and its signals live as long as the owner that created it.
 #[derive(Clone, Copy)]
 pub struct TextSelection {
     anchor: RwSignal<Option<Caret>, LocalStorage>,
@@ -79,7 +86,7 @@ impl TextSelection {
         }
     }
 
-    /// Forgets the selection and the highlighted token.
+    /// Forgets the selection, the highlighted token, and any drag in progress.
     pub fn clear(self) {
         self.anchor.set(None);
         self.head.set(None);
@@ -89,7 +96,7 @@ impl TextSelection {
 
     /// Ends a drag that started in a run.
     ///
-    /// Pointer moves carry no button state, so call it on every pointer release in the view, and
+    /// Pointer moves carry no button state, so call it on every pointer release in the view and
     /// when the pointer leaves or is cancelled there. The release may land outside every run, or
     /// outside the view.
     pub fn end_drag(self) {
@@ -98,7 +105,7 @@ impl TextSelection {
 
     /// Sets whether the command key is held, which underlines the link under the pointer.
     ///
-    /// Call it from the view's key handlers. Pointer events over runs update it too.
+    /// Call it from the view's key handlers. The runs' pointer handlers also update it.
     pub fn set_command(self, held: bool) {
         if self.command.get_untracked() != held {
             self.command.set(held);
@@ -119,9 +126,15 @@ impl TextSelection {
 
     /// Returns the selected text, with runs joined by newlines.
     ///
-    /// The endpoints contribute their selected parts, mounted runs appear as they are, and the rest
-    /// comes from `missing(order)`. Returns `Ok(None)` when nothing is selected, and `Err` when the
-    /// selection spans more than 12,288 runs or 1 MiB.
+    /// The first and last runs contribute only their selected parts. The runs between them come
+    /// from the mounted runs, or from `missing(order)` when a run is not mounted.
+    ///
+    /// Returns `Ok(None)` when nothing is selected.
+    ///
+    /// # Errors
+    ///
+    /// Returns `TooLarge` when the selection spans [`COPY_RUNS`] runs or more, or when the text
+    /// exceeds [`COPY_BYTES`].
     pub fn copy_text(
         self,
         mut missing: impl FnMut(u64) -> Option<String>,
@@ -215,7 +228,7 @@ fn ordered<'a>(a: &'a Caret, b: &'a Caret) -> (&'a Caret, &'a Caret) {
     }
 }
 
-/// Returns the bytes of run `order` (`len` bytes long) between two carets.
+/// Returns the bytes of run `order` that lie between two carets, given the run's length `len`.
 fn selected_range(a: &Caret, b: &Caret, order: u64, len: usize) -> Option<Range<usize>> {
     let (first, last) = ordered(a, b);
     if order < first.order || order > last.order || first == last {
@@ -238,7 +251,7 @@ fn is_token_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '$' | '.' | '@')
 }
 
-/// Returns the token of `text` around byte `index`, if the byte lies on a token.
+/// Returns the token in `text` that contains byte `index`, if there is one.
 pub fn token_at(text: &str, index: usize) -> Option<&str> {
     let index = index.min(text.len());
     let start = text[..index]

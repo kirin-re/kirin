@@ -1,8 +1,8 @@
-//! The window buttons the desktop puts on each side of a title bar.
+//! The window buttons that the desktop places on each side of a title bar.
 //!
-//! On Linux the layout is the `button-layout` setting of `org.gnome.desktop.wm.preferences`. It
-//! is read through the desktop portal, which also answers inside a sandbox and on desktops other
-//! than GNOME whose portal maps their own setting onto it.
+//! On Linux the layout is the `button-layout` setting of `org.gnome.desktop.wm.preferences`. Kirin
+//! reads it through the desktop portal. The portal also works inside a sandbox. It maps the
+//! setting of some desktops other than GNOME onto this key.
 
 use zgui::prelude::*;
 
@@ -14,16 +14,18 @@ pub enum TitleButton {
     Close,
 }
 
-/// The title bar buttons at the start and at the end of a title bar, each in order.
+/// The window buttons of a title bar, split between its start and its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ButtonLayout {
+    /// Buttons at the start of the title bar, in order.
     pub start: Vec<TitleButton>,
+    /// Buttons at the end of the title bar, in order.
     pub end: Vec<TitleButton>,
 }
 
 impl Default for ButtonLayout {
-    // Used when the desktop does not say: no portal, or not Linux. Most desktops put all three
-    // buttons at the end.
+    // Used when the desktop reports no layout, such as without a portal or outside Linux. All three
+    // buttons go at the end.
     fn default() -> Self {
         Self::parse(":minimize,maximize,close")
     }
@@ -32,7 +34,7 @@ impl Default for ButtonLayout {
 impl ButtonLayout {
     /// Parses a layout such as `appmenu:minimize,maximize,close`.
     ///
-    /// The colon separates the start from the end. Without one, every button is at the start.
+    /// The colon separates the start from the end. Without a colon, every button is at the start.
     /// Entries other than the three buttons, such as `appmenu`, `icon` and `spacer`, are skipped.
     pub fn parse(layout: &str) -> Self {
         let side = |part: &str| {
@@ -52,7 +54,9 @@ impl ButtonLayout {
         }
     }
 
-    /// Reads the desktop layout off the UI thread and writes it into `layout` once known.
+    /// Reads the desktop layout on a worker thread and sets `layout` once it is known.
+    ///
+    /// Leaves `layout` unchanged when the desktop reports no layout.
     pub fn load(layout: RwSignal<Self, LocalStorage>) {
         spawn_local(async move {
             if let Some(found) = zgui::reactive::blocking(read).await {

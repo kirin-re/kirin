@@ -1,42 +1,44 @@
 //! The camera over the graph.
 //!
-//! The camera holds the layout point shown at the centre of the surface and the zoom. This module
-//! also works out what follows from them: snapping to device pixels, fitting the graph to the view,
-//! and where the overview goes.
+//! A camera is the layout point at the center of the surface, together with the zoom.
+//!
+//! This module also computes the values that follow from a camera. These include device-pixel
+//! snapping, the fit of the graph into the view, and the placement of the overview.
 
 use kirin_app::navigation::Navigation;
 use kirin_app::program_view::graph::{Graph, overview};
 
-/// The zoom limits.
+/// The smallest zoom that the graph allows.
 pub const MIN_SCALE: f32 = 0.05;
+/// The largest zoom that the graph allows.
 pub const MAX_SCALE: f32 = 3.0;
-/// Zoom below which blocks are drawn as outlines, with their text as bars rather than text.
-///
-/// Text under about 4 pixels is unreadable, yet costs as much to build, lay out and shape as
-/// readable text.
+/// Zoom below which blocks are drawn as rectangles, with their text drawn as bars.
 pub const DETAIL_SCALE: f32 = 0.3;
-/// Zoom at which edges start showing their T and F labels. At lower zooms the labels would be
-/// larger than the blocks.
+/// Zoom from which edge labels are shown.
 pub const LABEL_SCALE: f32 = 0.55;
-/// The layout's width of one character of monospace text at 14 pixels.
+/// Width of one monospace character at 14 pixels, in layout units.
 pub const CHARACTER_WIDTH: f32 = 8.5;
-/// The overview's header, and its whole size.
+/// Height of the overview's header, in pixels.
 pub const OVERVIEW_HEADER: f32 = 24.;
+/// Size of the overview in pixels, including its padding and header.
 pub const OVERVIEW_SIZE: [f32; 2] = [
     overview::WIDTH as f32 + 16.,
     overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
 ];
 
-/// The position and zoom the graph surface shows.
+/// The position and zoom that the graph surface shows.
 ///
-/// The program view keeps it in its navigation history and the session
+/// The program view stores each camera in the viewport of its navigation history and session
 /// (`navigation::Viewport::{graph_center, graph_scale, graph_function}`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
-    /// The layout point at the surface's centre.
+    /// The layout point at the center of the surface.
     pub center: [f32; 2],
+    /// The zoom, in world pixels per layout unit. A saved session can contain a value outside the
+    /// limits. Read it through [`Camera::zoom`].
     pub scale: f32,
-    /// The function this camera was last used on: entering Graph on another one fits it.
+    /// The function this camera was last used on. Entering the graph of a different function fits
+    /// the graph to the view.
     pub function: Option<u64>,
 }
 
@@ -51,7 +53,7 @@ impl Default for Camera {
 }
 
 impl Camera {
-    /// Returns the camera that a navigation entry holds.
+    /// Returns the camera stored in the current entry of `navigation`.
     pub fn of(navigation: &Navigation) -> Self {
         let viewport = &navigation.current.viewport;
         Self {
@@ -61,7 +63,9 @@ impl Camera {
         }
     }
 
-    /// Returns the zoom, held within its limits, since a saved session may hold any value.
+    /// Returns the zoom within the limits.
+    ///
+    /// A zoom that is not finite, such as one restored from a session, returns 1.
     pub fn zoom(&self) -> f32 {
         if self.scale.is_finite() {
             self.scale.clamp(MIN_SCALE, MAX_SCALE)
@@ -70,15 +74,17 @@ impl Camera {
         }
     }
 
-    /// Returns the layout point under `local`, a point of a surface of `size`.
+    /// Returns the layout point under `local`, a point on a surface of `size`.
     ///
-    /// Both are in CSS pixels, and `local` is measured from the surface's top-left corner.
+    /// Both are in CSS pixels, and `local` is measured from the top-left corner of the surface.
     pub fn unproject(&self, local: [f32; 2], size: [f32; 2]) -> [f32; 2] {
         let scale = self.zoom();
         std::array::from_fn(|axis| (local[axis] - size[axis] / 2.) / scale + self.center[axis])
     }
 
-    /// Returns this camera scaled by `factor`, keeping the layout point under `local` still.
+    /// Returns this camera zoomed by `factor`, keeping the layout point under `local` in place.
+    ///
+    /// The zoom stays within the limits.
     pub fn zoomed_at(self, factor: f32, local: [f32; 2], size: [f32; 2]) -> Self {
         let previous = self.zoom();
         let scale = (previous * factor).clamp(MIN_SCALE, MAX_SCALE);
@@ -94,7 +100,7 @@ impl Camera {
 
     /// Returns this camera moved by `delta` screen pixels.
     ///
-    /// The content follows the pointer when `delta` is the pointer's own movement negated.
+    /// Pass the negated movement of the pointer, so that the content follows the pointer.
     pub fn panned(self, delta: [f32; 2]) -> Self {
         let scale = self.zoom();
         Self {
@@ -117,16 +123,15 @@ impl Camera {
     }
 }
 
-/// Rounds a logical coordinate to whole device pixels, halves toward zero.
-///
-/// Layout snaps explicit lengths the same way.
+/// Snaps `value` to a whole number of device pixels, rounding halves toward zero.
 pub fn snap_to_device(value: f32, device: f32) -> f32 {
     ((value * device).abs() - 0.5).ceil().copysign(value) / device
 }
 
-/// Returns where the overview's top left corner sits in a surface of `size`.
+/// Returns the top-left corner of the overview in a surface of `size`.
 ///
-/// That is where it was dragged, or the bottom right when it was not, kept inside the surface.
+/// This is the position where the overview was dragged, or the bottom-right corner when it has not
+/// been dragged. The result leaves a margin of 8 pixels to the edges of the surface.
 pub fn overview_position(dragged: Option<[f32; 2]>, size: [f32; 2]) -> [f32; 2] {
     let position = dragged.unwrap_or([
         size[0] - OVERVIEW_SIZE[0] - 12.,
@@ -138,17 +143,17 @@ pub fn overview_position(dragged: Option<[f32; 2]>, size: [f32; 2]) -> [f32; 2] 
     ]
 }
 
-/// Returns the overview's scale, in its pixels per layout unit.
+/// Returns how many overview pixels one layout unit of `graph` takes.
 pub fn overview_scale(graph: &Graph) -> f32 {
     ((OVERVIEW_SIZE[0] - 16.) / graph.size[0])
         .min((OVERVIEW_SIZE[1] - OVERVIEW_HEADER - 16.) / graph.size[1])
 }
 
-/// Returns the camera that fits the whole graph in the surface.
+/// Returns the center and zoom that fit the whole graph in the surface.
 ///
-/// When the overview is shown with its top left corner at `overview` and would cover the graph, the
-/// graph is fitted into the free space above, below, left or right of it, whichever allows the
-/// largest zoom.
+/// When the overview at `overview` covers the fitted graph, the graph is fitted into the free area
+/// on one side of the overview instead. The side is the one that allows the largest zoom, out of
+/// the areas left, right, above, and below the overview.
 pub fn fit(graph: &Graph, size: [f32; 2], overview: Option<[f32; 2]>) -> ([f32; 2], f32) {
     let whole = graph.fit(size);
     let Some([x, y]) = overview else {
@@ -195,9 +200,9 @@ fn contains(outer: Area, inner: Area) -> bool {
 
 /// Returns the area to build while `visible` is shown.
 ///
-/// That is `previous` while it still holds `visible` with `keep` of a screen to spare on every
-/// side. Otherwise it is `visible` grown by `grow` screens, on whole device pixels. Building ahead
-/// lets a pan move what was built instead of building again.
+/// Returns `previous` while it still contains `visible` with a margin of `keep` screens on every
+/// side. Otherwise, it returns `visible` grown by `grow` screens and snapped to device pixels.
+/// Building ahead lets a pan move what was already built, without building again.
 pub fn held(previous: Option<Area>, visible: Area, grow: f32, keep: f32, device: f32) -> Area {
     if let Some(previous) = previous
         && contains(previous, grown(visible, keep))

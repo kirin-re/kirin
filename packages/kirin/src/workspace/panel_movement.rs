@@ -1,5 +1,5 @@
-//! The Move panel… dialog, which moves a panel from the keyboard into another tab group or a new
-//! split beside a group.
+//! The Move panel dialog. It moves a panel from the keyboard into another tab group, or into a new
+//! split beside another panel.
 
 use kirin_app::navigation::PanelId;
 use zdock::{Edge, Place};
@@ -8,7 +8,9 @@ use zgui_ui::prelude::*;
 
 use crate::workspace::frame::Workspace;
 
-/// Opens the Move panel dialog over `workspace`'s window.
+/// Opens the Move panel dialog over the window of `workspace`.
+///
+/// Shows a toast instead when no panel is open, since there is nothing to move.
 pub fn open(workspace: Workspace) {
     if workspace.dock().panels().is_empty() {
         workspace.frame.toast(
@@ -20,6 +22,7 @@ pub fn open(workspace: Workspace) {
     workspace.moving.set(true);
 }
 
+/// Placement labels. `apply` picks a placement by index, so the order of these labels matters.
 const PLACEMENTS: [&str; 5] = [
     "Join tab group",
     "Split left",
@@ -28,7 +31,9 @@ const PLACEMENTS: [&str; 5] = [
     "Split below",
 ];
 
-/// Numbers repeated labels "(1)", "(2)" and on.
+/// Appends an ordinal such as " (2)" to each label that occurs more than once.
+///
+/// Repeats are numbered in the order they appear, so the first repeat gets " (1)".
 fn number(labels: Vec<String>) -> Vec<String> {
     let mut counts = std::collections::BTreeMap::new();
     for label in &labels {
@@ -49,9 +54,9 @@ fn number(labels: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// Returns the panels the form offers, each with its label, read when it opens.
+/// Returns the open panels with their labels, read when the form opens.
 ///
-/// The same list serves as the panels to move and as the destinations.
+/// The form uses the same list for the panel to move and for the destination.
 fn choices(workspace: Workspace) -> Vec<(PanelId, String)> {
     let panels: Vec<PanelId> = workspace.dock().panels();
     let labels = number(
@@ -63,7 +68,7 @@ fn choices(workspace: Workspace) -> Vec<(PanelId, String)> {
     panels.into_iter().zip(labels).collect()
 }
 
-/// Carries out a move, or returns the reason it is not possible.
+/// Moves `source` to `placement` relative to `target`, or returns why the move is not possible.
 fn apply(
     workspace: Workspace,
     source: PanelId,
@@ -92,7 +97,7 @@ fn apply(
     Ok(())
 }
 
-/// Shows the Move panel dialog of `workspace`'s window, while it is open.
+/// Shows the Move panel dialog of the window of `workspace` while `workspace.moving` is set.
 #[component]
 pub fn MovePanelDialog(workspace: Workspace) -> impl IntoView {
     let open = Binding::controlled(

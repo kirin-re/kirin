@@ -6,16 +6,16 @@ use std::process::{Command, Stdio};
 
 use zgui::reactive::blocking;
 
-/// Explains why a folder could not be shown.
+/// Explains why a folder could not be created or opened.
 pub enum Failure {
-    /// The folder could not be created. Holds the error message.
+    /// The folder could not be created, with the error message.
     Create(String),
-    /// The file manager could not be started. Holds the error message.
+    /// The file manager could not be started, with the error message.
     Open(String),
 }
 
 impl Failure {
-    /// Describes the failure as a sentence about `what`, such as "signature folder", at `folder`.
+    /// Describes the failure as a sentence about `what` (such as "signature folder") at `folder`.
     pub fn describe(&self, what: &str, folder: &Path) -> String {
         let (verb, cause) = match self {
             Self::Create(cause) => ("create", cause),
@@ -41,7 +41,8 @@ pub fn open(path: &Path) {
 ///
 /// # Errors
 ///
-/// Returns why the folder could not be created or the file manager could not start.
+/// Returns `Failure::Create` if the folder cannot be created, and `Failure::Open` if the file
+/// manager cannot start.
 pub async fn open_folder(folder: PathBuf) -> Result<(), Failure> {
     blocking(move || {
         std::fs::create_dir_all(&folder).map_err(|error| Failure::Create(error.to_string()))?;
@@ -84,16 +85,17 @@ fn launch(path: &Path) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| error.to_string())?;
-    // The opener may outlive the call, so a thread of its own reaps it.
+    // The opener may outlive this call. A thread of its own waits for it, so the process does
+    // not stay a zombie.
     std::thread::spawn(move || {
         let _ = child.wait();
     });
     Ok(())
 }
 
-/// Asks the file manager to show `path` selected and returns true if it did.
+/// Returns true if the file manager shows `path` selected.
 ///
-/// Linux desktops are asked through the FileManager1 D-Bus service.
+/// On Linux, the check sends a request to the file manager's FileManager1 D-Bus service.
 fn reveal_selected(path: &Path) -> bool {
     let run = |program: &str, args: &[String]| {
         Command::new(program)

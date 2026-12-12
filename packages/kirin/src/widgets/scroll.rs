@@ -3,7 +3,8 @@
 use zgui::geom::{DevicePx, Point};
 use zgui::prelude::*;
 
-/// Scrolls `viewport` the least it takes to show row `index` of rows `row` CSS pixels tall.
+/// Scrolls `viewport` the least distance that shows row `index`, where each row is `row` CSS pixels
+/// tall.
 pub fn reveal_row(viewport: NodeRef, index: usize, row: f32) {
     if !viewport.is_bound() {
         return;
@@ -27,11 +28,11 @@ pub fn reveal_row(viewport: NodeRef, index: usize, row: f32) {
     );
 }
 
-/// Keeps the row that `row` returns in view in the list `viewport`, of rows `size` CSS pixels
-/// tall.
+/// Keeps in view the row that `row` returns, in the list `viewport` whose rows are `size` CSS
+/// pixels tall.
 ///
-/// Reveals the row again whenever `row` changes, `nudge` is bumped or the list is resized, once
-/// the list has a height. `row` is read tracked.
+/// The row is revealed again when a signal that `row` reads changes, when `nudge` is bumped, or
+/// when the list is resized, once the list has a height.
 pub fn follow_row(
     viewport: NodeRef,
     size: f32,

@@ -1,12 +1,12 @@
-//! Controls shared by Kirin's panels and dialogs: a segmented choice, the pill of a view switch, a
-//! toolbar button, a tooltip wrapper and an error line, along with the stylesheet for their common layouts.
+//! Controls that panels and dialogs share, such as a segmented choice, a toolbar button, a tooltip
+//! wrapper, and an error line. The module also installs the stylesheet for their common layouts.
 
 use crate::widgets::IconProps;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-/// Installs the stylesheet of the shared dialog controls and layouts in the current window.
+/// Installs the stylesheet for the shared controls and dialog layouts in the current window.
 pub fn install() {
     install_stylesheet("kirin-controls", include_str!("controls.css"));
 }
@@ -52,7 +52,7 @@ pub fn Segmented(
     }
 }
 
-/// Shows the pill of a `kirin-view-switch` tab list under the segment at `index`.
+/// Shows the highlight pill of a `kirin-view-switch` tab list, behind the segment at `index`.
 ///
 /// Place it first inside the `TabsList`. The pill slides when `index` changes.
 #[component]
@@ -70,7 +70,7 @@ pub fn SwitchPill(#[prop(into)] index: Signal<usize, LocalStorage>) -> impl Into
 #[component]
 pub fn ToolButton(
     #[prop(into)] icon: Signal<&'static str, LocalStorage>,
-    /// Describes the button's action, for assistive technology.
+    /// Names the button's action for assistive technology.
     #[prop(into)]
     label: Signal<String, LocalStorage>,
     #[prop(into)] tooltip: Signal<String, LocalStorage>,
@@ -109,7 +109,7 @@ pub fn Tip(#[prop(into)] text: Signal<String, LocalStorage>, children: Children)
     }
 }
 
-/// Shows `error` under a form with a warning icon, and nothing while there is no error.
+/// Shows `error` with a warning icon. It renders nothing while there is no error.
 #[component]
 pub fn ErrorLine(#[prop(into)] error: Signal<Option<String>, LocalStorage>) -> impl IntoView {
     install();

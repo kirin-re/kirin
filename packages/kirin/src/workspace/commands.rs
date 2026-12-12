@@ -1,4 +1,4 @@
-//! Handlers for the commands that act on windows, projects, imports, the layout, tabs and the
+//! Handlers for the commands that act on windows, projects, imports, the layout, tabs, and the
 //! palette.
 //!
 //! Panels register their own commands.
@@ -11,7 +11,7 @@ use zgui::prelude::*;
 use crate::workspace::frame::{Frame, Workspace};
 use crate::workspace::workspaces::Workspaces;
 
-/// Returns the main window a command acts on.
+/// Returns the workspace that a command acts on, or `None` if its window has closed.
 fn workspace(invocation: &Invocation) -> Option<Workspace> {
     Workspaces::get().workspace_untracked(invocation.window)
 }
@@ -25,6 +25,7 @@ fn on_workspace(command: &Command, run: impl Fn(Workspace) + 'static) {
     });
 }
 
+/// Registers a handler that also receives the frame the command was asked in.
 fn on_frame(command: &Command, run: impl Fn(Frame, Workspace) + 'static) {
     let app = App::get();
     app.commands.register(command, move |invocation| {

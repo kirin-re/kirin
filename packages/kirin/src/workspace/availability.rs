@@ -1,10 +1,11 @@
-//! Decides whether a command can run in a window right now, what it is called there, and whether it
-//! applies at all. Menus, the palette, keys and buttons all ask here, so they always agree.
+//! Decides whether a command can run in a window right now and what it is called there. It also
+//! decides whether a command applies at all. Menus, the palette, keys, and buttons all call into
+//! this module so that they agree with one another.
 //!
 //! The requirements that `kirin_app::commands` declares, such as needing a program or an editable
-//! project, are checked here in the same way for every command. Conditions that only one command
-//! knows about, such as whether there is control flow at the cursor, come from the state that its
-//! handler registered.
+//! project, are checked here for every command in the same way. A condition that only one command
+//! needs, such as whether there is control flow at the cursor, comes from the state that the
+//! command's handler registered.
 //!
 //! Every function here is tracked, so an open menu updates as the program changes.
 
@@ -40,8 +41,9 @@ pub fn label(workspace: Workspace, id: &str) -> String {
 
 /// Returns true if `id` applies to the active program at all.
 ///
-/// Menus and the palette hide commands that do not apply instead of greying them out. For example,
-/// the ARM and Thumb commands do not apply to an x86 program.
+/// Menus and the palette hide commands that do not apply, instead of disabling them.
+///
+/// The ARM and Thumb commands, for example, do not apply to an x86 program.
 pub fn applies(workspace: Workspace, id: &str) -> bool {
     let Some(command) = App::get().commands.command(id) else {
         return false;
@@ -52,6 +54,8 @@ pub fn applies(workspace: Workspace, id: &str) -> bool {
 }
 
 /// Returns the reason `id` cannot run in `workspace` right now, or `None` if it can.
+///
+/// An unknown `id` gives a reason too.
 pub fn reason(workspace: Workspace, id: &str, here: Option<WindowHandle>) -> Option<String> {
     let app = App::get();
     let Some(Command { requires, .. }) = app.commands.command(id) else {
@@ -69,7 +73,7 @@ pub fn reason(workspace: Workspace, id: &str, here: Option<WindowHandle>) -> Opt
         .err()
 }
 
-/// Returns whether toggle command `id` is on. Returns `None` for commands that are not toggles.
+/// Returns whether toggle command `id` is on, or `None` if `id` is not a toggle.
 pub fn checked(workspace: Workspace, id: &str, here: Option<WindowHandle>) -> Option<bool> {
     App::get()
         .commands
@@ -82,7 +86,7 @@ fn unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
     const NO_PROGRAM: &str = "Open a program first";
     let reason = match requirement {
         Requirement::Program if workspace.active_context().is_none() => NO_PROGRAM,
-        // The welcome screen stands in for the dock: there is no layout to change until a program
+        // The welcome screen stands in for the dock. There is no layout to change until a program
         // is open.
         Requirement::Views | Requirement::MovablePanel | Requirement::PreviousLayout
             if !workspace.has_views() =>

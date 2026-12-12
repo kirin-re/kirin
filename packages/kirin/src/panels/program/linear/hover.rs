@@ -1,9 +1,10 @@
 //! Hover cards that preview an operand's target or the references behind an Xrefs count.
 //!
-//! Each view has a single card, which appears once the pointer rests for a moment. When the pointer
-//! leaves the thing the card describes, the card hides after a short delay, unless the pointer
-//! moves onto the card. The card's rows are highlighted like code and navigate when clicked. The
-//! card closes when the pointer leaves it, or on any press or wheel outside it.
+//! The listing shows one card at a time, and the card appears once the pointer rests on its source
+//! for a moment. When the pointer leaves the source, the card hides after a short delay, unless the
+//! pointer moves onto the card first. The card's rows are coloured like code. Clicking a line that
+//! has an address navigates to it. The card closes when the pointer leaves it, or on any press or
+//! wheel outside it.
 
 use std::time::Duration;
 
@@ -16,15 +17,18 @@ use crate::panels::program::Boxed;
 use super::content::Span;
 use crate::panels::program::model::{Hover, ProgramModel};
 
+/// How long the pointer must rest on a source before its card appears.
 const DELAY: Duration = Duration::from_millis(450);
-/// Time the card stays after the pointer leaves its source, so the pointer can reach it.
+/// How long the card remains after the pointer leaves its source. The pointer needs this time to
+/// reach the card.
 const GRACE: Duration = Duration::from_millis(300);
+/// Most listing rows that a card previews.
 const LINES: usize = 8;
 
-/// Starts (or keeps) a preview of `address` for the text at `area`.
+/// Starts a preview of `address` for the text at `area`, or keeps the preview already shown.
 ///
-/// `area` is x, y, width and height in window CSS pixels. The card goes below it, and the pointer
-/// leaving the text hides the card.
+/// `area` is x, y, width, and height in window CSS pixels. The card opens below `area`, and the
+/// pointer leaving `area` hides it.
 pub fn start(
     model: ProgramModel,
     timers: Option<Timers>,
@@ -37,7 +41,8 @@ pub fn start(
     let current = model.hover.get_untracked();
     if let Some(hover) = &current {
         if hover.address == address && hover.references == references {
-            // Still on it: a pending hide is called off; a pending show keeps its delay.
+            // The pointer is still on this source. A pending hide is cancelled, and a pending show
+            // keeps its delay.
             if hover.visible {
                 model.hover_timer.set_value(None);
             }
@@ -50,7 +55,7 @@ pub fn start(
             }
             return;
         }
-        // A card the pointer is in keeps it, whatever lies beneath.
+        // While the pointer is in the card, a preview of another target does not replace it.
         if hover.entered {
             return;
         }
@@ -80,8 +85,9 @@ pub fn start(
     model.hover_timer.set_value(Some(handle));
 }
 
-/// Handles the pointer leaving what the card describes: a visible card waits a moment for it to
-/// arrive.
+/// Handles the pointer leaving the text that a card describes.
+///
+/// A visible card waits a moment for the pointer to reach it.
 pub fn leave(model: ProgramModel, timers: Option<Timers>) {
     let Some(hover) = model.hover.get_untracked() else {
         return;
@@ -109,7 +115,7 @@ pub fn leave(model: ProgramModel, timers: Option<Timers>) {
     model.hover_timer.set_value(Some(handle));
 }
 
-/// Handles the pointer moving to `(x, y)`: leaving the text a card describes hides it.
+/// Handles a pointer move to `(x, y)`, leaving the card's text if `(x, y)` is outside its area.
 pub fn moved(model: ProgramModel, timers: Option<Timers>, x: f32, y: f32) {
     let outside = model.hover.with_untracked(|hover| {
         hover.as_ref().is_some_and(|h| {
@@ -132,13 +138,13 @@ pub fn dismiss(model: ProgramModel) {
     }
 }
 
-/// Shows the card while one is shown, positioned in the listing whose window position is `origin`.
+/// Shows the hover card while one is visible, placed at its position within `node`.
 #[component]
 pub fn PreviewCard(model: ProgramModel, node: NodeRef) -> impl IntoView {
     let shown = Memo::new(move |_| model.hover.get().filter(|h| h.visible));
     let card_node = NodeRef::new();
-    // While the card shows, a press or a wheel anywhere else in the window closes it: listeners
-    // on the window's root, in the capture phase, so nothing beneath can keep it open.
+    // While the card shows, a press or a wheel outside it closes the card. The listeners sit on the
+    // window's root in the capture phase. No element beneath can stop the event first.
     let guards = StoredValue::new_local(Vec::<ListenerGuard>::new());
     let outside = RenderEffect::new(move |_| {
         let visible = shown.with(Option::is_some);

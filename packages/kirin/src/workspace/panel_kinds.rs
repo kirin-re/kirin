@@ -1,11 +1,12 @@
-//! Panel kinds that belong to the workspace, and saving and restoring panels of any kind.
+//! Registers the panel kinds that belong to the workspace, and saves and restores panels of
+//! every kind.
 //!
-//! - The welcome panel shows the welcome screen in layouts that keep one.
-//! - A working panel stands in for a panel that could not be restored, such as a program view whose
-//!   file is gone. It keeps the panel's saved state so that a later session can try again.
+//! The welcome panel shows the welcome screen in layouts that include one. A working panel stands
+//! in for a panel that could not be restored, such as a program view whose file is gone. The
+//! placeholder retains the saved state of that panel so that a later session can try again.
 //!
-//! A saved panel of a kind that this build does not know becomes a placeholder, and its saved state
-//! is kept unchanged.
+//! A saved panel of a kind that this build does not know becomes a placeholder. The placeholder
+//! keeps the saved state unchanged.
 
 use std::rc::Rc;
 
@@ -19,7 +20,7 @@ use crate::Boxed;
 
 use crate::workspace::session::PanelRecord;
 
-/// The kind of program view panels.
+/// The kind of the program view panel.
 pub const PROGRAM: &str = crate::panels::program::KIND;
 pub const WELCOME: &str = "kirin.welcome";
 pub const WORKING: &str = "kirin.working-panel";
@@ -33,10 +34,12 @@ pub const REFERENCES: &str = crate::panels::sidebar::REFERENCES;
 struct Working {
     title: String,
     content: String,
-    /// The panel it stands in for, saved unchanged.
+    /// The record of the panel this stands in for. It is set only when that panel failed to
+    /// restore, so that `save` can write it back unchanged.
     saved: Option<PanelRecord>,
 }
 
+/// Registers the welcome and working panel kinds with the panel store.
 pub fn register() {
     let app = App::get();
     app.panels.register_kind(
@@ -103,9 +106,9 @@ pub fn register() {
     );
 }
 
-/// Returns a panel's kind and saved state, for the session.
+/// Returns the kind and saved state of a panel, for the session file.
 ///
-/// A placeholder gives back what it stands in for.
+/// A placeholder returns the kind and state of the panel it stands in for.
 pub fn save(id: PanelId) -> Option<(String, serde_json::Value)> {
     let app = App::get();
     if let Some(unavailable) = App::get()
@@ -125,10 +128,13 @@ pub fn save(id: PanelId) -> Option<(String, serde_json::Value)> {
     Some((kind.to_owned(), (spec.save)(id)?))
 }
 
-/// Creates a saved panel's model.
+/// Creates the model of a saved panel.
 ///
-/// A kind this build lacks becomes a placeholder. A panel that fails to restore becomes a working
-/// panel that says why, keeping its saved state.
+/// The panel becomes one of the following:
+///
+/// - An unavailable placeholder, if this build does not register the panel's kind.
+/// - A working panel that shows the error and keeps the saved record, if the kind's `restore`
+///   fails.
 pub fn restore(record: PanelRecord) {
     let app = App::get();
     let id = identity::restore(Some(record.id));
@@ -150,10 +156,9 @@ pub fn restore(record: PanelRecord) {
     }
 }
 
-/// Returns a saved kind's name as the panel store keys kinds (`&'static str`).
-///
-/// Names are interned, since a session names few kinds.
+/// Returns the `&'static str` that the panel store uses for a saved kind name.
 fn kind_name(kind: &str) -> &'static str {
+    // Each distinct name is leaked once, which costs little because a session names few kinds.
     thread_local! {
         static NAMES: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
     }
@@ -167,7 +172,7 @@ fn kind_name(kind: &str) -> &'static str {
     })
 }
 
-/// Shows what a dock shows for a panel without a model, which closed while its tab was shown.
+/// Returns the view that a dock shows for a panel that the panel store has no model for.
 pub fn missing(_id: PanelId) -> AnyView {
     view! { box(class = "kirin-panel-missing") {} }.boxed()
 }

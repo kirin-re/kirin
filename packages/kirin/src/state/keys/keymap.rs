@@ -1,18 +1,19 @@
-//! The effective key bindings: the defaults with the user's overrides applied.
+//! Computes the effective key bindings, which are the defaults with the user's overrides applied.
 
 use kirin_app::keybindings::{self, Binding, Keybindings, Scope};
 use zgui::prelude::*;
 
-/// Where a key was pressed, as the binding scopes ask about it.
+/// Place where a key was pressed, as the binding scopes check it.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct Scopes {
     /// A workspace window (not a dialog), with focus outside text fields.
     pub workspace: bool,
-    /// Additionally inside a program view, outside its toolbar.
+    /// Also inside a program view, outside its toolbar.
     pub program: bool,
 }
 
 impl Scopes {
+    /// Returns whether a binding in `scope` applies to a key pressed here.
     pub fn allows(self, scope: Scope) -> bool {
         match scope {
             Scope::Global => true,
@@ -22,20 +23,22 @@ impl Scopes {
     }
 }
 
-/// The effective key bindings.
+/// Key bindings in effect, which are the defaults with the user's overrides applied.
 ///
-/// Its getters are tracked, so menus and the palette update when a binding changes.
+/// Most getters are tracked, so menus and the palette update when a binding changes. The
+/// [`Self::resolve`] read is not tracked.
 #[derive(Copy, Clone)]
 pub struct Keymap {
     /// The user's overrides, as saved in `keybindings.json`.
     pub overrides: RwSignal<Keybindings, LocalStorage>,
+    /// The defaults with `overrides` applied, recomputed when the overrides change.
     effective: Memo<Vec<Binding>>,
 }
 
 impl Keymap {
     /// Loads the saved binding table.
     ///
-    /// A file that cannot be read leaves the defaults, and the second value says why.
+    /// If the file cannot be read, the defaults are used. The second value then gives the reason.
     pub fn load() -> (Self, Option<String>) {
         let (overrides, problem) = match Keybindings::load() {
             Ok(overrides) => (overrides, None),
@@ -52,7 +55,9 @@ impl Keymap {
         )
     }
 
-    /// Returns the command bound to the first of `chords` with a binding in an allowed scope.
+    /// Returns the command bound to the first of `chords` that has a binding in an allowed scope.
+    ///
+    /// The read is not tracked, so a key handler does not subscribe to binding changes.
     pub fn resolve(self, chords: &[String], scopes: Scopes) -> Option<String> {
         self.effective.with_untracked(|bindings| {
             chords.iter().find_map(|chord| {
@@ -78,7 +83,11 @@ impl Keymap {
         self.first(command).map(|key| keybindings::display(&key))
     }
 
-    /// Changes the overrides and saves them.
+    /// Applies `change` to the overrides and saves them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of saving. The overrides stay changed in memory.
     pub fn edit(self, change: impl FnOnce(&mut Keybindings)) -> Result<(), String> {
         self.overrides.update(change);
         self.overrides.with_untracked(Keybindings::save)

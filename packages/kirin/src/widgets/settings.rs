@@ -7,7 +7,7 @@
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// Shows `children`, usually `SettingsItem` rows, in a bordered card under `title`.
+/// Shows `children`, usually `SettingsItem` rows, in a bordered card with `title` above it.
 ///
 /// `footer` is a note shown under the card while it holds text.
 #[component]

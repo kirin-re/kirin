@@ -1,6 +1,6 @@
 //! Draws the Analysis options dialog.
 //!
-//! It shows the entry point, debug information, library signatures, the SVD file and discovery
+//! It shows the entry point, debug information, library signatures, the SVD file, and discovery
 //! lanes. A program that has not been analyzed gets Not now and Analyze buttons, and an analyzed
 //! one gets Cancel, Reanalyze and Apply.
 
@@ -22,8 +22,8 @@ const CUSTOM: &str = "Custom";
 
 /// Shows a settings row in the layout of zgui-ui's `SettingsItem`, with a description that changes.
 ///
-/// `SettingsItem` takes a fixed description, and these rows describe live state such as the
-/// files found in the signature folder.
+/// `SettingsItem` takes a fixed description. These rows need one that follows live state, such as
+/// the files found in the signature folder.
 #[component]
 fn Setting(
     #[prop(into)] title: String,
@@ -45,8 +45,8 @@ fn Setting(
 pub fn AnalysisDialog(form: Form, title: String) -> impl IntoView {
     crate::widgets::controls::install();
     let title = StoredValue::new_local(title);
-    // Files added to the signature folder while the dialog is open are counted when Kirin is
-    // back in front.
+    // Rescans the signature folder when the window regains focus, so that files added meanwhile
+    // are counted.
     if let Some(window) = try_use_window() {
         let focused = window.focused();
         let rescan = RenderEffect::new(move |first: Option<()>| {
@@ -156,10 +156,10 @@ fn DebugGroup(form: Form) -> impl IntoView {
     }
 }
 
-/// Shows the row of a debug format: a switch when its debug information is at hand.
+/// Shows the row of a debug format.
 ///
-/// `file` names the separate file, when there is one. When the debug information is not at hand,
-/// the row offers a way to choose the separate file.
+/// The row shows a switch when the debug information is at hand. When `file` is
+/// [`DebugFile::Missing`], the row shows a button that chooses the separate file instead.
 #[component]
 fn DebugRow(form: Form, kind: Separate, file: Option<DebugFile>) -> impl IntoView {
     let title = match kind {
@@ -246,7 +246,7 @@ fn SignatureGroup(form: Form) -> impl IntoView {
                         size = ButtonSize::Sm,
                         on:click = move |_| {
                             let folder = kirin_app::preferences::signature_folder();
-                            // Created on first use, so it can be filled.
+                            // Created on first use so that the user can fill it.
                             let _ = std::fs::create_dir_all(&folder);
                             crate::desktop::open(&folder);
                         }
@@ -308,7 +308,8 @@ fn SignatureFile(form: Form, index: usize, path: PathBuf) -> impl IntoView {
     }
 }
 
-/// Shows the SVD file, which names and types the device's memory-mapped peripheral registers.
+/// Shows the CMSIS-SVD file of the device, which Kirin reads to name and type the memory-mapped
+/// peripheral registers.
 #[component]
 fn PeripheralGroup(form: Form) -> impl IntoView {
     let chosen = move || form.options.with(|o| o.svd.clone());

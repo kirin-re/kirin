@@ -1,5 +1,4 @@
-//! Decides what to decompile and when, as the bound program view moves, and keeps the shown text
-//! current.
+//! Decides what to decompile as the bound program view moves, and keeps the shown text current.
 
 use kirin_app::commands;
 use std::sync::Arc;
@@ -14,7 +13,7 @@ use crate::panels::decompiler::model::Decompiler;
 use crate::panels::decompiler::semantic_style;
 use crate::panels::decompiler::status::{Status, empty_status};
 
-/// Shows the prototype from `result` in the listing's heading for the function.
+/// Publishes the prototype in `result` to the listing heading of its function.
 pub(crate) fn publish_signature(result: &DecompilerOutput) {
     let app = App::get();
     let Some(signature) = decompile::signature(&result.code) else {
@@ -41,7 +40,7 @@ impl Decompiler {
         self.retry.update(|n| *n += 1);
     }
 
-    /// Follows the bound context: resolves it and decompiles what its cursor is in.
+    /// Resolves the bound context and decompiles the function at its cursor.
     pub(crate) fn refresh(self) {
         let app = App::get();
         let retry_count = self.retry.get();
@@ -123,8 +122,8 @@ impl Decompiler {
             let run = preview.as_ref()?;
             Some((c.program.image.clone(), c.program.revision, run.start))
         });
-        // Without a function, what the selection is decides the message, which changes as
-        // analysis decodes it.
+        // Without a function, the message depends on what the selection is. It changes as
+        // analysis decodes more code.
         let empty = key.is_none().then(|| {
             let unclassified = context
                 .as_ref()
@@ -177,9 +176,8 @@ impl Decompiler {
                     Some(run) => Some(decompile::preview_inputs(&c.program, run)),
                     None => decompile::inputs(&c.program, *entry),
                 });
-        // Only the revision moved, as background analysis does elsewhere in the program: keep
-        // the result (or the pending one) and carry it to the new revision, so it stays current
-        // and its references followable.
+        // Only the program revision moved. The result or the pending one is rebased to the new
+        // revision, so that it stays current and its references stay followable.
         let same_inputs = self
             .inner
             .with_value(|inner| inputs.is_some() && inputs == inner.inputs);
@@ -302,8 +300,8 @@ impl Decompiler {
                 return;
             }
         };
-        // The program may have moved on while this ran, with the same inputs; the key holds its
-        // revision.
+        // The program may have moved on while this ran, with the same inputs. The result is
+        // rebased to the revision of the current key.
         if let Some((_, revision, _)) = self.key.get_untracked() {
             decompile::rebase(&mut result.baseline, revision);
             decompile::rebase(&mut result.display, revision);
@@ -340,7 +338,7 @@ impl Decompiler {
             ));
         }
         self.show_text(&display.code, position..position, false);
-        // A preview's prototype heads no function.
+        // A preview has no function, so its prototype is not published.
         if self.preview.with_untracked(Option::is_none) {
             publish_signature(&display);
         }
@@ -413,7 +411,7 @@ impl Decompiler {
         {
             return;
         }
-        // Resolve again: a source may have changed since the last refresh.
+        // Resolves again, because a source may have changed since the last refresh.
         let window = self.window.get_untracked().unwrap_or_default();
         let context = app.hub.sources.with_untracked(|sources| {
             app.hub.contexts.with_untracked(|contexts| {

@@ -1,7 +1,7 @@
 //! The Types window, one for each program.
 //!
-//! Types can be edited as a layout, with fields at offsets, a layout bar and enumeration members,
-//! or as C text.
+//! The window edits a type either as a layout, with fields at offsets, a layout bar, and
+//! enumeration members, or as C text.
 
 mod bar;
 mod body;
@@ -30,16 +30,16 @@ pub(crate) use self::model::Model;
 use crate::widgets::type_input::TypeSource;
 use crate::windows::types::NewKind;
 
-/// A request made of a window before it was built.
+/// A change requested of a program's Types window.
 #[derive(Clone, Copy)]
 enum Request {
     Select(TypeId),
     Create(NewKind),
 }
 
-/// The state of a program's window, and the requests it has not yet applied.
+/// The Types window of one program, from the first request for it until the window closes.
 ///
-/// It holds the context the window was opened for, and its model while it is built.
+/// Requests received before the window has built its model are stored in `pending`.
 struct Entry {
     context: ProgramContext,
     pending: Vec<Request>,
@@ -50,6 +50,7 @@ thread_local! {
     static WINDOWS: RefCell<HashMap<String, Entry>> = RefCell::new(HashMap::new());
 }
 
+/// Returns the dialog registry key of the Types window for the program `image`.
 fn key(image: &str) -> String {
     format!("types:{image}")
 }
@@ -64,6 +65,9 @@ pub fn create(context: ProgramContext, kind: NewKind) {
     request(context, Some(Request::Create(kind)));
 }
 
+/// Opens the program's Types window, applying `request` once the window has its model.
+///
+/// When the window is already open with its model built, `request` is applied at once.
 fn request(context: ProgramContext, request: Option<Request>) {
     let app = App::get();
     let image = context.program.image.clone();
@@ -111,10 +115,11 @@ fn apply(model: Model, request: Request) {
     }
 }
 
-/// Creates the window's content.
+/// Creates the content of the Types window.
 ///
-/// It builds the model, applies what was asked before the model existed, and forgets the model
-/// when the window goes away.
+/// Builds the model and applies the requests that arrived before it. The window selects the last
+/// requested type, or the first type in the list when no type was requested. The model is
+/// forgotten when the window closes.
 #[component]
 fn TypesWindow(image: String) -> impl IntoView {
     let entry = WINDOWS.with(|w| {
@@ -157,7 +162,10 @@ fn TypesWindow(image: String) -> impl IntoView {
 }
 
 impl Model {
-    /// Returns the types that type fields offer: the window's table as it is when the user types.
+    /// Returns a source of the type names that type fields offer.
+    ///
+    /// The source reads the window's table on each lookup. A type created after the field was built
+    /// is offered too.
     pub(crate) fn type_source(self) -> TypeSource {
         Rc::new(move || {
             self.table

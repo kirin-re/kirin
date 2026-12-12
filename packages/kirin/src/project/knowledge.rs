@@ -1,12 +1,12 @@
 //! Opens projects and edits their knowledge.
 //!
-//! Projects are kept in `app.hub.projects`, where any image of a project finds it. Each edit runs
-//! on a worker against the current revision of the knowledge, and the project is marked busy until
-//! it finishes. The result replaces the project's knowledge, and every view, panel and menu that
-//! reads it updates.
+//! Projects are stored in `app.hub.projects`. Code for any image of a project reads them there.
+//! Each edit runs on a worker against the current revision of the knowledge. The project is marked
+//! busy until the edit finishes. A successful edit replaces the project's knowledge. Every view,
+//! panel and menu that reads it then updates.
 //!
-//! Functions here read without tracking unless their documentation says otherwise, so they are safe
-//! in listeners. Tracked code should read `app.hub.projects` or
+//! Functions here read without tracking unless their documentation says otherwise, so they are
+//! safe in listeners. Tracked code should read `app.hub.projects` or
 //! [`crate::state::hub::Hub::knowledge`].
 
 use std::future::Future;
@@ -36,8 +36,11 @@ pub fn snapshot(image: &str) -> Option<Arc<Knowledge>> {
 
 /// Returns true if the project holding `image` can accept an edit now. This read is tracked.
 ///
-/// A project accepts edits once its knowledge has loaded, as long as nothing is being saved into
-/// it, it has no error, and Kirin is not quitting.
+/// A project accepts edits once its knowledge has loaded and all of these hold:
+///
+/// - Nothing is being saved into it.
+/// - It has no error.
+/// - Kirin is not quitting.
 pub fn ready(image: &str) -> bool {
     if crate::project::cleanup::quitting() {
         return false;
@@ -47,7 +50,7 @@ pub fn ready(image: &str) -> bool {
         .with(|p| p.get(image).is_some_and(|s| s.blocker().is_none()))
 }
 
-/// Explains why the project holding `image` cannot accept an edit now. This read is tracked.
+/// Returns why the project holding `image` cannot accept an edit now. This read is tracked.
 ///
 /// Returns `None` when the project is loaded, idle and has no error.
 pub fn edit_blocker(image: &str) -> Option<String> {
@@ -57,7 +60,7 @@ pub fn edit_blocker(image: &str) -> Option<String> {
     })
 }
 
-/// Returns the same answer as [`ready`] without tracking, for listeners and tasks.
+/// Returns the same result as [`ready`] without tracking, for listeners and tasks.
 pub fn ready_untracked(image: &str) -> bool {
     let core = App::get();
     !core.cleanup.quitting.get_untracked()
@@ -139,7 +142,7 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
 /// Adopts a project opened from `file` as the project of main window `window`.
 ///
 /// `file` is `None` for an untitled project, such as the members of a static library imported
-/// into one project. `programs` lists its images, each with the path its source is read from.
+/// into one project. Each entry of `programs` has an image and the path its source is read from.
 pub fn install(
     programs: Vec<ProjectProgram>,
     name: String,
@@ -174,9 +177,9 @@ pub fn install(
     }
 }
 
-/// Adds programs to the open project holding `project`, with `document` describing them.
+/// Adds programs to the project holding image `project`, and sets `document` as its knowledge.
 ///
-/// The project stays unsaved until the user saves it.
+/// The project has unsaved changes until the user saves it.
 pub fn add_programs(project: &str, programs: Vec<ProjectProgram>, document: Knowledge) {
     let mut orphan = None;
     hub().projects.update(|p| {
@@ -200,7 +203,7 @@ pub fn add_programs(project: &str, programs: Vec<ProjectProgram>, document: Know
 
 /// Forgets the project holding `image`, stops its decompile servers and deletes its working copy.
 ///
-/// The caller closes its views.
+/// The caller closes the views of the project.
 pub fn close(image: &str) {
     let mut removed = None;
     hub().projects.update(|p| removed = p.remove(image));
@@ -216,9 +219,9 @@ pub fn close(image: &str) {
     }
 }
 
-/// Output of the work of an edit: the next knowledge, with anything the caller wants back.
+/// Result of an edit's work. The edit installs the next knowledge and gives the caller a value.
 ///
-/// Work that returns more than the knowledge shares it in an `Arc`, so the caller can keep
+/// Work that also returns a value wraps the knowledge in an `Arc`. The caller can then keep
 /// reading the knowledge it installed.
 pub trait Edited {
     /// Value the edit resolves to besides the knowledge it installs.
@@ -246,12 +249,15 @@ impl<T> Edited for (Arc<Knowledge>, T) {
 
 /// Edits the knowledge of the project holding `image` on a worker.
 ///
-/// Marks the project busy while `work` runs, then installs the knowledge it returns. The edit and
-/// its bookkeeping finish even if the caller stops awaiting, such as when its window closes.
+/// Marks the project busy while `work` runs, then installs the knowledge it returns. The edit
+/// finishes even if the caller stops awaiting it, such as when its window closes.
 ///
 /// # Errors
 ///
-/// Resolves to the error of `work`, for the caller to show. The error is not shown elsewhere.
+/// Resolves to the error of `work`, for the caller to show. Unlike [`change`], the error is not
+/// stored as the project's failure.
+///
+/// Resolves to an error too if Kirin quits before the edit finishes.
 pub fn edit<E, W>(
     image: &str,
     work: W,
@@ -281,7 +287,7 @@ where
         output
     });
     async move {
-        // There is no reply only when Kirin quit before the edit finished.
+        // The reply is missing only if Kirin quit before the edit finished.
         reply
             .await
             .unwrap_or_else(|| Err("Kirin quit before the edit was saved.".into()))
@@ -295,7 +301,8 @@ where
 ///
 /// # Errors
 ///
-/// Returns why the form must be reopened: the project is busy, unavailable or changed.
+/// Returns an error asking the user to reopen the form when the project changed since
+/// `revision`, or when the project is busy or unavailable.
 pub fn require_revision(image: &str, revision: u64) -> Result<(), String> {
     match document(image) {
         Some(document) if document.revision() == revision => Ok(()),
@@ -304,10 +311,10 @@ pub fn require_revision(image: &str, revision: u64) -> Result<(), String> {
     }
 }
 
-/// Applies `operation` to the current knowledge of the image on a worker.
+/// Applies `operation` to the image's current knowledge on a worker, at its current revision.
 ///
-/// The edit is made at the current revision. Its error is kept as the project error, where
-/// knowledge errors appear. Does nothing while the project is not [`ready`].
+/// An error from `operation` is stored as the project's failure. Does nothing while the project is
+/// not [`ready`].
 pub fn change(
     image: &str,
     operation: impl FnOnce(&Knowledge, u64) -> Result<Knowledge, String> + Send + 'static,

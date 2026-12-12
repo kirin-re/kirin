@@ -6,8 +6,8 @@
 //! list does not use goes to the others.
 //!
 //! While a group opens or closes, its height moves linearly from its height in the old layout to
-//! its height in the new one. Its list stays laid out at full height and is clipped, so nothing
-//! inside it gets squashed, and the other groups share the remaining space.
+//! its height in the new one. Its list is laid out at full height and clipped, so that nothing
+//! inside it is squashed. The other groups share the remaining space.
 
 /// A group, in the state it is moving toward.
 #[derive(Clone, Debug, Default)]
@@ -16,7 +16,7 @@ pub struct Node {
     pub demand: f32,
     /// If true, the group is open or is becoming open.
     pub open: bool,
-    /// While animating, how far it has moved toward `open`, from 0 to 1.
+    /// While animating, its progress from 0 at the old layout to 1 at the new one.
     pub progress: Option<f32>,
 }
 
@@ -29,21 +29,23 @@ pub struct Placed {
     pub list: f32,
 }
 
+/// Sizes that the layout uses for headers and gaps.
 pub struct Metrics {
+    /// Height of each group's header.
     pub header: f32,
     /// Space between groups.
     pub gap: f32,
 }
 
-/// Lays out `nodes` in `available` height.
+/// Returns where each of `nodes` goes in `available` height.
 pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> {
     let before = settle(nodes, available, metrics, false);
     let after = settle(nodes, available, metrics, true);
     let moving = |progress: f32, before: &Placed, after: &Placed| {
         before.height + (after.height - before.height) * progress
     };
-    // Animating groups take their interpolated heights; the lists of static
-    // open groups share what remains.
+    // Animating groups use their interpolated heights. The other open groups share the space
+    // that remains.
     let mut space = available - gap_total(nodes, metrics);
     let mut demands = Vec::new();
     for ((node, before), after) in nodes.iter().zip(&before).zip(&after) {
@@ -64,7 +66,7 @@ pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> 
         .map(|(node, (before, after))| match node.progress {
             Some(progress) => Placed {
                 height: moving(progress, before, after),
-                // Its list keeps the height it has open.
+                // The list uses its open height while the group moves.
                 list: if node.open { after.list } else { before.list },
             },
             None => {
@@ -82,7 +84,7 @@ pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> 
         .collect()
 }
 
-/// Returns the layout with every animating group at its start (`end` false) or at its end.
+/// Returns the layout with each animating group at its start (`end` false) or at its end.
 fn settle(nodes: &[Node], available: f32, metrics: &Metrics, end: bool) -> Vec<Placed> {
     // An animating group starts in the opposite state.
     let open = |node: &Node| node.demand > 0. && node.open == (end || node.progress.is_none());
@@ -113,9 +115,10 @@ fn gap_total(nodes: &[Node], metrics: &Metrics) -> f32 {
     metrics.gap * nodes.len().saturating_sub(1) as f32
 }
 
-/// Returns each list's share of `available`, equal among lists and none past its demand.
+/// Returns each list's share of `available`.
 ///
-/// Shares are whole pixels so that rows do not shimmer.
+/// The lists get equal shares, and no share is larger than its demand. Shares are whole pixels so
+/// that rows do not shimmer.
 fn fill(demands: &[f32], available: f32) -> Vec<f32> {
     let mut shares = vec![0.; demands.len()];
     let mut order: Vec<usize> = (0..demands.len()).collect();
@@ -174,7 +177,7 @@ mod tests {
         assert_eq!(middle[0].height, (start[0].height + end[0].height) / 2.);
         // Its list is laid out at its open height throughout, and clipped.
         assert_eq!(middle[0].list, 174.);
-        // The other group takes what is left.
+        // The other group gets the remaining height.
         assert_eq!(middle[0].height + middle[1].height + 4., 400.);
         assert_eq!(end, layout(&[group(100, true), group(100, true)], 400., &M));
     }

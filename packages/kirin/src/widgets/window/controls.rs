@@ -1,5 +1,5 @@
-//! Minimize, maximize and close buttons, laid out as the desktop asks. Maximize turns into restore
-//! while the window is maximized.
+//! Minimize, maximize, and close buttons, laid out in the order the desktop specifies. Maximize
+//! turns into restore while the window is maximized.
 //!
 //! On macOS the desktop draws its own buttons, and the title bar only leaves room for them.
 
@@ -23,10 +23,10 @@ pub enum Side {
 /// Shows the window buttons the desktop puts at `side` of the title bar.
 ///
 /// Shows nothing where the platform offers no window buttons, or where the layout puts none at
-/// `side`. Closing goes through `on_close`, which may ask about unsaved changes first.
+/// `side`. Closing goes through `on_close`, which may first prompt about unsaved changes.
 ///
-/// On macOS it shows only the room the desktop buttons take at the start of the bar. In full
-/// screen they move to the menu bar, and the room goes.
+/// On macOS it shows only the room that the desktop buttons take at the start of the bar. In full
+/// screen the desktop moves its buttons to the menu bar, so no room is kept.
 #[component]
 pub fn WindowControls(
     side: Side,

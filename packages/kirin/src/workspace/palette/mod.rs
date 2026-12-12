@@ -1,8 +1,7 @@
 //! The command palette (`kirin.commands`) and the finder (`kirin.find`).
 //!
-//! Both open as a command dialog near the top of the window they were asked for in, and Escape or
-//! a click outside closes them. Unlike other dialogs, the palette leaves the window behind it
-//! undimmed.
+//! Both open as a command dialog near the top of the window they open in. Escape or a click
+//! outside closes them. Unlike other dialogs, the palette leaves the window behind it undimmed.
 
 mod commands;
 mod finder;
@@ -23,11 +22,11 @@ use crate::workspace::workspaces::Workspaces;
 /// An open palette.
 #[derive(Clone, PartialEq)]
 pub struct Request {
-    /// The finder, rather than the command palette.
+    /// If true, the finder is open instead of the command palette.
     pub find: bool,
     /// The program view the finder searches and navigates.
     pub source: Option<PanelId>,
-    /// Tells openings apart, so reopening builds a fresh palette.
+    /// Set to a new value on each opening, so that reopening builds a fresh palette.
     pub serial: u64,
 }
 
@@ -85,7 +84,8 @@ pub fn Palette(frame: Frame) -> impl IntoView {
     view! {
         ModalSurface(state = state, role = {Role::Dialog}, scrim = false, class = surface, {..named}) {
             DialogTitle(a11y:hidden = true) {"Command palette"}
-            // The query field draws zgui's own magnifier, which the stylesheet hides for this one.
+            // zgui's query field draws its own magnifier. The stylesheet hides that one, so only
+            // this icon shows.
             Icon(icon = icons::SEARCH, class = "kirin-palette__icon")
             Command(class = "kirin-command") {
                 {body}

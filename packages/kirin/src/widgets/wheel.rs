@@ -5,15 +5,15 @@ use zgui::vocab::ScrollDelta;
 /// Rows that one wheel notch scrolls a listing.
 pub const ROWS_PER_LINE: f32 = 3.0;
 
-/// Zoom of one wheel notch as a natural logarithm, about 15 %.
+/// Natural logarithm of the zoom factor for one wheel notch, about 15 %.
 const ZOOM_PER_NOTCH: f32 = 0.14;
 
-/// Touchpad movement in CSS pixels that zooms as much as one wheel notch.
+/// Touchpad movement in CSS pixels that zooms by the same amount as one wheel notch.
 const PIXELS_PER_NOTCH: f32 = 40.0;
 
-/// Returns the zoom factor that a Ctrl+wheel event asks for.
+/// Returns the zoom factor that a Ctrl+wheel event requests.
 ///
-/// A factor above 1 zooms in, which scrolling up does.
+/// Scrolling up gives a factor above 1, which zooms in.
 pub fn zoom(delta: &ScrollDelta) -> f32 {
     let notches = match *delta {
         ScrollDelta::Lines { y, .. } => y,

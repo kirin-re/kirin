@@ -1,5 +1,5 @@
-//! The program view, which shows a program's bytes, code and data as a linear listing or as a
-//! graph, with a minimap beside the listing.
+//! The program view. It shows a program's bytes, code, and data as a linear listing or as a graph,
+//! with a minimap beside the listing.
 pub mod analysis_notice;
 pub mod graph;
 pub mod linear;

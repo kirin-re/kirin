@@ -4,7 +4,9 @@
 use kirin_app::keybindings::normalize;
 use zgui::prelude::*;
 
-/// Returns the binding-table name of `key`, or `None` for modifiers, which are never bound.
+/// Returns the binding-table name of `key`, or `None` if the table has no name for it.
+///
+/// Modifiers have no name, so they are never bound.
 pub fn named(key: NamedKey) -> Option<&'static str> {
     Some(match key {
         NamedKey::Enter => "enter",

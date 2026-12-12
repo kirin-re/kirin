@@ -1,7 +1,7 @@
 //! The Change type… form, which defines data with a type.
 //!
-//! It is the only classification that needs input. It asks for the type, and the selection decides
-//! which bytes it covers.
+//! This is the only classification edit that needs input. The form has a field for the type,
+//! and the selection sets which bytes it covers.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -66,7 +66,9 @@ fn current_types(context: &ProgramContext) -> Arc<TypeTable> {
     )
 }
 
-/// Returns what applying `text` would define, or its error while it does not parse.
+/// Describes what applying `text` would define, or the parse error.
+///
+/// Returns `None` if `text` is blank.
 fn preview(text: &str, context: &ProgramContext, types: &TypeTable) -> Option<String> {
     let text = text.trim();
     if text.is_empty() {
@@ -112,7 +114,7 @@ fn preview(text: &str, context: &ProgramContext, types: &TypeTable) -> Option<St
     })
 }
 
-/// Returns the selection's length when it is one range a structure could cover.
+/// Returns the length of the selection if it is one range longer than one byte.
 fn structure_length(context: &ProgramContext) -> Option<u64> {
     match context.selection.byte_ranges() {
         Some(ranges) if ranges.len() == 1 && ranges[0].end > ranges[0].start + 1 => {
@@ -173,7 +175,8 @@ fn TypeForm(
             );
         })
     };
-    // Create `struct_<start>` covering the selection, apply it, and open it in the Types window.
+    // The structure is named after the start of the selection. `unused_name` keeps the name
+    // unique among the program's types.
     let new_structure = {
         let context = context.clone();
         move || {

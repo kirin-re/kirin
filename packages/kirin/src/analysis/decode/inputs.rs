@@ -1,7 +1,7 @@
 //! Prepares the inputs of the decoding scheduler on a worker.
 //!
-//! Each image has its own worker. Inputs are compared by identity, so an unchanged state is
-//! detected without comparing contents.
+//! Each image has its own `Cache`. Inputs are matched by the identity of their baseline and
+//! knowledge. An unchanged state is therefore detected without comparing contents.
 
 use std::sync::Arc;
 
@@ -10,10 +10,13 @@ use zgui::prelude::*;
 
 use super::Decode;
 
+/// Scheduler inputs of one image, cached so that an unchanged state needs no new preparation.
 #[derive(Default)]
 pub(super) struct Cache {
     ready: Option<Arc<Prepared>>,
+    /// The id of the preparation that runs on a worker.
     pending: Option<u64>,
+    /// If true, the session has reconciled `ready` with the project's knowledge.
     pub reconciled: bool,
 }
 
@@ -28,7 +31,7 @@ impl Drop for Cache {
 impl Decode {
     /// Returns the prepared inputs of `image` if they match its current baseline and knowledge.
     ///
-    /// Untracked.
+    /// The read is untracked.
     pub(super) fn current_inputs(self, image: &str) -> Option<Arc<Prepared>> {
         let ready = self
             .states
@@ -43,9 +46,10 @@ impl Decode {
         ready.matches(&baseline, &document).then_some(ready)
     }
 
-    /// Returns the current inputs of `image`, or `None` while new inputs are prepared on a worker.
+    /// Returns the current inputs of `image`.
     ///
-    /// The arrival of new inputs wakes the driver.
+    /// Otherwise returns `None`, after starting a preparation on a worker unless one already runs.
+    /// The driver wakes when the new inputs arrive.
     pub(super) fn request_inputs(self, image: &str) -> Option<Arc<Prepared>> {
         if let Some(ready) = self.current_inputs(image) {
             return Some(ready);

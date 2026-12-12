@@ -1,7 +1,8 @@
 //! State of the Inventory panel.
 //!
-//! It holds the filter, which groups are collapsed, the rows built for the current program,
-//! knowledge and filter, and the groups that are opening or closing.
+//! The state consists of the filter, the collapsed groups, and the groups that are opening or
+//! closing. It also includes the rows built for the current program and knowledge. A worker
+//! rebuilds the rows when the program, the knowledge, or the filter changes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -25,10 +26,11 @@ use crate::panels::sidebar::bound::Bound;
 pub const ROW: f32 = 24.;
 /// Space between top-level groups.
 pub const GAP: f32 = 4.;
-/// The time a group takes to open or close.
+/// Duration of the animation that opens or closes a group.
 pub const MOTION: std::time::Duration = std::time::Duration::from_millis(160);
 
-/// The inputs the rows were built from: image, program revision, knowledge revision and filter.
+/// The inputs of a row build. They are the program's image and revision, the knowledge
+/// revision, and the filter.
 type Key = (String, u64, Option<u64>, String);
 
 /// A rebuild waiting for the worker.
@@ -44,16 +46,18 @@ struct Wanted {
 pub struct Renaming {
     pub category: Category,
     pub address: u64,
-    /// The name it had, which leaving the field unchanged keeps.
+    /// The name the entry had before the rename. Leaving the field with this name saves nothing.
     pub original: String,
-    /// True while a rename is being saved on a worker. The field is read-only until it finishes.
+    /// True while the rename is being saved. The field is read-only until the save finishes.
     pub busy: bool,
-    /// Controls whether leaving the field saves, which only happens once it has had focus.
+    /// If true, leaving the field saves the typed name.
     ///
-    /// A closing menu can move focus before the field is shown.
+    /// The field must have had focus first, because a closing menu can move focus before the field
+    /// is shown.
     pub focused: bool,
 }
 
+/// The model of an Inventory panel, shared by its view and its rebuild worker.
 #[derive(Copy, Clone)]
 pub struct Inventory {
     pub query: RwSignal<String, LocalStorage>,
@@ -65,13 +69,13 @@ pub struct Inventory {
     pub grouped: RwSignal<Shared<Grouped>, LocalStorage>,
     /// A rebuild is running or waiting.
     pub loading: RwSignal<bool, LocalStorage>,
-    /// Groups opening (`true`) or closing, and when they started.
+    /// Groups that are opening or closing, with the start time of each and whether it opens.
     pub motion: RwSignal<BTreeMap<Category, (Instant, bool)>, LocalStorage>,
     /// Advanced every frame while a group moves, so the layout follows.
     pub tick: RwSignal<u64, LocalStorage>,
     /// Height in CSS pixels that the groups shared at the last layout.
     pub available: RwSignal<f32, LocalStorage>,
-    /// Each top-level group's scroll container, in [`GROUPS`] order.
+    /// The scroll container of each top-level group. The containers follow the order of [`GROUPS`].
     pub ports: [NodeRef; 4],
     pub renaming: RwSignal<Option<Renaming>, LocalStorage>,
     /// The name typed while renaming.
@@ -80,15 +84,16 @@ pub struct Inventory {
     generation: StoredValue<u64, LocalStorage>,
     wanted: StoredValue<Option<Wanted>, LocalStorage>,
     running: StoredValue<bool, LocalStorage>,
-    /// The image and filter last published, to scroll back to the top when either changes.
+    /// The image and filter of the rows last published. A change to either one scrolls the lists
+    /// back to the top.
     published: StoredValue<Option<(String, String)>, LocalStorage>,
 }
 
 impl Inventory {
     /// Creates the Inventory of panel `id`.
     ///
-    /// Its rows are rebuilt when `bound`'s program, its knowledge or the filter changes,
-    /// for as long as the current owner lives.
+    /// Its rows are rebuilt when the program of `bound`, its knowledge, or the filter changes.
+    /// The rebuilds run for as long as the current owner lives.
     pub fn new(id: PanelId, bound: Bound) -> Self {
         let app = App::get();
         let this = Self {
@@ -184,7 +189,8 @@ impl Inventory {
             })
             .await;
             if self.generation.try_get_value() != Some(generation) {
-                // Rejected rows may number hundreds of thousands: freed off the UI thread too.
+                // Rejected rows can number in the hundreds of thousands, so `retire` frees them
+                // off the UI thread.
                 retire([rows as _, grouped as _]);
                 continue;
             }
@@ -265,9 +271,10 @@ impl Inventory {
         }
     }
 
-    /// Returns whether `category` is collapsed and, while it animates, how far open it is.
+    /// Returns whether `category` is collapsed.
     ///
-    /// How far open is given from 0 to 1 and changes every frame.
+    /// While the group animates, the second value is `Some` with the openness of the group.
+    /// The openness is a value from 0 to 1 that changes every frame.
     pub fn state(self, category: Category) -> (bool, Option<f32>) {
         let closed = self.active_collapsed().with(|c| c.contains(&category));
         let openness = self.motion.with(|m| {
@@ -281,7 +288,7 @@ impl Inventory {
         (closed, openness)
     }
 
-    /// Drops motions that have finished, and returns true if any are still running.
+    /// Drops the motions that have finished. Returns true if any motion is still running.
     pub fn settle(self) -> bool {
         let finished = self
             .motion
@@ -311,8 +318,8 @@ impl Inventory {
         let Some(position) = position else {
             return;
         };
-        // Where the header sits once the list has its new length: a list too long for its
-        // container maps its scroll range onto the rows.
+        // The offset depends on the list's new length. A list too long for its container maps its
+        // scroll range onto the rows, so the window computes the offset.
         let port = self.ports[0];
         let scale = port.scale();
         let scale = if scale > 0. { scale } else { 1. };

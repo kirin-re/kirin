@@ -1,5 +1,5 @@
-//! The Import C page. The user pastes or opens a header, or takes the program's debug information,
-//! and previews the types it defines before importing them.
+//! Implements the Import C page, where the user pastes C, opens a header, or reads the program's
+//! debug info. The page previews the types that the text defines before they are imported.
 
 use crate::state::App;
 use std::path::PathBuf;
@@ -20,6 +20,10 @@ use super::numbers::{count, preview_list};
 use crate::windows::types::c_language;
 
 impl Model {
+    /// Opens an empty Import C page.
+    ///
+    /// If a page is already open, this does nothing. Otherwise an edit in progress is committed
+    /// first.
     pub(crate) fn open_import(self) {
         if self.import.with_untracked(Option::is_some) {
             return;
@@ -35,6 +39,7 @@ impl Model {
         self.error.set(None);
     }
 
+    /// Parses the page's text and stores the preview of the types it defines.
     fn preview_import(self) {
         let Some(mut import) = self.import.get_untracked() else {
             return;
@@ -50,7 +55,7 @@ impl Model {
         self.import.set(Some(import));
     }
 
-    /// Replaces the page's text with `text`, read from `source`.
+    /// Replaces the page's text with `text`, and records `source` as where the text came from.
     fn fill_import(self, source: String, text: &str) {
         self.import_code.with_value(|document| {
             document.write(vec![(0..document.len_bytes(), text.to_owned())]);
@@ -62,6 +67,7 @@ impl Model {
         });
     }
 
+    /// Asks for a header file, loads its text into the page, and previews it.
     fn open_header(self) {
         let _ = spawn_local(async move {
             let picked = pick_file(PickFile {
@@ -77,6 +83,7 @@ impl Model {
                 |n| n.to_string_lossy().into_owned(),
             );
             let read = blocking(move || std::fs::read(&path)).await;
+            // The page may have been closed while the file was read.
             if self.import.try_with_untracked(Option::is_some) != Some(true) {
                 return;
             }
@@ -91,10 +98,11 @@ impl Model {
         });
     }
 
-    /// Returns the program's own file, or its archive member, if it can carry debug information.
-    /// Raw images never can.
+    /// Returns the source file of the program and its archive member selector.
     ///
-    /// The read is tracked when `tracked` is true.
+    /// Returns `None` for a raw image, which has no debug info, or when the project has no source
+    /// file for the program. If `tracked` is true, the lookup is tracked. A view that calls it then
+    /// updates when the project changes.
     fn debug_source(self, tracked: bool) -> Option<(PathBuf, Option<String>)> {
         let program = self.opened();
         if program.raw_image.is_some() {
@@ -111,18 +119,19 @@ impl Model {
         Some((path, member))
     }
 
-    /// Fills the page with the types the program's debug info defines.
+    /// Reads the types that the program's debug info defines into the page, then previews them.
     fn open_debug_info(self) {
         let Some((path, member)) = self.debug_source(false) else {
             return;
         };
         let _ = spawn_local(async move {
-            // DWARF, or a PE's PDB.
+            // Reads DWARF, or the PDB of a PE.
             let result = blocking(move || {
                 kirin_app::types::debug::declarations(&path, member.as_deref())
                     .map(|(found, _)| found)
             })
             .await;
+            // The page may have been closed while the debug info was read.
             if self.import.try_with_untracked(Option::is_some) != Some(true) {
                 return;
             }
@@ -138,6 +147,9 @@ impl Model {
         });
     }
 
+    /// Imports the previewed types as one saved change and shows the Layout view.
+    ///
+    /// The first type whose name does not start with `__anon_` is selected.
     fn finish_import(self) {
         let Some(Import {
             preview: Ok(parsed),
@@ -166,13 +178,22 @@ impl Model {
         self.save(label, edits, first);
     }
 
+    /// Closes the Import C page without importing.
     fn cancel_import(self) {
         self.import.set(None);
         self.error.set(None);
     }
 }
 
-/// Returns the tone and summary that the page shows for the text, and whether it can be imported.
+/// Returns the tone, message, and importability of the text previewed in `import`.
+///
+/// # Returns
+///
+/// - An error tone with the parse error, when the text does not parse. Nothing can be imported.
+/// - An info tone with a hint, when the text defines no types. Nothing can be imported.
+/// - Otherwise, a summary of the types, the names of the types that replace existing ones, and the
+///   first note with the count of notes. The tone is a warning when there are notes, and info
+///   otherwise. The types can be imported.
 fn summary(import: &Import, table: &kirin_core::types::TypeTable) -> (Tone, String, bool) {
     match &import.preview {
         Err(error) => (Tone::Error, error.clone(), false),
@@ -210,6 +231,7 @@ fn summary(import: &Import, table: &kirin_core::types::TypeTable) -> (Tone, Stri
     }
 }
 
+/// Draws the Import C page, with its source buttons, its messages, and the code editor.
 #[component]
 pub(crate) fn ImportPage(model: Model) -> impl IntoView {
     let state = Memo::new(move |_| {

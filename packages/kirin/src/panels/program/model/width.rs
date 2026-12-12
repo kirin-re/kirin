@@ -1,5 +1,5 @@
-//! Estimates the width of the listing's content on a worker for each snapshot. Only the latest
-//! request runs.
+//! Estimates the width of the listing's content on a worker for each snapshot. A new snapshot
+//! cancels the request for the previous one.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -11,10 +11,12 @@ use zgui::reactive::RenderEffect;
 
 use super::ProgramModel;
 
-/// The last estimate, and whether it is for the current snapshot.
+/// The estimated width of the listing's content.
 #[derive(Copy, Clone, Default)]
 pub struct Width {
+    /// Facts about the listing's width, as the worker measured them.
     pub hint: WidthHint,
+    /// If true, `hint` was estimated for the current snapshot.
     pub ready: bool,
 }
 

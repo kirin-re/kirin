@@ -1,7 +1,7 @@
 //! The Follow target window, which lists the targets of an address that leads to several.
 //!
-//! Each program view has at most one. The window does not block the rest of the app, stays bound
-//! to its view, and keeps working when the view navigates elsewhere.
+//! Each program view has at most one such window. The window does not block the rest of the app.
+//! It remains bound to its view and still works when the view navigates elsewhere.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,7 +15,7 @@ use zgui::reactive::{RenderEffect, UnsyncCallback};
 
 use crate::widgets::window::{WindowBarProps, WindowFrameProps};
 
-/// An open window's state, for raising and retargeting it.
+/// The state of an open Follow target window. `open` uses it to point the window at a new address.
 #[derive(Copy, Clone)]
 struct Window {
     context: RwSignal<ProgramContext, LocalStorage>,
@@ -24,6 +24,7 @@ struct Window {
 }
 
 thread_local! {
+    /// The open Follow target windows, keyed by the program view each one is bound to.
     static OPEN: RefCell<HashMap<PanelId, Window>> = RefCell::new(HashMap::new());
 }
 
@@ -78,7 +79,7 @@ fn Targets(context: ProgramContext, title: String) -> impl IntoView {
         OPEN.with_borrow_mut(|o| o.remove(&source));
     });
     table.show(context.clone(), context.address());
-    // Follows the program view's latest program, keeping the address the window was opened for.
+    // Follows the newest program of the program view and shows the same address in it.
     let sync = RenderEffect::new(move |_| {
         let (image, space) = window
             .context
@@ -115,7 +116,7 @@ fn Targets(context: ProgramContext, title: String) -> impl IntoView {
     });
     let close = handle.clone();
     let escape = handle.clone();
-    // The table takes focus once it exists.
+    // The table receives focus once it is mounted.
     let focus = table.table.port;
     let focused = RenderEffect::new(move |_| {
         if focus.get().is_some() {

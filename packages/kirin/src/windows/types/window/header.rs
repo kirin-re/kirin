@@ -1,5 +1,5 @@
-//! The header of the selected type. It shows the type's kind, name, size and description, the
-//! switch between layout and C, and the less common actions.
+//! Draws the header of the selected type, with its kind, name, size, and description. The header
+//! also has the flags of an enumeration, the layout or C switch, and the More menu.
 
 use crate::widgets::controls::SwitchPillProps;
 use crate::widgets::{IconProps, icons};
@@ -36,7 +36,7 @@ pub(crate) fn Header(model: Model) -> impl IntoView {
         Some(TypeKind::Enum { flags, .. }) => Some(flags),
         _ => None,
     };
-    // Header inputs save on Enter and when focus leaves them.
+    // Enter and leaving a header field both save it.
     let save_on_enter = move |ev: &mut EventCx<'_, events::KeyDown>| {
         if ev.key == Key::Named(NamedKey::Enter) && !ev.repeat {
             ev.prevent_default();
@@ -123,7 +123,7 @@ pub(crate) fn Header(model: Model) -> impl IntoView {
     }
 }
 
-/// Shows the type's less common actions.
+/// Shows the More menu with the less common actions of the selected type.
 #[component]
 fn More(model: Model) -> impl IntoView {
     view! {

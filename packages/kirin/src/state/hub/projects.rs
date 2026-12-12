@@ -1,22 +1,22 @@
-//! Open projects: their knowledge, the file they are saved to, and whether they have unsaved
-//! changes.
+//! The open projects, with the knowledge each one edits and the file it is saved to.
 
 use kirin_app::{knowledge::Knowledge, project::ProjectProgram};
 use std::{path::PathBuf, sync::Arc};
 
-/// Open project, with its knowledge, its file and whether it changed.
+/// An open project.
 ///
 /// A project holds one or more programs, such as the members of a static library or files added
-/// to it, and belongs to one main window.
+/// to it. It belongs to one main window.
 #[derive(Clone)]
 pub struct State {
-    /// The main window showing it ([`crate::state::hub::WindowKey`]).
+    /// The main window that shows the project ([`crate::state::hub::WindowKey`]).
     pub window: u64,
     /// Its programs, in the order they were added.
     pub programs: Vec<ProjectProgram>,
-    /// Its knowledge, once created or opened. It stays readable while the project is busy or
-    /// has failed.
+    /// Its knowledge, which is `None` until the project is created or opened. A busy or failed
+    /// project keeps the knowledge it last had.
     pub document: Option<Arc<Knowledge>>,
+    /// Whether the project can take an edit now.
     pub status: Status,
     /// The project file. `None` until an untitled project is saved for the first time.
     pub file: Option<PathBuf>,
@@ -28,7 +28,7 @@ pub struct State {
     pub source: Option<PathBuf>,
 }
 
-/// Whether a project can take an edit.
+/// The state of a project's knowledge, which decides whether the project can take an edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     /// Its knowledge is being created, or an edit is being saved into it.
@@ -83,6 +83,7 @@ impl State {
             .as_ref()
             .is_some_and(|document| document.revision() != self.saved)
     }
+
     /// Returns the name shown in tabs, titles and prompts.
     pub fn title(&self) -> String {
         self.file
@@ -94,9 +95,10 @@ impl State {
             )
     }
 }
-/// The open projects, found by any of their programs' images.
+/// The open projects. Each project is found by the image of any of its programs.
 #[derive(Clone, Default)]
 pub struct Projects(Vec<State>);
+
 impl Projects {
     pub fn get(&self, image: &str) -> Option<&State> {
         self.0.iter().find(|state| state.program(image).is_some())
@@ -127,7 +129,7 @@ impl Projects {
             .position(|state| state.program(image).is_some())?;
         Some(self.0.remove(index))
     }
-    /// Returns the first image and the project of main window `window`.
+    /// Returns the first image and the project of the main window `window`.
     pub fn of_window(&self, window: u64) -> Option<(&String, &State)> {
         self.iter().find(|(_, state)| state.window == window)
     }

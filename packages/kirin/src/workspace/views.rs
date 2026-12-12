@@ -1,7 +1,7 @@
-//! Opens program views for the programs that an import or a project brought in.
+//! Opens program views for the programs that an import or a project brings in.
 //!
-//! A program view's model lives in its panel. This module decides where the view goes and records
-//! the project in the recent files.
+//! A program view's model is stored with its panel in the panel store. This module chooses where
+//! the view goes, and it adds the project to the recent files.
 
 use std::path::PathBuf;
 
@@ -13,12 +13,12 @@ use zgui::prelude::*;
 use crate::workspace::frame::Workspace;
 use crate::workspace::workspaces::Workspaces;
 
-/// Shows a prepared program in a new program view of `workspace`, and focuses it.
+/// Shows a prepared program in a new program view of `workspace` and focuses it.
 ///
 /// The view takes the place of the welcome panel when the window shows no program yet. `project`
-/// is the file the program was opened from.
+/// is the file that the program was opened from, if there is one.
 pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<PathBuf>) -> PanelId {
-    // Untitled imports are listed once they are saved.
+    // Untitled imports are not listed until they are saved to a file.
     if let Some(file) = &project {
         Workspaces::get().recent.remember(
             file,
@@ -28,7 +28,8 @@ pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<Pat
     }
     let first = !workspace.has_views();
     let id = create(prepared);
-    // Added first, so that the view takes the welcome panel's tab group before the panel goes.
+    // The view is added before the welcome panel is removed, so that it takes over the welcome
+    // panel's tab group.
     crate::workspace::shell::add_panel(workspace.key, id);
     if first {
         crate::workspace::layout::remove_welcome(workspace);
@@ -42,10 +43,9 @@ fn create(prepared: PreparedProgram) -> PanelId {
     id
 }
 
-/// Shows program `image` of the project.
+/// Shows the view of program `image`, in the window that holds it.
 ///
-/// Its view is shown in whichever window holds it. Otherwise the program opens again in
-/// `workspace`.
+/// If no view of the program is open, the program is loaded again in `workspace`.
 pub fn show_program(workspace: Workspace, image: &str) {
     let app = App::get();
     let shown = app.hub.contexts.with_untracked(|c| {

@@ -1,17 +1,22 @@
-//! Tracks which fields or members are selected in addition to the cursor's row.
+//! The selection of the layout table, which consists of the rows marked in addition to the cursor's
+//! row.
 
 use std::collections::BTreeSet;
 
 use super::{Cursor, Key, Row};
 
-/// Indexes of the rows selected in addition to the cursor's row, and where a Shift range started.
+/// The rows marked in the layout table, apart from the cursor's row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Marks {
+    /// Indexes of the marked fields or members.
     pub marked: BTreeSet<usize>,
+    /// The row that Shift extends the range from. A Ctrl click sets it too.
     pub anchor: Option<Key>,
 }
 
-/// Returns the item a cursor is on, if it is on one.
+/// Returns the index of the field or member under `cursor`.
+///
+/// Returns `None` for a gap, for the blank row, and when there is no cursor.
 pub(crate) fn item(cursor: Option<Cursor>) -> Option<usize> {
     match cursor {
         Some(Cursor {
@@ -28,7 +33,7 @@ impl Marks {
         self.anchor = None;
     }
 
-    /// Returns the selected fields or members.
+    /// Returns the indexes of the selected fields or members.
     ///
     /// These are the marked rows, or the cursor's row when no row is marked.
     pub fn selection(&self, cursor: Option<Cursor>) -> BTreeSet<usize> {
@@ -39,7 +44,9 @@ impl Marks {
         }
     }
 
-    /// Returns true if row `key` shows as selected.
+    /// Returns `true` if the row `key` is drawn as selected.
+    ///
+    /// A gap or the blank row is selected only as the cursor's row, and only when no row is marked.
     pub fn selects(&self, key: Key, cursor: Option<Cursor>) -> bool {
         match key {
             Key::Item(index) => self.selection(cursor).contains(&index),
@@ -47,7 +54,7 @@ impl Marks {
         }
     }
 
-    /// Marks every item row from the anchor to the cursor.
+    /// Replaces the marks with the fields or members from the anchor row to the cursor's row.
     pub fn extend_to(&mut self, cursor: Option<Cursor>, rows: &[Row]) {
         let (Some(anchor), Some(cursor)) = (self.anchor, cursor) else {
             return;
@@ -65,10 +72,10 @@ impl Marks {
             .collect();
     }
 
-    /// Handles a click on row `key` with the cursor at `cursor`.
+    /// Updates the marks for a click on row `key`, with the cursor at `cursor`.
     ///
-    /// Shift extends the selection from the anchor, and the cursor moves to `key`. Ctrl toggles the
-    /// row, and a plain click selects one row. Returns where the cursor's row goes.
+    /// Shift extends the marks from the anchor to `key`. Ctrl toggles `key`. A plain click clears
+    /// the marks. Only the cursor's row is then selected.
     pub fn click(
         &mut self,
         key: Key,

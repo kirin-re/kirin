@@ -1,7 +1,8 @@
 //! Asks where an import should go.
 //!
-//! A window holds one project. Importing into a window that already has one asks whether to add the
-//! file to that project or to open it in a new window as a separate project.
+//! Each window has one project. When the user imports into a window that already has one, Kirin
+//! asks whether to add the file to that project or to open it in a new window as a separate
+//! project.
 
 use crate::widgets::dialogs::show_modal;
 use kirin_app::analysis::open::PreparedProgram;
@@ -19,14 +20,15 @@ pub enum Destination {
     NewWindow,
 }
 
-/// Toast when the program imported is open already, shown in the window that asked.
+/// Toast text for an import whose program is already open, shown in the window that started it.
 pub const OPEN_ALREADY: &str = "That file is open already.";
-/// Toast when the project cannot take the import now.
+/// Toast text for an import that the project cannot accept right now.
 pub const BUSY: &str = "The project is busy. Import the file again in a moment.";
 
-/// Asks where the import of `file` goes, given the window holding the project `title`.
+/// Asks where the import of `file` goes.
 ///
-/// `then` hears the answer. Cancel calls nothing.
+/// `title` is the name of the window's project. `then` is called with the choice. Cancel calls
+/// nothing.
 pub fn ask(
     window: Option<WindowId>,
     file: String,
@@ -64,9 +66,14 @@ pub fn ask(
     });
 }
 
-/// Adds the imported programs to the project `document` describes, embedding their files.
+/// Adds the imported programs to the project in `document`, embedding their files.
 ///
-/// Writes the project, so it belongs on a worker.
+/// Each program is added to the result of the one before it. The call writes the project, so it
+/// runs on a worker.
+///
+/// # Errors
+///
+/// Returns a message if a program cannot be added, or if `prepared` is empty.
 pub fn add_programs(
     document: &Knowledge,
     prepared: &[PreparedProgram],

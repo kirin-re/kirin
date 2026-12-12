@@ -1,14 +1,14 @@
 //! The choices offered by the font pickers.
 //!
-//! They are the bundled code font, the system default and every installed family, each given as one
-//! select value.
+//! A choice is the bundled code font, the system default, or an installed family. Each choice is
+//! given as one select value.
 
 use crate::theme::MONO_FAMILY;
 use kirin_app::preferences::FontChoice;
 
 /// Returns the select value for `choice`.
 ///
-/// The interface has no bundled face, so it reads as the system's.
+/// The interface font has no bundled face, so a bundled choice there uses the system value.
 pub fn selected(choice: &FontChoice, monospace: bool) -> String {
     match choice {
         FontChoice::Bundled if monospace => "bundled".into(),
@@ -17,7 +17,9 @@ pub fn selected(choice: &FontChoice, monospace: bool) -> String {
     }
 }
 
-/// Returns the choice a select value stands for.
+/// Returns the choice that a select value stands for.
+///
+/// A value that matches no choice falls back to the default, the bundled font.
 pub fn choice(value: &str) -> FontChoice {
     match value {
         "bundled" => FontChoice::Bundled,
@@ -31,9 +33,9 @@ pub fn choice(value: &str) -> FontChoice {
 
 /// Returns every choice as a pair of value and label.
 ///
-/// The bundled font is only offered for code, and the system default has the value `system`. If the
-/// chosen family is not installed, it stays in the list and its label says which font is used in
-/// its place.
+/// The bundled font is only offered for code, and the system default has the value `system`.
+/// A chosen family that is not installed is still listed. Its label shows which font is used
+/// instead.
 pub fn options(
     monospace: bool,
     current: &FontChoice,

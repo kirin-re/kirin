@@ -1,8 +1,8 @@
-//! Publishes the view's state to the rest of the workspace and picks up newer baselines of its
+//! Publishes the view's state to the rest of the workspace and follows newer baselines of its
 //! program.
 //!
-//! The view publishes its context for companion panels, the window it is in, and whether it is the
-//! active view.
+//! The published state is the view's context for companion panels, the window the view is in, and
+//! whether the view is the active one.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -22,8 +22,12 @@ impl ProgramModel {
         self.publish_context(active, active);
     }
 
+    /// Publishes the view's context to the hub.
+    ///
+    /// When `active` is true, the view also becomes the active program view of its window. When
+    /// `claim_selection` is true, the view also becomes the owner of the shared selection.
     pub(crate) fn publish_context(self, active: bool, claim_selection: bool) {
-        // A view registers once the dock placed it in a window.
+        // Nothing is published until the dock has placed the view in a window.
         let Some(window) = self.window.get_untracked() else {
             return;
         };
@@ -67,7 +71,7 @@ impl ProgramModel {
 
 /// Keeps the view's published context current and follows newer baselines of its program.
 ///
-/// It does so for as long as the model lives.
+/// The effects end when the panel's reactive owner is disposed. Disposing it closes the view.
 pub(super) fn start(model: ProgramModel) {
     // The context follows the program, its references and the selection.
     let context = RenderEffect::new(move |_| {
@@ -77,7 +81,7 @@ pub(super) fn start(model: ProgramModel) {
         model.selection.track();
         model.publish_context(false, false);
     });
-    // Once placed, the view's program is handed to its project and to background decoding.
+    // Once the view is placed, its program is handed to the project and to background decoding.
     let placed = RenderEffect::new(move |done: Option<bool>| {
         if done == Some(true) {
             return true;
@@ -96,7 +100,7 @@ pub(super) fn start(model: ProgramModel) {
     });
     let app = App::get();
     let image = model.image();
-    // Background decoding's notes.
+    // Background decoding publishes notes for the image, and the view merges them in.
     let notes = {
         let image = image.clone();
         RenderEffect::new(move |_| {
@@ -118,8 +122,8 @@ pub(super) fn start(model: ProgramModel) {
             });
         });
     }
-    // A newer composition (background decoding, a classification) replaces the view's program,
-    // one projection at a time; the next result is adopted when it lands.
+    // A newer program from background decoding or a classification replaces the view's program.
+    // Projections run one at a time, and a newer result is projected once the running one lands.
     let projecting = StoredValue::new_local(false);
     let landed = RwSignal::new_local(0u64);
     let follow = {
@@ -165,7 +169,7 @@ pub(super) fn start(model: ProgramModel) {
             });
         })
     };
-    // Closed for good: the view leaves the workspace.
+    // Runs when the view closes, which removes it from the workspace.
     let (hub, id) = (App::get().hub, model.id);
     on_cleanup_local(move || {
         hub.sources.update(|sources| sources.close(id));

@@ -1,4 +1,4 @@
-//! The cell cursor of the layout table and editing a cell in place.
+//! Moves the cursor of the layout table and starts, commits, and cancels cell edits.
 
 use kirin_app::knowledge::types::TypeEdit;
 use kirin_core::types::{Spelling, TypeDef, TypeKind};
@@ -13,16 +13,17 @@ use super::{
 pub(crate) const ROW: f32 = 24.0;
 
 impl Model {
-    /// Returns the selected type and its table rows.
+    /// Returns the selected type and its table rows, or `None` when no type is selected.
     pub(crate) fn current_rows(self) -> Option<(TypeDef, Vec<Row>)> {
         let (_, def) = self.current_untracked()?;
         let rows = rows(&self.table_untracked(), &def, self.layout);
         Some((def, rows))
     }
 
-    /// Puts the cursor on `key`, in `column` or in the column it is already in.
+    /// Moves the cursor to `key` and updates the selection as a click on that row does.
     ///
-    /// `shift` and `toggle` are the click's modifiers.
+    /// The cursor lands in `column` when one is given, or else in the column it was in. An edit in
+    /// progress is committed first. `shift` and `toggle` are the modifiers of the click.
     pub(crate) fn select_cell(self, key: Key, column: Option<Column>, shift: bool, toggle: bool) {
         if self.grid.editing.get_untracked().is_some() {
             self.commit_edit(Move::Stay);
@@ -46,6 +47,7 @@ impl Model {
         self.grid.focus.focus();
     }
 
+    /// Scrolls the table so that the cursor's row is visible.
     fn reveal(self, rows: &[Row]) {
         if let Some(cursor) = self.grid.cursor.get_untracked()
             && let Some(index) = rows.iter().position(|r| r.key == cursor.key)
@@ -54,6 +56,7 @@ impl Model {
         }
     }
 
+    /// Moves the cursor by `step` and scrolls the table to it.
     pub(crate) fn step(self, step: Move) {
         let Some((def, rows)) = self.current_rows() else {
             return;
@@ -62,10 +65,10 @@ impl Model {
         self.reveal(&rows);
     }
 
-    /// Moves the cursor.
+    /// Moves the cursor by `step`.
     ///
-    /// After the user tabs across a row, Enter returns to the column where the row was started, as
-    /// in a spreadsheet.
+    /// The first Left or Right move of a run stores the column it starts from. The next Down move
+    /// returns to that column, as Enter does in a spreadsheet.
     fn step_in(self, rows: &[Row], def: &TypeDef, step: Move) {
         match step {
             Move::Left | Move::Right => {
@@ -88,7 +91,7 @@ impl Model {
         self.grid.cursor.set(cursor);
     }
 
-    /// Extends the marked rows from the anchor to the cursor after Shift+Up or Down.
+    /// Marks the rows from the anchor to the cursor, after a Shift+Up or Shift+Down move.
     pub(crate) fn extend_marks(self) {
         if let Some((_, rows)) = self.current_rows() {
             let cursor = self.grid.cursor.get_untracked();
@@ -98,13 +101,17 @@ impl Model {
         }
     }
 
+    /// Marks every field or member.
     pub(crate) fn select_all_rows(self) {
         if let Some((_, rows)) = self.current_rows() {
             self.grid.marks.update(|marks| marks.all(&rows));
         }
     }
 
-    /// Copies the selected rows as C declarations, with offsets in comments.
+    /// Copies the selected rows to the clipboard as C text.
+    ///
+    /// Each selected field becomes a declaration with its offset in a comment, and each selected
+    /// member becomes an enumerator.
     pub(crate) fn copy_rows(self) {
         let (Some((_, def)), selection) = (self.current_untracked(), self.selection()) else {
             return;
@@ -124,6 +131,7 @@ impl Model {
                     }
                     line.push(';');
                     if !field.comment.is_empty() {
+                        // Line breaks become spaces, since a break would end the `//` comment.
                         line.push_str(&format!(" // {}", field.comment.replace('\n', " ")));
                     }
                     text.push_str(&line);
@@ -148,7 +156,10 @@ impl Model {
         }
     }
 
-    /// Edits the cell under the cursor, starting from `initial` when typing began the edit.
+    /// Starts editing the cell under the cursor.
+    ///
+    /// `initial` is the text that typing started the edit with. `None` starts from the cell's
+    /// current text.
     pub(crate) fn start_edit(self, initial: Option<String>) {
         let (Some(cursor), Some((def, rows))) =
             (self.grid.cursor.get_untracked(), self.current_rows())
@@ -188,6 +199,7 @@ impl Model {
         self.grid.editing.set(Some(cursor));
     }
 
+    /// Ends the edit in progress without applying its text.
     pub(crate) fn cancel_edit(self) {
         if self.grid.editing.get_untracked().is_some() {
             self.grid.editing.set(None);
@@ -196,6 +208,7 @@ impl Model {
         }
     }
 
+    /// Ends the edit in progress, applies its text, and moves the cursor by `step`.
     pub(crate) fn commit_edit(self, step: Move) {
         let Some(cursor) = self.grid.editing.get_untracked() else {
             return;
@@ -206,7 +219,7 @@ impl Model {
             self.grid.focus.focus();
         }
         if self.busy.get_untracked() {
-            // Typing ahead of a save: applied once it lands.
+            // While a save is in progress, the edit is queued until the save finishes.
             self.grid
                 .queued
                 .update_value(|q| q.push((cursor, text, step)));
@@ -215,6 +228,10 @@ impl Model {
         self.apply_edit(cursor, text, step);
     }
 
+    /// Applies `text` to the cell at `cursor` and moves the cursor by `step`.
+    ///
+    /// A valid edit is saved as one change. An invalid one keeps its text in the cell and shows its
+    /// error. The cursor does not move.
     pub(crate) fn apply_edit(self, cursor: Cursor, text: String, step: Move) {
         let Some((id, def)) = self.current_untracked() else {
             return;

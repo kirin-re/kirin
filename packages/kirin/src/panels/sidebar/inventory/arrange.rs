@@ -1,5 +1,5 @@
-//! Works out where the Inventory's groups go in the current frame: the rows of each group's list
-//! and the group's height.
+//! Computes the layout of the Inventory's groups for the current frame. Each group gets the rows
+//! of its list and a height.
 
 use std::rc::Rc;
 
@@ -11,27 +11,29 @@ use super::items::{Item, Items};
 use super::layout::{self, Metrics, Node, Placed};
 use super::model::{GAP, Inventory, ROW};
 
-/// The groups, in [`GROUPS`] order.
+/// The layout of the groups, in [`GROUPS`] order.
 #[derive(PartialEq)]
 pub struct Arranged {
-    /// Each group's list: Symbols' with its subgroup headers.
+    /// The rows of each group's list. Symbols' rows include its subgroup headers.
     pub items: [Rc<Items>; 4],
     /// The height each group's rows need.
     pub demand: [f32; 4],
+    /// Where each group goes.
     pub placed: Vec<Placed>,
-    /// The count each header shows: Symbols counts each address once.
+    /// The count each header shows. Symbols counts each address once.
     pub totals: [usize; 4],
 }
 
-/// Returns the current layout of the groups.
+/// Returns the layout of the groups for the current frame.
 ///
-/// While a group opens or closes, the result changes every frame.
+/// While a group opens or closes, the layout changes every frame.
 pub fn arrange(inventory: Inventory) -> Arranged {
     let grouped = inventory.grouped.get();
     let available = inventory.available.get();
-    // Symbols is one list: each subgroup's header, then its entries unless it is collapsed. Its
-    // rows share one height, so a subgroup opening or closing shows its first rows (no more than
-    // fit), the last one partly, and what follows is drawn that much higher.
+    // Symbols is one list. Each subgroup's header is followed by its entries, unless the subgroup
+    // is collapsed. The rows share one height. While a subgroup opens or closes, it shows its rows
+    // up to what fits in the available height. The last shown row is partly visible. The rows after
+    // it move up by the hidden part of that last row.
     let reach = (available / ROW).ceil().max(0.) as usize + 1;
     let mut symbols = Items::new(grouped.0.clone());
     let mut shift = 0.;
@@ -61,7 +63,7 @@ pub fn arrange(inventory: Inventory) -> Arranged {
         shift += hidden;
     }
     let symbol_hidden = shift;
-    // One more, for the end of the list.
+    // The end of the list is offset by the total shift of the subgroups.
     symbols.finish(shift);
     let mut symbols = Some(symbols);
     let items: [Rc<Items>; 4] = GROUPS.map(|(category, _)| {
@@ -86,7 +88,8 @@ pub fn arrange(inventory: Inventory) -> Arranged {
             Node {
                 demand: items.len() as f32 * ROW - hidden,
                 open: !closed,
-                // Openness is how open it is; progress is toward its state.
+                // Openness is how open the group is. Progress runs from 0 at the old layout to 1 at
+                // the layout the group moves to.
                 progress: openness.map(|open| if closed { 1. - open } else { open }),
             }
         })

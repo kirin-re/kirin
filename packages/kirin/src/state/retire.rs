@@ -1,6 +1,7 @@
 //! Frees large shared values on a background thread.
 //!
-//! Dropping a big program snapshot on the UI thread could stall the interface for up to a second.
+//! Dropping a large program snapshot on the UI thread can stall the interface, so this module
+//! hands such values to a worker instead.
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock, mpsc},
@@ -10,18 +11,19 @@ use std::{
 type Shared = Arc<dyn std::any::Any + Send + Sync>;
 type Pending = HashMap<usize, Shared>;
 
+/// The queue to the retirement worker, started by the first retirement.
 static RETIRED: OnceLock<mpsc::Sender<Vec<Shared>>> = OnceLock::new();
 
-/// Frees `value` on the retiring thread once nothing else holds it.
+/// Retires `value`, which the worker frees once no other reference to it remains.
 pub fn one<T: Send + Sync + 'static>(value: T) {
     retire([Arc::new(value) as Shared]);
 }
 
 /// Frees shared values on a background thread once nothing else holds them.
 ///
-/// A stale element may keep a snapshot indefinitely, so retirement has no deadline: the worker
-/// keeps one reference per allocation until its last reader leaves. Queueing never waits for a
-/// sweep of older snapshots.
+/// Retirement has no deadline, since a snapshot that a stale element still holds can stay alive
+/// indefinitely. The worker holds one reference per allocation until its last reader drops it.
+/// Queueing never waits for a sweep of older snapshots.
 pub fn retire(values: impl IntoIterator<Item = Shared>) {
     let values: Vec<_> = values.into_iter().collect();
     if values.is_empty() {
@@ -42,7 +44,7 @@ pub fn retire(values: impl IntoIterator<Item = Shared>) {
 
 fn retain(pending: &mut Pending, values: Vec<Shared>) {
     for value in values {
-        // Duplicate references are released here, on the worker too.
+        // A duplicate reference replaces the entry already pending, so the worker releases it here.
         pending.insert(Arc::as_ptr(&value).cast::<()>() as usize, value);
     }
 }
@@ -74,7 +76,7 @@ fn sweep(receiver: mpsc::Receiver<Vec<Shared>>) {
     }
 }
 
-/// Returns the shared parts of `view`, to retire them.
+/// Returns the shared parts of `view`, so that each one can be retired.
 pub fn parts(view: kirin_app::program_view::ProgramView) -> [Shared; 4] {
     [view.program, view.references, view.listing, view.overview]
 }

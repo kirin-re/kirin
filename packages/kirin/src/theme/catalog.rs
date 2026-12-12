@@ -17,6 +17,7 @@ pub fn directory() -> PathBuf {
     kirin_app::preferences::path().with_file_name("themes")
 }
 
+/// The themes Kirin can choose from, and the problems found while loading them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
     /// Bundled themes first, then the user's, each in file order.
@@ -38,6 +39,7 @@ impl Catalog {
         catalog
     }
 
+    /// Adds the `.css` themes in `folder`. A theme whose name is taken is reported as an error.
     fn load_folder(&mut self, folder: &Path) {
         let entries = match std::fs::read_dir(folder) {
             Ok(entries) => entries,
@@ -83,7 +85,7 @@ impl Catalog {
         self.themes.iter().find(|t| t.id == id)
     }
 
-    /// Returns the theme for `mode` when the chosen id names no theme.
+    /// Returns the default theme for `mode`, or the first theme of that mode if it is missing.
     pub fn fallback(&self, mode: Mode) -> Option<&ThemeSource> {
         let id = match mode {
             Mode::Light => super::DEFAULT_LIGHT,
@@ -98,7 +100,7 @@ impl Catalog {
 mod tests {
     use super::*;
 
-    /// Tokens that every bundled theme declares: all Kirin tokens and the core zgui-ui colours.
+    /// Tokens that every bundled theme declares. They include the core zgui-ui colors.
     const REQUIRED: &[&str] = &[
         "--zui-color-background",
         "--zui-color-foreground",

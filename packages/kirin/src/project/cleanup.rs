@@ -1,4 +1,4 @@
-//! Deletes working copies off the UI thread and holds the flag that says Kirin is quitting.
+//! Deletes working copies off the UI thread and tracks whether Kirin is quitting.
 
 use std::sync::Arc;
 
@@ -6,11 +6,13 @@ use crate::state::App;
 use kirin_app::knowledge::Knowledge;
 use zgui::prelude::*;
 
-/// Pending working-copy discards and whether Kirin is quitting.
+/// Tracks the working-copy discards that are still running and whether Kirin is quitting.
 #[derive(Copy, Clone)]
 pub struct Cleanup {
+    /// The number of discards that have not finished.
     pending: RwSignal<usize, LocalStorage>,
-    /// Set once a quit has begun: no further knowledge edits, no second Quit flow.
+    /// Set once a quit has begun. Knowledge edits are refused from then on, and a second quit
+    /// does nothing.
     pub quitting: RwSignal<bool, LocalStorage>,
 }
 
@@ -50,10 +52,10 @@ pub fn begin_quit() -> bool {
     true
 }
 
-/// Calls `then`, which exits, once every pending discard has finished.
+/// Runs `then`, which exits, once every pending discard has finished.
 ///
-/// The event loop keeps running meanwhile, because deleting a large working copy takes longer
-/// than an exit allows.
+/// The event loop keeps running meanwhile, because a large working copy can take a long time to
+/// delete. Exiting earlier would end those deletions before they finish.
 pub fn quit_when_idle(then: impl FnOnce() + 'static) {
     let cleanup = App::get().cleanup;
     crate::state::tasks::run(async move {

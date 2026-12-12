@@ -1,4 +1,5 @@
-//! Saves a draft on a worker as one undo step, then puts the caret back on the edited name.
+//! Saves an open draft on a worker as one undo step. When the save finishes, the caret returns to
+//! the edited name.
 
 use std::sync::Arc;
 
@@ -228,7 +229,7 @@ impl Decompiler {
             app.hub.set_activity(self.id, None);
             let (knowledge, output, spans) = match result {
                 Err(error) => {
-                    // A rejected save keeps the draft open with its error.
+                    // A failed save keeps the draft open, with the error shown in it.
                     self.edit_error.set(Some(error));
                     return;
                 }
@@ -261,8 +262,8 @@ impl Decompiler {
                     .min_by_key(|member| member.range.start.abs_diff(position))
                     .map(|member| member.range)
             });
-            // The draft stays open until the panel records the revision its output is for, so
-            // the installed knowledge does not decompile again.
+            // The panel records the revision of the saved output before it closes the draft so
+            // that the installed knowledge is not decompiled again.
             self.inner
                 .update_value(|inner| inner.annotation_revision = Some(knowledge.revision()));
             let fields = decompile::fields::local_fields(&output.display).unwrap_or_default();

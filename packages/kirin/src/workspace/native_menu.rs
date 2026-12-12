@@ -1,12 +1,12 @@
 //! The menubar on macOS, where the menus go to the system menubar instead of the title bar.
 //!
-//! macOS also expects an application menu and a Window menu. The application menu takes About,
-//! Preferences and Quit Kirin from Kirin's own menus and adds Services, Hide and Show All. The
+//! macOS also expects an application menu and a Window menu. The application menu lists About,
+//! Preferences, and Quit Kirin from Kirin's own menus, and adds Services, Hide, and Show All. The
 //! Window menu, placed before Help, holds Minimize and Zoom. Items show no keys, because shortcuts
 //! are handled by the window itself.
 //!
-//! This code builds and type-checks on every platform but is only used on macOS ([`NATIVE`]). It
-//! has not been tested on a Mac.
+//! This code compiles on every platform but runs only on macOS ([`NATIVE`]). It has not been run on
+//! a Mac.
 
 use kirin_app::commands::{self, Command, MENUS, Menu};
 use zgui::desktop::{AppMenu, MenuAction, MenuRole, Submenu};
@@ -20,7 +20,7 @@ use crate::workspace::workspaces::Workspaces;
 /// True on macOS, where the system draws the menubar.
 pub const NATIVE: bool = cfg!(target_os = "macos");
 
-/// Commands macOS keeps in the application menu, not where `MENUS` puts them.
+/// Commands that the application menu shows instead of their place in `MENUS`.
 const APPLICATION_MENU: [&Command; 3] = [&commands::ABOUT, &commands::PREFERENCES, &commands::QUIT];
 
 fn action(workspace: Workspace, id: &'static str, label: String) -> MenuAction {
@@ -89,7 +89,7 @@ pub fn menus() -> AppMenu {
         .with(action(workspace, &commands::QUIT.id, "Quit Kirin".into()));
     let mut menu = AppMenu::new().with(application);
     for (index, kirin_menu) in MENUS.iter().enumerate() {
-        // The Window menu goes before Help, as macOS places it.
+        // macOS places the Window menu before Help, the last menu in `MENUS`.
         if index + 1 == MENUS.len() {
             menu = menu.with(
                 Submenu::new("Window")
@@ -102,7 +102,7 @@ pub fn menus() -> AppMenu {
     menu
 }
 
-/// Runs what the system menubar picked, in the main window focused last.
+/// Runs an item picked from the system menubar, using the main window that was focused last.
 pub fn picked(workspaces: Workspaces, id: &zgui::desktop::MenuId) {
     if let Some(workspace) = workspaces.frontmost() {
         crate::workspace::dispatch::run(workspace.frame, id.as_str());

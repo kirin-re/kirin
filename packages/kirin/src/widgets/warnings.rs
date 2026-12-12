@@ -1,7 +1,7 @@
-//! A toolbar button in the warning colour that opens a list of warnings or notes.
+//! A toolbar button in the warning color that opens a list of warnings or notes.
 //!
 //! The listing uses it for analysis notes and the decompiler for its warnings. The list is
-//! virtualized, so thousands of lines cost only the rows on screen.
+//! virtualized, so only the rows on screen are built, even for thousands of lines.
 
 use std::rc::Rc;
 
@@ -16,8 +16,8 @@ const LIST_HEIGHT: f32 = 320.0;
 
 /// Shows the button while `count` is above zero, with a popover listing every line.
 ///
-/// `line` reads a line by index, so rows on screen read only their own. The popover has a Copy
-/// button that copies every line.
+/// `line` returns a line by index, so each row on screen reads only its own line. The popover's
+/// Copy button copies every line.
 #[component]
 pub fn WarningsButton(
     /// The popover title and the tooltip, such as "Analysis notes".
@@ -27,7 +27,7 @@ pub fn WarningsButton(
     description: Option<&'static str>,
     #[prop(into)] count: Signal<usize, LocalStorage>,
     line: Rc<dyn Fn(usize) -> String>,
-    /// If set, the caller holds whether the popover is open.
+    /// If set, the caller owns whether the popover is open.
     #[prop(into, optional)]
     open: Binding<bool>,
 ) -> impl IntoView {
@@ -52,8 +52,8 @@ pub fn WarningsButton(
         });
     };
     let label = move || format!("{title} ({})", count.get());
-    // The tooltip wraps the whole popover: inside it, the popover trigger would answer to the
-    // tooltip overlay instead of its own.
+    // The tooltip wraps the whole popover. Inside the tooltip, the popover trigger would respond to
+    // the tooltip overlay instead of its own.
     view! {
         if move || count.get() > 0 {
             Tooltip {

@@ -1,7 +1,7 @@
-//! The title bar of a main window, with the wordmark, the menubar and the window buttons.
+//! The title bar of a main window, with the wordmark, the menubar, and the window buttons.
 //!
-//! When the menubar doesn't fit, a ☰ button replaces it. Dragging empty space moves the window, and
-//! double-clicking it maximizes the window.
+//! When the menubar does not fit, a ☰ button replaces it. Dragging empty space moves the window.
+//! Double-clicking it maximizes the window.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
@@ -13,15 +13,15 @@ use crate::workspace::menus::{MenuBarProps, MenuOverflowProps};
 /// Returns true if the menus are collapsed because they do not fit beside the wordmark.
 ///
 /// The menus' own width is measured from a hidden copy, so it is known while they are collapsed
-/// too. It is compared with the room the title bar leaves them.
+/// too. The width is compared with the room that the title bar leaves for them.
 ///
-/// Collapsing puts the ☰ button first, which takes a little room. A window must therefore grow
-/// past the width where the menus collapsed before they show again, so they never flicker between
-/// the two.
+/// Collapsing puts the ☰ button before the wordmark, and that button needs some room. The menus
+/// therefore show again only once the window is wider than the width where they collapsed.
+/// Otherwise they would flicker between the two states.
 fn collapsed(natural: Option<f32>, available: Option<f32>) -> bool {
     match (natural, available) {
         (Some(natural), Some(available)) if natural > 0.0 && available > 0.0 => natural > available,
-        // Nothing measured yet: show the bar.
+        // The bar is shown until it has been measured.
         _ => false,
     }
 }
@@ -64,7 +64,8 @@ pub fn TitleBar(workspace: Workspace) -> impl IntoView {
                         MenuBar(workspace = workspace)
                     }
                 }
-                // The menus' natural width, measured where nobody sees them.
+                // A hidden copy of the menu titles, used to measure their natural width while
+                // the menus are collapsed.
                 row(class = "kirin-titlebar__measure", node_ref = measure, a11y:hidden = true) {
                     {kirin_app::commands::MENUS
                         .iter()

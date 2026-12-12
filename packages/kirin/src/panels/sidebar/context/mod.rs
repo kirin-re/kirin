@@ -1,4 +1,4 @@
-//! The Context panel, which describes what the followed view has selected.
+//! The Context panel. It shows the selection of the program view that the panel is bound to.
 
 mod details;
 
@@ -16,7 +16,7 @@ pub fn ContextView(companion: Companion) -> impl IntoView {
     let app = App::get();
     let bound = companion.bound;
     let source = Signal::derive_local(move || bound.source_state());
-    // The details follow the context and the project's knowledge.
+    // The details are recomputed when the context or the project's knowledge changes.
     let details = local_memo(move || {
         let context = bound.retained.get()?;
         let knowledge = app.hub.knowledge(&context.program.image);
@@ -47,9 +47,10 @@ pub fn ContextView(companion: Companion) -> impl IntoView {
     }
 }
 
-/// The inputs the details show, compared by identity.
+/// The inputs of the details. The details rebuild only when one of these changes.
 ///
-/// These are the program, references, selection and knowledge.
+/// The program, references, and knowledge are compared by pointer. A new snapshot of any of them
+/// therefore counts as a change. The selection and the error are compared by value.
 #[derive(PartialEq)]
 struct DetailsKey {
     program: usize,
@@ -61,6 +62,7 @@ struct DetailsKey {
 }
 
 impl DetailsKey {
+    /// Returns the key of `context` and `knowledge`. The key has no project error.
     fn of(
         context: &kirin_app::context::ProgramContext,
         knowledge: Option<&std::sync::Arc<kirin_app::knowledge::Knowledge>>,
@@ -75,7 +77,7 @@ impl DetailsKey {
     }
 }
 
-/// The details' inputs, equal when their key is.
+/// The context and knowledge that the details show. Two of these are equal when their keys are.
 struct Shown {
     key: DetailsKey,
     context: kirin_app::context::ProgramContext,

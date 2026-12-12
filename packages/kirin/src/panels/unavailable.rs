@@ -1,6 +1,7 @@
 //! Placeholder for a saved panel of a kind this build cannot open.
 //!
-//! It keeps the saved state unchanged, so a later build that knows the kind can restore the panel.
+//! The placeholder writes the saved state back unchanged, so that a later build that supports the
+//! kind can restore the panel.
 
 use crate::state::App;
 use crate::state::panels::{KindSpec, PanelKind};
@@ -11,10 +12,10 @@ use zgui::prelude::*;
 
 use crate::widgets::panel_state::{EmptyStateProps, Tone};
 
-/// The kind its models are registered under.
+/// The panel kind under which placeholder models are registered.
 pub const KIND: PanelKind = "kirin.unavailable";
 
-/// A saved panel that this build cannot open, with the name of its kind and its saved state.
+/// The model of a placeholder panel, with the saved kind name and state.
 #[derive(Clone, Debug)]
 pub struct Unavailable {
     /// The saved kind (`kirin.program`, or a kind of a later build).
@@ -25,7 +26,7 @@ pub struct Unavailable {
 
 /// Adds the placeholder model for panel `id`, of a kind this build cannot restore.
 ///
-/// Saving the session writes [`saved`]'s kind and state in its place.
+/// Saving the session writes the saved kind and state in place of the placeholder kind.
 pub fn insert(id: PanelId, name: impl Into<String>, state: serde_json::Value) {
     let app = App::get();
     let model = Unavailable {
@@ -35,6 +36,7 @@ pub fn insert(id: PanelId, name: impl Into<String>, state: serde_json::Value) {
     app.panels.insert(id, KIND, move || model);
 }
 
+/// Registers the placeholder kind, which titles each panel with its saved kind name.
 pub(crate) fn register() {
     let app = App::get();
     let name = move |id: PanelId| {

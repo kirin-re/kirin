@@ -1,15 +1,16 @@
 //! Kirin's desktop application.
 //!
-//! `main` sets up logging and fonts, registers every panel kind and command, and hands the command
-//! line to `workspace::startup`, which restores the saved windows or opens a new one. The screens
-//! live in `workspace`, `panels`, `windows` and `forms`; analysis and project state that the
-//! screens share live in `state`, `analysis` and `project`.
+//! `main` sets up logging and fonts and registers every panel kind and command. It then passes the
+//! command line to `workspace::startup`, which restores the saved windows or opens a new one.
+//!
+//! The screens live in `workspace`, `panels`, `windows`, and `forms`. The state that they share
+//! lives in `state`, `analysis` and `project`.
 
 // A release build on Windows is a GUI program, so starting it opens no console window. Development
 // builds keep the console for their log output.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-// `view!` needs a closure wherever a value changes (`if move || shown()`), which clippy reads as
-// redundant.
+// `view!` needs a closure wherever a value changes, as in `if move || shown()`. Clippy reads
+// those closures as redundant.
 #![allow(clippy::redundant_closure)]
 
 pub mod analysis;
@@ -29,19 +30,19 @@ use crate::state::App;
 use crate::theme::Fonts;
 use zgui::prelude::*;
 
-/// Global allocator: mimalloc, except in development builds that link zgui as a shared library.
+/// The application ID that names Kirin to the desktop.
 ///
-/// Programs are built, cloned and freed on background threads while the interface draws, and the
-/// arena locks of glibc make the interface wait on them. A `dynamic_linking` build keeps the
-/// system allocator, because zgui and the standard library it shares are built for it, and memory
-/// freed by the other allocator crashes.
-/// Application ID that names Kirin to the desktop.
-///
-/// It is the Flatpak ID, the name of the Linux `.desktop` file and the Wayland app ID, and they
-/// must match for the desktop to find Kirin's icon. The packaging files under `packaging/` repeat
-/// it.
+/// The same value is the Flatpak ID, the name of the Linux `.desktop` file, and the Wayland app
+/// ID. The desktop matches them to find Kirin's icon, so they must agree. The packaging files under
+/// `packaging/` repeat the value.
 pub const APP_ID: &str = "re.kirin.Kirin";
 
+// Kirin uses mimalloc as the global allocator, except in `dynamic_linking` builds.
+//
+// Programs are built, cloned and freed on background threads while the interface draws, and the
+// arena locks of glibc make the interface wait on them. A `dynamic_linking` build keeps the
+// system allocator, because zgui and the standard library it shares are built for it. Memory
+// freed by the other allocator crashes.
 #[cfg(not(feature = "dynamic_linking"))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

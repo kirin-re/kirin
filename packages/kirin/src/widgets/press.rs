@@ -1,7 +1,7 @@
-//! Makes rows and headers act on press, as desktop lists do, instead of on release.
+//! Makes rows and headers act on press instead of on release, as desktop lists do.
 //!
-//! The click at the end of the press does nothing more. A click from the keyboard, with Enter or
-//! Space on a focused control, still acts.
+//! The click that ends a press does nothing more. A keyboard click, from Enter or Space on a
+//! focused control, still acts.
 
 use zgui::prelude::*;
 
@@ -12,8 +12,8 @@ pub fn primary_press(ev: &EventCx<'_, events::PointerDown>) -> bool {
 
 /// Returns true if `ev` is a click from the keyboard.
 ///
-/// An activation that the framework makes for Enter or Space names no button, while a click from
-/// the pointer names the button that was released.
+/// zgui reports keyboard activation as a click with no button set. A pointer click reports the
+/// button that was released.
 pub fn keyboard_click(ev: &EventCx<'_, events::Click>) -> bool {
     ev.button.is_none()
 }

@@ -1,12 +1,12 @@
-//! Asks for confirmation before a record shrinks past some of its fields, since that removes them.
-//! Ghidra asks the same question.
+//! Confirms a record shrink that would remove some of its fields. Shrinking past a field deletes
+//! it, so the user confirms first. Ghidra shows the same confirmation.
 
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
 use super::model::{Model, Truncation};
 
-/// Returns the question's title, description and confirming button.
+/// Returns the title, description, and label of the confirming button for `t`.
 fn wording(t: &Truncation) -> (String, String, String) {
     let count = t.names.len();
     let listed = if count <= 4 {

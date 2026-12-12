@@ -1,8 +1,8 @@
 //! The status bar.
 //!
-//! On the left, it shows the active program, its architecture and the cursor address. In a
-//! multi-file project the program name is a menu for switching files. Running tasks appear on the
-//! right. The status bar only shows ambient state, never errors, and empty slots take no room.
+//! On the left, it shows the active program, its architecture, and the cursor address. In a
+//! multi-file project, the program name is a menu for switching files. Running tasks appear on the
+//! right. The bar shows only ambient state, never errors. Empty slots use no space.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
@@ -14,7 +14,7 @@ use super::activity::ActivityProps;
 use crate::widgets::search_popover::{Entry, Options, SearchPopoverProps};
 use crate::workspace::frame::Workspace;
 
-/// The content of the left segments for the active program view.
+/// What the left segments of the status bar show for the active program view.
 #[derive(Clone, PartialEq)]
 struct Shown {
     view: PanelId,
@@ -54,7 +54,7 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
         })
     });
     let wide = move || workspace.frame.size.get().0 >= 900.0;
-    // The project's files and names: the picker is built again when they change.
+    // A change to the project's files rebuilds the program segment, and with it the file picker.
     let members = Memo::new(move |_| {
         let image = shown.with(|s| s.as_ref().map(|s| s.image.clone()))?;
         app.hub.projects.with(|p| p.get(&image).map(files))
@@ -76,7 +76,8 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
     }
 }
 
-// Returns the image and display name of each program of `project`, in project order.
+// Returns the image and display name of each program of `project`, in the order the project
+// lists them.
 fn files(project: &crate::state::hub::Project) -> Vec<(String, String)> {
     project
         .programs
@@ -85,8 +86,8 @@ fn files(project: &crate::state::hub::Project) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Shows the name of the active program. In a multi-file project, it is a menu of the project's
-/// files.
+/// Shows the name of the active program. In a multi-file project, the name opens a menu of the
+/// project's files.
 #[component]
 fn ProgramSegment(
     workspace: Workspace,
@@ -105,7 +106,7 @@ fn ProgramSegment(
         });
     }
     let _ = view;
-    // Open programs say so; the others open when picked.
+    // Programs that are not open are marked "Not open", and they open when picked.
     let entries = Signal::derive_local(move || {
         let open: std::collections::HashSet<String> = app
             .hub
@@ -140,7 +141,8 @@ fn ProgramSegment(
     })
 }
 
-/// Shows the cursor address and selection, which opens Go to when pressed.
+/// Shows the cursor address and selection. Pressing it opens the finder, which goes to an address
+/// or symbol.
 #[component]
 fn AddressSegment(workspace: Workspace, address: String) -> impl IntoView {
     let app = App::get();

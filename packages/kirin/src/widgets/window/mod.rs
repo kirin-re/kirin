@@ -1,11 +1,13 @@
-//! The frame around every Kirin window: corners, a border, resize edges, a title bar and the
-//! window buttons.
+//! The frame around every Kirin window, with corners, a border, resize edges, a title bar, and
+//! the window buttons.
 //!
-//! Every window draws its own title bar. On macOS the desktop keeps the rest of its frame (the
-//! corners, the shadow, the resize edges and the window buttons), and the title bar leaves room for
-//! the buttons. Other desktops give a window the whole frame or none of it, so there Kirin draws
-//! all of it itself. [`WindowFrame`] goes outermost in a window, and [`WindowBar`] first inside it,
-//! unless the window has a title bar of its own that holds [`WindowControls`].
+//! Every window draws its own title bar. On macOS the desktop keeps the rest of the frame, which
+//! is the corners, the shadow, the resize edges, and the window buttons. The title bar leaves room
+//! for those buttons. Other desktops give a window either the whole frame or none of it, so Kirin
+//! draws all of it there.
+//!
+//! Place [`WindowFrame`] outermost in a window. Place [`WindowBar`] first inside it, unless the
+//! window has a title bar of its own that contains [`WindowControls`](controls::WindowControls).
 
 mod controls;
 mod grips;
@@ -27,10 +29,11 @@ const TITLE_BAR_HEIGHT: f32 = 32.0;
 /// Creates the options for a Kirin window titled `title`.
 ///
 /// On macOS the window keeps the desktop frame without its title bar. Elsewhere it has no desktop
-/// decorations, because [`WindowFrame`] draws them, and is transparent outside its rounded corners.
+/// decorations. [`WindowFrame`] draws the frame instead, and the window is transparent outside its
+/// rounded corners.
 ///
-/// Every window carries [`crate::APP_ID`], so that the desktop groups it under Kirin's launcher
-/// entry and shows its icon.
+/// Every window sets its application ID to [`crate::APP_ID`], so that the desktop groups it under
+/// Kirin's launcher entry and shows its icon.
 pub fn options(title: impl Into<String>) -> WindowOptions {
     let options = WindowOptions::new(title.into()).with_application_id(crate::APP_ID);
     if NATIVE_FRAME {
@@ -46,7 +49,8 @@ pub fn options(title: impl Into<String>) -> WindowOptions {
 
 /// Returns where macOS puts the window buttons over a top bar `band` CSS pixels tall.
 ///
-/// The buttons are centred in the band. Other desktops ignore it.
+/// The buttons are centered vertically in the band. The first one starts a short distance in from
+/// the left edge. Other desktops ignore the returned value.
 pub fn title_buttons(band: f32) -> TitleButtons {
     TitleButtons::new(12.0, band)
 }
@@ -62,8 +66,9 @@ struct Resizable(bool);
 
 /// Frames a window's content with rounded corners, a border and resize edges.
 ///
-/// On macOS the desktop draws those itself. Elsewhere they drop away while the window is maximized
-/// or fullscreen. `children` should be a single column with the `kirin-window__body` class.
+/// On macOS the desktop draws the frame itself. Elsewhere the frame drops away while the window is
+/// maximized or fullscreen. `children` should be a single column with the
+/// `kirin-window__body` class.
 #[component]
 pub fn WindowFrame(#[prop(default = true)] resizable: bool, children: Children) -> impl IntoView {
     install();
@@ -81,10 +86,10 @@ pub fn WindowFrame(#[prop(default = true)] resizable: bool, children: Children) 
     }
 }
 
-/// Creates a window title bar: the title, then `children` as extra actions.
+/// Creates a window title bar, with the title and then `children` as extra actions.
 ///
-/// The window buttons sit on the sides the desktop puts them. Dragging the bar moves the window,
-/// and double-clicking it maximizes the window.
+/// The window buttons sit on the sides that the desktop's button layout picks. Dragging the bar
+/// moves the window, and double-clicking it maximizes or restores the window.
 #[component]
 pub fn WindowBar(
     #[prop(into)] title: Signal<String, LocalStorage>,

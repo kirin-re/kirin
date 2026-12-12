@@ -1,5 +1,5 @@
-//! Defines [`App`], the handles to all shared state and services, provided once above every
-//! window.
+//! Defines [`App`], which holds a handle to all shared state and services. The application
+//! provides it once, above every window.
 
 use zgui::prelude::*;
 
@@ -22,7 +22,9 @@ thread_local! {
     static CURRENT: std::cell::Cell<Option<App>> = const { std::cell::Cell::new(None) };
 }
 
-/// Everything shared: copied freely, resolved with [`App::get`] from any component.
+/// Handles to all shared state and services.
+///
+/// The struct is `Copy`, so it is copied freely. Components resolve it with [`App::get`].
 #[derive(Copy, Clone)]
 pub struct App {
     pub hub: Hub,
@@ -39,8 +41,8 @@ pub struct App {
     pub cleanup: Cleanup,
     /// Title bar buttons on each side, as the desktop lays them out.
     pub button_layout: RwSignal<ButtonLayout, LocalStorage>,
-    /// Problems found during startup, such as an unreadable key bindings file. They are shown once
-    /// the first window exists.
+    /// Problems found during startup, such as an unreadable key bindings file. The first window
+    /// shows them.
     pub startup_problems: StoredValue<Vec<String>, LocalStorage>,
 }
 

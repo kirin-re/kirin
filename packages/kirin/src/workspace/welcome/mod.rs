@@ -1,6 +1,6 @@
 //! The welcome screen, shown instead of the dock while a window has no program view.
 //!
-//! It offers import and open, lists recent projects and shows a few shortcuts.
+//! It offers import and open, lists recent projects, and shows a few shortcuts.
 
 use kirin_app::commands::{self, Command};
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ use crate::workspace::workspaces::Workspaces;
 
 mod sky;
 
-/// The name of the file manager on the platform Kirin runs on.
+/// The label of the menu item that reveals a file, named after the file manager of this platform.
 const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in Finder"
 } else if cfg!(target_os = "windows") {
@@ -27,7 +27,7 @@ const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in file manager"
 };
 
-/// The shortcuts the welcome screen teaches, by command.
+/// The commands whose shortcuts the welcome screen teaches, each with its description.
 const TIPS: &[(&Command, &str)] = &[
     (&commands::FIND, "Go to or find in program"),
     (&commands::FOLLOW_TARGET, "Follow the selected reference"),
@@ -86,7 +86,9 @@ pub fn Welcome(workspace: Workspace) -> impl IntoView {
     }
 }
 
-/// Shows the welcome screen as a dock panel (`kirin.welcome`), in the window that shows it.
+/// Returns the welcome screen as the view of the `kirin.welcome` panel, for the focused window.
+///
+/// Returns an empty view when no window is focused.
 pub fn panel_view() -> AnyView {
     let workspace = Workspaces::get()
         .focused

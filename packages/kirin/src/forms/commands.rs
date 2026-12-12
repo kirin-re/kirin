@@ -1,7 +1,8 @@
-//! Handlers for the commands that edit knowledge.
+//! Handlers for the commands that edit knowledge and for those that open Preferences, the shortcut
+//! editor, and About.
 //!
-//! Each command acts on the active program view of the window it ran in. When a command cannot run,
-//! it is greyed out with the reason.
+//! Each command acts on the active program view of the window it ran in. A command that cannot run
+//! is greyed out and states its reason.
 
 use crate::state::App;
 use crate::state::commands::{CommandState, Invocation};
@@ -38,7 +39,7 @@ fn classify(context: ProgramContext, kind: Option<Classification>, at: Option<Wi
     classify::apply_to_selection(context, kind, source, at);
 }
 
-/// Registers the commands that open forms.
+/// Registers the handler of each command in this module.
 ///
 /// Called once at startup.
 pub fn register() {

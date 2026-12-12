@@ -1,4 +1,5 @@
-//! Loading, empty and notice states shared by all panels, so they wait and fail in the same way.
+//! Loading, empty, and notice states that all panels share. Panels use them to show waiting and
+//! failure in the same way.
 //!
 //! - [`Loading`] and [`EmptyState`] replace a panel's content while it has nothing to show.
 //! - [`Notice`] is a slim strip above content that is still shown, for example text that is stale
@@ -9,7 +10,7 @@ use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// Tone of a panel state: neutral information, or something that went wrong.
+/// The tone of an empty state or a notice. Use `Warning` when something went wrong.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone {
     #[default]
@@ -21,7 +22,7 @@ fn install() {
     install_stylesheet("kirin-panel-state", include_str!("panel_state.css"));
 }
 
-/// Shows work in progress with nothing to show yet: a spinner, a title and an optional detail.
+/// Shows that a panel is waiting for content. It draws a spinner, a title, and an optional detail.
 #[component]
 pub fn Loading(
     #[prop(into)] title: Signal<String, LocalStorage>,
@@ -39,9 +40,9 @@ pub fn Loading(
     }
 }
 
-/// Shows that a panel has nothing to show, by circumstance or because something failed.
+/// Shows that a panel has nothing to show, either by circumstance or because something failed.
 ///
-/// Shows an icon from [`crate::widgets::icons`], a title and an optional detail.
+/// The icon comes from [`crate::widgets::icons`], and `tone` is `Warning` when something failed.
 #[component]
 pub fn EmptyState(
     #[prop(default = icons::INBOX)] icon: &'static str,
@@ -67,9 +68,9 @@ pub fn EmptyState(
     }
 }
 
-/// Shows a strip above retained content that says it is refreshing or adds a caveat about it.
+/// Shows a strip above content that is still displayed, such as text that is refreshing or stale.
 ///
-/// A spinner shows while `busy` is true.
+/// While `busy` is true, the strip uses the progress tone, which shows a spinner.
 #[component]
 pub fn Notice(
     #[prop(into)] text: Signal<String, LocalStorage>,

@@ -1,7 +1,7 @@
 //! Exports FLIRT signatures and Function ID databases, from File ▸ Export.
 //!
-//! The active program's named functions are written to a signature file. By default it goes in the
-//! signatures folder, where later analyses find it.
+//! The active program's named functions are written to a signature file. By default the file goes
+//! in the signatures folder, where later analyses find it.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,10 +15,10 @@ use kirin_app::analysis::signatures;
 use kirin_core::analysis::SignatureKind;
 use zgui::prelude::*;
 
-/// Status bar activity owners, apart from panels' ids.
+/// Owner ids for export activity in the status bar. They start at 2^62, apart from panels' ids.
 static NEXT_OWNER: AtomicU64 = AtomicU64::new(1 << 62);
 
-/// Exports the active program's named functions as a `kind` file the user names.
+/// Exports the active program's named functions to a `kind` file that the user names.
 pub fn export(invocation: &Invocation, kind: SignatureKind) {
     let app = App::get();
     let here = invocation.here.as_ref().map(WindowHandle::id);
@@ -52,8 +52,8 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
         SignatureKind::Fid => "Export Function ID database",
     };
     spawn_local(async move {
-        // Which functions have names of their own, and the folder to save in, created on first
-        // use: both off the UI thread.
+        // Finds the functions that have names of their own and creates the signatures folder on
+        // first use. Both run off the UI thread.
         let named = std::sync::Arc::clone(&program);
         let (functions, folder) = zgui::reactive::blocking(move || {
             let functions = signatures::exportable(&named, knowledge.as_deref());
@@ -116,7 +116,7 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
 
 /// Returns the summary of an export, such as "Exported 212 functions to libfoo.sig · 9 too short".
 ///
-/// The summary says later analyses use the file when it is in the signatures folder.
+/// When the file is in the signatures folder, the summary also mentions that later analyses use it.
 fn summary(
     exported: &signatures::Exported,
     kind: SignatureKind,

@@ -1,7 +1,7 @@
-//! The output language of the shown function.
+//! Chooses the output language of the shown function.
 //!
-//! The engine prints a whole image in one language, so C++ with some Rust linked in comes out as
-//! Rust. Choosing a language here records an assertion in the project, which can be undone like any
+//! The engine picks one language for a whole image, so C++ with some Rust linked in prints as
+//! Rust. A choice made here is stored as an assertion in the project, and undo reverts it like any
 //! other edit.
 
 use crate::state::App;
@@ -12,10 +12,12 @@ use crate::panels::decompiler::menu::Entry;
 use crate::panels::decompiler::model::Decompiler;
 use crate::project::knowledge;
 
-/// What the language button shows and offers.
+/// The label, tooltip and enabled state of the language button.
 pub(crate) struct LanguageState {
     pub label: &'static str,
     pub tooltip: &'static str,
+    /// If true, the function cannot take a language choice now. Saving, an open draft, a
+    /// preview, or knowledge that is not ready each prevent one.
     pub disabled: bool,
 }
 
@@ -32,7 +34,7 @@ impl Decompiler {
         })
     }
 
-    /// Returns the same answer as [`Self::chosen_language`] without tracking.
+    /// Returns the same result as [`Self::chosen_language`] without tracking.
     fn chosen_language_untracked(self) -> Option<OutputLanguage> {
         let (_, _, function) = self.key.get_untracked()?;
         let context = self.context.get_untracked()?;
@@ -62,7 +64,7 @@ impl Decompiler {
             } else {
                 "Output language (automatic: follows the binary)"
             },
-            // A choice is saved per function; a preview has none.
+            // A choice is saved per function, so a preview cannot take one.
             disabled: !ready
                 || self.saving.get()
                 || self.edit.with(Option::is_some)
@@ -70,7 +72,7 @@ impl Decompiler {
         }
     }
 
-    /// Returns the language menu's entries.
+    /// Returns the entries of the language menu, with a check on the chosen language.
     pub(crate) fn language_menu(self) -> Vec<Entry> {
         let chosen = self.chosen_language_untracked();
         let target = self.context.get_untracked().zip(self.key.get_untracked());

@@ -2,8 +2,8 @@
 //!
 //! A listing can hold more rows than a pixel offset can address precisely. A raw image that spans
 //! the 64-bit address space has rows near `u64::MAX`. The scroll position is therefore a
-//! [`Position`], which holds an exact top row and the fraction of that row scrolled out of view,
-//! and only differences between nearby rows are ever converted to floats.
+//! [`Position`], made of an exact top row and the fraction of that row scrolled out of view. Only
+//! differences between nearby rows are ever converted to floats.
 
 use std::ops::Range;
 
@@ -15,12 +15,14 @@ pub const ROW_HEIGHT: f32 = 24.0;
 /// The way a row is brought into view.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Reveal {
-    /// The row at the top edge, wherever it was.
+    /// Moves the row to the top edge, wherever it was.
     Top,
-    /// Nothing moves when the row is fully visible, otherwise it lands at the nearest edge.
+    /// Does not scroll when the row is fully visible. Otherwise the row moves to the nearest
+    /// edge.
     Nearest,
 }
 
+/// The visible part of a listing, with the sizes that map its rows to pixels.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Viewport {
     /// The position at the top edge.
@@ -31,8 +33,8 @@ pub struct Viewport {
     pub height: f32,
     /// Height of one row in CSS pixels.
     ///
-    /// It is a whole number of device pixels, as explained in [`row_height`], while the listing is
-    /// shown at the zoom it is laid out at.
+    /// It is a whole number of device pixels, as explained in [`row_height`]. That holds only when
+    /// the listing is shown at the zoom it is laid out at.
     pub row_height: f32,
 }
 
@@ -46,19 +48,19 @@ impl Viewport {
         }
     }
 
-    /// Returns the whole rows that fit, and at least one.
+    /// Returns the number of whole rows that fit, with a minimum of one.
     pub fn whole_rows(&self) -> u64 {
         (self.fit().floor() as u64).max(1)
     }
 
-    /// Returns the largest top: the last row at the top edge, with blank space below it.
+    /// Returns the largest top, which leaves blank space below the last row at the top edge.
     ///
-    /// Any target, the last function of a listing included, can be brought to the top.
+    /// Any target can be brought to the top, including the last function of the listing.
     pub fn last_top(&self) -> Position {
         Position::at(self.rows.saturating_sub(1))
     }
 
-    /// Returns `position` held between the first row and [`last_top`](Self::last_top).
+    /// Returns `position` limited to the range from the first row to [`last_top`](Self::last_top).
     pub fn clamp(&self, position: Position) -> Position {
         if self.rows == 0 {
             return Position::default();
@@ -70,17 +72,17 @@ impl Viewport {
         }
     }
 
-    /// Returns the rows to build: every row that is at least partly visible.
+    /// Returns the rows to build, which are the rows that are at least partly visible.
     pub fn window(&self) -> Range<u64> {
         let first = self.top.row().min(self.rows);
         let count = (self.fit() + self.top.fraction()).ceil() as u64 + 1;
         first..first.saturating_add(count).min(self.rows)
     }
 
-    /// Returns this viewport measured in pixels `factor` times as large.
+    /// Returns this viewport with its pixel sizes multiplied by `factor`.
     ///
-    /// Rows laid out at one zoom and shown at another are positioned in the viewport scaled by the
-    /// ratio of the two.
+    /// Rows laid out at one zoom and shown at another are positioned in a viewport scaled by the
+    /// ratio of the two zooms.
     pub fn scaled(&self, factor: f32) -> Self {
         Self {
             height: self.height * factor,
@@ -89,8 +91,9 @@ impl Viewport {
         }
     }
 
-    /// Returns how far the built rows are shifted up in CSS pixels. This is the part of the top row
-    /// that is hidden.
+    /// Returns how far the built rows are shifted up in CSS pixels.
+    ///
+    /// That distance is the hidden part of the top row.
     pub fn offset(&self) -> f32 {
         (self.top.fraction() * f64::from(self.row_height)) as f32
     }
@@ -104,7 +107,7 @@ impl Viewport {
         self.clamp(self.top.advance(delta, self.rows))
     }
 
-    /// Returns the top that brings `row` into view as `how` asks.
+    /// Returns the top that brings `row` into view in the way `how` selects.
     pub fn reveal(&self, row: u64, how: Reveal) -> Position {
         if self.rows == 0 {
             return Position::default();
@@ -136,16 +139,18 @@ impl Viewport {
         (row < self.rows).then_some(row)
     }
 
-    /// Returns the offset of `row` below the top edge in CSS pixels, if the row is near the screen.
+    /// Returns the offset of `row` below the top edge in CSS pixels.
+    ///
+    /// Returns `None` if the row is more than a million rows away from the top edge.
     pub fn y_of(&self, row: u64) -> Option<f32> {
         let distance = Position::at(row).distance_from(self.top);
         (distance.abs() < 1e6).then(|| (distance * f64::from(self.row_height)) as f32)
     }
 }
 
-/// Returns the height of a row of `css` pixels at `zoom`, on whole device pixels at `scale`.
+/// Returns the height of a row at `zoom` in CSS pixels, snapped to whole device pixels at `scale`.
 ///
-/// Layout rounds every edge to the device pixel grid, so rows counted with an unsnapped height
+/// Layout rounds every edge to the device pixel grid. Rows counted with an unsnapped height
 /// drift deep in a listing at fractional display scales.
 pub fn row_height(zoom: f32, scale: f32) -> f32 {
     let scale = if scale.is_finite() && scale > 0.0 {
@@ -163,10 +168,12 @@ pub fn shown_row_height(zoom: f32, layout: f32, scale: f32) -> f32 {
     row_height(layout, scale) * zoom / layout
 }
 
-/// Returns, while a selection is dragged past an edge, the rows a drag scroll uses.
+/// Returns the rows a drag scroll uses while a selection is dragged past an edge.
 ///
-/// These are the current top row, the top row after one step toward `up` or down, and the row at
-/// the edge the selection extends to. `count` is the listing's rows, `visible` the whole rows on
+/// The result is `(top, next, edge)`. Those are the current top row, the top row after one step
+/// toward `up` or down, and the row at the edge the selection extends to.
+///
+/// `count` is the number of rows in the listing, and `visible` is the number of whole rows on
 /// screen.
 pub fn drag_rows(top: u64, visible: u64, count: u64, up: bool) -> (u64, u64, u64) {
     let visible = visible.max(1);
@@ -246,7 +253,7 @@ mod tests {
             view.reveal(top.row() + 30, Reveal::Nearest),
             Position::at(top.row() + 6)
         );
-        // A taller row keeps the same top.
+        // A row already in view needs no scroll, even at a taller row height.
         let zoomed = Viewport {
             row_height: 36.0,
             ..view
@@ -278,7 +285,7 @@ mod tests {
                 assert_eq!(laid_out(height, scale), height, "{zoom} @ {scale}");
                 let device = height * scale;
                 assert!((device - device.round()).abs() < 1e-3, "{zoom} @ {scale}");
-                // A thousand rows deep, the snapped edge is where the arithmetic says it is.
+                // A thousand rows deep, the snapped edge still matches the unsnapped position.
                 let deep = height * 1000.0;
                 assert!(
                     (laid_out(deep, scale) - deep).abs() < 1e-2,

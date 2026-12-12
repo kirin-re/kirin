@@ -1,9 +1,8 @@
-//! A single tooltip shared by every Inventory row, which a row asks for when the pointer rests on
-//! it.
+//! One tooltip shared by every Inventory row. Each row shows it when the pointer rests on the row.
 //!
-//! A tooltip component on each row would cost a hover tracker and an overlay per row, and scrolling
-//! a list of 100,000 entries builds dozens of rows at every step. One shared bubble, placed under
-//! the row it describes, costs nothing until it appears.
+//! A tooltip component on each row would add a hover tracker and an overlay to every row. Scrolling
+//! a list of 100,000 entries builds dozens of rows at each step. Those costs add up. A single
+//! bubble, placed under the row it describes, costs nothing until it appears.
 
 use std::time::Duration;
 
@@ -13,7 +12,7 @@ use zgui::view::TimeoutHandle;
 /// The time the pointer rests on a row before its tooltip shows.
 const DELAY: Duration = Duration::from_millis(600);
 
-/// The tooltip text and its position in the groups' area, in CSS pixels.
+/// A tooltip on screen. `top` and `left` are in CSS pixels, relative to the groups' area.
 #[derive(Clone, PartialEq)]
 pub struct Shown {
     pub text: String,
@@ -21,12 +20,14 @@ pub struct Shown {
     pub left: f32,
 }
 
+/// The Inventory's shared tooltip. Rows call `enter` and `leave` as the pointer moves over them.
 #[derive(Copy, Clone)]
 pub struct Tip {
     pub shown: RwSignal<Option<Shown>, LocalStorage>,
     /// The area the bubble is placed in.
     pub area: NodeRef,
     timers: StoredValue<Option<Timers>, LocalStorage>,
+    /// The timeout that will show the tooltip.
     pending: StoredValue<Option<TimeoutHandle>, LocalStorage>,
 }
 
@@ -55,7 +56,7 @@ impl Tip {
             let scale = if scale > 0. { scale } else { 1. };
             let bottom = (row.origin.y.0 + row.size.height.0 - area.origin.y.0) / scale;
             let height = area.size.height.0 / scale;
-            // Under the row, or above it near the bottom.
+            // The bubble goes under the row, or above it when there is no room below.
             let top = if bottom + 32. > height {
                 (row.origin.y.0 - area.origin.y.0) / scale - 30.
             } else {
@@ -67,7 +68,7 @@ impl Tip {
         self.pending.set_value(Some(handle));
     }
 
-    /// Hides the tooltip, or keeps it from showing if it has not shown yet.
+    /// Hides the tooltip. If it has not appeared yet, cancels the pending show.
     pub fn leave(self) {
         let _ = self.pending.try_set_value(None);
         if self.shown.try_with_untracked(Option::is_some) == Some(true) {
@@ -76,7 +77,7 @@ impl Tip {
     }
 }
 
-/// Shows the tooltip bubble, placed in the area.
+/// Renders the tooltip bubble while a tooltip is shown.
 #[component]
 pub fn TipBubble(tip: Tip) -> impl IntoView {
     view! {

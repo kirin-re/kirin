@@ -1,24 +1,28 @@
-//! Analysis notes for a view, such as coverage and diagnostics. Each note is kept once, in the
+//! Analysis notes for a view, such as coverage and diagnostics. Each note appears once, in the
 //! order it arrived.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
+/// The analysis notes of a view, in arrival order and without duplicates.
 #[derive(Clone, Default)]
 pub struct Notes {
     list: Vec<String>,
+    /// Set of the notes in `list`, which `extend` checks before adding a note.
     seen: HashSet<String>,
-    /// The shared note list last merged, so unchanged frames cost a pointer comparison.
+    /// The shared note list merged last, so that merging it again costs only a pointer comparison.
     merged: Option<Weak<Vec<String>>>,
 }
 
 impl Notes {
+    /// Creates a note list holding `notes`, without duplicates.
     pub fn new(notes: Vec<String>) -> Self {
         let mut this = Self::default();
         this.extend(notes);
         this
     }
 
+    /// Returns the notes in arrival order.
     pub fn list(&self) -> &[String] {
         &self.list
     }
@@ -27,7 +31,7 @@ impl Notes {
         self.list.len()
     }
 
-    /// Adds the notes not seen before. Says whether any were.
+    /// Adds the notes not seen before and returns whether any were added.
     pub fn extend(&mut self, notes: impl IntoIterator<Item = String>) -> bool {
         let before = self.list.len();
         for note in notes {
@@ -38,12 +42,14 @@ impl Notes {
         self.list.len() != before
     }
 
-    /// Adds a decoding failure.
+    /// Adds a note that decoding at `address` failed with `error` and returns whether it was new.
     pub fn decode_error(&mut self, address: u64, error: &str) -> bool {
         self.extend([format!("Decoding at 0x{address:x} failed: {error}")])
     }
 
-    /// Merges a shared note list unless it is the one merged last. Says whether it was new.
+    /// Merges a shared note list unless it is the one merged last.
+    ///
+    /// Returns whether the list was merged.
     pub fn merge_shared(&mut self, notes: &Arc<Vec<String>>) -> bool {
         let current = Arc::downgrade(notes);
         if self

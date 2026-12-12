@@ -1,7 +1,7 @@
-//! The References panel, which lists what refers to the followed view's selection and what it
-//! refers to.
+//! The References panel. It lists the references to and from the selection of the followed program
+//! view.
 //!
-//! The table is also used by the Follow target window, which lists only targets.
+//! The table is also used by the Follow target window, which lists only outgoing references.
 
 mod rows;
 mod table;
@@ -20,10 +20,10 @@ pub use table::{ReferenceTable, ReferenceTableViewProps};
 #[derive(Clone, Copy)]
 pub struct References {
     pub table: ReferenceTable,
-    /// The address the list last took the program view to.
+    /// The address that the list last navigated the program view to.
     ///
-    /// While the view's selection stays there, the list keeps showing the references it was
-    /// chosen from.
+    /// While the selection stays at this address, the table shows the references it had before
+    /// the jump.
     jumped: StoredValue<Option<u64>, LocalStorage>,
 }
 
@@ -34,6 +34,7 @@ impl Default for References {
 }
 
 impl References {
+    /// Creates the state of a References panel, in the compact layout.
     pub fn new() -> Self {
         Self {
             table: ReferenceTable::new(false, true),
@@ -50,7 +51,8 @@ pub fn ReferencesView(companion: Companion) -> impl IntoView {
         .references
         .expect("a References panel has a references table");
     let table = references.table;
-    // The list follows the selection, except to an address it took the view to itself.
+    // The list follows the selection, except at the address that the list navigated to. There the
+    // table shows the references it showed before.
     let follow = RenderEffect::new(move |_| {
         // Knowledge edits rebuild the rows too.
         app.hub.projects.track();

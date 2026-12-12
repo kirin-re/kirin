@@ -1,5 +1,7 @@
-//! The decompiler toolbar, with buttons to refresh, choose the language, adopt recovered types, add
-//! a statement comment, show warnings, copy, follow a program view and find.
+//! The toolbar of the decompiler panel.
+//!
+//! It has buttons to refresh the code, choose its language, adopt recovered types, edit a statement
+//! comment, show warnings, copy the function, follow a program view, and find text.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
@@ -22,7 +24,8 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
     let app = App::get();
     let source_available = Memo::new(move |_| {
         let source = model.context.with(|c| c.as_ref().map(|c| c.source));
-        // Program views publish their context when their source is known; read it again then.
+        // Program views publish their context once their source is known, so this memo reruns
+        // when `contexts` changes.
         app.hub.contexts.track();
         source.is_some_and(|source| crate::panels::program::source(source).is_some())
     });

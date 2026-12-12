@@ -1,7 +1,7 @@
 //! The model shared by the Inventory, Context and References panels.
 //!
-//! They are one panel type with three roles. Each is bound to a program view and saved with the
-//! session.
+//! The three panels share one panel type and differ only in their role. Each is bound to a program
+//! view, and the session saves each one.
 
 use std::collections::BTreeSet;
 
@@ -16,13 +16,14 @@ use crate::panels::sidebar::bound::Bound;
 use crate::panels::sidebar::inventory::Inventory;
 use crate::panels::sidebar::references::References;
 
-/// The Inventory's panel kind, as the dock and the session name it.
+/// The kind of the Inventory panel, which the dock and the session use.
 pub const INVENTORY: PanelKind = "inventory";
 /// The Context panel's kind.
 pub const CONTEXT: PanelKind = "context";
 /// The References panel's kind.
 pub const REFERENCES: PanelKind = "references";
 
+/// The sidebar panel that a `Companion` is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
     Inventory,
@@ -48,20 +49,21 @@ impl Role {
     }
 }
 
-/// The model of a sidebar panel. All of the panel's state lives here, since its view is rebuilt on
-/// every mount.
+/// The model of a sidebar panel, with all of the panel's state.
+///
+/// The dock rebuilds the view on every mount, so the state cannot live in the view.
 #[derive(Clone, Copy)]
 pub struct Companion {
     pub role: Role,
     pub bound: Bound,
-    /// State of the Inventory. `None` for the other roles.
+    /// The Inventory's state. Only the Inventory role has one.
     pub inventory: Option<Inventory>,
-    /// State of a References panel. `None` for the other roles.
+    /// The References panel's state. Only the References role has one.
     pub references: Option<References>,
 }
 
 impl Companion {
-    /// Creates panel `id`'s model in the panel store.
+    /// Creates and stores the model of panel `id` in `role`, following `binding`.
     pub fn insert(id: PanelId, role: Role, binding: Binding) -> Self {
         let app = App::get();
         app.panels.insert(id, role.kind(), move || {
@@ -81,7 +83,7 @@ impl Companion {
         app.panels.get::<Self>(id)
     }
 
-    /// Returns what the session keeps of the panel.
+    /// Returns the panel's state as the session saves it.
     pub fn save(self) -> serde_json::Value {
         let role = self.role.kind();
         let (query, collapsed) = self.inventory.map_or_else(Default::default, |inventory| {
@@ -97,9 +99,9 @@ impl Companion {
 
     /// Creates the model of panel `id` from its saved state.
     ///
-    /// `role` comes from the panel kind. The saved value also names it.
+    /// `role` comes from the panel kind. A role saved in the session overrides it.
     pub fn restore(id: PanelId, role: Role, value: &serde_json::Value) -> Self {
-        // "explorer" is the Inventory's name before 2026-11-28.
+        // Sessions saved under the name "explorer" restore the Inventory.
         let role = match value["role"].as_str() {
             Some("inventory" | "explorer") => Role::Inventory,
             Some("context") => Role::Context,

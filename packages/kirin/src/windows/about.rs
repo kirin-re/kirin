@@ -1,4 +1,5 @@
-//! The About Kirin window, which shows Kirin's version and the version of the engine it runs.
+//! The About Kirin window. It shows Kirin's version and the version of the analysis engine that
+//! this build supports.
 
 use crate::state::App;
 use zgui::prelude::*;

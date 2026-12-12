@@ -1,4 +1,5 @@
-//! Parses and formats numbers the way the Types window shows them, and builds its small labels.
+//! Parses the numbers typed into the Types window and builds the labels that the window shows for
+//! types and fields.
 
 use kirin_core::{
     data::DataLayout,
@@ -40,7 +41,10 @@ pub(crate) fn count(n: usize, noun: &str) -> String {
     }
 }
 
-/// Indices of the fields that do not fit in `size` bytes, in order.
+/// Returns the indices of the fields that do not fit in `size` bytes, in field order.
+///
+/// A field that only partly fits counts as overflowing. A field whose size the table cannot
+/// compute, or that has size zero, counts as one byte.
 pub(crate) fn overflowing(
     table: &TypeTable,
     fields: &[Field],
@@ -58,7 +62,7 @@ pub(crate) fn overflowing(
         .collect()
 }
 
-/// Returns up to five names, then how many more.
+/// Joins `names` with commas, or lists the first five followed by how many more there are.
 pub(crate) fn preview_list(names: &[&str]) -> String {
     match names.len() {
         0..=5 => names.join(", "),

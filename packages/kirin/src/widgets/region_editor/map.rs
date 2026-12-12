@@ -1,7 +1,8 @@
-//! A map of the selected region's address space, coloured by permission.
+//! A map of the selected region's address space, colored by permission.
 //!
-//! It paints at most 512 bins (`memory_overview`) and keeps exact spans for hit testing. Gaps are
-//! left blank.
+//! The map paints the address space in at most 512 bins, which `kirin_app::memory::overview`
+//! computes. Hit testing uses the real spans of the regions, so a click in a gap selects nothing.
+//! Gaps are left blank.
 
 use std::sync::Arc;
 
@@ -12,8 +13,10 @@ use zgui::prelude::*;
 use super::model::RegionEditor;
 use crate::widgets::controls::TipProps;
 
-/// Returns the colour class of a region: unavailable, executable, writable, read-only or
-/// inaccessible.
+/// Returns the color class that paints `block`.
+///
+/// A block without bytes is `unavailable`. Otherwise the class is the strongest permission the
+/// block has, or `none` when it has no permission.
 pub fn kind(block: &Block) -> &'static str {
     if matches!(block.backing, Backing::Unavailable) {
         "unavailable"
@@ -28,7 +31,9 @@ pub fn kind(block: &Block) -> &'static str {
     }
 }
 
-/// A run of identical bins, with its first and last bin index and the region painted there.
+/// A run of adjacent bins that paint the same region.
+///
+/// `from` is the first bin of the run, and `to` is the bin after its last.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Run {
     from: usize,
@@ -37,6 +42,7 @@ struct Run {
     kind: &'static str,
 }
 
+/// Returns the runs of `space` that paint a region. Gaps produce no run.
 fn runs(space: &Space, blocks: &[Block]) -> Vec<Run> {
     let mut runs = Vec::new();
     let mut i = 0;
@@ -71,6 +77,9 @@ fn percent(share: f64) -> Option<String> {
     Some(format!("{:.4}%", share * 100.0))
 }
 
+/// Shows the memory map of the selected region's address space, with a legend.
+///
+/// Pressing the primary button on a region selects it.
 #[component]
 pub fn MemoryMap(editor: RegionEditor) -> impl IntoView {
     let bar = NodeRef::new();

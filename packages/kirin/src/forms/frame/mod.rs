@@ -1,10 +1,11 @@
-//! The frame shared by every form.
+//! Provides the frame that every form shares.
 //!
 //! A form opens either as a popover anchored at the item it edits ([`popover`]), or in a window
 //! of its own, such as Preferences.
 //!
-//! [`FormFrame`] gives a form its title, closes it on Escape, and lays out a scrolling body and an
-//! optional footer. A form cannot be closed while it is saving, so a save always finishes.
+//! [`FormFrame`] gives a form its title and closes it on Escape. It lays out the form's children,
+//! usually a `FormBody` and a `FormFooter`. A form cannot be closed while it is saving, so a save
+//! always finishes.
 
 mod body;
 mod keys;
@@ -23,8 +24,8 @@ use crate::widgets::window::{WindowBarProps, WindowFrameProps};
 
 /// Opens the form `view` builds in a popover over `window`, or the focused window if none.
 ///
-/// The popover is `width` CSS pixels wide and sits at the item the focused panel or the last
-/// context menu names.
+/// The popover is `width` CSS pixels wide. It sits at the item that the focused panel or the last
+/// context menu marks.
 pub fn popover<V: IntoView + 'static>(
     window: Option<WindowId>,
     width: f32,
@@ -35,9 +36,7 @@ pub fn popover<V: IntoView + 'static>(
     }
 }
 
-/// Closes the form the calling component is in: its popover, or otherwise its window.
-///
-/// A form calls it after a save or from its Cancel button, which it disables while saving.
+/// How the form that a component belongs to closes: its popover, or its window otherwise.
 #[derive(Clone)]
 pub enum Close {
     Popover(Form),
@@ -45,6 +44,8 @@ pub enum Close {
 }
 
 impl Close {
+    /// Closes the form. A form calls it after a save and from its Cancel button.
+    /// The Cancel button is disabled while a save runs.
     pub fn close(&self) {
         match self {
             Self::Popover(form) => form.finish(),
@@ -67,10 +68,10 @@ pub fn FormFrame(
     /// The title bar's text.
     #[prop(into)]
     title: Signal<String, LocalStorage>,
-    /// If true, the window stays open while a save is in flight.
+    /// If true, a save is running, and the form cannot be closed until it finishes.
     #[prop(into, default = Signal::stored_local(false))]
     busy: Signal<bool, LocalStorage>,
-    /// If true, focuses the window itself on open, so its keys such as Escape work at once.
+    /// If true, focuses the window itself on open so that its keys, such as Escape, work at once.
     ///
     /// Set it for a window without a field to start in.
     #[prop(default = false)]
@@ -93,7 +94,7 @@ pub fn FormFrame(
         }
     });
     on_cleanup_local(move || drop(guard));
-    // The window's title follows the form's, as a renamed item would.
+    // Keeps the window title in step with the form title, which can change while the form is open.
     let titled = {
         let window = window.clone();
         RenderEffect::new(move |_| window.set_title(title.get()))
@@ -134,9 +135,9 @@ pub fn FormFrame(
     })
 }
 
-/// Shows the chrome of a form in a popover: its title over the children.
+/// Shows a form in a popover, with its title above the children.
 ///
-/// Escape closes the popover, and the window's app-wide keys still work.
+/// Escape closes the popover, and app-wide keys still work in it.
 fn popover_frame(
     form: Form,
     title: Signal<String, LocalStorage>,

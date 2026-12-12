@@ -1,15 +1,16 @@
-//! Token kinds in assembly text and the theme colours they are drawn in. The listing, the graph,
-//! hover cards, the Context panel and the references table all share them.
+//! Defines the token kinds of assembly text and the theme colors that draw them. The listing, the
+//! graph, hover cards, the Context panel, and the references table all share them.
 //!
-//! Each colour is a class, such as `kirin-asm-mnemonic`, whose rule in `assembly.css` reads a
-//! `--kirin-syntax-*` theme token. Switching themes recolours the text without rebuilding it.
+//! Each kind maps to a class, such as `kirin-asm-mnemonic`. The rules in `assembly.css` map each
+//! class to a `--kirin-syntax-*` theme token. A theme switch then recolors the text without
+//! rebuilding it.
 
 use std::ops::Range;
 
 use kirin_app::assembly::{Kind, Line};
 use zgui::prelude::*;
 
-/// Every kind, in declaration order (`kind as usize` indexes it).
+/// Lists every kind in declaration order, so that `kind as usize` indexes this array.
 pub const KINDS: [Kind; 12] = [
     Kind::Mnemonic,
     Kind::Register,
@@ -43,17 +44,17 @@ pub fn class(kind: Kind) -> &'static str {
     }
 }
 
-/// The rules behind [`class`]. Installed by [`install`].
+/// The stylesheet that gives each class its color. [`install`] adds it to a window.
 pub const CSS: &str = include_str!("assembly.css");
 
-/// Installs the token colours in the current window. Every component drawing assembly calls it.
+/// Installs the token colors in the current window. Each component that draws assembly calls this.
 pub fn install() {
     install_stylesheet("kirin-assembly", CSS);
 }
 
-/// Returns `text` cut into runs that each lie in one token or between tokens, covering all of it.
+/// Splits `text` into runs that each lie within one token or in the gap between two tokens.
 ///
-/// `tokens` are byte ranges in order, as [`Line::tokens`] holds them.
+/// The runs cover all of `text`. `tokens` are byte ranges in order, as [`Line::tokens`] lists them.
 pub fn runs(text: &str, tokens: &[(Range<usize>, Kind)]) -> Vec<(Range<usize>, Option<Kind>)> {
     let mut runs = Vec::with_capacity(tokens.len() * 2 + 1);
     let mut at = 0;
@@ -77,10 +78,10 @@ pub fn runs(text: &str, tokens: &[(Range<usize>, Kind)]) -> Vec<(Range<usize>, O
     runs
 }
 
-/// Shows one line of assembly as inline text, each token in its colour.
+/// Shows one line of assembly as inline text, with each token in its color.
 ///
-/// For text that is not selectable. The listing and graph rows use
-/// `SelectableText`.
+/// Use this for text that cannot be selected. The listing and graph rows use `SelectableText`
+/// instead.
 #[component]
 pub fn AssemblyText(line: Line) -> impl IntoView {
     install();

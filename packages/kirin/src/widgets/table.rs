@@ -1,9 +1,13 @@
 //! A sortable table of fixed-height rows, used for references and strings.
 //!
-//! Only the rows in view exist. One row is selected at a time, and each row has a context menu. The
-//! table is one tab stop. Up and Down move the selection, Page Up and Page Down move by a
-//! screenful, and Home and End jump to either end. Enter or a double click activates the selected
-//! row.
+//! Only the rows in view are built. One row is selected at a time, and each row has a context menu.
+//!
+//! The table is one tab stop, and its keys are:
+//!
+//! - Up and Down move the selection.
+//! - Page Up and Page Down move the selection by a screenful.
+//! - Home and End jump to either end.
+//! - Enter activates the selected row, as a double click does.
 
 use std::rc::Rc;
 
@@ -24,39 +28,41 @@ pub const ROW: f32 = 24.;
 /// The column headings, which stick to the top.
 const HEAD: f32 = 26.;
 
-/// Which way a column sorts.
+/// Direction of a column sort.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sort {
     Ascending,
     Descending,
 }
 
-/// A column: its heading and starting width.
+/// One column of the table. The user can resize the column from the width it starts at.
 #[derive(Clone)]
 pub struct Column {
     pub label: String,
     pub width: f32,
 }
 
-/// Icon, title and detail that the table shows when it has no rows.
+/// Empty-state content shown when the table has no rows, or `None` to show nothing.
 pub type Empty = Option<(&'static str, String, String)>;
 
-/// Builds one cell: the row's visible position and the column. Return a `kirin-table__td`.
+/// Builds the cell at a visible row position and a column index.
+///
+/// The view it returns should have the `kirin-table__td` class.
 pub type Cell = Rc<dyn Fn(usize, usize) -> AnyView>;
-/// The program view and address a row's context menu is about.
+/// Returns the program view and address that a row's context menu is about.
 pub type Menu = Rc<dyn Fn(usize) -> Option<(ProgramContext, u64)>>;
 
 /// The table's state, owned by whoever fills it.
 #[derive(Copy, Clone)]
 pub struct TableState {
-    /// The sorted column, `None` for the rows' own order.
+    /// Sorted column and its direction, or `None` to keep the rows in their own order.
     pub sort: RwSignal<Option<(usize, Sort)>, LocalStorage>,
-    /// The selected row's visible position.
+    /// Visible position of the selected row.
     pub selected: RwSignal<Option<usize>, LocalStorage>,
     pub widths: RwSignal<Vec<f32>, LocalStorage>,
-    /// The scroll container, which is also what takes focus.
+    /// Scroll container, which also takes focus.
     pub port: NodeRef,
-    /// The row a context menu was asked for.
+    /// Row whose context menu the user opened.
     menu_row: RwSignal<Option<usize>, LocalStorage>,
     /// Number of rows shown, as the table last reported.
     rows: StoredValue<usize, LocalStorage>,
@@ -81,7 +87,8 @@ impl TableState {
         let scroll = self.port.scroll_position();
         let top = scroll.offset.y.0 / scale;
         let port = scroll.scrollport.height.0 / scale;
-        // A list too long for its container maps its scroll range onto the rows.
+        // A list too long for the scroll range of its container is compressed, so the scroll
+        // position maps onto the rows.
         let rows = self.rows.try_get_value().unwrap_or(0).max(position + 1);
         let row = zgui_ui::virtualize::window(rows, ROW, port, 0., 0).offset_of(position);
         let wanted = if row < top {
@@ -119,16 +126,16 @@ pub fn Table(
     /// Number of rows shown.
     #[prop(into)]
     count: Signal<usize, LocalStorage>,
-    /// Changes whenever the rows or their order change, so the rows on screen are built again.
+    /// Bumped whenever the rows or their order change, so the rows on screen are built again.
     #[prop(into)]
     generation: Signal<u64, LocalStorage>,
     cell: Cell,
     menu: Menu,
     #[prop(into)] empty: Signal<Empty, LocalStorage>,
-    /// The user moved the selection to a row.
+    /// Called when the user moves the selection to a row.
     #[prop(optional)]
     on_select: Option<UnsyncCallback<usize>>,
-    /// Enter or a double click on a row.
+    /// Called when the user presses Enter or double-clicks a row.
     #[prop(optional)]
     on_activate: Option<UnsyncCallback<usize>>,
     #[prop(into)] label: String,
@@ -145,7 +152,7 @@ pub fn Table(
                 .iter()
                 .enumerate()
                 .map(|(i, width)| {
-                    // The last column takes what is left.
+                    // The last column gets the remaining width.
                     if i + 1 == widths.len() {
                         format!("minmax({width}px, 1fr)")
                     } else {

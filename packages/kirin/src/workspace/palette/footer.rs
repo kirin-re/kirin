@@ -3,7 +3,9 @@
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// Returns "12 commands" or "3 results", in the singular for a count of 1.
+/// Returns the count with its noun, such as "12 commands" or "3 results".
+///
+/// A count of 1 takes the singular noun.
 pub fn count_text(find: bool, count: usize) -> String {
     match (find, count) {
         (true, 1) => "1 result".to_owned(),

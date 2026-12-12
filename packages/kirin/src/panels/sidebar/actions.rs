@@ -1,4 +1,4 @@
-//! Actions that sidebar panels ask of program views and other windows.
+//! Actions that sidebar panels request from program views and other windows.
 
 use crate::state::App;
 use crate::state::hub::Reveal;
@@ -7,8 +7,8 @@ use kirin_core::Selection;
 
 /// Shows `address` in the program view of `context`, in whichever window holds that view.
 ///
-/// When `function` is true, it also selects the whole function starting at `address`, the same as
-/// clicking the function's heading.
+/// When `function` is true, it also selects the whole function starting at `address`. This is
+/// the same selection as clicking the function's heading.
 pub fn go(context: &ProgramContext, address: u64, function: bool) {
     let app = App::get();
     app.hub.reveal.emit(&Reveal {

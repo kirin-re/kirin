@@ -1,8 +1,8 @@
-//! Creates a structure from the uses of a decompiler local, and fills an existing one, like
-//! Ghidra's *Create structure from uses* and *Auto fill*.
+//! Creates a structure from the uses of a decompiler local, and fills an existing structure from
+//! them. Ghidra's *Create structure from uses* and *Auto fill* do the same.
 //!
-//! The function is decompiled once more with the local typed as `void *`, and each offset the code
-//! reads or writes through it becomes a field.
+//! The function is decompiled once more with the local typed as `void *`. Each offset that the code
+//! reads or writes through the local then becomes a field.
 
 use std::sync::Arc;
 
@@ -171,7 +171,7 @@ impl Decompiler {
     }
 }
 
-/// Returns the report that Auto fill shows for what it did.
+/// Returns the message that Auto fill shows for the fields it added and the conflicts it found.
 fn fill_report(added: usize, conflicts: &[String]) -> String {
     let mut message = match added {
         0 => "No new fields: every access matches a field".to_owned(),

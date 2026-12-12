@@ -7,9 +7,12 @@ use std::sync::Arc;
 use fontique::{Collection, CollectionOptions, GenericFamily};
 use kirin_app::preferences::FontChoice;
 
-/// The bundled code face: JetBrains Mono 2.304, embedded unmodified (see `fonts/README.md`).
+/// The family name of the bundled code font, JetBrains Mono 2.304.
+///
+/// The font is embedded unmodified (see `fonts/README.md`).
 pub const MONO_FAMILY: &str = "JetBrains Mono";
 
+/// The embedded faces of the bundled code font, in the order they are registered.
 const FACES: [&[u8]; 8] = [
     include_bytes!("../../fonts/jetbrains-mono/JetBrainsMono-Regular.ttf"),
     include_bytes!("../../fonts/jetbrains-mono/JetBrainsMono-Italic.ttf"),
@@ -21,13 +24,13 @@ const FACES: [&[u8]; 8] = [
     include_bytes!("../../fonts/jetbrains-mono/JetBrainsMono-BoldItalic.ttf"),
 ];
 
-/// The font families installed on this machine and the two the desktop uses, read once at startup.
+/// The installed font families, and the interface and code fonts that the desktop uses.
 #[derive(Clone, Debug, Default)]
 pub struct Fonts {
     pub families: Vec<String>,
-    /// The desktop's interface font, which "System default" means for the interface.
+    /// The desktop's interface font, used for the "System default" choice.
     pub sans: String,
-    /// The desktop's monospace font, which "System default" means for code.
+    /// The desktop's monospace font, used for the "System default" choice.
     pub mono: String,
 }
 
@@ -42,10 +45,11 @@ impl Fonts {
         }
     }
 
-    /// Lists the installed families and asks the desktop which fonts it uses.
+    /// Lists the installed families and queries the desktop for the fonts it uses.
     ///
-    /// The families come from fontique, which zgui draws text with, so every family listed is one
-    /// zgui can find. Restart after installing a font or changing the desktop's fonts.
+    /// The families come from fontique, the font library that zgui draws text with, so every family
+    /// listed is one zgui can find. Kirin reads them once at startup, so restart after installing a
+    /// font or changing the desktop's fonts.
     pub fn installed() -> Self {
         let mut collection = Collection::new(CollectionOptions {
             shared: false,
@@ -66,9 +70,9 @@ impl Fonts {
             .collect();
         families.sort_unstable();
         families.dedup();
-        // fontconfig's `system-ui` does not follow the desktop (see `desktop_fonts`), so Linux
-        // falls back to its sans-serif. Elsewhere sans-serif is Helvetica or Arial, and the
-        // interface font is the system one.
+        // fontconfig's `system-ui` does not follow the desktop (see `desktop_fonts`), so on Linux
+        // the interface uses the generic sans-serif family. Elsewhere, sans-serif is Helvetica or
+        // Arial, so the interface uses the system font.
         let interface = if cfg!(target_os = "linux") {
             GenericFamily::SansSerif
         } else {
@@ -97,8 +101,9 @@ impl Fonts {
 
     /// Returns the CSS `font-family` value for `choice`.
     ///
-    /// A family that is not installed falls back to the default, and stays chosen until it is
-    /// installed again. The interface has no bundled face, so its bundled choice is the system's.
+    /// A family that is not installed falls back to the default. The stored preference still names
+    /// the family, so the choice applies again once the family is installed. Kirin bundles no
+    /// interface face, so the bundled choice for the interface is the system font.
     pub fn family(&self, choice: &FontChoice, mono: bool) -> String {
         let system = if mono {
             format!("{}, monospace", quoted(&self.mono))
@@ -121,6 +126,7 @@ impl Fonts {
     }
 }
 
+/// Quotes `family` for CSS, dropping any quotes and backslashes in the name.
 fn quoted(family: &str) -> String {
     format!("\"{}\"", family.replace(['"', '\\'], ""))
 }
@@ -134,9 +140,11 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
 
 /// Asks the desktop for its interface and monospace fonts.
 ///
-/// fontconfig's `system-ui` is not the desktop's font: on Fedora it prefers Cantarell while GNOME
-/// uses Adwaita Sans. KDE keeps its fonts in `kdeglobals`, and GNOME and the desktops built on GTK
-/// keep them in GSettings. Elsewhere, and where neither answers, the result is empty.
+/// fontconfig's `system-ui` is not the desktop's font. On Fedora, for example, it prefers Cantarell
+/// while GNOME uses Adwaita Sans.
+///
+/// KDE reads its fonts from `kdeglobals`. GNOME and the desktops built on GTK read theirs from
+/// GSettings. On other platforms, and when neither source reports a font, the result is empty.
 fn desktop_fonts() -> (Option<String>, Option<String>) {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     if desktop.split(':').any(|name| name == "KDE") {
@@ -158,8 +166,10 @@ fn desktop_fonts() -> (Option<String>, Option<String>) {
     (None, None)
 }
 
-/// Returns the family of a KDE font entry such as `font=Noto Sans,10,-1,5,400,0,0,0,0,0`, read from
-/// the `[General]` group of `kdeglobals`.
+/// Returns the family of the `key` entry in the `[General]` group of a `kdeglobals` file.
+///
+/// The entry is a KDE font setting such as `font=Noto Sans,10,-1,5,400,0,0,0,0,0`. Only its family
+/// is returned.
 fn kde_font(text: &str, key: &str) -> Option<String> {
     let mut general = false;
     for line in text.lines().map(str::trim) {
@@ -179,8 +189,8 @@ fn kde_font(text: &str, key: &str) -> Option<String> {
 /// Returns the family of a Pango font description that GSettings prints, such as
 /// `'Adwaita Sans 11'`.
 ///
-/// The description ends in its size, which is dropped. A family name that ends in a number is
-/// written with a comma before the size, which is dropped too.
+/// The size at the end is dropped. A family whose name ends in a number is written with a comma
+/// before its size, and that comma is dropped too.
 fn pango_family(value: &str) -> Option<String> {
     let text = value.trim().trim_matches('\'');
     let text = match text.rsplit_once(' ') {

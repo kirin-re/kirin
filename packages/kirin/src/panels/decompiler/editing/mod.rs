@@ -1,7 +1,7 @@
 //! Editing directly in the code.
 //!
-//! Typing on a name, a comment or a declaration opens a draft for it. Enter saves the draft as one
-//! undo step, and Escape cancels it.
+//! Typing on a name, a comment, or a declaration opens a draft for it. Enter saves the draft as a
+//! single undo step, and Escape cancels it.
 
 mod caret;
 mod commit;
@@ -21,8 +21,10 @@ use crate::panels::decompiler::model::Decompiler;
 use crate::panels::decompiler::refresh::floor_char_boundary;
 use crate::project::knowledge;
 
+/// An open draft and the state that saving it needs.
 #[derive(Clone)]
 pub(crate) struct EditState {
+    /// The draft holding the edited text and its undo history.
     pub draft: Draft,
     /// Other places the edited name is printed, which follow the draft.
     pub occurrences: Vec<Range<usize>>,
@@ -33,12 +35,14 @@ pub(crate) struct EditState {
     source: PathBuf,
 }
 
+/// The local that a local comment belongs to, identified by its variable and selector.
 #[derive(Clone)]
 struct LocalCommentTarget {
     variable: Variable,
     selector: String,
 }
 
+/// What an open draft edits. Saving dispatches on it.
 #[derive(Clone)]
 enum EditTarget {
     /// A prototype or local declaration, edited as text.
@@ -62,14 +66,18 @@ enum EditTarget {
         owner_name: String,
         display: Box<DecompilerOutput>,
     },
+    /// A comment on a statement, on a function, or on a local.
     Comment {
         address: u64,
+        /// If true, the comment does not exist yet and the draft starts it.
         introduced: bool,
+        /// If true, the comment is rendered as a block comment, so the draft holds only its body.
         delimited: bool,
-        /// Column at which the comment opens, to which its continuation lines are indented.
+        /// Column where the comment opens. Continuation lines are indented to this column.
         /// Zero for a new comment.
         column: usize,
         local: Option<LocalCommentTarget>,
+        /// If true, the comment is the function's comment.
         function: bool,
     },
 }
@@ -87,7 +95,8 @@ impl EditState {
         }
     }
 
-    /// Returns `Some(true)` for a prototype draft, `Some(false)` for a local, and `None` otherwise.
+    /// Returns `Some(true)` for a prototype draft, `Some(false)` for a local declaration, and
+    /// `None` for other drafts.
     pub(crate) fn declaration(&self) -> Option<bool> {
         match &self.target {
             EditTarget::Declaration { region, .. } => Some(region.prototype),
@@ -114,7 +123,8 @@ impl EditState {
 }
 
 impl Decompiler {
-    /// Returns true if a deletion at the editor's selection would reach outside the open draft.
+    /// Returns true if deleting the editor's selection would reach outside the open draft, or if
+    /// the draft is being saved.
     ///
     /// Such a deletion must not reach the code. `backward` is true for Backspace.
     pub(crate) fn guard_draft_deletion(self, backward: bool) -> bool {
@@ -139,10 +149,9 @@ impl Decompiler {
         })
     }
 
-    /// Undoes in the editor, or redoes when `redo` is true.
+    /// Undoes the last change in the editor, or redoes one when `redo` is true.
     ///
-    /// While a draft is open, the draft's history is used. Otherwise, the project's history is
-    /// used.
+    /// While a draft is open, its history is used. Otherwise the project's history is used.
     pub(crate) fn edit_history(self, redo: bool) {
         if self.edit.with_untracked(Option::is_some) {
             self.replay_edit(redo);
@@ -189,7 +198,9 @@ impl Decompiler {
         self.show_text(&text, selection, false);
     }
 
-    /// Opens the comment of the statement at the caret, or starts one at its end.
+    /// Opens the comment of the statement at the caret for editing.
+    ///
+    /// A statement without a comment gets a `// ` marker, and the caret goes after it.
     pub(crate) fn begin_comment(self) {
         if self.edit.with_untracked(Option::is_some)
             || self.saving.get_untracked()
@@ -222,10 +233,10 @@ impl Decompiler {
         }
     }
 
-    /// Takes the editor's new `text`, into the open draft or as the start of one.
+    /// Applies the editor's new `text` to the open draft, or opens a draft for the field under the
+    /// selection.
     ///
-    /// A new draft starts for the field the selection was in. Returns false when the edit is
-    /// refused, and the caller then puts the text back.
+    /// Returns false when the edit is refused, and the caller then restores the previous text.
     pub(crate) fn accept_edit(self, text: &str) -> bool {
         if self.saving.get_untracked() {
             return false;
@@ -264,7 +275,10 @@ impl Decompiler {
         true
     }
 
-    /// Resolves what the selection was on and opens a draft for it holding `text`.
+    /// Opens a draft for what the selection is on, holding `text`.
+    ///
+    /// Returns None when nothing editable is under the selection, or when the knowledge no longer
+    /// matches the shown output.
     fn open_draft(
         self,
         result: &DecompilerOutput,
@@ -296,7 +310,7 @@ impl Decompiler {
             Vec::new()
         };
         let symbol = symbol_fields.iter().find(|field| within(&field.range));
-        // `list->next`: the member name, when a user structure declares it.
+        // `list->next` is the member name, when a user structure declares it.
         let types = knowledge.types(&context.program);
         let members =
             if comment.is_none() && local.is_none() && function.is_none() && symbol.is_none() {
@@ -308,7 +322,7 @@ impl Decompiler {
         let new_function =
             decompile::fields::starts_function_comment(result, selected.clone(), text);
         let new_local = decompile::fields::starts_local_comment(result, selected.clone(), text);
-        // A declaration region takes typing anywhere in it, unless the typing starts a comment.
+        // Typing anywhere in a declaration region edits it, unless the typing starts a comment.
         let regions = if comment.is_none() {
             decompile::declarations::regions(result)
         } else {
@@ -357,8 +371,8 @@ impl Decompiler {
             let column = decompile::fields::comment_column(&result.code, comment.range.clone());
             let shown =
                 decompile::fields::unindent_comment(&result.code[comment.range.clone()], column);
-            // Escaped delimiter text remains editable through the program comment editor until
-            // a raw-text overlay can preserve its original spelling.
+            // Escaped delimiter text is edited in the program comment editor until a raw-text
+            // overlay can keep its original spelling.
             let local_comment = if let CommentKind::Local { selector } = &comment.kind {
                 let records = knowledge.local_comments(&baseline.function).ok()?;
                 let record = records.iter().find(|record| &record.selector == selector)?;
@@ -460,7 +474,7 @@ impl Decompiler {
                 decompile::fields::original_local(&baseline, result, field).ok()?;
             EditTarget::Local { variable, selector }
         };
-        // Other uses of a declaration's variables, or of the edited name.
+        // Find the other uses of a declaration's variables, or of the edited name.
         let occurrences = if let Some(region) = &region {
             fields
                 .iter()

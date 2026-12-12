@@ -1,5 +1,5 @@
-//! The Details tab of the Context panel. It describes what is selected, then what the item is, then
-//! the program.
+//! The Details tab of the Context panel. It shows the selection, then the item at the address,
+//! then facts about the program.
 
 use std::sync::Arc;
 
@@ -18,7 +18,8 @@ use zgui_ui::prelude::*;
 use crate::panels::sidebar::actions;
 use crate::widgets::assembly::AssemblyProps;
 
-/// Returns a symbol kind's icon and its colour class, as the Inventory shows them.
+/// Returns the icon and color class of a symbol kind. The Inventory uses the same icons
+/// and colors.
 fn symbol_icon(symbol: Symbol) -> (&'static str, &'static str) {
     match symbol {
         Symbol::Function => (icons::SQUARE_FUNCTION, "kirin-symbol-function"),
@@ -29,7 +30,9 @@ fn symbol_icon(symbol: Symbol) -> (&'static str, &'static str) {
     }
 }
 
-/// Shows the details of the selection in `context`, using `knowledge` from the same moment.
+/// Shows the details of the selection in `context`.
+///
+/// `knowledge` is read together with `context` so that names and comments match the program.
 #[component]
 pub fn Details(
     context: ProgramContext,
@@ -45,7 +48,6 @@ pub fn Details(
     let knowledge = knowledge.as_deref();
     let mut parts: Vec<AnyView> = Vec::new();
 
-    // Location
     let selection = match &context.selection {
         Selection::Range { start, length } => Some(format!(
             "0x{:x}..0x{:x}, {length} bytes",
@@ -100,12 +102,13 @@ pub fn Details(
             }),
         ));
     }
-    // An import's stub or slot, or an export: the function's start or the address itself.
+    // A linkage is an import's stub or slot, or an export. It is looked up at the function's start
+    // first, then at the address.
     let link = function
         .and_then(|function| kirin_app::linkage::at(&program, function.start))
         .or_else(|| kirin_app::linkage::at(&program, address));
     if let Some(link) = link {
-        // The kind of symbol, as the Inventory shows imports and exports.
+        // Imports and exports use the same function or data icon as the Inventory.
         let (icon, class) = symbol_icon(if function.is_some() {
             Symbol::Function
         } else {
@@ -123,7 +126,7 @@ pub fn Details(
             }),
         ));
     }
-    // The source that named the function here, when a signature did.
+    // A function named by a signature file shows the library and source that matched it.
     if let Some(matched) = function.and_then(|f| program.library_functions.get(&f.start)) {
         let source = matched.source();
         let text = match &matched.library {
@@ -175,7 +178,7 @@ pub fn Details(
         },
     ));
 
-    // The item at the address: a decoded instruction or defined data.
+    // The item at the address is a decoded instruction or defined data.
     let instruction = program
         .instructions
         .partition_point(|instruction| instruction.address <= address)
@@ -277,7 +280,7 @@ pub fn Details(
         ));
     }
 
-    // Annotations, edited from the section header.
+    // The buttons in the Annotations header edit the name and comment at the address.
     let image = program.image.clone();
     let editable = Signal::derive_local(move || crate::project::knowledge::ready(&image));
     let edit = |property: Property, icon: &'static str, tooltip: &'static str| {
@@ -346,7 +349,7 @@ pub fn Details(
         }));
     }
 
-    // Program-wide facts last: they do not change with the selection.
+    // Program facts come last, since they do not change with the selection.
     parts.push(section("Program", None));
     parts.push(detail(
         "Image",
@@ -384,7 +387,7 @@ fn detail(label: &'static str, value: AnyView) -> AnyView {
     })
 }
 
-/// Creates monospace text in a colour class.
+/// Creates monospace text with the given color class.
 fn mono(text: String, class: &'static str) -> AnyView {
     AnyView::new(view! { text(class = "kirin-mono", class = class) {{text}} })
 }

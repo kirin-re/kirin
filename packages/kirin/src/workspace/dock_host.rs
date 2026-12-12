@@ -1,8 +1,8 @@
 //! Connects a window's [`zdock`] dock to Kirin's panels.
 //!
-//! The dock only knows panels by id. This host supplies each tab's title, tooltip and menu items,
-//! mounts each panel's view, and decides what closing, focusing or dragging a panel out of the
-//! window does.
+//! zdock identifies panels only by their ids. This host supplies each tab's title, tooltip, and
+//! menu, mounts each panel's view, and sets what happens when a panel is closed, focused, or
+//! dragged out of the window.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -18,10 +18,10 @@ use crate::widgets::window::{Side, WindowControlsProps};
 use crate::workspace::frame::Frame;
 use crate::workspace::workspaces::Workspaces;
 
-/// The element each panel's content is mounted in, across all windows.
+/// Registry of the element that holds each mounted panel's content, shared by all windows.
 ///
-/// Key handling uses it to check whether focus is inside a program view. Work that has to wait for
-/// a panel to mount or unmount tracks it.
+/// Key handling uses it to find the panel that a key press came from. Code that waits for a panel
+/// to mount or unmount reads it with tracking.
 #[derive(Copy, Clone)]
 pub struct Mounts(RwSignal<HashMap<PanelId, NodeRef>, LocalStorage>);
 
@@ -37,7 +37,9 @@ impl Mounts {
             .with_untracked(|m| m.iter().find(|(_, r)| r.contains(node)).map(|(id, _)| *id))
     }
 
-    /// Returns the element that the content of `panel` is mounted in. This read is tracked.
+    /// Returns the element that holds the content of `panel`, if the panel is mounted.
+    ///
+    /// The read is tracked, so a reactive scope runs again when the panel mounts or unmounts.
     pub fn content(self, panel: PanelId) -> Option<NodeRef> {
         self.0.with(|m| m.get(&panel).copied())
     }
@@ -53,8 +55,8 @@ pub fn provide_mounts() {
 pub fn DockView(frame: Frame) -> impl IntoView {
     let mut host = host(frame);
     if frame.is_detached() {
-        // No title bar: the tab bars move the window (pressing twice maximizes), and the window
-        // buttons sit in the top corners of the dock.
+        // A detached window has no title bar. The tab bars move the window, and a double press on
+        // one runs the title bar's double-click action. The window buttons sit in the corners.
         let window = use_window();
         let mover = Rc::new(window.move_drag_handler());
         host = host
@@ -97,6 +99,8 @@ fn host(frame: Frame) -> DockHost {
 }
 
 /// Returns a panel's tab title.
+///
+/// Falls back to `Panel` if no spec is registered for `id`.
 pub fn title(id: PanelId) -> String {
     let app = App::get();
     match app.panels.spec_of(id) {
@@ -130,10 +134,11 @@ fn content(mounts: Mounts, id: PanelId) -> AnyView {
 
 /// Moves keyboard focus into the content of panel `id` once it is mounted and laid out.
 ///
-/// In a program view the listing takes focus. In other panels the first focusable element does.
-/// A panel that never mounts is waited for until its window closes.
+/// In a program view the listing takes focus. In other panels, the first focusable element
+/// takes it.
+/// If the panel never mounts, the task waits until the window closes.
 fn focus_content(frame: Frame, mounts: Mounts, id: PanelId) {
-    // Read here, inside the window. The task does not run in the window's scope.
+    // Read here, inside the window, because the spawned task runs outside the window's scope.
     let host = zgui::view::current_host();
     let timers = Timers::current().expect("a panel activates inside its window");
     Workspaces::get().spawn(frame.own, async move {
@@ -141,7 +146,7 @@ fn focus_content(frame: Frame, mounts: Mounts, id: PanelId) {
             mounts.content(id).is_some_and(|node| node.get().is_some())
         })
         .await;
-        // Only laid-out elements take focus, and a tab that was hidden is laid out by the frame
+        // Only laid-out elements can take focus. A tab that was hidden is laid out by the frame
         // after the one that shows it. A frame callback runs before that frame's flush, so this
         // task resumes after the layout.
         let (laid_out, next_frame) = futures_channel::oneshot::channel();
@@ -156,7 +161,7 @@ fn focus_content(frame: Frame, mounts: Mounts, id: PanelId) {
         let Some(node) = mounts.0.with_untracked(|m| m.get(&id).copied()) else {
             return;
         };
-        // Focus already inside it (a click there) stays where it is.
+        // If a click already placed focus inside the panel, the focus stays there.
         let inside = host
             .and_then(|host| host.focused().get_untracked())
             .is_some_and(|focused| node.contains(focused));
@@ -168,8 +173,7 @@ fn focus_content(frame: Frame, mounts: Mounts, id: PanelId) {
 
 /// Returns true if panel `id` shows a close button.
 ///
-/// The welcome panel and a decompiler with an unsaved edit have no close button. Neither does the
-/// only panel of a detached window, because the window's own close button closes it.
+/// The welcome panel and a decompiler with an unsaved edit have no close button.
 fn closable(id: PanelId) -> bool {
     let app = App::get();
     app.panels.kind(id) != Some(crate::workspace::panel_kinds::WELCOME)
@@ -178,7 +182,7 @@ fn closable(id: PanelId) -> bool {
 
 fn menu(frame: Frame, id: PanelId) -> AnyView {
     let app = App::get();
-    // While its edit is open, a decompiler cannot move or close.
+    // A decompiler cannot move or close while its edit is open, so its menu shows only the reason.
     if app
         .hub
         .annotation_drafts

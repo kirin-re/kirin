@@ -1,9 +1,9 @@
-//! Builds the default layout and implements Reset layout, Restore previous layout and opening
-//! panels of the default roles.
+//! Builds the default layout and implements Reset layout, Restore previous layout, and the opening
+//! of panels in their default roles.
 //!
-//! The default layout has three columns. The Inventory is on the left at 240 px and the program
+//! The default layout has three columns. The Inventory is on the left at 240 px, and the program
 //! views (or the welcome panel) are in the middle. The Decompiler and Context panels share a tab
-//! group on the right at 400 px, with the Decompiler first.
+//! group on the right at 400 px, with the Decompiler first, and any References panel joins them.
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
@@ -27,7 +27,9 @@ pub enum Role {
     Welcome,
 }
 
-/// Column of the default layout that a panel goes to, in the order the columns are built.
+/// A column of the default layout, which a panel goes to based on its role.
+///
+/// The variants are declared in the order the columns are built, so the middle comes first.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Column {
     Middle,
@@ -80,7 +82,7 @@ pub fn role_of(id: PanelId) -> Option<Role> {
 /// The panel joins a panel of the same kind, or the focused tab group (see
 /// [`crate::workspace::shell::add_panel`]).
 ///
-/// The new panel follows the window's program view.
+/// The new panel follows the active program view of the window.
 pub fn add(workspace: Workspace, role: Role) -> Option<PanelId> {
     let app = App::get();
     let id = match role {
@@ -128,9 +130,10 @@ pub fn remove_welcome(workspace: Workspace) {
     }
 }
 
-/// Resets the layout: every live panel goes home, and missing default roles are created.
+/// Resets the layout. Every live panel is moved to its default place, and missing default roles are
+/// created.
 ///
-/// The layout before is kept for Restore previous layout.
+/// The previous layout is kept for Restore previous layout.
 pub fn reset(workspace: Workspace) {
     crate::workspace::detached::gather(workspace);
     workspace.previous.set(Some(Layout::of(workspace.dock())));
@@ -139,7 +142,7 @@ pub fn reset(workspace: Workspace) {
 
 /// Creates the missing default roles and puts every panel in its column of the default layout.
 ///
-/// The Inventory goes to the left column, the Decompiler, Context and References to the right one,
+/// The Inventory goes to the left column, the Decompiler, Context, and References to the right one,
 /// and everything else to the middle.
 fn lay_out_home(workspace: Workspace) {
     let dock = workspace.dock();
@@ -162,8 +165,7 @@ fn lay_out_home(workspace: Workspace) {
         .into_iter()
         .map(|id| (id, role_of(id)))
         .collect();
-    // Columns from the middle out, program views first in the middle and decompilers first on
-    // the right.
+    // Within each column, program views and decompilers sort first, so they become its first panel.
     panels.sort_by_key(|(id, role)| {
         let first = match role {
             Some(Role::Decompiler) => true,
@@ -227,13 +229,14 @@ pub fn restore(workspace: Workspace) {
         );
         return;
     }
-    // Closed since: gone from the arrangement.
+    // A panel that no longer exists is removed from the arrangement.
     for panel in dock.panels() {
         if app.panels.kind(panel).is_none() {
             dock.remove(panel);
         }
     }
-    // Opened since: program views stay, in the center; what the reset made goes.
+    // A live panel missing from the restored layout is forgotten, except a program view, which is
+    // placed in the center.
     for panel in live {
         if dock.contains(panel) {
             continue;

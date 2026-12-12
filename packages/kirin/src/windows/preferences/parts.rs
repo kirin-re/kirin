@@ -1,5 +1,5 @@
-//! Controls shared by the Preferences pages: a page heading, a select whose choices are computed,
-//! and a number field.
+//! Controls shared by the Preferences pages. They cover a page heading, a select over choices that
+//! can change, and a number field.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
@@ -7,7 +7,7 @@ use zgui_ui::prelude::*;
 
 /// Shows a pane's title and what its settings apply to, above a divider.
 ///
-/// `children` are actions for the whole pane, shown at the end of the title.
+/// `children` are actions for the whole pane. They are shown at the end of the heading.
 #[component]
 pub fn PaneHeading(
     #[prop(into)] title: String,
@@ -28,9 +28,9 @@ pub fn PaneHeading(
 /// Shows a select over `(value, label)` choices that may change while it is shown.
 #[component]
 pub fn Choice(
-    /// The choices offered.
+    /// Choices the select offers.
     choices: Signal<Vec<(String, String)>, LocalStorage>,
-    /// The chosen value.
+    /// Value the select shows.
     value: Signal<String, LocalStorage>,
     /// Called with a value the user chose.
     on_choose: UnsyncCallback<String>,
@@ -49,14 +49,14 @@ pub fn Choice(
     }
 }
 
-/// Shows a number field, applied whenever the text reads as a number within `min..=max`.
+/// Shows a number field that calls `on_change` with each value typed within `min..=max`.
 #[component]
 pub fn Number(
-    /// The value when the field opens.
+    /// Value shown when the field opens.
     initial: f64,
     min: f64,
     max: f64,
-    /// Whole numbers only.
+    /// If true, only whole numbers are accepted.
     #[prop(default = false)]
     whole: bool,
     /// Called with every valid value typed.
@@ -88,7 +88,9 @@ fn format_number(value: f64, whole: bool) -> String {
     }
 }
 
-/// Returns `text` as a number within `min..=max`.
+/// Returns the number written in `text`, if it is finite and within `min..=max`.
+///
+/// If `whole` is true, the number must also have no fraction.
 pub(super) fn parse(text: &str, min: f64, max: f64, whole: bool) -> Option<f64> {
     let value: f64 = text.trim().parse().ok()?;
     let fits = value.is_finite() && (min..=max).contains(&value);

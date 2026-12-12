@@ -1,4 +1,4 @@
-//! Column positions of a listing row at a given zoom.
+//! Computes the column positions of a listing row at a given zoom.
 //!
 //! The stylesheet and the hit test for presses both read these values, so the columns that are
 //! drawn always match the columns that are clicked.
@@ -7,22 +7,23 @@ use super::arrows;
 use super::content::BYTE_PREVIEW_WIDTH;
 use super::raw::HEX_WIDTH;
 
-/// Text size of the listing in CSS pixels at 100 % zoom.
+/// Text size of the listing in CSS pixels at 100% zoom.
 pub const FONT: f32 = 12.25;
 
+/// The column layout of a listing row at one zoom.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Columns {
     pub zoom: f32,
     pub row_height: f32,
-    /// The branch-arrow gutter shows.
+    /// If true, the branch-arrow gutter is shown.
     pub gutter: bool,
-    /// The byte column shows on code and data rows.
+    /// If true, code and data rows show their byte column.
     pub bytes: bool,
-    /// Addresses take 16 digits.
+    /// If true, addresses take 16 digits.
     pub wide_addresses: bool,
-    /// The advance of one character in the byte column and the body, as measured.
+    /// The measured advance of one character in the byte column and the body.
     ///
-    /// It is 0 until the listing has been laid out once.
+    /// The value is 0 until the listing has been laid out once.
     pub small_char: f32,
     pub body_char: f32,
 }
@@ -57,11 +58,11 @@ impl Columns {
     pub fn bytes_width(&self) -> f32 {
         BYTE_PREVIEW_WIDTH * self.zoom
     }
-    /// Returns the width of the hex column of a raw row: 16 cells of two digits and a space.
+    /// Returns the width of a raw row's hex column, which is 16 cells of two digits and a space.
     pub fn raw_width(&self) -> f32 {
         (HEX_WIDTH * self.zoom).max(self.hex_cell() * 16.0)
     }
-    /// Returns the width of one byte's hex cell: two digits and a space.
+    /// Returns the width of one byte's hex cell, which is two digits and a space.
     pub fn hex_cell(&self) -> f32 {
         3.0 * if self.small_char > 0.0 {
             self.small_char
@@ -94,8 +95,8 @@ impl Columns {
 
     /// Returns the left edge of the chevron.
     ///
-    /// The chevron sits at the right of the gutter when the gutter shows, and takes a column of
-    /// its own before the address otherwise.
+    /// The chevron sits at the right of the gutter when the gutter shows. Otherwise the chevron
+    /// takes a column of its own before the address.
     pub fn fold_x(&self) -> f32 {
         if self.gutter {
             self.pad() + self.gutter_width() - self.gap() - self.fold_width()
@@ -104,7 +105,7 @@ impl Columns {
         }
     }
 
-    // The part left of the address column at content `x`, if `x` is there.
+    // Returns the gutter or fold part at content `x`, if `x` lies in one of them.
     fn leading_part(&self, x: f32) -> Option<Part> {
         let fold_start = if self.gutter {
             self.fold_x()
@@ -125,7 +126,9 @@ impl Columns {
         self.address_x() + self.address_width() + self.gap()
     }
 
-    /// Returns the part of a raw row at content `x`, which always shows its byte column.
+    /// Returns the part of a raw row at content `x`.
+    ///
+    /// A raw row always shows its byte column.
     pub fn raw_part(&self, x: f32) -> Part {
         if let Some(part) = self.leading_part(x) {
             return part;
@@ -152,7 +155,7 @@ impl Columns {
         }
     }
 
-    /// Returns the stylesheet's sizes for this zoom.
+    /// Returns the CSS custom properties that set the sizes at this zoom.
     pub fn variables(&self) -> String {
         let z = self.zoom;
         format!(

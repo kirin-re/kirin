@@ -2,8 +2,8 @@
 //!
 //! A panel's view is rebuilt every time it is mounted, which happens when its tab moves to another
 //! group, when the panel is detached, or when a layout is restored. Anything a panel needs to keep
-//! therefore lives in its model. Models are created here, each under its own reactive owner, and
-//! are disposed of when the panel closes.
+//! therefore lives in its model. This module creates each model under its own reactive owner and
+//! disposes of it when the panel closes.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -29,11 +29,11 @@ pub struct KindSpec {
     pub view: Rc<dyn Fn(PanelId) -> AnyView>,
     /// Extra items for the panel's ⋯ menu.
     pub menu: Option<Rc<dyn Fn(PanelId) -> AnyView>>,
-    /// The panel's state for the session, `None` when it is not restored.
+    /// Returns the state to save for the session, or `None` if the panel is not restored.
     pub save: Rc<dyn Fn(PanelId) -> Option<serde_json::Value>>,
-    /// Creates panel `id`'s model from saved state (inserting it into [`Panels`]).
+    /// Creates the model of panel `id` from saved state, and inserts it into [`Panels`].
     pub restore: Rc<dyn Fn(PanelId, serde_json::Value) -> Result<(), String>>,
-    /// The panel was added to a window or moved to another one.
+    /// Called when the panel is added to a window or moved to another one.
     pub placed: Option<Rc<dyn Fn(PanelId, crate::state::hub::WindowKey)>>,
 }
 
@@ -68,7 +68,7 @@ impl Panels {
         }
     }
 
-    /// Registers how panels of `kind` are shown and saved.
+    /// Registers how panels of `kind` are shown and saved, replacing any earlier spec.
     pub fn register_kind(self, kind: PanelKind, spec: KindSpec) {
         self.kinds.update_value(|k| {
             k.insert(kind, spec);
@@ -86,6 +86,8 @@ impl Panels {
     }
 
     /// Creates the model of panel `id`, built by `build` under the panel's own owner.
+    ///
+    /// Replaces the model of a panel that already has one.
     pub fn insert<M: Clone + 'static>(
         self,
         id: PanelId,

@@ -1,8 +1,7 @@
-//! State of the region editor: the layout shown, the selected region, the open page and the host's
-//! answers.
+//! Holds the layout that the region editor shows, along with its selection and open page.
 //!
-//! The host saves whatever [`RegionEditor::on_commit`] hands it and reports back with
-//! [`RegionEditor::finished`].
+//! The host saves the layout that [`RegionEditor::on_commit`] passes to it, then reports the
+//! result with [`RegionEditor::finished`].
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -14,23 +13,25 @@ use zgui::prelude::*;
 
 use super::form::{BackingKind, Field, Form, Page};
 
-/// Changes that a host lets users make.
+/// The changes that a host lets users make in the region editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
-    /// Create and remove regions, and change addresses and backing.
+    /// If true, users can create and remove regions, and change their addresses and backing.
     pub structure: bool,
-    /// If true, offers overlay address spaces and unavailable backing.
+    /// If true, users can set the address space of a region and choose unavailable backing.
     ///
-    /// A raw import lays out one address space from its file and zero-filled memory.
+    /// The raw import turns this off, because it lays out one address space from its file and
+    /// zero-filled memory.
     pub spaces: bool,
-    /// If true, offers memory-mapped I/O backing.
+    /// If true, users can choose memory-mapped I/O backing.
     ///
-    /// Only a raw image hands its memory to the decompiler, which is what this backing changes.
+    /// Only a raw image hands its memory to the decompiler. This backing marks a region as
+    /// volatile, so the decompiler keeps every read and write.
     pub mmio: bool,
 }
 
 impl Options {
-    /// Returns the backing kinds a page offers, in order.
+    /// Returns the backing kinds that a page offers. The page shows them in this order.
     pub fn backings(self) -> Vec<BackingKind> {
         let mut kinds = vec![BackingKind::File, BackingKind::Zero];
         if self.mmio {
@@ -43,21 +44,23 @@ impl Options {
     }
 }
 
-/// A file regions can read. The first is the program's own file.
+/// A file that regions can read. The program's own file has no `id`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileChoice {
-    /// Content identity of the file, or `None` for the file of the program itself.
+    /// The content identity of the file, or `None` for the program's own file.
     pub id: Option<String>,
     pub name: String,
-    /// Its length in bytes, when known: a region reading it takes as many of its bytes as fit
-    /// by default.
+    /// The length in bytes, if known. A region that reads the file takes as many bytes as fit by
+    /// default.
     pub length: Option<u64>,
 }
 
 type Commit = Rc<dyn Fn(Layout)>;
 type AddFile = Rc<dyn Fn()>;
 
-/// The editor's state. It is cheap to copy. Create it under the owner that shows it.
+/// The state of a region editor, which is `Copy`.
+///
+/// Create it under the owner that shows the editor.
 #[derive(Copy, Clone)]
 pub struct RegionEditor {
     pub(super) options: Options,
@@ -69,7 +72,7 @@ pub struct RegionEditor {
     /// Bumped to scroll the list to the selected region.
     pub(super) reveal: RwSignal<u64, LocalStorage>,
     pub(super) form: Form,
-    /// Selection to restore once the host publishes a committed layout.
+    /// The selection to restore once the host sets the committed layout.
     pending: StoredValue<Option<(String, u64)>, LocalStorage>,
     /// Files that regions can read. The list is never empty.
     pub(super) files: RwSignal<Vec<FileChoice>, LocalStorage>,
@@ -80,7 +83,7 @@ pub struct RegionEditor {
     add_file: StoredValue<Option<AddFile>, LocalStorage>,
 }
 
-/// Returns the region of `space` that holds `address`.
+/// Returns the index of the region in `space` that contains `address`.
 fn containing(layout: &Layout, space: &str, address: u64) -> Option<usize> {
     layout.blocks.iter().position(|b| {
         b.space == space && b.start <= address && b.end().is_some_and(|end| address < end)
@@ -116,15 +119,15 @@ impl RegionEditor {
         }
     }
 
-    /// Sets what the host does with a layout that the user saved.
+    /// Sets the function that saves a layout the user has committed.
     ///
-    /// The host persists it, then calls [`finished`](Self::finished) and
+    /// The host persists the layout, then calls [`finished`](Self::finished) and
     /// [`set_layout`](Self::set_layout) with the layout it holds.
     pub fn on_commit(self, commit: impl Fn(Layout) + 'static) {
         self.commit.set_value(Some(Rc::new(commit)));
     }
 
-    /// Sets what the host does when the user asks to add a file that regions can read.
+    /// Sets the function that runs when the user chooses to add a file that regions can read.
     ///
     /// The host chooses and embeds a file, then calls [`set_files`](Self::set_files) with it
     /// selected.
@@ -138,6 +141,7 @@ impl RegionEditor {
         }
     }
 
+    /// Returns the primary address space, where new regions go.
     pub fn primary(self) -> String {
         self.primary.get_value()
     }
@@ -147,6 +151,7 @@ impl RegionEditor {
         self.layout.get().0
     }
 
+    /// Returns the layout without tracking it, for listeners and handlers.
     pub fn layout_untracked(self) -> Arc<Layout> {
         self.layout.get_untracked().0
     }
@@ -156,7 +161,7 @@ impl RegionEditor {
         self.files.get_untracked()
     }
 
-    /// Returns true while an edit, create or split page is open.
+    /// Returns true while an edit, create, or split page is open.
     pub fn editing(self) -> bool {
         self.form.page.get().is_some()
     }
@@ -167,8 +172,7 @@ impl RegionEditor {
 
     /// Replaces the files that regions can read. The program's own file must come first.
     ///
-    /// An open page keeps its choice of file, unless `select` names a file, in which case it
-    /// switches to that one.
+    /// An open page keeps its file unless `select` names one, and then the page switches to it.
     pub fn set_files(self, files: Vec<FileChoice>, select: Option<String>) {
         if files.is_empty() {
             return;
@@ -187,7 +191,8 @@ impl RegionEditor {
         self.refill();
     }
 
-    /// Opens the selected region's page with its start address selected, so typing places it.
+    /// Opens the selected region's page with its start field focused and selected, so typing moves
+    /// the region.
     pub fn edit_start(self) {
         if self.busy.get_untracked()
             || !self.ready.get_untracked()
@@ -200,9 +205,9 @@ impl RegionEditor {
         self.form.focus.set(Some(Field::Start));
     }
 
-    /// Writes `start` into the start field of the open region page and selects it.
+    /// Writes `start` into the start field of the open region page.
     ///
-    /// Writes only while the field still holds the start of the region, unless `force` is true.
+    /// Writes only while the field still holds the region's start, unless `force` is true.
     /// Returns true if it wrote the value.
     pub fn propose_start(self, start: u64, force: bool) -> bool {
         if self.form.page.get_untracked() != Some(Page::Edit) {
@@ -226,10 +231,11 @@ impl RegionEditor {
         self.layout.with_untracked(|l| l.blocks.get(index).cloned())
     }
 
-    /// Returns the byte count that the region of the open page reads from its file by default.
+    /// Returns the byte count that the open page's region reads from its file by default.
     ///
-    /// The count is the length of the region, or what the file holds past the offset when that
-    /// is less.
+    /// The count is the region's length, or what the file holds past the offset when that is
+    /// less. Returns `None` on a split page, for a region that is not file-backed, or when the
+    /// length, offset or file length is unknown.
     fn file_fill(self) -> Option<u64> {
         if self.form.page.get_untracked() == Some(Page::Split)
             || self.form.backing.get_untracked() != BackingKind::File
@@ -243,7 +249,8 @@ impl RegionEditor {
         Some(fill(length, offset, file))
     }
 
-    /// Fills in the number of bytes read from the file, unless the user has typed a value.
+    /// Updates the bytes read from the file to the new default fill, unless the user has typed a
+    /// different count.
     pub(super) fn refill(self) {
         if !self.editing_untracked() {
             return;
@@ -260,7 +267,8 @@ impl RegionEditor {
         self.form.auto.set_value(Some(fill));
     }
 
-    /// Returns the name shown for the file with identity `id`.
+    /// Returns the name shown for the file with identity `id`. An identity that no listed file has
+    /// is shown as missing.
     pub(super) fn file_name(self, id: &Option<String>) -> String {
         self.files.with(|files| {
             files.iter().find(|file| &file.id == id).map_or_else(
@@ -273,7 +281,10 @@ impl RegionEditor {
         })
     }
 
-    /// Replaces the regions shown, keeping the selected region where it exists.
+    /// Replaces the regions shown.
+    ///
+    /// Selects the region that the last commit chose, or else the current selection.
+    /// When no region matches, the first region is selected.
     pub fn set_layout(self, layout: Layout) {
         let keep = self
             .pending
@@ -293,7 +304,9 @@ impl RegionEditor {
         self.reveal.update(|n| *n += 1);
     }
 
-    /// Sets whether the host can accept changes. A closed or busy project disables every change.
+    /// Sets whether the host can accept changes and whether it is busy.
+    ///
+    /// While the host is not ready or is busy, the editor disables every change.
     pub fn set_state(self, ready: bool, busy: bool) {
         if self.ready.get_untracked() != ready {
             self.ready.set(ready);
@@ -303,7 +316,10 @@ impl RegionEditor {
         }
     }
 
-    /// Reports the result of a commit. On success, the open page closes.
+    /// Reports the result of a commit.
+    ///
+    /// On success the open page closes. On failure the error is shown, and the pending selection is
+    /// dropped.
     pub fn finished(self, result: Result<(), String>) {
         match result {
             Ok(()) => {
@@ -317,11 +333,15 @@ impl RegionEditor {
         }
     }
 
+    /// Shows `error` in the editor, or clears it when `error` is `None`.
     pub fn show_error(self, error: Option<String>) {
         self.error.set(error);
     }
 
-    /// Closes the open page without saving. Answers whether one was open.
+    /// Closes the open page without saving.
+    ///
+    /// Returns true if a page was open and is now closed. Returns false while the host is busy or
+    /// no page is open.
     pub fn cancel(self) -> bool {
         if self.busy.get_untracked() || !self.editing_untracked() {
             return false;
@@ -331,7 +351,9 @@ impl RegionEditor {
         true
     }
 
-    /// Selects the region containing `address`, optionally opening its edit page.
+    /// Selects the region of `space` that contains `address`.
+    ///
+    /// With `edit` set, the region's edit page also opens when the editor is ready.
     pub fn reveal(self, space: &str, address: u64, edit: bool) {
         if self.busy.get_untracked() || self.editing_untracked() {
             return;
@@ -405,8 +427,10 @@ impl RegionEditor {
         } else {
             Field::Name
         }));
-        // A region not read from a file, or reading all it can, follows its length and offset;
-        // one reading less keeps what it reads.
+        // A region that reads all of its file takes its count from the fill, which follows the
+        // region's length and offset. A region that reads less keeps the count it has. A region
+        // with another backing starts from its own count, so choosing a file sets the count to
+        // the fill.
         form.auto.set_value(if backing != BackingKind::File {
             Some(initialized)
         } else {
@@ -504,7 +528,8 @@ pub fn fill(length: u64, offset: u64, file: u64) -> u64 {
     length.min(file.saturating_sub(offset))
 }
 
-/// Creates a page of zeros after the last region of the primary space.
+/// Creates a zero-filled region after the last region of the primary space, or at zero if there
+/// is none.
 fn new_block(layout: &Layout, primary: &str) -> Block {
     Block {
         name: "New region".into(),
@@ -524,7 +549,7 @@ fn new_block(layout: &Layout, primary: &str) -> Block {
     }
 }
 
-/// Values of a page as the user typed them.
+/// The fields of an open page, as the user typed them.
 #[derive(Clone, Debug, Default)]
 pub struct Values {
     pub page: Option<Page>,
@@ -534,12 +559,22 @@ pub struct Values {
     pub start: String,
     pub length: String,
     pub offset: String,
+    /// The file bytes that the region reads, in hex.
     pub initialized: String,
+    /// Read, write, and execute flags, at indexes 0, 1, and 2.
     pub permissions: [bool; 3],
     pub backing: BackingKind,
 }
 
-/// Returns `layout` with the region split, edited or created, and the region to select after.
+/// Returns `layout` with the region split, edited or created, and the region to select afterwards.
+///
+/// A split page reads only `split_at`. Edit and create pages read the other fields, and `index`
+/// names the region to edit, or is `None` to create one.
+///
+/// # Errors
+///
+/// Returns a message naming the field when a hex value does not parse, or when a split has no
+/// region to split.
 pub fn apply(
     layout: &Layout,
     values: &Values,

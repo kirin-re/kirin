@@ -11,14 +11,18 @@ use crate::widgets::type_input::{Vocabulary, offer};
 use kirin_core::program::Program;
 use kirin_core::types::TypeTable;
 
+/// The declarations that type names can be completed in: the shown code and an open draft.
 #[derive(Default)]
 pub(crate) struct Scope {
+    /// The program of the shown code, whose types and layout the names come from.
     program: Option<Arc<Program>>,
-    /// Declaration ranges of the shown code, of `length` bytes.
+    /// Declaration ranges in the shown code.
     regions: Vec<Range<usize>>,
+    /// The length in bytes of the shown code.
     length: usize,
-    /// While a declaration is drafted: the fixed text before and after it.
+    /// The bytes of fixed text before and after the open draft.
     draft: Option<(usize, usize)>,
+    /// Whether a keystroke may start a draft in a shown declaration.
     may_start: bool,
 }
 
@@ -29,13 +33,15 @@ pub(crate) struct Item {
     pub detail: String,
 }
 
-/// The open popup: what it offers, which entry is lit, and the text it replaces.
+/// An open completion popup, with the items it offers and the one that is selected.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Completion {
     pub items: Vec<Item>,
     pub selected: usize,
+    /// The byte range that an accepted item replaces.
     pub replaces: Range<usize>,
-    /// The word typed there, which must still be there when a row is taken.
+    /// The word typed in `replaces`. An item is taken only while the text in that range is still
+    /// this word.
     pub word: String,
 }
 
@@ -54,7 +60,7 @@ impl Scope {
         self.length = result.code.len();
     }
 
-    /// Sets the open draft (`fixed`), and whether a new one may start in a shown declaration.
+    /// Sets the open draft's fixed text, and whether a keystroke may start a draft.
     pub(crate) fn draft(&mut self, fixed: Option<(usize, usize)>, may_start: bool) {
         self.draft = fixed;
         self.may_start = may_start;
@@ -73,8 +79,9 @@ impl Scope {
         if !self.may_start {
             return None;
         }
-        // Before a draft begins, only the keystroke starting it has changed the code, inside the
-        // region it starts.
+        // Before a draft begins, the only change to the code is the keystroke that starts it, and
+        // that keystroke lies in the declaration it starts. The end of the declaration moves by
+        // the change in length.
         let grown = length as isize - self.length as isize;
         self.regions.iter().find_map(|range| {
             let end = (range.end as isize + grown).max(range.start as isize) as usize;
@@ -84,8 +91,7 @@ impl Scope {
 
     /// Returns the type names to offer at `offset` of `text`, from `table`.
     ///
-    /// The names are offered as every type field offers them, by
-    /// `crate::widgets::type_input::offer`.
+    /// The names come from `crate::widgets::type_input::offer`, which every type field uses.
     pub(crate) fn complete(
         &self,
         text: &str,
@@ -122,7 +128,7 @@ impl Scope {
     }
 }
 
-/// Returns true if typing `inserted` asks for completion.
+/// Returns true if typing `inserted` starts completion.
 pub(crate) fn triggers(inserted: &str) -> bool {
     !inserted.is_empty() && inserted.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
@@ -137,7 +143,8 @@ mod tests {
             draft: Some((4, 3)),
             ..Scope::default()
         };
-        // "abc{ int x; }def": the draft is between the fixed four and three bytes.
+        // In "abc{ int x; }def", the draft lies between the four bytes before it and the three
+        // after.
         assert_eq!(scope.region(6, 20), Some(4..17));
         assert_eq!(scope.region(2, 20), None);
         assert_eq!(scope.region(18, 20), None);

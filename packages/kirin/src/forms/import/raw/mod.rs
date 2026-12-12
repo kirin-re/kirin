@@ -1,8 +1,8 @@
 //! The import wizard for images without a header.
 //!
-//! The first step chooses the processor, and the second lays out the memory map, which says where
-//! each part of the file is loaded. The result is stored as the image's loader interpretation. The
-//! Analysis options dialog asks where analysis starts.
+//! The first step chooses the processor. The second step lays out the memory map, which sets where
+//! each part of the file is loaded. Finishing the wizard passes a `RawImage` to the import. The
+//! Analysis options dialog then lets the user choose where analysis starts.
 
 mod memory;
 mod processor;
@@ -25,9 +25,9 @@ use wizard::Wizard;
 
 /// Opens the wizard for the file at `path` over `window`.
 ///
-/// `detected` says it opened because the file has no executable header. `on_import` hears the raw
-/// image the user chose, validated. Cancel calls nothing. A file that cannot be read is reported
-/// in a toast.
+/// `detected` is true when the wizard opened because the file has no executable header.
+/// `on_import` is called with the raw image the user chose, after validation. Cancelling calls
+/// nothing. A file that cannot be read is reported in a toast.
 pub fn open(
     window: Option<WindowId>,
     path: PathBuf,
@@ -53,8 +53,9 @@ pub fn open(
     });
 }
 
-/// Asks for a file to import as a raw binary and passes it to `then`. Import as raw binary… uses
-/// this.
+/// Asks for a file to import as a raw binary and passes the first file picked to `then`.
+///
+/// The Import as raw binary command uses this.
 pub fn choose(then: impl FnOnce(PathBuf) + 'static) {
     spawn_local(async move {
         let picked = pick_file(PickFile {

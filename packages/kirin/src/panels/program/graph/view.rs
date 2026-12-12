@@ -30,7 +30,7 @@ use crate::widgets::panel_state::{EmptyStateProps, LoadingProps};
 
 const CSS: &str = include_str!("graph.css");
 
-/// Frees `value` on a worker: dropping a large graph on the UI thread stalls it.
+/// Drops `value` on a worker, since dropping a large graph on the UI thread stalls the UI.
 fn retire<T: Send + 'static>(value: T) {
     drop(blocking(move || drop(value)));
 }
@@ -38,7 +38,7 @@ fn retire<T: Send + 'static>(value: T) {
 /// A press on a row, followed while the button is down.
 #[derive(Clone, Copy)]
 struct RowDrag {
-    /// Where the press was, vertically, in the surface.
+    /// The press's vertical position in the surface.
     y: f32,
     /// Where the selection is anchored.
     anchor: u64,
@@ -46,7 +46,7 @@ struct RowDrag {
     head: u64,
 }
 
-/// Returns the listing's menu for the row the menu was asked for over.
+/// Returns a closure that builds the context menu for the address in `menu`, if one is open.
 fn menu_items(
     menu: RwSignal<Option<u64>, LocalStorage>,
     row_menu: Rc<dyn Fn(u64) -> AnyView>,
@@ -54,9 +54,10 @@ fn menu_items(
     move || menu.get().map(|address| row_menu(address))
 }
 
-/// Returns the address a part of a block stands for.
+/// Returns the address that a part of a block stands for.
 ///
-/// That is its instruction, or the function's start for the function comment.
+/// A line stands for its instruction, and the function comment stands for the function's start. A
+/// header stands for no address.
 fn row_address(laid: &Laid, node: usize, hit: Hit) -> Option<u64> {
     let node = &laid.graph.nodes[node];
     match hit {
@@ -66,16 +67,17 @@ fn row_address(laid: &Laid, node: usize, hit: Hit) -> Option<u64> {
     }
 }
 
-/// Shows the graph of the function that holds the selection's cursor. The layout runs on a worker.
+/// Shows the graph of the function that contains the cursor and lays it out on a worker.
 ///
 /// - `state` is the program view's [`GraphState`], which outlives this view.
-/// - `program` and `knowledge` are the snapshots to show. A new snapshot lays the function out
-///   again, and the old graph stays on screen until the new one is ready.
+/// - `program` and `knowledge` are the snapshots to show. The function is laid out again for each
+///   new snapshot, and the old graph stays on screen until the new layout is ready.
 /// - `selection` is the view's address selection. Its location is the cursor.
-/// - `requests` receives what presses, links and labels ask the program view to do.
+/// - `requests` is called with each request that presses, links, and labels make of the program
+///   view.
 /// - `row_menu` builds the listing's context menu for an address, opened on a row.
-/// - `on_camera_changed` is called on every camera change so that the session can save it. Nothing
-///   else displays the camera, so nothing else needs to hear about it.
+/// - `on_camera_changed` is called on every camera change, so that the session can save it. Nothing
+///   else displays the camera, so nothing else needs to be notified.
 #[component]
 pub fn GraphView(
     state: GraphState,
@@ -114,8 +116,8 @@ pub fn GraphView(
         ))
     });
 
-    // One layout at a time; the newest request starts when the running one ends, since a
-    // started layout cannot be interrupted.
+    // Only one layout runs at a time. The newest request waits for the running layout to end,
+    // because a started layout cannot be interrupted.
     let layout = RenderEffect::new(move |_| {
         let Some(wanted) = key.get() else { return };
         if state.busy.get()
@@ -132,7 +134,7 @@ pub fn GraphView(
             let source = program.clone();
             let start = wanted.start;
             let graph = blocking(move || {
-                // The snapshot owns the function for the lifetime of this job.
+                // The job owns its snapshot, so the function stays alive while the layout runs.
                 let function = source.function_at(start).expect("requested function");
                 Arc::new(Graph::layout_with_knowledge(
                     &source,
@@ -151,19 +153,19 @@ pub fn GraphView(
                 graph,
                 program,
             };
-            // `None` when the panel closed while the graph was laid out.
+            // `try_update` returns `None` if the panel closed while the graph was laid out.
             let Some(old) = state.laid.try_update(|l| l.replace(laid)) else {
                 return;
             };
             if let Some(old) = old {
                 retire(old.graph);
             }
-            // Runs are ordered by the old snapshot's instruction indices.
+            // The text selection's runs are keyed by the instruction indices of the old snapshot.
             state.text.clear();
         });
     });
-    // The graph shown: the function's, even from an older snapshot while the new one is laid
-    // out, so background updates do not blank it.
+    // Shows the function's graph even when it was laid out from an older snapshot, so that
+    // background updates do not blank the view while the new layout runs.
     let current = Memo::new(move |_| {
         let start = key.get()?.start;
         state
@@ -189,7 +191,7 @@ pub fn GraphView(
         }
     });
 
-    // Camera moves asked for before the graph or the surface's size was known.
+    // Applies camera moves that were requested before the graph or the surface's size was known.
     let aim = RenderEffect::new(move |_| {
         let laid = state.laid.get();
         let Some(laid) = laid.filter(|l| key.get().as_ref() == Some(&l.key)) else {
@@ -263,8 +265,8 @@ pub fn GraphView(
         })
     });
 
-    // Blocks, labels and painted marks are laid out at `scale`, in pixels that the camera's zoom
-    // scales by `ratio`.
+    // Blocks, labels, and painted marks are laid out at `scale`. The camera's zoom then scales
+    // them by `ratio`.
     let scale = state.laid_out_zoom;
     let ratio = Memo::new(move |_| state.camera.with(Camera::zoom) / scale.get());
     let corner = Memo::new(move |_| {
@@ -277,7 +279,7 @@ pub fn GraphView(
         [c[0] / r, c[1] / r, (c[0] + s[0]) / r, (c[1] + s[1]) / r]
     };
     let detailed = Memo::new(move |_| scale.get() >= DETAIL_SCALE);
-    // Painted marks cover a screen around the view; elements half a screen.
+    // Painted marks extend a screen beyond the view, and mounted blocks and labels half a screen.
     let painted = Memo::new(move |previous: Option<&(f32, Area)>| {
         let scale = scale.get();
         let previous = previous.filter(|p| p.0 == scale).map(|p| p.1);
@@ -370,8 +372,8 @@ pub fn GraphView(
         px([area[0], area[1], area[2] - area[0], area[3] - area[1]][index])
     };
 
-    // Pointer handling on the surface, hit-testing the layout rather than listening on rows.
-    // Events carry no geometry: the surface's box comes from the last frame.
+    // Pointer handling sits on the surface, which hit-tests the layout instead of the rows.
+    // Pointer events carry no box, so the surface's box comes from its node's last completed frame.
     let local = move |position: zgui::geom::Point<CssPx, zgui::geom::Css>| {
         let device = surface.scale().max(0.1);
         let origin = surface
@@ -443,7 +445,7 @@ pub fn GraphView(
                     ev.prevent_default();
                 }
                 Some(PointerButton::Secondary) => {
-                    // Headings, edges and empty space have no menu.
+                    // Headings, edges, and empty space have no menu.
                     match hit(at).and_then(|(laid, node, hit)| row_address(&laid, node, hit)) {
                         Some(address) => menu.set(Some(address)),
                         None => {
@@ -478,7 +480,7 @@ pub fn GraphView(
                     .update(|c| *c = c.panned([last[0] - now[0], last[1] - now[1]]));
                 return;
             }
-            // Dragging over rows selects them, only within the block: an address range reaching
+            // Dragging selects rows only within the block where the drag started. Crossing into
             // another block would also select every block laid out between them.
             let Some(mut drag) = rows.get_value() else {
                 return;
@@ -509,8 +511,8 @@ pub fn GraphView(
         rows.set_value(None);
         state.text.end_drag();
     };
-    // Moves carry no button state, so a release elsewhere (the toolbar, another panel, outside
-    // the window) must end drags too.
+    // Pointer moves carry no button state, so a release elsewhere (on the toolbar, in another
+    // panel, or outside the window) must end drags too.
     let abandon = move || {
         rows.set_value(None);
         state.text.end_drag();

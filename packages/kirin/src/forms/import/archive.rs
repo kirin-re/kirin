@@ -1,7 +1,7 @@
 //! Imports a static library.
 //!
-//! The user chooses which members to import. They become the programs of one project, and each gets
-//! its own program view.
+//! The user chooses which members to import. The chosen members are imported as the programs of one
+//! project, each with its own program view.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,8 @@ use crate::widgets::filter::FilterProps;
 
 /// Asks which members of the static library at `path` to import.
 ///
-/// `on_import` hears the chosen members' selectors, at least one. Cancel calls nothing.
+/// `on_import` is called with the selectors of the chosen members. It is not called on Cancel
+/// or when no member is chosen.
 pub fn pick(
     window: Option<WindowId>,
     path: PathBuf,
@@ -35,21 +36,22 @@ pub fn pick(
     });
 }
 
-/// The members that were imported and the programs to show for them.
-///
-/// The members form a new untitled project unless they are being added to the window's project.
+/// The result of [`import_members`], which the caller shows as program views.
 pub struct Imported {
+    /// The knowledge of the new untitled project, or `None` when the members are added to an
+    /// existing project.
     pub knowledge: Option<Knowledge>,
+    /// The programs to show, one for each member that was imported.
     pub programs: Vec<PreparedProgram>,
 }
 
 /// Imports the members named by `selectors` from the static library at `path`.
 ///
-/// Normally the members go into a new untitled project together. When `adding` is true, they are
+/// Without `adding`, the imported members form one new untitled project. With `adding`, they are
 /// only loaded, and the caller adds them to its project. Members that are already open in a project
 /// are skipped.
 ///
-/// This runs the engine, so call it on a worker. If the import has been superseded, the caller
+/// This runs the engine. Call it on a worker. If the import has been superseded, the caller
 /// discards the knowledge with `project::discard`.
 pub fn import_members(
     request: &OpenRequest,
@@ -67,7 +69,6 @@ pub fn import_members(
             })
             .map_err(|e| format!("{selector}: {e}"))?;
         let prepared = program.prepare()?;
-        // Members open already (in any project) are not added twice.
         if !open.contains(&prepared.view.program.image) {
             programs.push(prepared);
         }
@@ -99,7 +100,9 @@ pub fn import_members(
 
 /// Returns how a new project records programs imported from a static library.
 ///
-/// A thin archive's members are files, which may share a name in different directories.
+/// Archive members keep the member's name. Other programs, such as the files of a thin archive,
+/// are named by `project::distinct_names`, so that files with one name in different folders stay
+/// apart.
 pub fn project_programs(programs: &[PreparedProgram]) -> Vec<ProjectProgram> {
     let names = project::distinct_names(
         &programs
@@ -126,9 +129,9 @@ type Chosen = Rc<dyn Fn(Vec<String>)>;
 struct Picker {
     path: StoredValue<PathBuf, LocalStorage>,
     members: StoredValue<Vec<Member>, LocalStorage>,
-    /// Lowercase filter text.
+    /// The filter text as typed. Matching ignores case.
     filter: RwSignal<String, LocalStorage>,
-    /// Indices into `members`.
+    /// The indices into `members` of the chosen members.
     chosen: RwSignal<BTreeSet<usize>, LocalStorage>,
     error: RwSignal<Option<String>, LocalStorage>,
     modal: Modal,
@@ -142,7 +145,7 @@ impl Picker {
         modal: Modal,
         on_import: impl Fn(Vec<String>) + 'static,
     ) -> Self {
-        // Every object starts chosen: most imports want the whole library.
+        // Every object starts chosen. The whole library is imported unless members are cleared.
         let chosen = (0..members.len()).filter(|&i| members[i].object).collect();
         Self {
             path: StoredValue::new_local(path),
@@ -155,7 +158,7 @@ impl Picker {
         }
     }
 
-    /// Returns the members that the filter shows.
+    /// Returns the indices of the members that match the filter.
     fn shown(self) -> Vec<usize> {
         let filter = self.filter.get().to_lowercase();
         self.members.with_value(|members| shown(members, &filter))

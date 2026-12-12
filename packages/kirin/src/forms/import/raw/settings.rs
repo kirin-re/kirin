@@ -1,4 +1,4 @@
-//! Turns the wizard's choices of processor, instruction set and memory map into the settings of a
+//! Turns the wizard's choices of processor, instruction set, and memory map into the settings of a
 //! raw image.
 
 use std::path::Path;
@@ -8,7 +8,7 @@ use kirin_core::raw_image::{RawImage, RawRegion, Target};
 
 /// Returns the memory map a raw import starts with.
 ///
-/// It is the whole file in one readable, executable region at address zero.
+/// The map covers the whole file as one readable and executable region at address zero.
 pub fn initial_layout(length: u64) -> Layout {
     Layout {
         version: 1,
@@ -68,7 +68,7 @@ pub fn regions(layout: &Layout) -> Vec<RawRegion> {
 /// Returns the raw image the choices describe, validated.
 ///
 /// `mode` is 0 for Automatic, or 1 plus an index into the instruction sets of `target`.
-/// `others` gives the length of each other file a region reads, by identity.
+/// `others` returns the length of another file that a region reads, given that file's identity.
 pub fn settings(
     path: &Path,
     length: u64,
@@ -91,7 +91,7 @@ pub fn settings(
     Ok(raw)
 }
 
-/// Returns true if the map is still the one it opened with: the whole file at zero.
+/// Returns true if the map still places the whole file at zero, as it did when the wizard opened.
 pub fn untouched(layout: &Layout) -> bool {
     matches!(
         layout.blocks.as_slice(),
@@ -107,7 +107,7 @@ pub fn untouched(layout: &Layout) -> bool {
     )
 }
 
-/// Returns true if every region from the imported file is where `address` places it.
+/// Returns true if loading the file at `address` would put every region where the layout has it.
 pub fn placed_at(layout: &Layout, address: u64) -> bool {
     layout.blocks.iter().all(|block| match block.backing {
         Backing::File {
@@ -121,7 +121,7 @@ pub fn placed_at(layout: &Layout, address: u64) -> bool {
 
 /// Returns `layout` loaded at `address`.
 ///
-/// Each region from the imported file moves to where `address` puts its offset.
+/// Moves each region of the imported file to `address` plus the region's offset.
 pub fn placed(layout: &Layout, address: u64) -> Layout {
     let mut layout = layout.clone();
     for block in &mut layout.blocks {

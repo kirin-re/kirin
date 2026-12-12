@@ -1,9 +1,9 @@
-//! The Keyboard shortcuts page of Preferences. It lists every command by menu with its keys, which
-//! can be changed here.
+//! The Keyboard shortcuts page of Preferences. It lists each command under its menu with its keys,
+//! and the keys can be changed here.
 //!
-//! Changes are saved to `keybindings.json` and apply everywhere straight away. Recording listens in
-//! the capture phase, before the window handles Escape or runs commands, so the key being recorded
-//! never also runs the command it is bound to.
+//! Changes are saved to `keybindings.json` and apply everywhere straight away. Key recording
+//! happens in the capture phase, before the window handles Escape or runs commands. A recorded
+//! key therefore does not also run the command bound to it.
 
 mod fixed;
 mod row;
@@ -20,12 +20,12 @@ use crate::forms::frame::{autofocus, is_escape};
 use crate::widgets::alerts::AlertStripProps;
 use crate::widgets::filter::FilterProps;
 
-/// The editor's current action and the message it shows, shared by its rows.
+/// The state of the shortcut editor, shared by its rows.
 #[derive(Clone, Copy)]
 pub(super) struct State {
     /// The command whose next key is being recorded.
     recording: RwSignal<Option<String>, LocalStorage>,
-    /// A note under one command's row after a change: (command, text).
+    /// The note shown under one command's row after a change, as (command, text).
     notice: RwSignal<Option<(String, String)>, LocalStorage>,
     /// Why the shortcuts could not be read or saved.
     problem: RwSignal<Option<String>, LocalStorage>,
@@ -34,7 +34,7 @@ pub(super) struct State {
 impl State {
     /// Applies `change` to the shortcuts, saves them, and returns what `change` returned.
     ///
-    /// If saving fails, the error is shown as the page's problem.
+    /// If saving fails, the page shows the error as its problem.
     fn edit<R>(self, change: impl FnOnce(&mut Keybindings) -> R) -> R {
         let app = App::get();
         let mut result = None;
@@ -47,9 +47,10 @@ impl State {
         result.expect("the change ran")
     }
 
-    /// Assigns `key` to the command being recorded.
+    /// Assigns `key` to the command being recorded. A `None` key cancels the recording.
     ///
-    /// Notes what the key was taken from and which panel keys it shadows.
+    /// Assigning a key writes a note under the row. The note lists the commands that lost the key
+    /// and the program view keys it now takes precedence over.
     fn recorded(self, key: Option<String>) {
         let app = App::get();
         let Some(command) = self.recording.get_untracked() else {
@@ -87,7 +88,7 @@ impl State {
     }
 }
 
-/// Returns the problem with the saved file: keys it holds that cannot be used.
+/// Returns a message naming the keys in the saved file that cannot be used, or `None` if all can.
 fn unreadable(bindings: &Keybindings) -> Option<String> {
     let invalid = bindings.invalid();
     (!invalid.is_empty()).then(|| {
@@ -123,7 +124,8 @@ fn modifier_only(key: &Key) -> bool {
     )
 }
 
-/// Returns the menus' commands, each menu a section, then the commands in no menu.
+/// Returns the sections of the shortcut list. There is one section for each menu, followed by one
+/// for the commands that no menu contains.
 fn sections() -> Vec<(&'static str, Vec<String>)> {
     let app = App::get();
     let mut sections: Vec<(&'static str, Vec<String>)> = commands::MENUS
@@ -145,8 +147,8 @@ fn sections() -> Vec<(&'static str, Vec<String>)> {
     sections
 }
 
-/// Returns true if `command` matches the lowercase search `query` by its label, description or
-/// keys.
+/// Returns true if `command` matches the lowercase search `query` by its label, description, or
+/// one of its keys.
 fn matches(command: &kirin_app::commands::Command, keys: &[String], query: &str) -> bool {
     query.is_empty()
         || command.label.to_lowercase().contains(query)
@@ -182,8 +184,8 @@ pub fn ShortcutsPane() -> impl IntoView {
     let query = RwSignal::new_local(String::new());
     let search = NodeRef::new();
     autofocus(search);
-    // A clicked button does not keep the focus, so the page takes it while it records. Otherwise
-    // the key would go to whatever Preferences focuses instead, outside the page.
+    // A clicked button does not keep focus, so the page takes it while a key is recorded.
+    // Otherwise the key goes to whatever Preferences focuses instead, outside the page.
     let root = NodeRef::new();
     let hold = zgui::reactive::RenderEffect::new(move |_| {
         if state.recording.with(Option::is_some) {
@@ -197,7 +199,7 @@ pub fn ShortcutsPane() -> impl IntoView {
             if state.recording.with_untracked(Option::is_none) || modifier_only(&ev.key) {
                 return;
             }
-            // Consumed, so it does not also run what it is bound to.
+            // The event stops here, so the command the key is bound to does not also run.
             ev.stop_propagation();
             ev.prevent_default();
             let cancel = is_escape(ev);

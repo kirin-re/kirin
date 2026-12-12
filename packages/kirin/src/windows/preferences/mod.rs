@@ -1,8 +1,8 @@
 //! The Preferences window.
 //!
-//! It has pages for appearance, the program view's listing, analysis limits and keyboard
-//! shortcuts. Every change applies to all windows straight away. Preferences are saved by
-//! `crate::state::prefs::Prefs`, and shortcuts to `keybindings.json`.
+//! It has pages for appearance, the program view's listing, analysis, and keyboard shortcuts.
+//! Every change applies to all windows straight away. Preference changes go through
+//! `crate::state::prefs::Prefs`, and shortcuts are saved to `keybindings.json`.
 
 mod analysis;
 mod appearance;
@@ -24,12 +24,12 @@ const KEY: &str = "preferences";
 const SHORTCUTS: &str = "shortcuts";
 
 thread_local! {
-    /// The page Preferences shows, kept while the window is closed so it opens where it was.
+    /// The page last shown. It is kept while the window is closed, so the window reopens on it.
     static PAGE: RefCell<String> = RefCell::new("appearance".to_owned());
     /// The page signal of the open window.
     ///
-    /// A signal belongs to the window that creates it and is disposed when that window closes,
-    /// so the page itself is kept in [`PAGE`].
+    /// The signal is disposed when the window that created it closes, so the page name is also
+    /// kept in [`PAGE`].
     static SHOWN: Cell<Option<RwSignal<String, LocalStorage>>> = const { Cell::new(None) };
 }
 
@@ -62,8 +62,8 @@ fn PreferencesWindow() -> impl IntoView {
     crate::forms::style::install();
     install_stylesheet("kirin-preferences", include_str!("preferences.css"));
     let app = App::get();
-    // A popover that closes (a Select's list) leaves nothing focused, and Escape would reach
-    // nothing; the window's content takes the focus back.
+    // When a popover closes, such as a Select's list, nothing is left focused and Escape reaches
+    // nothing. The window's content takes the focus back.
     let keeper = NodeRef::new();
     let host = zgui::view::current_host();
     let focused = zgui::view::focused_node();

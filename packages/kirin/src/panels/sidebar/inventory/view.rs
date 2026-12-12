@@ -1,5 +1,5 @@
-//! Content of the Inventory panel: the filter, then the groups, or a message explaining why there
-//! are none.
+//! Content of the Inventory panel. It shows the filter, then either the groups or a message giving
+//! the reason there are none.
 
 use std::rc::Rc;
 
@@ -18,7 +18,7 @@ use crate::panels::sidebar::companion::Companion;
 use crate::state::reactive::local_memo;
 use crate::widgets::filter::FilterProps;
 
-/// The row or header that a context menu was opened on in a group's list.
+/// The row or subgroup header whose context menu is open.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MenuTarget {
     Entry {
@@ -31,18 +31,18 @@ pub enum MenuTarget {
     },
 }
 
-/// The state that every part of the Inventory's view reads.
+/// The state that the parts of the Inventory view read.
 #[derive(Copy, Clone)]
 pub struct Context {
     pub companion: Companion,
     pub inventory: Inventory,
-    /// The groups' layout, recomputed by frame while a group moves.
+    /// The layout of the groups, recomputed every frame while a group moves.
     pub arranged: ReadSignal<Rc<Arranged>, LocalStorage>,
     /// The window the panel is in, for forms and toasts.
     pub here: StoredValue<Option<WindowHandle>, LocalStorage>,
-    /// The row or header a list's context menu is about.
+    /// The row or header whose context menu is open, if any.
     pub menu: RwSignal<Option<MenuTarget>, LocalStorage>,
-    /// The rows' shared tooltip.
+    /// The tooltip that the rows share.
     pub tip: Tip,
 }
 
@@ -51,7 +51,8 @@ impl Context {
         self.here.get_value()
     }
 
-    /// Goes to `address` in the followed view. On a function's row, it selects the whole function.
+    /// Goes to `address` in the followed view. If `function` is true, the whole function is
+    /// selected.
     pub fn navigate(self, address: u64, function: bool) {
         if let Some(context) = self.companion.bound.context() {
             actions::go(&context, address, function);
@@ -91,7 +92,8 @@ pub fn InventoryView(companion: Companion) -> impl IntoView {
             Body::Groups
         }
     });
-    // Enter in the filter goes to the first entry that shows, once the rows match the filter.
+    // Enter in the filter navigates to the first visible entry. Enter does nothing while a rebuild
+    // runs, so the rows match the filter.
     let on_key = move |ev: &mut EventCx<'_, events::KeyDown>| {
         if ev.key != Key::Named(NamedKey::Enter) || !ev.modifiers.is_empty() {
             return;

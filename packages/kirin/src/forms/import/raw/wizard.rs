@@ -13,6 +13,7 @@ use zgui::prelude::*;
 use super::settings;
 use crate::widgets::region_editor::{FileChoice, Options, RegionEditor};
 
+/// The steps of the wizard, in the order the user passes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Processor,
@@ -21,11 +22,12 @@ pub enum Step {
 
 type Import = Rc<dyn Fn(RawImage)>;
 
+/// State of one run of the raw-import wizard, shared by its steps.
 #[derive(Copy, Clone)]
 pub struct Wizard {
     pub path: StoredValue<PathBuf, LocalStorage>,
     pub length: u64,
-    /// Opened because the file has no header, not by choice.
+    /// If true, the wizard opened because the file has no executable header.
     pub detected: bool,
     /// Processors the engine offers, listed on a worker when the wizard opens.
     pub targets: RwSignal<Targets, LocalStorage>,
@@ -36,32 +38,34 @@ pub struct Wizard {
     pub matches: RwSignal<Vec<usize>, LocalStorage>,
     /// Catalog index of the chosen processor, if any.
     pub target: RwSignal<Option<usize>, LocalStorage>,
-    /// Instruction set on targets with several: automatic, then each named.
+    /// The instruction set of a processor with several. Index 0 is Automatic, and each later index
+    /// selects one set.
     pub mode: RwSignal<usize, LocalStorage>,
     /// Bumped to scroll the catalog to the chosen processor.
     pub reveal: RwSignal<u64, LocalStorage>,
     pub step: RwSignal<Step, LocalStorage>,
     /// The memory map draft.
     pub regions: RegionEditor,
-    /// If true, the memory step was reached, which opens the map's first region.
+    /// If true, the memory step has already opened the map's first region for editing.
     prepared: StoredValue<bool, LocalStorage>,
-    /// The load address guessed for a processor, keyed by its index in the catalog. It is only set
-    /// when one address clearly stands out.
+    /// The load address guessed for each processor, keyed by its catalog index. The guess is `None`
+    /// when no address clearly stands out.
     pub guess: RwSignal<Option<(usize, Option<LoadAddressGuess>)>, LocalStorage>,
     /// The processor a guess is being made for.
     guessing: StoredValue<Option<usize>, LocalStorage>,
     /// Other files that regions read, with their lengths.
     ///
-    /// They are registered by identity, and embedded in the project the import creates.
+    /// Each file is identified by its id, and the project that the import creates embeds it.
     others: RwSignal<Vec<(FileChoice, u64)>, LocalStorage>,
     pub error: RwSignal<Option<String>, LocalStorage>,
-    /// Owner of the wizard, which keeps its tasks alive while the step views come and go.
+    /// Owner of the wizard's tasks, so that the tasks outlive the step views that start them.
     owner: StoredValue<Owner, LocalStorage>,
     modal: Modal,
     import: StoredValue<Import, LocalStorage>,
 }
 
 impl Wizard {
+    /// Creates the wizard for the file at `path` and starts listing its processors.
     pub fn new(
         path: PathBuf,
         length: u64,
@@ -112,7 +116,7 @@ impl Wizard {
             modal,
             import: StoredValue::new_local(Rc::new(import)),
         };
-        // A local draft: accept each change at once.
+        // The memory map is a local draft, so each committed change applies at once.
         regions.on_commit(move |layout: Layout| {
             regions.set_layout(layout);
             regions.finished(Ok(()));
@@ -122,7 +126,7 @@ impl Wizard {
         wizard
     }
 
-    /// Lists the processors on a worker, and opens the list on the most common choice.
+    /// Lists the processors on a worker and starts with the x86-64 processor chosen.
     fn list_targets(self) {
         self.spawn(async move {
             let result = zgui::reactive::blocking(kirin_app::analysis::open::raw_targets).await;
@@ -150,7 +154,8 @@ impl Wizard {
 
     /// Updates the processor search for `query`.
     ///
-    /// Searching selects the best match, so Enter takes it.
+    /// If the chosen processor is not among the matches, the first match is chosen. Pressing
+    /// Enter then chooses it.
     pub fn searched(self, query: &str) {
         let matches = self.targets.with_untracked(|targets| targets.search(query));
         if self
@@ -165,17 +170,19 @@ impl Wizard {
         self.reveal.update(|n| *n += 1);
     }
 
+    /// Chooses the processor at catalog index `target` and clears any error.
     pub fn choose(self, target: usize) {
         self.target.set(Some(target));
         self.error.set(None);
     }
 
-    /// Returns the chosen processor, tracking the choice.
+    /// Returns the chosen processor. Reading it in a view tracks the choice.
     pub fn chosen(self) -> Option<Target> {
         let index = self.target.get()?;
         Some(self.targets.with(|targets| targets.all()[index].clone()))
     }
 
+    /// Returns the chosen processor without tracking it.
     fn chosen_untracked(self) -> Option<Target> {
         let index = self.target.get_untracked()?;
         Some(
@@ -184,6 +191,7 @@ impl Wizard {
         )
     }
 
+    /// Returns true if the chosen processor has named instruction sets.
     pub fn has_modes(self) -> bool {
         self.chosen()
             .is_some_and(|target| !target.instruction_sets.is_empty())
@@ -194,7 +202,7 @@ impl Wizard {
     }
 
     pub fn next(self) {
-        // Enter in a region's page belongs to that page, and the memory map needs a processor.
+        // Enter in an open region page belongs to that page. The memory map also needs a processor.
         if self.editing() || self.target.get_untracked().is_none() {
             return;
         }
@@ -205,7 +213,7 @@ impl Wizard {
         self.error.set(None);
         if !self.prepared.get_value() {
             self.prepared.set_value(true);
-            // Typing the load address and Enter places it.
+            // The first region's page opens for typing the load address. Pressing Enter places it.
             self.regions.edit_start();
         }
         self.start_guess();
@@ -222,8 +230,9 @@ impl Wizard {
 
     /// Guesses the load address for the chosen processor. Each processor is guessed at most once.
     ///
-    /// The guess runs on a worker. It fills in the start of the map, as long as the map still
-    /// places the whole file at zero and the user has not changed the start.
+    /// The guess runs on a worker. If it finds an address, the start of the map moves there.
+    /// The move happens only if the same processor is still chosen and the map still places the
+    /// whole file at zero.
     fn start_guess(self) {
         let Some(target) = self.target.get_untracked() else {
             return;
@@ -266,7 +275,7 @@ impl Wizard {
             .with_value(|owner| owner.with(|| spawn_local(future)));
     }
 
-    /// Returns the guessed load address for the chosen processor.
+    /// Returns the load address guessed for the chosen processor, if one stands out.
     pub fn current_guess(self) -> Option<LoadAddressGuess> {
         let target = self.target.get()?;
         self.guess
@@ -279,14 +288,14 @@ impl Wizard {
         settings::placed_at(&self.regions.layout(), address)
     }
 
-    /// Loads the file at `address`.
+    /// Places the regions of the file at `address`.
     pub fn use_guess(self, address: u64) {
         let layout = settings::placed(&self.regions.layout_untracked(), address);
         self.regions.set_layout(layout);
         self.error.set(None);
     }
 
-    /// Asks for another file for regions to read, hashing it on a worker.
+    /// Asks for another file that regions can read and identifies it on a worker.
     fn add_file(self) {
         spawn_local(async move {
             let picked = pick_file(PickFile {
@@ -335,6 +344,7 @@ impl Wizard {
         });
     }
 
+    /// Validates the settings and imports the raw image, or shows the error in the wizard.
     fn finish(self) {
         let target = self
             .chosen_untracked()
@@ -366,6 +376,7 @@ impl Wizard {
         }
     }
 
+    /// Closes the wizard without importing anything.
     pub fn cancel(self) {
         self.modal.close();
     }

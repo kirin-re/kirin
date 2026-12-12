@@ -1,7 +1,8 @@
-//! The minimap, an overview of functions, code and data that replaces the vertical scrollbar.
+//! The minimap, an overview of functions, code, and data that replaces the vertical scrollbar.
 //!
-//! Memory with no bytes stays blank, and larger regions are labelled. The thumb marks the rows on
-//! screen and a line marks the selection. Clicking or dragging scrolls the listing.
+//! Memory with no bytes is drawn blank. Larger regions are labelled when there is room for their
+//! names. The thumb marks the rows on screen, and a line marks the selection. A click or a drag
+//! scrolls the listing.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -19,9 +20,10 @@ use crate::panels::program::model::ProgramModel;
 /// Width of the minimap in CSS pixels.
 pub const WIDTH: f32 = 64.0;
 
-/// Tests whether a bin holds the kind of mark that one canvas draws.
+/// Returns whether a bin holds a mark that one layer draws.
 type Mark = fn(&Bin) -> bool;
 
+/// Draws the bins that `mark` selects as one canvas, at horizontal position `x` with `width`.
 fn layer(
     overview: Memo<Shared<Overview>>,
     mark: Mark,
@@ -38,7 +40,8 @@ fn layer(
             if height <= 0.0 || overview.bins.is_empty() {
                 return;
             }
-            // Merge bins finer than two pixels before painting: no alpha stacking or striping.
+            // Bins thinner than two pixels are merged before painting. This avoids alpha
+            // stacking and striping.
             let count = overview
                 .bins
                 .len()
@@ -65,7 +68,9 @@ fn layer(
         })
 }
 
-/// Returns a region label shortened to fit, as `abc…wxyz`.
+/// Shortens a region label longer than eight characters to its first three and last four.
+///
+/// The result looks like `abc…wxyz`.
 fn short(name: &str) -> String {
     let count = name.chars().count();
     if count > 8 {

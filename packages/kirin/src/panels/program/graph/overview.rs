@@ -1,8 +1,8 @@
-//! The overview, a small map of the whole graph that floats over it and shows the selected block
+//! The overview is a small map of the whole graph that floats over it. It shows the selected block
 //! and the visible area.
 //!
-//! Pressing or dragging on the map moves the camera there. Dragging its header moves the map, and
-//! its × button hides it.
+//! Pressing or dragging on the map moves the camera to that point. Dragging the header moves the
+//! overview, and the × button hides it.
 
 use std::sync::Arc;
 
@@ -57,9 +57,10 @@ impl CustomElement for Blocks {
 
 #[derive(Clone, Copy)]
 enum Drag {
-    /// Moving the overview: where the press was and where the overview was.
+    /// Moves the overview. The fields are the pointer position at the press and the corner of the
+    /// overview at that time.
     Move([f32; 2], [f32; 2]),
-    /// Moving the camera with the pointer over the map.
+    /// Moves the camera while the pointer drags over the map.
     Navigate,
 }
 
@@ -67,14 +68,14 @@ enum Drag {
 pub(crate) fn Overview(
     state: GraphState,
     graph: Arc<Graph>,
-    /// Rectangle of the selected block at the map's scale.
+    /// The selected block, as a rectangle at the map's scale.
     selected: Signal<Option<Rect>, LocalStorage>,
     /// The visible area in layout units, given as `[x, y, width, height]`.
     visible: Signal<[f32; 4], LocalStorage>,
 ) -> impl IntoView {
     let map_scale = overview_scale(&graph);
     let (blocks, handle) = zgui::custom::custom(Blocks {
-        // Drawn at the scale `overview_scale` gives: the overview's size less its margins.
+        // Already in map pixels, at the scale that `overview_scale` gives.
         rects: graph.overview.clone(),
     });
     let _keep = handle;
@@ -90,7 +91,7 @@ pub(crate) fn Overview(
             ];
         });
     };
-    // Events carry no geometry: the map's box comes from the last frame.
+    // Pointer events have no geometry, so the map's box is read from the last laid-out frame.
     let map = NodeRef::new();
     let css_origin = move || {
         let device = map.scale().max(0.1);

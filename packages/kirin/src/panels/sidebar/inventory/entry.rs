@@ -1,5 +1,5 @@
-//! A single Inventory entry, which can be a symbol, an annotation, a type or a region. Clicking it
-//! goes there.
+//! A row of the Inventory, for a symbol, an annotation, a type, or a region. Clicking the row goes
+//! to its address, and a type opens the Types window.
 
 use crate::widgets::sidebar_row::SidebarRowProps;
 use kirin_app::inventory::{Category, Symbol};
@@ -9,14 +9,14 @@ use super::rename::RenameFieldProps;
 use super::view::{Context, MenuTarget};
 use crate::widgets::icons;
 
-/// Returns the icon for a symbol row and the class that colours it.
+/// Returns the icon for a symbol row and the class that colors it.
 ///
-/// Imports and exports have no icon of their own, so that linked functions and linked data still
-/// look different.
+/// Imports and exports use the function and data icons, so they look like the code and data they
+/// link to.
 fn symbol_icon(symbol: Symbol) -> (&'static str, &'static str) {
     match symbol {
         Symbol::Function => (icons::SQUARE_FUNCTION, "kirin-symbol-function"),
-        // A function a signature named: still a function, so still the function colour.
+        // A signature-named function uses the function color.
         Symbol::Library => (icons::SQUARE_LIBRARY, "kirin-symbol-library"),
         Symbol::Data => (icons::VARIABLE, "kirin-symbol-data"),
         Symbol::String => (icons::QUOTE, "kirin-symbol-string"),
@@ -56,9 +56,9 @@ pub fn Entry(context: Context, row: usize) -> impl IntoView {
     }))
 }
 
-/// Creates an entry's button: a click goes there, and a double click renames or edits.
+/// Creates the button of an entry. A click goes to it, and a double click renames or edits it.
 ///
-/// A double click renames a symbol and edits a region.
+/// A double click renames a code or data symbol and opens a region in the Memory regions window.
 #[component]
 fn EntryButton(context: Context, row: usize) -> impl IntoView {
     let data = context
@@ -73,8 +73,8 @@ fn EntryButton(context: Context, row: usize) -> impl IntoView {
     let range = data_range(&data);
     let selected = move || data_contains(&range, bound.address.get());
     let closed = bound.source_closed;
-    // Types read as in the Types window: kind, name, size. Imports name their library instead
-    // of an address.
+    // A type shows its kind and size. The Types window does the same. Other entries show their
+    // aside, such as an import's library, in place of the address when they have one.
     let (kind, trailing) = match data.detail.split_once(" · ") {
         Some((kind, size)) if category == Category::Types => {
             (Some(kind.to_owned()), size.to_owned())
@@ -117,7 +117,8 @@ fn EntryButton(context: Context, row: usize) -> impl IntoView {
             _ => context.navigate(address, function),
         }
     };
-    // Acts on the press; a click acts only from the keyboard.
+    // A pointer press activates the entry, so the click after it does nothing. Only a keyboard
+    // click activates the entry here.
     let click = move |ev: &mut EventCx<'_, events::Click>| {
         if crate::widgets::press::keyboard_click(ev) {
             activate();
@@ -189,7 +190,7 @@ fn data_range(row: &kirin_app::inventory::Row) -> (u64, u64) {
     (row.address.unwrap_or_default(), row.length)
 }
 
-/// Returns true if `address` is inside the entry, as `Row::contains` decides.
+/// Returns true if `address` is inside the entry. `Row::contains` uses the same test.
 fn data_contains(&(start, length): &(u64, u64), address: u64) -> bool {
     address >= start && address - start < length
 }

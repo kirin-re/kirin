@@ -1,11 +1,11 @@
 //! Actions on tokens in the code.
 //!
-//! This covers the entries of the context menu, following a token with Ctrl+click, and the edits
-//! that act on a single token: Split, Force union field, Display as, Change type, Edit signature,
-//! Override call signature and Rename.
+//! The context menu offers these actions, and Ctrl+click follows a token's link. The edits that
+//! act on a single token are Split out as new variable, Force union field, Display as, Change type,
+//! Edit function, Override call signature, and Rename.
 //!
-//! Every action remembers the generation it was offered in, and is dropped if the shown function
-//! has changed since.
+//! Each action takes the generation it was offered in and does nothing once the shown function has
+//! changed.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -26,7 +26,7 @@ use crate::panels::decompiler::model::Decompiler;
 use crate::project::knowledge;
 
 impl Decompiler {
-    /// Returns the local printed at `offset`, as the unannotated result knows it.
+    /// Returns the local that the baseline output prints at `offset`, with its selector.
     pub(crate) fn local_at(self, offset: usize) -> Option<(Variable, String)> {
         if !self.editable_untracked()
             || self.saving.get_untracked()
@@ -45,6 +45,10 @@ impl Decompiler {
         .ok()
     }
 
+    /// Returns true if the shown result can take a knowledge edit now.
+    ///
+    /// That needs an editable result with no save or draft in progress, a followed program view
+    /// that is still open, and a binding that is not pinned.
     pub(crate) fn can_edit_knowledge(self) -> bool {
         self.editable_untracked()
             && !self.saving.get_untracked()
@@ -53,7 +57,7 @@ impl Decompiler {
             && !self.pinned()
     }
 
-    /// Returns what `read` makes of the token at `offset` in the shown result, if any.
+    /// Returns the value that `read` produces for the token at `offset`, if any.
     fn token_at<T>(
         self,
         offset: usize,
@@ -142,7 +146,7 @@ impl Decompiler {
         })
     }
 
-    /// Returns the entry of the callee named at `offset`, other than the shown function.
+    /// Returns the entry address of the callee named at `offset`, unless it is the shown function.
     pub(crate) fn callee_at(self, offset: usize) -> Option<u64> {
         let function = self
             .result
@@ -153,7 +157,7 @@ impl Decompiler {
 
     /// Returns the range of the name at `offset`, if Rename can draft it.
     ///
-    /// Names are locals, the function, globals and members.
+    /// The names are locals, the function, globals, and members.
     pub(crate) fn identifier_at(self, offset: usize) -> Option<Range<usize>> {
         if !self.editable_untracked()
             || self.saving.get_untracked()
@@ -224,8 +228,8 @@ impl Decompiler {
         };
         let previous = self.selection.get_untracked();
         self.selection.set((range.clone(), false));
-        // Opening a field draft doesn't change its contents. The same resolver, captured
-        // knowledge revision and save/cancel path handle direct typing.
+        // Opening a draft does not change the text. It goes through the same path as typing, with
+        // the same resolver, the captured knowledge revision, and the save and cancel path.
         if !self.accept_edit(&text) {
             self.selection.set(previous);
             return;
@@ -266,7 +270,7 @@ impl Decompiler {
         };
         let shown = result.function.virtual_address;
         let (target, prototype) = match function.filter(|callee| *callee != shown) {
-            // A callee not decompiled this session starts from the prototype of the call.
+            // For a callee other than the shown function, the prototype comes from the call.
             Some(callee) => (
                 callee,
                 offset
@@ -298,9 +302,9 @@ impl Decompiler {
         crate::forms::signature::override_call_signature(context, function, call);
     }
 
-    /// Follows the link of the token at `offset`, like Ctrl+click.
+    /// Follows the link of the token at `offset`, as Ctrl+click does.
     ///
-    /// When `references` is true, it shows the references to the linked address instead.
+    /// If `references` is true, shows the references to the linked address instead.
     pub(crate) fn follow_token(self, generation: u64, offset: usize, references: bool) {
         if generation != self.generation.get_untracked() {
             return;
@@ -342,7 +346,7 @@ impl Decompiler {
 
     /// Runs a knowledge edit on a worker, showing `activity` while it runs.
     ///
-    /// Nothing is saved when the engine refuses the edit, and a toast shows `failure` and why.
+    /// When `work` fails, no knowledge is installed, and a toast shows `failure` with the error.
     fn run_edit(
         self,
         activity: &'static str,

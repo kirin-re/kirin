@@ -1,8 +1,9 @@
-//! The context menu for a row in the Inventory, Context, Strings or References.
+//! The context menu for a row in the Inventory, Context, Strings, or References.
 //!
-//! It offers the same items as the listing for the row's address: where the item leads, copying,
-//! renaming and commenting, and the edits for functions and data items. Place [`LocationMenuItems`]
-//! inside the caller's `ContextMenuContent`.
+//! It offers the same items as the listing does for the row's address. Those items show the
+//! address in the program view and its references, copy the address or name, rename and comment on
+//! it, and edit a function or data item. Place [`LocationMenuItems`] inside the caller's
+//! `ContextMenuContent`.
 
 use std::rc::Rc;
 
@@ -19,9 +20,9 @@ use crate::state::App;
 ///
 /// - `context` is the program view that the row belongs to.
 /// - `whole_function` selects the whole extent of the function when showing it.
-/// - `rename` is the rename in place of a panel, such as the Inventory, which replaces Rename….
-/// - `edit_region` marks a memory region row. Editing the region replaces the naming, comment and
-///   reference items, which describe code and data.
+/// - `rename` runs an inline rename in place of the Rename… form (as in the Inventory).
+/// - `edit_region` is set for a memory region row. The menu then offers Edit region… in place of
+///   the naming, comment, and reference items. Those items apply to code and data.
 #[component]
 pub fn LocationMenuItems(
     context: ProgramContext,
@@ -93,8 +94,8 @@ pub fn LocationMenuItems(
             }
         })
     };
-    // The menu's top-left corner, where the pointer asked for it: forms the menu opens appear
-    // there.
+    // The mark sits at the top-left corner of the menu, and the menu opens at the pointer. Forms
+    // opened from the menu are anchored there.
     let mark = NodeRef::new();
     let anchor = {
         let here = here.clone();

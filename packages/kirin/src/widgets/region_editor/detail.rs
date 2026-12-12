@@ -1,5 +1,5 @@
-//! Details of the selected region: where it is, where its bytes come from, and what can be done
-//! with it.
+//! Shows the selected region, with its place in memory, where its bytes come from, and the actions
+//! that apply to it.
 
 use kirin_app::memory::layout::{Backing, Block};
 use zgui::prelude::*;
@@ -10,7 +10,7 @@ use super::form::Page;
 use super::model::RegionEditor;
 use kirin_app::text::exact_size;
 
-/// Shows a label and its value.
+/// Shows a label and its value in a row. `mono` sets the value in the code font.
 #[component]
 pub fn Property(
     #[prop(into)] label: String,
@@ -25,7 +25,7 @@ pub fn Property(
     }
 }
 
-/// What can be done with the selected region, from its buttons or from the list's context menu.
+/// An action on the selected region, offered as a button or in the list's context menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Action {
     Edit,
@@ -35,8 +35,9 @@ pub(super) enum Action {
 }
 
 impl Action {
-    /// Returns the actions `editor` offers. Removing a region needs an editor that edits the
-    /// structure.
+    /// Returns the actions that `editor` offers.
+    ///
+    /// Remove is offered only when the editor can change the structure.
     pub(super) fn offered(editor: RegionEditor) -> &'static [Action] {
         if editor.options.structure {
             &[Action::Edit, Action::Split, Action::Merge, Action::Remove]
@@ -55,6 +56,9 @@ impl Action {
     }
 
     /// Returns true if the action can run on the selected region now.
+    ///
+    /// Split needs a region of at least two bytes. Merge needs a next region that the region can
+    /// merge with. Remove needs at least two regions.
     pub(super) fn enabled(self, editor: RegionEditor) -> bool {
         if !editor.ready.get() || editor.busy.get() || editor.editing() {
             return false;
@@ -82,6 +86,7 @@ impl Action {
     }
 }
 
+/// Shows the details of `block`, the region at `index`.
 #[component]
 pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl IntoView {
     let label = editor
@@ -132,6 +137,10 @@ pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl In
     }
 }
 
+/// Returns the rows that show where the bytes of `block` come from.
+///
+/// For a file region, the rows also give how many bytes come from the file and how many are
+/// zero-filled. Both counts appear only when the file does not fill the region.
 fn backing_rows(editor: RegionEditor, block: &Block) -> impl IntoView + use<> {
     let rows: Vec<(String, String, bool)> = match &block.backing {
         Backing::File {

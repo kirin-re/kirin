@@ -1,4 +1,5 @@
-//! Read, write and execute markers: letters coloured like the memory map, and toggles to edit them.
+//! The Read, Write, and Execute markers. List rows show them as letters colored as in the memory
+//! map. Toggles change them.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
@@ -8,7 +9,9 @@ use zgui_ui::prelude::*;
 const PERMISSIONS: [(&str, &str); 3] =
     [("Read", "read"), ("Write", "write"), ("Execute", "execute")];
 
-/// Shows permissions as compact `rwx` letters for list rows.
+/// Shows the permissions as `r`, `w`, and `x` letters for list rows.
+///
+/// A permission that is off shows as `-`.
 #[component]
 pub fn PermissionLetters(flags: [bool; 3]) -> impl IntoView {
     let letters = flags
@@ -35,7 +38,7 @@ fn letter((_, on, letter, kind): (usize, bool, char, &'static str)) -> impl Into
     }
 }
 
-/// Shows Read, Write and Execute as toggles that `toggle` flips by index.
+/// Shows Read, Write, and Execute as toggles. Each toggle calls `toggle` with its index.
 #[component]
 pub fn PermissionToggles(
     #[prop(into)] flags: Signal<[bool; 3], LocalStorage>,

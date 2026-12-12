@@ -7,16 +7,19 @@ use kirin_app::context::ProgramContext;
 /// Why there is nothing to decompile, or why decompiling failed.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Status {
+    /// The selection is on no disassembled instruction.
     NoFunction,
-    /// The selection is in bytes the user marked unclassified.
+    /// The selection is in bytes that the user marked unclassified.
     ///
-    /// Holds the disassemble shortcut when one is bound.
+    /// The field is the disassemble shortcut, if one is bound.
     Unclassified(Option<String>),
-    /// The selection is code that belongs to no function.
+    /// The selection is on code that belongs to no function.
     ///
-    /// Holds the create function shortcut when one is bound.
+    /// The field is the create function shortcut, if one is bound.
     OutsideFunction(Option<String>),
+    /// The program view that the function comes from is no longer available.
     SourceUnavailable,
+    /// Decompiling failed with this error message.
     Failed(String),
 }
 
@@ -72,15 +75,16 @@ impl Status {
 
 /// Returns why there is nothing to decompile at the selection.
 ///
-/// The `disassemble` and `create` keys named in the text are the commands' current keys.
+/// The `disassemble` and `create` arguments are the current shortcuts of those commands, which
+/// the text names.
 pub(crate) fn empty_status(
     context: Option<&ProgramContext>,
     unclassified: bool,
     disassemble: Option<String>,
     create: Option<String>,
 ) -> Status {
-    // Bytes the user undefined are not code, even where a function began before; say so rather
-    // than "no function". Code disassembled outside every function: only a function is
+    // Bytes that the user marked unclassified are not code, even inside a function, so they get
+    // their own message. Code outside every function gets another, because only a function is
     // decompiled.
     let code = context.is_some_and(|c| {
         let program = &c.program;

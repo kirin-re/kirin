@@ -1,7 +1,7 @@
 //! The list of a group, in which only the rows in view exist.
 //!
-//! In Symbols, the list also holds the subgroup headers. The current header stays pinned to the top
-//! until the next one pushes it up.
+//! In Symbols, the list also contains the subgroup headers. The current header stays pinned to
+//! the top until the next one pushes it up.
 
 use std::rc::Rc;
 
@@ -75,9 +75,10 @@ pub fn GroupList(context: Context, index: usize) -> impl IntoView {
     }
 }
 
-/// Creates one position of the list: an entry or a subgroup header.
+/// Creates one position of the list, which is an entry or a subgroup header.
 ///
-/// It is drawn higher than its slot while a subgroup above it opens or closes.
+/// While a subgroup above the position opens or closes, the position is drawn higher
+/// than its slot.
 #[component]
 fn Slot(
     context: Context,
@@ -94,7 +95,7 @@ fn Slot(
                 style:top = move || Some(format!("{}px", -shift.get()))
             ) {
                 {move || {
-                    // A new set of rows is new content at the same position.
+                    // Tracking the rows redraws the slot when a rebuild replaces them.
                     rows.track();
                     match item.get() {
                         Some(Item::Entry(row)) => Some(AnyView::new(view! { Entry(context = context, row = row) })),
@@ -109,7 +110,9 @@ fn Slot(
     }
 }
 
-/// Symbols' current subgroup header, pinned to the top of the list and pushed up by the next.
+/// Shows Symbols' current subgroup header, pinned to the top of the list.
+///
+/// The next header pushes it up as it scrolls into view.
 #[component]
 fn Sticky(
     context: Context,
@@ -125,8 +128,9 @@ fn Sticky(
         if top <= 0. {
             return None;
         }
-        // Rows are laid out from the window's first one, which sits at `lead` (a list too long
-        // for its container maps its scroll range onto the rows, so positions come from there).
+        // Rows are laid out from the window's first one, which sits at `lead`. A list too long for
+        // its container maps its scroll range onto the rows. Positions therefore come from the
+        // window.
         let shown = window.get();
         let row_top = |index: usize| shown.lead + (index as f32 - shown.first as f32) * ROW;
         items.with(|items| {
@@ -172,11 +176,12 @@ fn SubgroupHeader(
     let inventory = context.inventory;
     let label = format!("{title} ({count})");
     let accessible = format!("{} {label}", if closed { "Expand" } else { "Collapse" });
-    // Opens and closes on the press; a click only from the keyboard.
+    // The primary press opens or closes the group. Keyboard activation arrives as a click, which
+    // the click handler accepts.
     let toggle = move || {
         inventory.toggle(category);
-        // From the pinned copy the header itself is scrolled away: bring it back to the top,
-        // where it was seen.
+        // A toggle from the pinned copy can move the header it stands for out of view. The list
+        // then scrolls back to it at the top, where it was seen.
         if sticky {
             inventory.reveal_subgroup(category);
         }
@@ -212,8 +217,10 @@ fn SubgroupHeader(
     }))
 }
 
-/// Creates the context menu of a list row. Entries get the location menu, subgroup headers get
-/// their own menu, and rows in Types get the type menu.
+/// Creates the context menu of a list row.
+///
+/// Rows in Types get the type menu, entries get the location menu, and subgroup headers get their
+/// own menu.
 #[component]
 fn RowMenu(context: Context, target: MenuTarget) -> impl IntoView {
     let inventory = context.inventory;
@@ -262,7 +269,7 @@ fn RowMenu(context: Context, target: MenuTarget) -> impl IntoView {
     }
 }
 
-/// Creates the menu of the type row whose type identity is `id`.
+/// Creates the menu of the Types row for the type with ID `id`.
 #[component]
 fn TypeMenu(context: Context, id: u64) -> impl IntoView {
     let kind = context.inventory.rows.with_untracked(|rows| {

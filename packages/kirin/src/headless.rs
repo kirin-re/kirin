@@ -1,12 +1,14 @@
 //! Runs Kirin from a script on zgui's headless platform, so checks and screenshots work without a
 //! display server.
 //!
-//! Build with the `headless` feature and set `KIRIN_HEADLESS` to the script's path. Any other
-//! arguments are passed to Kirin as usual. Windows draw offscreen on the graphics device and
-//! receive input the way a compositor would deliver it. Time stands still except during `wait`,
-//! which makes screenshots repeatable.
+//! Build with the `headless` feature and set `KIRIN_HEADLESS` to the script's path. Other
+//! arguments are passed to Kirin as usual.
 //!
-//! Each line of the script holds one command, and `#` starts a comment:
+//! Windows draw offscreen on the graphics device, and input is delivered the way a compositor
+//! delivers it. The clock moves only for the script's own commands, such as `wait`, so screenshots
+//! repeat.
+//!
+//! Each line of the script is one command, and `#` starts a comment:
 //!
 //! - `size W H` resizes the current window to `W` by `H` CSS pixels.
 //! - `wait MS` lets background work run for `MS` milliseconds and advances the clock by the same
@@ -15,10 +17,10 @@
 //! - `window N` makes window `N` the current one. Windows are numbered from 0 in the order they
 //!   opened.
 //! - `windows` prints every window and its size.
-//! - `move X Y`, `click X Y`, `rclick X Y`, `dclick X Y` and `drag X Y X2 Y2` move and press the
+//! - `move X Y`, `click X Y`, `rclick X Y`, `dclick X Y`, and `drag X Y X2 Y2` move and press the
 //!   pointer.
 //! - `scroll X Y LINES` scrolls the wheel at `X Y`. Positive `LINES` scroll down.
-//! - `key CHORD` presses a key or chord such as `ctrl+shift+p`, `enter`, `f5` or `a`.
+//! - `key CHORD` presses a key or chord such as `ctrl+shift+p`, `enter`, `f5`, or `a`.
 //! - `type TEXT` types the rest of the line.
 
 use std::collections::HashMap;
@@ -36,18 +38,19 @@ use zgui::vocab::{
 use zgui_platform_headless::Harness;
 use zgui_render_wgpu::{Builder, Pixels, WgpuRenderer, wgpu};
 
-/// One output frame at 60 Hz, the step the clock moves in.
+/// The length of one frame at 60 Hz. The clock moves in steps of this length.
 const TICK: Duration = Duration::from_micros(16_667);
 
-/// The last frame read back from each window.
+/// Frames that `shot` reads back, shared by the driver and each window's renderer.
 #[derive(Clone, Default)]
 struct Captures {
     /// If true, the next frame of each window is read back.
     wanted: Arc<AtomicBool>,
+    /// The frame read back for each window, until `shot` takes it.
     frames: Arc<Mutex<HashMap<SurfaceId, Pixels>>>,
 }
 
-/// The device renderer of one window, which reads its frame back when a shot is wanted.
+/// Renders one window on the graphics device and reads its frame back when a shot is wanted.
 struct Capturing {
     renderer: WgpuRenderer,
     surface: SurfaceId,
@@ -73,8 +76,8 @@ impl Renderer for Capturing {
         damage: &zgui::bits::DamageSet,
     ) -> zgui::render::FrameOutcome {
         let wanted = self.captures.wanted.load(Ordering::Relaxed);
-        // A shot draws everything, since a partial frame leaves the rest of the target as it
-        // was cleared.
+        // A shot draws the whole scene, because a partial draw leaves the rest of the target
+        // with its previous pixels.
         let outcome = if wanted {
             self.renderer.draw(scene, &zgui::bits::DamageSet::full())
         } else {
@@ -119,7 +122,7 @@ impl Renderer for Capturing {
     }
 }
 
-/// Runs the application `builder` describes under the script at `script`.
+/// Runs the application configured by `builder` under the script at `script`.
 ///
 /// # Errors
 ///
@@ -146,8 +149,8 @@ pub fn run(builder: zgui::App, script: &str) -> Result<(), String> {
         .with_renderer(Box::new(factory))
         .into_handler(|| ())
         .map_err(|error| format!("the application did not build: {error}"))?;
-    // The loop is stepped here rather than handed to a driver: `Handler::drive` shuts the task
-    // executor down when its driver returns.
+    // The loop is stepped here instead of through `App::drive`, which shuts the task executor
+    // down as soon as its driver returns.
     let runtime: Box<dyn AppHandler> = Box::new(handler.into_runtime());
     let mut driver = Driver {
         harness: Harness::new(runtime),
@@ -175,10 +178,11 @@ pub fn run(builder: zgui::App, script: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Sends the script's commands to the windows of the application.
 struct Driver {
     harness: Harness<Box<dyn AppHandler>>,
     captures: Captures,
-    /// Which window receives input, in the order the windows opened.
+    /// Index of the window that receives input. Windows are numbered in the order they opened.
     window: usize,
     pointer: Point<CssPx, Css>,
     entered: bool,
@@ -294,10 +298,10 @@ impl Driver {
             .lock()
             .unwrap_or_else(|held| held.into_inner())
             .remove(&surface);
-        // A resized window redraws everything from its scene, and that frame is read back. The
-        // window is made a pixel wider and given its size again, so the frame read is at its own
-        // size. Hiding and showing it is not used: that drops what the renderer keeps (glyphs
-        // among it), and the frame after it composes from nothing.
+        // A resized window redraws its whole scene, and that frame is read back. The window is made
+        // a pixel wider and then resized back, so the frame is read at its own size. The window is
+        // not hidden and shown for this. That drops renderer state, such as glyphs, and the next
+        // frame would compose from nothing.
         let size = self
             .harness
             .platform()
@@ -435,7 +439,7 @@ impl Driver {
     }
 }
 
-/// Returns the named key that `name` spells in a chord.
+/// Returns the named key for `name` as it is written in a chord.
 fn named(name: &str) -> Option<NamedKey> {
     Some(match name.to_ascii_lowercase().as_str() {
         "enter" | "return" => NamedKey::Enter,

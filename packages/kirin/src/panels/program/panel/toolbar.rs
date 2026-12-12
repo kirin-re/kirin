@@ -1,5 +1,5 @@
-//! The program view's toolbar, with Back and Forward, the cursor location, background decoding
-//! progress, analysis notes and the switch between Linear and Graph.
+//! The toolbar of a program view. It has Back and Forward, the breadcrumb of the cursor location,
+//! a spinner while functions decode, the analysis notes, and the switch between Linear and Graph.
 //!
 //! The toolbar never shrinks. Pressing one of its buttons hands focus back to the view, so the
 //! view's keys keep working.
@@ -101,7 +101,8 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
             model.focus();
         },
     );
-    // The switch acts on the press, as the menubar does; the click that follows changes nothing.
+    // The switch acts on the press, as the menubar does. The click that follows therefore changes
+    // nothing.
     let press = move |ev: &mut EventCx<'_, events::PointerDown>, mode: Presentation| {
         if ev.button != Some(PointerButton::Primary)
             || mode == Presentation::Graph && !graph_available.get_untracked()
@@ -125,8 +126,9 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
             class = "kirin-toolbar kl-toolbar",
             attr:data-key-context = "ProgramControls",
             on:key_down = move |ev| {
-                // The Program scope is inactive here: its keys type into or press the controls,
-                // and do not reach the workspace's bindings.
+                // Without the Program scope, a workspace binding still runs. A key bound only in
+                // the Program scope stops here. Otherwise the key would type into or press the
+                // controls.
                 let chords = crate::state::keys::chords(ev);
                 let workspace = Scopes { workspace: true, program: false };
                 let program = Scopes { workspace: true, program: true };

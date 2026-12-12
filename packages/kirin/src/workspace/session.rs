@@ -1,11 +1,11 @@
 //! Saves and restores the session.
 //!
-//! The session records the size and layout of every main window and its detached windows. It is
-//! written to `workspace.json` in the state directory shortly after anything in it changes, and
-//! once more when Kirin quits.
+//! Kirin saves the size and layout of every main window and of its detached windows to
+//! `workspace.json` in the state directory. It saves shortly after a change, and once more when
+//! Kirin quits.
 //!
-//! A layout holds the dock's arrangement, which only refers to panel ids, plus the kind and saved
-//! state of each panel. Each panel kind restores its own panels from that state.
+//! A layout contains the dock's arrangement, which refers to panels by id only, plus the kind and
+//! saved state of each panel. Each panel kind restores its own panels from that state.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -17,12 +17,13 @@ use serde::{Deserialize, Serialize};
 use zdock::{Dock, DockState};
 use zgui::prelude::*;
 
-/// Time a session change waits before it is saved, so that a burst of changes saves once.
+/// Time to wait after a session change before saving, so that a burst of changes saves once.
 const SAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The format this build writes. A file of another version is replaced by the default layout.
 pub const VERSION: u32 = 3;
 
+/// The session file as it is written to disk.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionFile {
     pub version: u32,
@@ -48,14 +49,14 @@ pub struct DetachedState {
     pub layout: Layout,
 }
 
-/// A dock's arrangement and the panels in it.
+/// The saved arrangement of a dock, with a record for each panel in it.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
     pub dock: DockState,
     pub panels: Vec<PanelRecord>,
 }
 
-/// A panel as the session saves it: what kind it is and the state its kind restores it from.
+/// Saved form of a panel, from which the panel kind restores the panel.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct PanelRecord {
     pub id: u64,
@@ -67,8 +68,7 @@ pub struct PanelRecord {
 impl Layout {
     /// Returns the current layout of `dock`.
     ///
-    /// It reads the saved state of every panel, so a change to any panel counts as a change to the
-    /// layout and schedules a save.
+    /// Reads the saved state of every panel, so a change to any panel's state changes the layout.
     pub fn of(dock: Dock) -> Self {
         let panels = dock
             .panels()
@@ -88,7 +88,7 @@ impl Layout {
     ///
     /// Panels that could not be made at all are left out.
     pub fn restore_into(self, dock: Dock) -> Result<(), String> {
-        // Checked before any panel is made: a rejected layout leaves nothing behind.
+        // Checked before any panel is made, so that a rejected layout creates no panels.
         self.dock.validate()?;
         let app = App::get();
         let mut restored = BTreeSet::new();
@@ -119,15 +119,15 @@ pub fn path() -> PathBuf {
 /// The saved session, read before any window opens.
 pub struct Startup {
     pub windows: Vec<WindowState>,
-    /// A problem to show in the first window: its title and message.
+    /// A problem to show in the first window.
     pub warning: Option<(&'static str, String)>,
-    /// If true, the file may be written. A damaged file is kept as it is.
+    /// Controls whether the file may be written. A damaged file is kept unchanged.
     pub writable: bool,
-    /// The project files the session's program views had open, for recent files.
+    /// The project files that the session's program views had open, for the recent files list.
     pub sources: Vec<PathBuf>,
 }
 
-/// Reads the session.
+/// Reads the session file and returns the windows to restore, with any problem to show.
 pub fn read() -> Startup {
     let mut startup = Startup {
         windows: Vec::new(),
@@ -158,7 +158,7 @@ pub fn read() -> Startup {
                     ),
                 }
             }
-            // An older Kirin's layout: replaced, not converted.
+            // A layout from an older version is replaced by the default layout, not converted.
             Ok(value) if value["version"].is_u64() => {
                 startup.warning = Some((
                     "Layout reset",
@@ -201,7 +201,9 @@ impl SessionFile {
         Ok(())
     }
 
-    /// Returns the project files program views had open, in first-seen order, without repeats.
+    /// Returns the project files that program views had open.
+    ///
+    /// Each file appears once, in the order in which it was first seen.
     fn sources(&self) -> Vec<PathBuf> {
         let mut paths = Vec::new();
         for record in self.records() {
@@ -249,15 +251,15 @@ impl Saver {
         }
     }
 
-    /// Keeps a damaged session file as it is.
+    /// Sets whether the session file may be written. A damaged file is kept unchanged.
     pub fn set_writable(self, writable: bool) {
         self.writable.set_value(writable);
     }
 
-    /// Notes the session as it is now and saves it after [`SAVE_DELAY`].
+    /// Saves `session` after [`SAVE_DELAY`], unless it equals the session passed last time.
     ///
-    /// The save waits again if the session changes meanwhile. `failed` hears of a write that
-    /// failed.
+    /// The save waits again if the session changes in the meantime. Calls `failed` with the error
+    /// message if the write fails.
     pub fn changed(self, session: SessionFile, failed: impl FnOnce(String) + 'static) {
         if !self.writable.get_value() || self.last.with_value(|l| l.as_ref() == Some(&session)) {
             return;
@@ -266,7 +268,8 @@ impl Saver {
         let writer = self.writer.get_value();
         let generation = writer.request();
         spawn_local(async move {
-            // The wait stays off the blocking pool, which a stream of changes would otherwise fill.
+            // The wait runs on the shared timer thread, so a stream of changes does not fill the
+            // blocking pool.
             crate::state::tasks::sleep(SAVE_DELAY).await;
             if !writer.is_latest(generation) {
                 return;
@@ -279,7 +282,7 @@ impl Saver {
         });
     }
 
-    /// Writes `session` now, waiting for it: the last write on the way out.
+    /// Writes `session` now and waits for the write, for use while Kirin quits.
     pub async fn flush(self, session: SessionFile) {
         if !self.writable.get_value() {
             return;

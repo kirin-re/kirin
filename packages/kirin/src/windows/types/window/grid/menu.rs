@@ -1,4 +1,4 @@
-//! The context menu of the layout table, which acts on the selected rows.
+//! The context menu of the layout table. Its actions apply to the selected rows.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
@@ -8,7 +8,7 @@ use super::super::model::Model;
 use super::marks::item;
 use super::view::Shape;
 
-/// Creates the menu each time it opens, from the rows selected then.
+/// Builds the menu from the rows selected when it opens, so that its labels count them.
 #[component]
 pub(crate) fn RowMenu(model: Model, shape: Memo<Option<Shape>>) -> impl IntoView {
     let Some(shape) = shape.get_untracked() else {

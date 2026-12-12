@@ -1,5 +1,5 @@
-//! Maps the rows of a group's list to the grouped index without building every entry each frame. In
-//! Symbols, the rows include the subgroup headers.
+//! Maps the positions of a group's list to Inventory rows, without building every row each frame.
+//! In Symbols, the list also holds the subgroup headers.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use super::grouped::Grouped;
 /// One row of a group's list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    /// An index into the panel's rows.
+    /// The index of an Inventory row.
     Entry(usize),
     /// A subgroup's header, in Symbols' list.
     Header {
@@ -21,6 +21,7 @@ pub enum Item {
     },
 }
 
+/// The rows of one group's list, looked up in `grouped` as they are needed.
 pub struct Items {
     grouped: Arc<Grouped>,
     runs: Vec<Run>,
@@ -35,6 +36,7 @@ impl PartialEq for Items {
             && self.end_shift == other.end_shift
     }
 }
+/// A run of list rows from one category, starting with its header when it has one.
 #[derive(PartialEq)]
 struct Run {
     start: usize,
@@ -51,6 +53,9 @@ impl Items {
             end_shift: 0.,
         }
     }
+    /// Appends `shown` rows of `category`, after `header` if there is one.
+    ///
+    /// `shift` is the vertical offset of these rows.
     pub fn push(&mut self, category: Category, header: Option<Item>, shown: usize, shift: f32) {
         self.runs.push(Run {
             start: self.len,
@@ -60,6 +65,7 @@ impl Items {
         });
         self.len += shown + usize::from(self.runs.last().unwrap().header.is_some());
     }
+    /// Sets the vertical offset of the end of the list.
     pub fn finish(&mut self, shift: f32) {
         self.end_shift = shift;
     }
@@ -67,6 +73,7 @@ impl Items {
     pub fn len(&self) -> usize {
         self.len
     }
+    /// Returns the item at `position`.
     pub fn row(&self, position: usize) -> Item {
         assert!(position < self.len);
         let index = self.runs.partition_point(|run| run.start <= position) - 1;
@@ -79,6 +86,7 @@ impl Items {
         }
         Item::Entry(self.grouped.entries[&run.category][offset - usize::from(run.header.is_some())])
     }
+    /// Returns the vertical offset of the row at `position`.
     pub fn shift(&self, position: usize) -> f32 {
         if position >= self.len {
             return self.end_shift;
@@ -88,6 +96,9 @@ impl Items {
             .checked_sub(1)
             .map_or(0., |index| self.runs[index].shift)
     }
+    /// Returns the positions `[start, end)` of the subgroup containing `position`.
+    ///
+    /// Returns `None` for a run without a header.
     pub fn heading(&self, position: usize) -> Option<(usize, usize)> {
         let index = self
             .runs

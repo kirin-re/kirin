@@ -1,8 +1,8 @@
-//! State that the mounted listing derives from its model.
+//! Derives the state of the mounted listing from its model.
 //!
-//! This covers the source of its rows, the viewport, the rows on screen, their columns and their
-//! arrows. Each value is a memo, so scrolling within a row rebuilds nothing, and scrolling by one
-//! row builds one row.
+//! This covers the source of its rows, the viewport, the rows on screen, their columns, and their
+//! arrows. Each value is a memo. A scroll within one row rebuilds nothing, and a scroll by one row
+//! builds only the row that comes into view.
 
 use crate::state::App;
 use std::ops::Range;
@@ -20,14 +20,18 @@ use crate::panels::program::model::ProgramModel;
 
 /// The rows on screen, built from one source.
 pub struct Rows {
-    /// Bumped whenever the source changes, so rows of an old source are rebuilt.
+    /// Increases whenever the source changes, so the keys of rows from the old source differ.
     pub generation: u64,
+    /// The source that the rows were built from.
     pub source: Shared<Source>,
+    /// The indices of the rows on screen.
     pub range: Range<u64>,
+    /// The data of the rows in `range`. The vector is in index order.
     pub rows: Vec<Arc<RowData>>,
 }
 
 impl Rows {
+    /// Returns the data of row `index`, if `index` is in `range`.
     pub fn get(&self, index: u64) -> Option<&Arc<RowData>> {
         index
             .checked_sub(self.range.start)
@@ -35,15 +39,18 @@ impl Rows {
     }
 }
 
+/// The memos and signals that a mounted listing draws from its model.
 #[derive(Copy, Clone)]
 pub struct Listing {
     pub model: ProgramModel,
+    /// The source that rows are built from. It is recomputed whenever the program, listing,
+    /// references, knowledge, or comments setting changes.
     pub source: Memo<Shared<Source>>,
     /// The viewport as shown, in on-screen CSS pixels.
     pub viewport: Memo<Viewport>,
     /// The viewport in the CSS pixels of the laid-out rows, which the zoom scales by `scale`.
     pub laid_out: Memo<Viewport>,
-    /// The factor that the shown zoom scales the laid-out rows by.
+    /// The factor that scales the laid-out rows to the zoom shown.
     pub scale: Memo<f32>,
     pub window: Memo<Range<u64>>,
     pub rows: Memo<Shared<Rows>>,
@@ -55,15 +62,18 @@ pub struct Listing {
     pub menu_address: RwSignal<Option<u64>, LocalStorage>,
     /// The field path of the row the menu was asked on, when it is a field of a typed item.
     pub menu_field: RwSignal<Option<String>, LocalStorage>,
-    /// The pinned heading. It handles its own presses.
+    /// The box of the pinned heading. The listing ignores presses inside it.
     pub sticky: NodeRef,
-    /// Width of the content as shown. It is also the largest horizontal offset.
+    /// Width of the content as shown. The horizontal scroll reaches this width minus the width of
+    /// the visible rows.
     pub content_width: Memo<f32>,
-    /// Measured width of one character in the byte column and in the body at the layout zoom.
+    /// Measured advance of one character at the layout zoom. The first value is for the small font
+    /// of hex cells, and the second for the body font of text cells.
     pub chars: RwSignal<(f32, f32), LocalStorage>,
 }
 
 impl Listing {
+    /// Creates the state of the listing shown for `model`, with `node` as its box.
     pub fn new(model: ProgramModel, node: NodeRef) -> Self {
         let app = App::get();
         let knowledge = Memo::new(move |_| {
@@ -160,10 +170,10 @@ impl Listing {
         }
     }
 
-    /// Returns the row at window CSS position `(x, y)`, with its index.
+    /// Returns the row at window CSS position `(x, y)`, and the content x of the press.
     ///
-    /// It also returns the content x the press is at, with horizontal scroll included, in the
-    /// pixels of the laid-out rows that [`Columns`] measures in.
+    /// The content x includes the horizontal scroll. It is in the pixels of the laid-out rows that
+    /// [`Columns`] measures.
     pub fn hit(self, x: f32, y: f32) -> Option<(u64, f32)> {
         let bounds = self.node.window_bounds()?;
         let scale = self.node.scale().max(0.1);
@@ -174,7 +184,7 @@ impl Listing {
         Some((row, local_x))
     }
 
-    /// Returns row `index`'s data: the one on screen, or one built now.
+    /// Returns the data of row `index`, from the rows on screen or built now if it is off screen.
     pub fn data(self, index: u64) -> Arc<RowData> {
         let rows = self.rows.get_untracked();
         rows.get(index)

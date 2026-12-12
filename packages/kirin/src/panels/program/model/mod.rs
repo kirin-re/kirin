@@ -1,7 +1,8 @@
 //! The state of a program view.
 //!
-//! Everything the panel keeps between mounts lives here in signals. The model is created by
-//! [`Panels::insert`](crate::state::panels::Panels::insert) under the panel's own reactive owner.
+//! The state is stored in signals, so that it is preserved when the dock mounts a new view of the
+//! panel. The model is created by [`Panels::insert`](crate::state::panels::Panels::insert) under
+//! the panel's own reactive owner.
 
 mod expansion;
 mod navigation;
@@ -33,11 +34,12 @@ pub use self::width::Width;
 use crate::panels::program::linear::scroll::Scroll;
 use crate::panels::program::linear::viewport::{Position, Viewport, shown_row_height};
 
-/// Size of the listing and the scale of the window, as last measured by the view.
+/// The listing's size and the device scale, as the view last measured them.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Geometry {
     /// Visible height of the listing in CSS pixels.
     pub height: f32,
+    /// Visible width of the listing in CSS pixels.
     pub width: f32,
     /// Device pixels per CSS pixel.
     pub scale: f32,
@@ -53,55 +55,60 @@ impl Default for Geometry {
     }
 }
 
-/// A pending hover card: what it previews, and where.
+/// A hover card in the listing, previewing the target or the references of an address.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hover {
+    /// Address that the card previews.
     pub address: u64,
+    /// If true, the card previews the references to `address`. Otherwise it previews the target.
     pub references: bool,
     /// Where the card goes, in window CSS pixels.
     pub x: f32,
     pub y: f32,
-    /// Area of the hovered text as x, y, width and height, used for links.
+    /// Area of the hovered text as x, y, width, and height. It is used for links.
     ///
     /// Leaving this area hides the card. Buttons report when the pointer leaves them.
     pub area: Option<(f32, f32, f32, f32)>,
-    /// True once the card is shown, after the hover delay.
+    /// If true, the card is shown, after the hover delay.
     pub visible: bool,
-    /// The pointer reached the card: leaving it closes the card.
+    /// If true, the pointer has reached the card, and leaving it closes the card.
     pub entered: bool,
 }
 
+/// The state of one program view, which its listing, graph, menus, and commands share.
 #[derive(Copy, Clone)]
 pub struct ProgramModel {
     pub id: PanelId,
-    /// The program, its listing, references and navigation.
+    /// Program, listing, references, and navigation of the view.
     pub view: RwSignal<ProgramView, LocalStorage>,
     /// The file the engine reads, once it is known. For a static-library member, this is the
     /// archive.
     pub source: RwSignal<Option<PathBuf>, LocalStorage>,
+    /// Analysis notes for the view, shown by the warnings button.
     pub notes: RwSignal<Notes, LocalStorage>,
-    /// A keyboard or drag selection's fixed end and free end.
+    /// The fixed end and the free end of a keyboard or drag selection, as `(anchor, head)`.
     pub anchor: RwSignal<Option<(u64, u64)>, LocalStorage>,
+    /// Scroll position of the listing, which can be pending until a restored row is available.
     pub scroll: RwSignal<Scroll, LocalStorage>,
     /// Horizontal scroll offset in CSS pixels.
     pub left: RwSignal<f32, LocalStorage>,
-    /// The saved horizontal offset waits for the content width.
+    /// If true, the saved horizontal offset is applied once the content width is known.
     pub left_pending: RwSignal<bool, LocalStorage>,
     /// Controls whether the cursor is brought into view once the listing is measured.
     ///
-    /// It is set after a presentation change or a linked selection.
+    /// Set after a presentation change or a linked selection.
     pub reveal_pending: RwSignal<bool, LocalStorage>,
     pub geometry: RwSignal<Geometry, LocalStorage>,
     /// The main window the view is placed in.
     pub window: RwSignal<Option<WindowKey>, LocalStorage>,
     pub hover: RwSignal<Option<Hover>, LocalStorage>,
-    /// The hover card's pending show or hide.
+    /// The timer for the hover card's pending show or hide.
     pub hover_timer: StoredValue<Option<TimeoutHandle>, LocalStorage>,
-    /// The content's extents, measured off the UI thread.
+    /// Extents of the content, measured off the UI thread.
     pub width: RwSignal<Width, LocalStorage>,
-    /// The view's root, while mounted: focusing the view focuses it.
+    /// Root node of the view while it is mounted. [`focus`](Self::focus) focuses it.
     pub root: StoredValue<Option<NodeRef>, LocalStorage>,
-    /// Where a row drag began (window CSS pixels), while the primary button is held.
+    /// Start of a row drag in window CSS pixels, while the primary button is held.
     pub drag: StoredValue<Option<(f32, f32)>, LocalStorage>,
     pub expansion: Expansion,
     // Narrow views of `view`, compared by identity, so readers wake only for what changed.
@@ -110,34 +117,34 @@ pub struct ProgramModel {
     pub references: Memo<Shared<References>>,
     pub selection: Memo<Selection>,
     pub presentation: Memo<Presentation>,
-    /// The listing's zoom as shown, 0.6 to 3.
+    /// Zoom of the listing as shown, from 0.6 to 3.
     pub zoom: Memo<f32>,
-    /// The zoom the listing's rows are laid out at, which the shown zoom scales.
+    /// The zoom that the listing's rows are laid out at. The shown zoom scales them.
     ///
-    /// It holds while a zoom is in progress, as [`zoom`](mod@zoom) describes.
+    /// The layout zoom does not change during a zoom, as described in [`zoom`](mod@zoom).
     pub layout_zoom: Memo<f32>,
-    /// The cursor: the free end of the selection.
+    /// The cursor, which is the free end of the selection.
     pub cursor: Memo<u64>,
-    /// Text selection in the listing, and the highlight of the clicked token.
+    /// Text selected in the listing, including the highlight of the clicked token.
     pub text: crate::panels::program::graph::TextSelection,
-    /// The graph presentation's camera and layout.
+    /// Camera and layout of the graph presentation.
     pub graph: crate::panels::program::graph::GraphState,
-    /// The graph's camera as last reported, for history and the session.
+    /// Graph camera as last reported, for history and the saved session.
     pub camera: RwSignal<crate::panels::program::graph::Camera, LocalStorage>,
-    /// The listing's wheel steps and zoom ease toward their targets.
+    /// Eases the listing's wheel steps and zoom toward their targets.
     pub scroll_motion: crate::panels::program::graph::motion::Tween,
     pub scroll_target: StoredValue<Option<Position>, LocalStorage>,
-    /// Follows the listing's touchpad scrolling, which coasts on after the fingers lift.
+    /// Tracks the listing's touchpad scrolling, which coasts on after the fingers lift.
     pub inertia: crate::panels::program::graph::motion::Inertia,
     pub zoom_motion: crate::panels::program::graph::motion::Tween,
     pub zoom_target: StoredValue<Option<f32>, LocalStorage>,
-    /// The point a zoom in progress keeps still, from the listing's top left corner.
+    /// Anchor of the zoom in progress, as x and y from the listing's top left corner.
     pub zoom_gesture: RwSignal<Option<(f32, f32)>, LocalStorage>,
-    /// Settles the zoom in progress once zoom input pauses.
+    /// Debounce that settles the zoom once zoom input pauses.
     pub zoom_settle: crate::panels::program::graph::motion::Debounce,
-    /// The mounted view's frame clock, which motions run on.
+    /// Frame clock of the mounted view, which the motions run on.
     pub timers: StoredValue<Option<Timers>, LocalStorage>,
-    /// Saved prototypes for function headings, by start.
+    /// Saved prototypes for function headings, keyed by start address.
     pub saved_signatures: RwSignal<Arc<std::collections::BTreeMap<u64, String>>, LocalStorage>,
 }
 
@@ -224,7 +231,7 @@ impl ProgramModel {
         self.view.with_untracked(|v| Arc::clone(&v.program))
     }
 
-    /// Returns the address at which the selection is located, without tracking.
+    /// Returns the selection's address, without tracking.
     pub fn selected_address(self) -> u64 {
         self.view.with_untracked(ProgramView::selected_address)
     }
@@ -234,7 +241,7 @@ impl ProgramModel {
         self.view.with_untracked(|v| v.program.image.clone())
     }
 
-    /// Returns the height of a listing row as shown at the current zoom and scale, without tracking.
+    /// Returns the height of a listing row at the current zoom and scale, without tracking.
     pub fn row_height_untracked(self) -> f32 {
         shown_row_height(
             self.zoom.get_untracked(),
@@ -254,7 +261,7 @@ impl ProgramModel {
         }
     }
 
-    /// Returns the listing's viewport. This read is tracked.
+    /// Returns the listing's viewport, tracking the reads it makes.
     pub fn viewport(self) -> Viewport {
         let geometry = self.geometry.get();
         Viewport {
@@ -265,8 +272,9 @@ impl ProgramModel {
         }
     }
 
-    /// Moves the top of the listing. Scrolling by the user cancels any restore that is still
-    /// waiting.
+    /// Moves the top of the listing, stopping any running scroll motion.
+    ///
+    /// The move also cancels a restore that is still waiting for its row.
     pub fn scroll_to(self, top: Position) {
         self.scroll_motion.stop();
         self.set_top(top);
@@ -274,8 +282,7 @@ impl ProgramModel {
 
     /// Scrolls smoothly by `pixels`, the way a wheel step does. Positive values scroll down.
     ///
-    /// Further steps that arrive while scrolling continue from where the running scroll was
-    /// heading.
+    /// A step made while the view is scrolling continues from where the running scroll is heading.
     pub fn scroll_smoothly(self, pixels: f32) {
         let Some(timers) = self.timers.get_value() else {
             return self.scroll_to(self.viewport_untracked().scrolled(pixels));
@@ -311,8 +318,8 @@ impl ProgramModel {
 
     /// Carries the listing on with `coast` after a touchpad gesture lifts.
     ///
-    /// The rows move here, and `across` moves the listing sideways by the pixels it is given. Any
-    /// other scroll stops the coast.
+    /// Vertical movement scrolls the rows here. Horizontal movement goes to `across`, which moves
+    /// the listing sideways by the given pixels. Any other scroll stops the coast.
     pub fn coast(self, coast: Coast, across: impl Fn(f32) + 'static) {
         let Some(timers) = self.timers.get_value() else {
             return;

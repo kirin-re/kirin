@@ -1,10 +1,14 @@
 //! Type name completion for any field where the user types a type.
 //!
-//! `TypeInput` is the field. Suggestions appear under it while the user types. The list scrolls,
-//! follows the pointer and inserts a suggestion on click. Down opens the list, Up and Down choose,
-//! Enter inserts the chosen suggestion or submits the text if none is chosen, and Escape closes the
-//! list. Only the word at the caret is completed, so any pointer, array or parameter list around
-//! the type name is kept.
+//! `TypeInput` is the field. Suggestions appear under it while the user types, and the list
+//! scrolls and follows the pointer. A click inserts a suggestion. The keys are:
+//!
+//! - Down opens the list, and Up and Down choose a suggestion.
+//! - Enter inserts the chosen suggestion, or submits the text when none is chosen.
+//! - Escape closes the list.
+//!
+//! Only the word at the caret is completed. Any pointer, array or parameter list around the type
+//! name stays as it is.
 //!
 //! [`offer`] and [`accept`] provide the same logic without a field, for editors with their own
 //! completion menu, such as declaration drafts in the decompiler.
@@ -21,12 +25,15 @@ pub use kirin_app::types::complete::{Candidate, Completion, Vocabulary};
 use kirin_core::{data::DataLayout, types::TypeTable};
 use zgui::prelude::*;
 
-/// The types a field offers, read when the user types, so edits made meanwhile are offered.
+/// Supplies the types that a field offers.
+///
+/// A field calls it when the user types, so edits made in the meantime are offered.
 pub type TypeSource = Rc<dyn Fn() -> Arc<TypeTable>>;
 
 /// Returns the completions to offer for the word at byte `caret` of `text`.
 ///
-/// Returns `None` where no type name goes, or when the only candidate is the word already typed.
+/// Returns `None` where no type name goes, or when no candidate other than the word already typed
+/// remains.
 pub fn offer(
     vocabulary: Vocabulary,
     text: &str,
@@ -41,7 +48,7 @@ pub fn offer(
 
 /// Returns `text` with `candidate` in place of the completed word, and the caret byte after it.
 ///
-/// Returns `None` if `text` changed since `completion` was found, so the rows are stale.
+/// Returns `None` if the completed word is no longer at its range in `text`, so the rows are stale.
 pub fn accept(
     text: &str,
     completion: &Completion,
@@ -51,12 +58,12 @@ pub fn accept(
         .then(|| engine::apply(text, completion, candidate))
 }
 
-/// Completion state of a type field.
+/// Tracks the suggestions that a type field offers across
+/// edits.
 ///
-/// It holds the suggestions found for the last edit, the chosen suggestion, and whether the list
-/// was closed since. A caller that needs to know whether suggestions are showing creates one and
-/// passes it to `TypeInput`. A table cell does this, because otherwise Up and Down move between
-/// table rows. Without one, the field creates its own.
+/// A caller that needs to know whether suggestions are showing creates one and passes it to
+/// `TypeInput`. A table cell does this, because otherwise Up and Down move between table rows.
+/// Without one, the field creates its own.
 #[derive(Clone, Copy)]
 pub struct TypeCompletion {
     found: RwSignal<Option<Rc<Completion>>, LocalStorage>,
@@ -75,7 +82,7 @@ impl TypeCompletion {
 
     /// Returns true while suggestions are showing.
     ///
-    /// While they are, Up, Down, Enter and Escape act on the list.
+    /// While they are, Up, Down, Enter, and Escape act on the list.
     pub fn showing(self) -> bool {
         !self.closed.get()
             && self
@@ -83,7 +90,7 @@ impl TypeCompletion {
                 .with(|f| f.as_ref().is_some_and(|c| !c.items.is_empty()))
     }
 
-    /// Returns the same answer as [`showing`](Self::showing) without tracking, for listeners.
+    /// Returns the same result as [`showing`](Self::showing) without tracking, for listeners.
     pub fn showing_untracked(self) -> bool {
         !self.closed.get_untracked()
             && self
@@ -97,7 +104,7 @@ impl TypeCompletion {
         self.chosen.set(None);
     }
 
-    /// Offers what `found` holds, nothing chosen.
+    /// Offers the completions in `found`, with no row chosen.
     fn show(self, found: Option<Completion>) {
         self.found.set(found.map(Rc::new));
         self.chosen.set(None);

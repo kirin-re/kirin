@@ -8,7 +8,7 @@ use zgui_ui::prelude::*;
 use super::parts::*;
 use crate::widgets::settings::SettingsCardProps;
 
-/// One listing switch: its title, what it shows, and the preference it reads and writes.
+/// A switch in the listing settings, bound to the one preference it reads and writes.
 struct Toggle {
     title: &'static str,
     description: &'static str,

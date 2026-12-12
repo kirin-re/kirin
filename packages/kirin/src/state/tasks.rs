@@ -14,6 +14,7 @@ use futures_channel::oneshot;
 
 type Wake = (Reverse<Instant>, u64, oneshot::Sender<()>);
 
+/// A pending wake-up, ordered by its deadline and then by its sequence number.
 struct Entry(Wake);
 impl PartialEq for Entry {
     fn eq(&self, other: &Self) -> bool {
@@ -32,12 +33,13 @@ impl Ord for Entry {
     }
 }
 
+/// The queue to the timer thread, started by the first [`sleep`].
 static TIMER: OnceLock<mpsc::Sender<(Instant, oneshot::Sender<()>)>> = OnceLock::new();
 
 /// Resolves after `duration`, on whatever thread awaits it.
 ///
-/// Services live above every window, so they cannot use window timers. One thread wakes every
-/// sleeper.
+/// Services live above every window, so they cannot use window timers. A single timer thread wakes
+/// every sleeper.
 pub async fn sleep(duration: Duration) {
     let sender = TIMER.get_or_init(|| {
         let (sender, receiver) = mpsc::channel::<(Instant, oneshot::Sender<()>)>();
@@ -50,6 +52,7 @@ pub async fn sleep(duration: Duration) {
                     let now = Instant::now();
                     while heap.peek().is_some_and(|e| e.0.0.0 <= now) {
                         let Entry((_, _, wake)) = heap.pop().unwrap();
+                        // A dropped sleeper no longer waits, so the failed send is ignored.
                         let _ = wake.send(());
                     }
                     let received = match heap.peek() {
@@ -79,8 +82,8 @@ pub async fn sleep(duration: Duration) {
 
 /// Resolves once `condition` returns true.
 ///
-/// The condition runs at once, and again each time a signal it read changes. Everything that can
-/// make it true must therefore be read through a tracked read.
+/// The condition runs at once, and again whenever a signal it reads changes. Anything that can make
+/// it true must therefore be read through a tracked read.
 pub async fn until(condition: impl Fn() -> bool + 'static) {
     let (met, done) = oneshot::channel();
     let mut met = Some(met);
@@ -94,10 +97,9 @@ pub async fn until(condition: impl Fn() -> bool + 'static) {
 
 /// Runs `future` on the UI thread to completion, even if the component that started it unmounts.
 ///
-/// Service bookkeeping, such as clearing a busy flag or publishing a result, must not be lost
-/// because the form that asked for it closed. Once the shared state is gone, because Kirin is
-/// quitting and the executor polls what is left one last time, the future is dropped where it
-/// waits.
+/// Service bookkeeping, such as clearing a busy flag or publishing a result, must not be lost when
+/// the form that asked for it closes. Once the shared state is gone, which happens as Kirin quits,
+/// the future is dropped at its next poll.
 pub fn run(future: impl Future<Output = ()> + 'static) {
     zgui::reactive::spawn_detached(WhileAlive {
         future: Box::pin(future),
@@ -128,7 +130,7 @@ fn alive() -> bool {
 
 /// Runs `future` to completion like [`run`] and lets the caller await its result.
 ///
-/// Dropping the returned future abandons the answer, not the work.
+/// Dropping the returned future discards the result, but the work still runs.
 pub fn run_with_reply<T: 'static>(
     future: impl Future<Output = T> + 'static,
 ) -> impl Future<Output = Option<T>> {

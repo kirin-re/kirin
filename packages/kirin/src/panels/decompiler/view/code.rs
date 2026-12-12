@@ -1,5 +1,6 @@
-//! The code view, an editor over the model's document with the panel's keys, pointer handling,
-//! marks and context menu.
+//! The code view of the decompiler, an editor over the model's document.
+//!
+//! The view adds the panel's keys, pointer handling, marks, and context menu to the editor.
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -45,7 +46,7 @@ pub(crate) fn place_selection(
     writing.set(before);
 }
 
-/// Returns the editor's primary selection as a range, and whether its head is at the start.
+/// Returns the primary selection as a range, and whether its head lies before its anchor.
 fn primary(handle: &EditorHandle) -> (Range<usize>, bool) {
     handle.query(|snapshot| {
         let selection = snapshot.selections().primary();
@@ -64,6 +65,7 @@ pub(crate) fn command_only(modifiers: Modifiers) -> bool {
     command && !modifiers.alt() && !modifiers.shift()
 }
 
+/// Returns true if the platform's command key is held, whatever other modifiers are held too.
 fn command_held(modifiers: Modifiers) -> bool {
     if cfg!(target_os = "macos") {
         modifiers.meta()
@@ -73,9 +75,10 @@ fn command_held(modifiers: Modifiers) -> bool {
 }
 
 impl Decompiler {
-    /// Takes an edit the editor reported into the draft, or starts a draft for it.
+    /// Takes an edit that the editor reported into the draft, or starts a draft for it.
     ///
-    /// Otherwise the editor's text is put back.
+    /// An edit outside the draft's field, or one that the draft refuses, is undone by restoring
+    /// the previous text in the editor.
     fn edited(self) {
         let Some(handle) = self.editor.get_untracked() else {
             return;
@@ -353,7 +356,7 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
     };
     let on_key: KeyFilter = Box::new(move |event, modifiers, _| model.key(event, modifiers));
 
-    // The editor follows the model: language, read-only, selection, marks.
+    // Each effect keeps one part of the editor in step with the model.
     let effects = [
         RenderEffect::new(move |_| {
             let table = colors.with(|colors| colors.as_deref().map(semantic_style::table));
@@ -380,7 +383,7 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
             }
         }),
         RenderEffect::new(move |_| {
-            // Text styles go with the text; lay them again with every change.
+            // Text styles belong to the text, so they are applied again after every change.
             model.text_version.track();
             let Some(handle) = model.editor.get() else {
                 return;
@@ -434,7 +437,7 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
         model.hovered.set(None);
         model.completion.set(None);
     });
-    // A view mounted again starts where the last one was.
+    // A view mounted again starts with the selection that the last view left.
     let restore = RenderEffect::new(move |done: Option<bool>| {
         if done == Some(true) {
             return true;
@@ -464,8 +467,8 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
         let Some(offset) = model.offset_at(cx.position.x.0, cx.position.y.0) else {
             return;
         };
-        // Consume before the editor starts a selection: following must not overwrite the
-        // caller's selection before navigating.
+        // Consume the press before the editor starts a selection, so the editor does not move
+        // the selection before the link is followed.
         if model.follow_reference(offset) {
             cx.prevent_default();
             cx.stop_propagation();
@@ -569,7 +572,7 @@ impl Decompiler {
         let ranges = if owns {
             let focused = self.focused.get();
             let (selected, _) = self.selection.get();
-            // The editor hides its selection when focus leaves it; keep it as a mark then.
+            // The editor hides its selection when focus leaves it, so it is kept as a mark instead.
             if !selected.is_empty() && !focused {
                 vec![selected]
             } else {

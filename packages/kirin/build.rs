@@ -1,5 +1,6 @@
-//! Embeds every bundled theme (`themes/*.css`) and icon (`icons/*.svg`), so adding one is adding
-//! a file. On Windows it also gives the executable Kirin's icon and version information.
+//! Embeds the bundled themes (`themes/*.css`) and icons (`icons/*.svg`) into the binary. Adding a
+//! file to either folder bundles it without further changes. On Windows, the build script also
+//! gives the executable Kirin's icon and version information.
 
 use std::{env, fs, path::Path};
 
@@ -12,8 +13,10 @@ fn main() {
 
 /// Embeds the application icon and version information into the Windows executable.
 ///
-/// Explorer, the taskbar and the installer show them. The version comes from the package. Kirin
-/// is built for Windows only on Windows, so the build script host decides.
+/// Explorer and the taskbar show them. The version comes from the package.
+///
+/// The `cfg(windows)` gate checks the host that runs the build script, not the target. A
+/// cross-compile to Windows from another host therefore skips these resources.
 #[cfg(windows)]
 fn windows_resources() {
     let icon =
@@ -27,7 +30,10 @@ fn windows_resources() {
         .expect("the Windows resource compiler embeds the icon and version information");
 }
 
-/// Files with `extension` in the crate directory `name`, sorted, each watched.
+/// Returns the files with `extension` in the crate directory `name`. The files are sorted by path.
+///
+/// The directory and each returned file are registered with `rerun-if-changed`, so adding,
+/// removing, or editing one of them reruns the build script.
 fn files(name: &str, extension: &str) -> Vec<std::path::PathBuf> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
     println!("cargo::rerun-if-changed={}", dir.display());
@@ -58,7 +64,9 @@ fn themes() {
     fs::write(target, out).expect("write bundled theme list");
 }
 
-/// One constant per icon, named after its file: `square-function.svg` is `SQUARE_FUNCTION`.
+/// Generates one constant per icon, named after its file.
+///
+/// For example, `square-function.svg` becomes `SQUARE_FUNCTION`.
 fn icons() {
     let mut out = String::new();
     for path in files("icons", "svg") {

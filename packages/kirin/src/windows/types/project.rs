@@ -1,4 +1,4 @@
-//! Finds the program that type edits apply over, and commits type edits through
+//! Finds the program that type edits apply over and commits type edits through
 //! `crate::project::knowledge`.
 
 use std::future::Future;
@@ -10,10 +10,12 @@ use kirin_app::knowledge::types::TypeEdit;
 use kirin_core::program::Program;
 use zgui::prelude::*;
 
-/// Returns the program that edits are applied over. This read is tracked.
+/// Returns the program that edits apply over. The read is tracked.
 ///
-/// This is the image's latest baseline, or `opened`, the program its views opened with. A baseline
-/// only counts once background work has replaced `opened`.
+/// That is the baseline analysis last published for the image.
+///
+/// Until analysis publishes one, the function returns `opened`, the program the image's views
+/// were opened with.
 pub fn program(opened: &Arc<Program>) -> Arc<Program> {
     let app = App::get();
     app.hub.baselines.with(|b| {
@@ -22,7 +24,7 @@ pub fn program(opened: &Arc<Program>) -> Arc<Program> {
     })
 }
 
-/// Returns the program that edits are applied over, without tracking.
+/// Returns the program that edits apply over, without tracking.
 pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
     let app = App::get();
     app.hub.baselines.with_untracked(|b| {
@@ -37,7 +39,10 @@ pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
 ///
 /// # Errors
 ///
-/// Resolves to the error of the edit, or a refusal when the project cannot take an edit now.
+/// Resolves to an error in these cases:
+///
+/// - The edit fails.
+/// - The project is busy or its program is closed, so nothing is applied.
 pub fn commit(
     program: Arc<Program>,
     label: String,

@@ -1,4 +1,4 @@
-//! The open page, which edits a region, creates one or splits one.
+//! The page that the region editor opens to edit, create or split a region.
 
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
@@ -49,13 +49,14 @@ fn TextField(
     }
 }
 
+/// Shows the page for `page`, which edits, creates, or splits a region.
 #[component]
 pub fn RegionPage(editor: RegionEditor, page: Page) -> impl IntoView {
     let form = editor.form;
     let name_ref = NodeRef::new();
     let start_ref = NodeRef::new();
     let split_ref = NodeRef::new();
-    // Focus the field the page asked for once it exists.
+    // Focuses the field stored in `form.focus` once that field is rendered.
     let focus = RenderEffect::new(move |_| {
         let Some(field) = form.focus.get() else {
             return;
@@ -73,7 +74,8 @@ pub fn RegionPage(editor: RegionEditor, page: Page) -> impl IntoView {
             form.focus.set(None);
         }
     });
-    // A start written for the user stays selected, so typing replaces it.
+    // A start that `propose_start` wrote is selected again when the field has focus, so typing
+    // replaces it.
     let reselect = RenderEffect::new(move |first: Option<()>| {
         form.reselect.track();
         if first.is_some()

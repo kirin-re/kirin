@@ -1,4 +1,4 @@
-//! A run of selectable monospace text, which is either a part of a listing row or a graph
+//! Draws a run of selectable monospace text. A run is either a part of a listing row or a graph
 //! instruction.
 
 use std::ops::Range;
@@ -14,18 +14,19 @@ use crate::panels::program::graph::assembly_style;
 
 const CSS: &str = include_str!("run.css");
 
-/// Told a link's target and the bounds of its text.
+/// Called with the target of a link under the pointer and the bounds of its text.
 pub type Hover = Rc<dyn Fn(u64, Rect<CssPx, Css>)>;
 
-/// Byte ranges of a run that name an address, and what following one does.
+/// The links in the text of a run, each one leading to an address.
 #[derive(Clone)]
 pub struct Links {
+    /// The byte ranges of the text that link to an address, each with its target.
     pub ranges: Vec<(Range<usize>, u64)>,
-    /// Follows a target: Ctrl/Cmd+click or a double-click on its text.
+    /// Called with the target of a link that the user follows by Ctrl/Cmd+click or double-click.
     pub follow: Rc<dyn Fn(u64)>,
-    /// Receives the target under the pointer and the bounds of its text, for previews.
+    /// Called with the target under the pointer and the bounds of its text, for previews.
     ///
-    /// The bounds are CSS pixels from the window's corner.
+    /// The bounds are in CSS pixels from the window's corner.
     pub hover: Option<Hover>,
 }
 
@@ -46,18 +47,22 @@ struct Segment {
     selected: bool,
     occurrence: bool,
     link: bool,
-    /// True if the run names an import, through its stub or its slot.
+    /// If true, the stretch covers an import's stub or slot.
     import: bool,
 }
 
-/// The part of a run the pointer is over, in a run of `chars` characters whose box is `bounds`.
+/// The part of a run under the pointer.
 struct Hit {
-    /// The byte offset of the nearest character boundary: where a caret goes.
+    /// The byte offset of the nearest character boundary, which is where a caret goes.
     caret: usize,
     /// The byte offset of the character under the pointer, when it is over one.
     under: Option<usize>,
 }
 
+/// Returns the part of a run of `chars` characters under the pointer.
+///
+/// `x` is in CSS pixels. `bounds` is the run's box in device pixels, and `scale` converts between
+/// the two.
 fn hit(text: &str, chars: usize, x: f32, bounds: Rect<DevicePx, Device>, scale: f32) -> Hit {
     let width = bounds.size.width.0 / scale;
     let advance = if chars == 0 {
@@ -145,18 +150,18 @@ fn segments(
     out
 }
 
-/// Shows a run of selectable monospace text, coloured by token.
+/// Shows a run of selectable monospace text, colored by token.
 ///
-/// `line` is at `order` in `selection`'s document. A press places a caret and picks the token under
-/// it, and a drag over runs selects. With `links`, Ctrl/Cmd+click or a double-click on a link
-/// follows it.
+/// `order` is the position of `line` in the document of `selection`. A press places a caret and
+/// picks the token under the pointer, and a drag selects across runs. With `links`, Ctrl/Cmd+click
+/// or a double-click follows a link.
 #[component]
 pub fn SelectableText(
     selection: TextSelection,
     order: u64,
     line: Line,
     #[prop(default = None)] links: Option<Links>,
-    /// Byte ranges naming an import's stub or slot, drawn in the import colour.
+    /// Byte ranges naming an import's stub or slot, drawn in the import color.
     #[prop(optional)]
     imported: Vec<Range<usize>>,
 ) -> impl IntoView {
@@ -197,7 +202,7 @@ pub fn SelectableText(
             segments(&text, &base, selected, &found, link, &imported)
         })
     };
-    // Events carry no geometry: the run's box comes from the last frame.
+    // Pointer events carry no box, so the run's box comes from the node's last completed frame.
     let node = NodeRef::new();
     let scale = move || node.scale().max(0.1);
     let links = links.map(Rc::new);

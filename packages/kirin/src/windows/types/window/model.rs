@@ -1,7 +1,7 @@
-//! State of a Types window and the edits it makes.
+//! State of a Types window and the edits that the window makes.
 //!
-//! Every edit is one project transaction, so project undo covers it and data typed with the edited
-//! type updates too.
+//! Each edit is one project transaction, so project undo reverts it. Data typed with the edited
+//! type picks up the new definition.
 
 use crate::state::App;
 use std::collections::BTreeSet;
@@ -32,11 +32,12 @@ pub(crate) enum View {
     C,
 }
 
-/// Pasted or opened C to import, with what it would define.
+/// C text waiting to be imported, with the types it would define.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Import {
     /// Where the text came from, for provenance.
     pub source: String,
+    /// The types the text defines, or the error that parsing reported.
     pub preview: Result<c::Parsed, String>,
 }
 
@@ -49,10 +50,9 @@ pub(crate) struct Truncation {
     pub names: Vec<String>,
 }
 
-/// The state of the layout table.
+/// Editing state of the layout table in the Layout view.
 ///
-/// It holds the cursor, the cell being edited and its text, and edits typed while a save was
-/// still landing.
+/// Edits typed while a save is still landing are held in `queued` until it lands.
 #[derive(Clone, Copy)]
 pub(crate) struct Grid {
     pub cursor: RwSignal<Option<Cursor>, LocalStorage>,
@@ -64,13 +64,14 @@ pub(crate) struct Grid {
     pub queued: StoredValue<Vec<(Cursor, String, Move)>, LocalStorage>,
     /// Type-name completion in the Type cell.
     pub completion: TypeCompletion,
-    /// The table, which holds focus while no cell is edited.
+    /// The table element, which has focus while no cell is edited.
     pub focus: NodeRef,
-    /// The field of the cell being edited.
+    /// The input of the cell being edited.
     pub field: NodeRef,
     pub viewport: NodeRef,
 }
 
+/// Shared state of one Types window, used by its sidebar, body, and dialogs.
 #[derive(Clone, Copy)]
 pub(crate) struct Model {
     pub context: StoredValue<ProgramContext, LocalStorage>,
@@ -78,44 +79,47 @@ pub(crate) struct Model {
     pub layout: DataLayout,
     pub selected: RwSignal<Option<TypeId>, LocalStorage>,
     pub view: RwSignal<View, LocalStorage>,
-    /// Header inputs: they save on Enter and when focus leaves them.
+    /// Header inputs. Each one saves when Enter is pressed or focus leaves it.
     pub name: RwSignal<String, LocalStorage>,
     pub size: RwSignal<String, LocalStorage>,
     pub comment: RwSignal<String, LocalStorage>,
-    /// A typedef's target type.
+    /// The target type of a typedef, as C text.
     pub target: RwSignal<String, LocalStorage>,
     pub name_field: NodeRef,
     /// The C view's text, kept while the view is switched away.
     pub code: StoredValue<Document, LocalStorage>,
-    /// Bumped on every change to `code`, so whether it changed is tracked.
+    /// Increases on every change to `code`. Readers track it, so they rerun when the text changes.
     pub code_revision: RwSignal<u64, LocalStorage>,
-    /// The text the C view was loaded with, to tell edits from a reload.
+    /// The text the C view was last loaded or applied with. The view compares it with `code` to see
+    /// whether the user has edited the text.
     pub code_shown: StoredValue<String, LocalStorage>,
     pub grid: Grid,
     /// The field under the pointer on the layout bar.
     pub bar_hover: RwSignal<Option<usize>, LocalStorage>,
-    /// The Import C page, while open, and its text.
+    /// The Import C page's state, or `None` while the page is closed.
     pub import: RwSignal<Option<Import>, LocalStorage>,
     pub import_code: StoredValue<Document, LocalStorage>,
-    /// The definition the inputs were loaded from.
+    /// The type definition that the inputs were last loaded from.
     pub loaded: StoredValue<Option<(TypeId, TypeDef)>, LocalStorage>,
+    /// The knowledge revision that the inputs were last loaded at.
     pub revision: StoredValue<u64, LocalStorage>,
+    /// True while an edit is being saved.
     pub busy: RwSignal<bool, LocalStorage>,
-    /// Select the name for typing once the type being created lands.
+    /// If true, the name field takes focus once the type being created lands.
     pub name_next: StoredValue<bool, LocalStorage>,
-    /// If true, the name field should take focus, and it keeps asking until it has it.
+    /// If true, the name field should take focus.
     ///
-    /// A menu that created the type gives focus back to its button as it closes, after the edit
-    /// landed.
+    /// The field retries on each update until it has focus. A menu returns focus to its trigger
+    /// as it closes, which can come after the edit lands.
     pub name_focus: RwSignal<bool, LocalStorage>,
-    /// A truncation waiting for confirmation. Leaving a header field waits until it is answered.
+    /// The truncation waiting for confirmation, if any. Header saves wait until it is answered.
     pub truncating: RwSignal<Option<Truncation>, LocalStorage>,
     pub error: RwSignal<Option<String>, LocalStorage>,
     /// The program's types as the project composes them.
     pub table: Memo<Shared<TypeTable>>,
-    /// Every type, sorted by name.
+    /// Every type, sorted by name without regard to case.
     pub sorted: Memo<Shared<Vec<(TypeId, TypeDef)>>>,
-    /// The window, to close it.
+    /// The window that shows this model, closed by `close`.
     pub window: StoredValue<Option<WindowHandle>, LocalStorage>,
 }
 
@@ -248,7 +252,7 @@ impl Model {
             if self.grid.editing.get_untracked().is_some() {
                 self.commit_edit(Move::Stay);
             }
-            // A header field typed into and not yet saved is saved as it leaves, as a blur would.
+            // Leaving the header saves unsaved header text, as a blur would.
             self.flush_header();
             self.grid.cursor.set(None);
             self.grid.editing.set(None);
@@ -256,7 +260,7 @@ impl Model {
             self.grid.marks.update(Marks::clear);
             self.bar_hover.set(None);
             self.selected.set(id);
-            // A new selection shows fresh values, whatever the inputs held.
+            // Clearing `loaded` makes the next load overwrite the inputs with the new selection.
             self.loaded.set_value(None);
         }
         self.error.set(None);
@@ -265,7 +269,7 @@ impl Model {
 
     /// Fills the header and C view from the selected definition.
     ///
-    /// An input the user has changed since the last load keeps its text.
+    /// Text the user has typed since the last load is kept, unless the selection has changed.
     pub fn load(self) {
         self.revision.set_value(self.knowledge_revision());
         let current = self.current_untracked();
@@ -302,7 +306,7 @@ impl Model {
         self.code_revision.update(|r| *r += 1);
     }
 
-    /// Returns true if the C view holds edits that have not been applied.
+    /// Returns true if the C view has edits that have not been applied.
     pub fn code_changed(self) -> bool {
         self.code_revision.track();
         self.code.with_value(Document::text) != self.code_shown.get_value()
@@ -312,14 +316,15 @@ impl Model {
         self.error.set(Some(message.into()));
     }
 
-    /// Saves `edits`, then selects `select`. The grid's cursor was already placed where the edit
-    /// leaves it.
+    /// Saves `edits`, then selects `select` once the save lands.
+    ///
+    /// The caller places the grid cursor where the edit leaves it before calling.
     pub fn save(self, label: String, edits: Vec<TypeEdit>, select: Option<TypeId>) {
         if !self.ready_untracked() {
             self.fail("The project is busy or its program is closed.");
             return;
         }
-        // Checked here first, so a problem names the field and keeps the edit.
+        // Checks the result before saving, so a problem is reported without writing anything.
         let mut table = (*self.table_untracked()).clone();
         for edit in &edits {
             match edit {
@@ -346,7 +351,8 @@ impl Model {
         let edit = project::commit(self.program(), label, edits);
         zgui::reactive::spawn_detached(async move {
             let error = edit.await.err();
-            // The window may have closed while the edit ran.
+            // If the window closed while the edit ran, its signals are disposed and `busy`
+            // cannot be set.
             if self.busy.try_set(false).is_some() {
                 return;
             }
@@ -369,7 +375,7 @@ impl Model {
             self.focus_name();
         }
         self.name_next.set_value(false);
-        // Edits typed while this one saved go next, in order.
+        // The oldest queued edit is applied next.
         let next = self
             .grid
             .queued
@@ -379,9 +385,9 @@ impl Model {
         }
     }
 
-    /// Saves the header fields that differ from what they were loaded with.
+    /// Saves the header fields that differ from the loaded values.
     ///
-    /// The selection stays on whatever is selected when the edit lands.
+    /// The selection is not changed when the edit lands.
     fn flush_header(self) {
         let Some(loaded) = self.loaded.get_value() else {
             return;
@@ -423,7 +429,7 @@ impl Model {
         if changes.is_empty() {
             return;
         }
-        // Shrinking past fields removes them, as Ghidra does, once confirmed.
+        // Once the user confirms, shrinking a record past its fields removes them (as in Ghidra).
         if let TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } = &mut def.kind
         {
             let dropped = overflowing(&self.table_untracked(), fields, *size, self.layout);
@@ -457,7 +463,7 @@ impl Model {
         self.save(label, vec![TypeEdit::Set(id, def)], reselect.then_some(id));
     }
 
-    /// Applies the truncation, which the user confirmed.
+    /// Applies the truncation that the user confirmed.
     pub fn truncate(self) {
         if let Some(t) = self.truncating.get_untracked() {
             self.truncating.set(None);
@@ -502,9 +508,9 @@ impl Model {
         }
     }
 
-    /// Returns the selected fields or members.
+    /// Returns the indices of the selected fields or members.
     ///
-    /// These are the marked rows, or the cursor's row when no row is marked.
+    /// The selection is the marked rows, or the cursor's row when no row is marked.
     pub fn selection(self) -> BTreeSet<usize> {
         let cursor = self.grid.cursor.get_untracked();
         self.grid.marks.with_untracked(|m| m.selection(cursor))
@@ -545,7 +551,7 @@ impl Model {
             names => format!("Remove {} {noun}", names.len()),
         };
         self.grid.marks.update(Marks::clear);
-        // The cursor stays on the row that takes the first one's place.
+        // The cursor stays on the row that moves up into the first removed row's place.
         let rows = grid::rows(&self.table_untracked(), &def, self.layout);
         self.grid.cursor.update(|cursor| {
             if let Some(cursor) = cursor {
@@ -625,7 +631,7 @@ impl Model {
             vec![TypeEdit::Set(id, def)],
             Some(id),
         );
-        // Name it first, once it exists; the blank row then takes fields.
+        // Focus the new type's name once it lands, so the user names it before adding fields.
         self.name_next.set_value(true);
     }
 
@@ -645,7 +651,7 @@ impl Model {
         );
     }
 
-    /// Applies the C view: every type it defines replaces the one of that name.
+    /// Applies the C view. Each type the text defines replaces the type of the same name.
     pub fn apply_c(self) {
         let text = self.code.with_value(Document::text);
         let table = self.table_untracked();
@@ -670,7 +676,7 @@ impl Model {
             .into_iter()
             .map(|(id, def)| TypeEdit::Set(id, def))
             .collect();
-        // The applied text is what the view now shows.
+        // The applied text is now the shown text, so `code_changed` is false until the next edit.
         self.code_shown.set_value(text);
         self.code_revision.update(|r| *r += 1);
         self.save(label, edits, selected);
@@ -698,7 +704,7 @@ impl Model {
 
     /// Handles Escape by undoing the nearest thing first.
     ///
-    /// That is a multiple selection first, then the Import page, and then the window.
+    /// A multiple selection is cleared first, then the Import page is closed, and then the window.
     pub fn escape(self) {
         if self.grid.marks.with_untracked(|m| !m.marked.is_empty()) {
             self.grid.marks.update(Marks::clear);
@@ -724,9 +730,10 @@ impl Model {
     }
 }
 
-/// Returns the text of the header fields and the C view for `entry`.
+/// Returns the texts shown for `entry`.
 ///
-/// The five values are the name, size, comment, typedef target and C text.
+/// The texts are the name, size, comment, typedef target, and C text, in that order. An absent
+/// entry produces empty texts.
 fn values(table: &TypeTable, layout: DataLayout, entry: Option<&(TypeId, TypeDef)>) -> [String; 5] {
     let Some((id, def)) = entry else {
         return Default::default();
@@ -748,9 +755,13 @@ fn values(table: &TypeTable, layout: DataLayout, entry: Option<&(TypeId, TypeDef
     ]
 }
 
-/// Applies the `name`, `comment` and `size` texts from the header to `def`.
+/// Applies the `name`, `comment`, and `size` texts from the header to `def`.
 ///
-/// Returns which of rename, comment and resize changed, or the reason the size was refused.
+/// Returns the parts that changed, among `"rename"`, `"comment"`, and `"resize"`.
+///
+/// # Errors
+///
+/// Returns the message to show when `size` is not a size for the kind of `def`.
 fn header_changes(
     def: &mut TypeDef,
     name: String,
@@ -885,7 +896,7 @@ mod tests {
         let before = values(&table, layout, Some(&old));
         let after = values(&table, layout, Some(&new));
         assert_eq!((before[1].as_str(), after[1].as_str()), ("0x8", "0x10"));
-        // The name is untouched, so it follows; a size the user typed stays.
+        // Only the size differs, so the name texts match.
         assert_eq!(before[0], after[0]);
     }
 }

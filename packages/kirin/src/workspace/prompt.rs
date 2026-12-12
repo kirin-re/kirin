@@ -1,7 +1,6 @@
-//! Questions a window asks in a dialog over itself, such as whether to save changes and where an
-//! import should go.
+//! Questions shown in a dialog over a window, such as whether to save changes.
 //!
-//! A window asks only one question at a time, through
+//! A window shows one question at a time. Questions are added with
 //! [`Frame::ask`](crate::workspace::frame::Frame::ask).
 
 use std::rc::Rc;
@@ -21,6 +20,7 @@ pub enum Emphasis {
     Secondary,
 }
 
+/// One answer that a prompt offers, shown as a button.
 #[derive(Clone)]
 pub struct Choice {
     pub label: String,
@@ -28,16 +28,17 @@ pub struct Choice {
     pub run: Rc<dyn Fn()>,
 }
 
-/// A question: a title, a sentence, and the answers. Escape answers `dismiss`.
+/// A question shown in a dialog over a window, with the answers the user can pick.
 #[derive(Clone)]
 pub struct Prompt {
     pub title: String,
     pub description: String,
     pub choices: Vec<Choice>,
+    /// Runs when the dialog closes without an answer.
     pub dismiss: Option<Rc<dyn Fn()>>,
 }
 
-/// The choice made for unsaved changes.
+/// The answer to a question about unsaved changes.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Decision {
     Save,
@@ -46,8 +47,11 @@ pub enum Decision {
 }
 
 impl Prompt {
-    /// Asks whether to save, with Save labelled `save`, Don't save and Cancel. Dismissing the
-    /// dialog counts as Cancel.
+    /// Returns a prompt asking whether to save unsaved changes.
+    ///
+    /// The answers are Don't save, Cancel, and `save`, which is labelled with the given text. Each
+    /// answer calls `then` with its `Decision`. Closing the dialog without an answer counts as
+    /// Cancel.
     pub fn unsaved(
         title: String,
         description: String,
@@ -77,7 +81,7 @@ impl Prompt {
     }
 }
 
-/// Shows the dialog with the question `frame` asks, while it asks a question.
+/// Shows the question that `frame` asks while `frame.prompt` is set.
 #[component]
 pub fn PromptDialog(frame: Frame) -> impl IntoView {
     let open = Binding::controlled(
@@ -108,7 +112,7 @@ fn PromptBody(frame: Frame, prompt: Prompt) -> impl IntoView {
             Emphasis::Secondary => ButtonVariant::Outline,
         };
         let run = choice.run;
-        // The primary choice takes focus, so Enter answers it.
+        // The primary choice receives focus so that Enter selects it.
         let node = NodeRef::new();
         if choice.emphasis == Emphasis::Primary {
             autofocus(node);
@@ -118,7 +122,7 @@ fn PromptBody(frame: Frame, prompt: Prompt) -> impl IntoView {
                 variant = variant,
                 node_ref = node,
                 on:click = move |_| {
-                    // Answered: the dialog closes without counting as a dismissal.
+                    // Clearing the prompt first means closing the dialog does not run `dismiss`.
                     frame.prompt.set(None);
                     run();
                 }

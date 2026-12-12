@@ -1,7 +1,8 @@
 //! The command list in the palette.
 //!
-//! Commands used this session come first, followed by all other commands. Commands that cannot run
-//! right now are listed last, with the reason.
+//! When the query is empty, commands run from the palette in this session come first. The other
+//! commands follow in label order. Commands that cannot run right now are listed last, with the
+//! reason they cannot run.
 
 use crate::state::App;
 use kirin_app::commands;
@@ -79,7 +80,7 @@ fn Counted(rows: Vec<Row>) -> impl IntoView {
     view! { Footer(find = false, count = count) }
 }
 
-/// Returns the text a row is found by: its label, id, description and key.
+/// Returns the text that matches a row's search: its label, id, description, and key.
 fn search_text(row: &Row) -> String {
     format!(
         "{} {} {} {}",

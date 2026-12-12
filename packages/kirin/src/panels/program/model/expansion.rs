@@ -1,8 +1,8 @@
-//! Expands and collapses folds, which cover padding, arrays and items with a type the user set.
+//! Expands and collapses folds, which cover padding, arrays, and items with a type the user set.
 //!
-//! The listing is reshaped on a worker while the current listing stays usable. When the user
-//! toggles folds quickly, the toggles are combined and the latest one wins. Which folds are open is
-//! view state and never becomes project knowledge.
+//! A worker reshapes the listing. The current listing remains usable until the new one is ready.
+//! Toggles made in quick succession are combined, and the latest one wins. The open folds are view
+//! state and never become project knowledge.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -12,12 +12,18 @@ use zgui::prelude::*;
 
 use super::ProgramModel;
 
-/// The toggles waiting to be applied, by fold kind and start: expanded or not.
+/// Fold toggles that the listing has not applied yet.
+///
+/// A worker reshapes the listing for them.
 #[derive(Default)]
 pub(crate) struct State {
+    /// The wanted expansion of each fold, keyed by its kind and start address.
     choices: BTreeMap<(FoldKind, u64), bool>,
+    /// Counts the toggles, so that a run can tell whether a newer toggle arrived.
     generation: u64,
+    /// If true, a worker is reshaping the listing.
     running: bool,
+    /// The image and address space that `choices` belong to.
     image: Option<(String, String)>,
 }
 
@@ -29,6 +35,7 @@ impl State {
     }
 }
 
+/// The pending fold toggles of a program view, applied to its listing on a worker.
 #[derive(Copy, Clone)]
 pub struct Expansion {
     state: StoredValue<State, LocalStorage>,
@@ -94,7 +101,7 @@ impl ProgramModel {
         };
         let program = Arc::downgrade(&view.program);
         let listing = Arc::downgrade(&view.listing);
-        // Detached: the panel's view may be rebuilt meanwhile, and the result still applies.
+        // Detached so that the reshape still applies when the panel's view is rebuilt meanwhile.
         zgui::reactive::spawn_detached(async move {
             let reshaped = blocking(move || {
                 let mut view = view;
@@ -113,8 +120,8 @@ impl ProgramModel {
                         && listing.ptr_eq(&Arc::downgrade(&v.listing))
                 });
             if current {
-                // Navigation and selection may have changed meanwhile: replace only the parts
-                // expansion owns.
+                // Navigation and selection may have changed meanwhile, so the navigation is taken
+                // again and only the listing and overview are replaced.
                 let navigation = self.snapshot();
                 let mut old = None;
                 self.view.update(|v| {
@@ -129,7 +136,7 @@ impl ProgramModel {
                 self.restore_scroll();
             }
             crate::state::retire::one(reshaped);
-            // Newer toggles win; a changed snapshot gets the same choices on its own listing.
+            // Toggles that arrived during this run, or changed the listing, go to the next run.
             self.prepare_expansion();
         });
     }

@@ -1,10 +1,10 @@
 //! The Types window, one for each program.
 //!
-//! Code outside the window edits types through `commit` and `delete`, and copies them as C through
-//! `copy_as_c`.
+//! Code outside the window changes types with `commit` and `delete`. Other code copies them as C
+//! with `copy_as_c`.
 
-// `view!` takes a closure for every `if` and `for` and refuses a name that holds one, so a named
-// condition is written `move || name()`, which this lint calls redundant.
+// `view!` needs a closure for each `if` and `for` condition, and it refuses a name bound to one.
+// A named condition is therefore written `move || name()`, which the lint reports as redundant.
 
 pub mod c_language;
 mod project;
@@ -42,11 +42,11 @@ impl NewKind {
     ];
 }
 
-/// Registers `kirin.types`. The binary calls it once at startup.
+/// Registers the handler of the Types command. The binary calls it once at startup.
 pub fn register() {
     let app = App::get();
-    // The command runs only with a program open and its project ready. The dispatcher checks
-    // its `Knowledge` requirement.
+    // The dispatcher checks the `Knowledge` requirement. The handler therefore runs only with a
+    // program open and its project ready.
     app.commands.register(&commands::TYPES, move |invocation| {
         if let Some(context) = app.hub.active_context(invocation.window) {
             open(context, None);
@@ -69,9 +69,10 @@ pub fn copy_as_c(program: &Program, id: TypeId) {
     }
 }
 
-/// Deletes type `id`, untyping the data typed with it.
+/// Deletes type `id` and untypes the data that uses it.
 ///
-/// A type that another type uses is refused, with a toast in `window`, the window it was asked in.
+/// A type that another type uses is refused. The refusal appears as a toast in
+/// `window`, the window that sent the request.
 pub fn delete(context: ProgramContext, id: TypeId, window: Option<WindowId>) {
     let app = App::get();
     let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {

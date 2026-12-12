@@ -12,16 +12,17 @@ use kirin_core::program::Program;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
-/// The binding of a sidebar panel and the program context it resolves to.
+/// Resolves the binding of a sidebar panel to the program context it shows.
 ///
-/// A linked panel follows its window's active program view. An unlinked one keeps a snapshot
-/// of the selection it had.
+/// A linked panel follows the active program view of its window. An unlinked panel keeps the
+/// selection and program revision it had when it was unlinked.
 #[derive(Copy, Clone)]
 pub struct Bound {
     pub binding: RwSignal<Binding, LocalStorage>,
     /// Main window that the panel is in, as the workspace reports it.
     pub window: RwSignal<Option<WindowKey>, LocalStorage>,
-    /// The context shown: the followed view's, or the last one while its source is closed.
+    /// The context the panel shows. It is the followed view's, or the last one
+    /// kept after that view closed.
     pub retained: RwSignal<Option<ProgramContext>, LocalStorage>,
     /// If true, the program view of the retained context has closed.
     pub source_closed: RwSignal<bool, LocalStorage>,
@@ -32,7 +33,9 @@ pub struct Bound {
 }
 
 impl Bound {
-    /// Follows `binding` from now on, for as long as the current owner lives.
+    /// Creates a bound panel that follows `binding`.
+    ///
+    /// Following stops when the current reactive owner is cleaned up.
     pub fn new(binding: Binding) -> Self {
         let app = App::get();
         let binding = RwSignal::new_local(binding);
@@ -83,12 +86,14 @@ impl Bound {
         }
     }
 
-    /// Returns true if the panel has stopped following and is pinned to a snapshot.
+    /// Returns true if the panel no longer follows the active program view.
     pub fn pinned(self) -> bool {
         self.binding.with(|b| matches!(b, Binding::Pinned { .. }))
     }
 
-    /// Follows the active program view again, or freezes on the current context.
+    /// Links the panel to the active program view, or pins it to the retained selection.
+    ///
+    /// Unlinking does nothing if the panel has no retained context.
     pub fn set_linked(self, linked: bool) {
         let mut state = BoundContext {
             binding: self.binding.get_untracked(),
@@ -110,7 +115,7 @@ impl Bound {
         }
     }
 
-    /// Follows or unfollows, as the Follow / Unfollow controls ask.
+    /// Applies the Follow or Unfollow choice of a source toggle.
     pub fn apply(self, mode: SourceMode) {
         self.set_linked(mode == SourceMode::Linked);
     }
@@ -121,7 +126,8 @@ impl Bound {
     }
 }
 
-/// Returns true if two contexts show the same thing.
+/// Returns true if two contexts have the same source and selection, and point to the same program
+/// and references.
 fn same(a: &ProgramContext, b: &ProgramContext) -> bool {
     a.source == b.source
         && Arc::ptr_eq(&a.program, &b.program)

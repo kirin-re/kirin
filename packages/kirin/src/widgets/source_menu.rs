@@ -1,25 +1,25 @@
-//! Follow and Unfollow program view, for panels that follow a program view such as the Inventory,
-//! Context and Decompiler. It provides a toggle for the panel header and items for the panel's ⋯
+//! Follow and Unfollow controls for panels that track a program view, such as the Inventory,
+//! Context, and Decompiler. The toggle goes in the panel header, and the items go in the panel's ⋯
 //! menu.
 //!
 //! A following panel is bound with `Binding::FollowActive` to the window's active program view.
-//! Unfollowing pins a snapshot of the view's selection and revision with `Binding::Pinned`.
+//! Unfollowing pins a snapshot of the view's selection and revision as `Binding::Pinned`.
 
 use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-/// Binding of a panel to a program view, as its toggle and menu show it.
+/// How a panel is bound to a program view, as its toggle and menu show it.
 ///
 /// Copy it out of the `BoundContext` of the panel in a memo.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceState {
-    /// Unfollowed: a pinned snapshot.
+    /// If true, the panel is unfollowed and shows a pinned snapshot of its view.
     pub pinned: bool,
-    /// The program view's program name and address it shows, once it showed one.
+    /// The program name and address that the view last showed. Unfollowing needs them to pin.
     pub retained: Option<(String, u64)>,
-    /// The view it shows has closed.
+    /// If true, the view that the panel follows has closed.
     pub source_closed: bool,
 }
 
@@ -34,7 +34,7 @@ impl SourceState {
     }
 }
 
-/// Follow or unfollow.
+/// How a panel is bound to its program view, either following it or pinned to a snapshot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceMode {
     Linked,
@@ -57,7 +57,7 @@ impl SourceMode {
     }
 }
 
-/// Shows the toolbar toggle: an icon button whose tooltip names what clicking it does.
+/// Shows the toolbar toggle, which is an icon button whose tooltip shows what a click does.
 #[component]
 pub fn SourceToggle(
     #[prop(into)] state: Signal<SourceState, LocalStorage>,
@@ -97,9 +97,9 @@ pub fn SourceToggle(
 
 /// Shows the Follow and Unfollow items of a ⋯ menu.
 ///
-/// It names the bound source as "{name} at 0x{address}", adding " (source closed)" once that view
-/// has closed. The Follow program view item below it is checked while the
-/// panel follows. Place it inside the menu's content.
+/// The menu first labels the bound source as "{name} at 0x{address}", with " (source closed)" added
+/// once that view has closed. The toggle item is checked while the panel follows, and its label
+/// shows the action that a click performs. Place it inside the menu's content.
 #[component]
 pub fn SourceMenuItems(
     #[prop(into)] state: Signal<SourceState, LocalStorage>,

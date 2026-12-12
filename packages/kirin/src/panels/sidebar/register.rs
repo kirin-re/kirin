@@ -16,11 +16,10 @@ use zgui::reactive::UnsyncCallback;
 use crate::panels::sidebar::companion::{Companion, REFERENCES, Role};
 use crate::panels::sidebar::panel::CompanionPanelProps;
 
-/// Registers the Inventory, Context and References panel kinds and their commands.
+/// Registers the Inventory, Context, and References panel kinds.
 ///
-/// The commands are `kirin.inventory`, `kirin.context`, `kirin.references-panel`, `kirin.strings`
-/// and `kirin.references`.
-/// It also registers Show references… for the shared location menu.
+/// It also registers the commands that show those panels, and the commands for Strings and
+/// References.
 ///
 /// `main` calls it once at startup, after the program and decompiler panels register.
 pub fn register() {
@@ -55,8 +54,9 @@ pub fn register() {
 
 /// Shows the references to `address` in program view `source`.
 ///
-/// If the view's selection does not include `address`, it selects it first, the same as the view's
-/// own Show references… item does. The References panel then lists the selection's references.
+/// If the view's selection is not at `address`, this function selects `address` first. The view's
+/// own Show references… item does the same. The References panel then lists the references of the
+/// selection.
 pub fn show_references(source: PanelId, address: u64) {
     let app = App::get();
     let Some(context) = app.hub.contexts.with_untracked(|c| c.get(&source).cloned()) else {

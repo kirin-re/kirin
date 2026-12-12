@@ -1,7 +1,7 @@
 //! Colours identifiers by what they refer to, on top of the syntax highlighting.
 //!
-//! Functions, variables, labels and imports each get their own editor text style. A qualified label
-//! is coloured as one token.
+//! Functions, variables, labels, and imports each get their own editor text style. A qualified
+//! label is coloured as one token.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -15,6 +15,7 @@ use zgui_editor::{Paint, StyleSpans, TextStyle};
 
 use crate::panels::decompiler::editing::EditState;
 
+/// A range of the shown text that takes the style of one semantic token.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Span {
     pub range: Range<usize>,
@@ -24,8 +25,10 @@ pub(crate) struct Span {
 /// The token name for imports, which take the Inventory's import colour, not a syntax colour.
 const IMPORT: &str = "import";
 
-/// Table entries in order: the semantic tokens, then the followable link under the pointer.
+/// The semantic token names, which occupy the first entries of the style table.
 const TOKENS: [&str; 4] = ["function", "variable", "label", IMPORT];
+
+/// The style table entry for the link under the pointer, after the semantic tokens.
 const LINK: u16 = TOKENS.len() as u16;
 
 /// The custom properties the style table's colours come from, in table order.
@@ -37,12 +40,12 @@ pub(crate) const COLORS: [&str; 5] = [
     "kirin-decompiler-link",
 ];
 
-/// Returns the text style table that every decompiler editor's text styles count into.
+/// Returns the text style table for a decompiler editor.
 ///
 /// `colors` holds one entry per [`COLORS`] item, as the theme resolves them.
 ///
-/// The colours are literal: zgui-editor 4dc5748 shows a style colour named by a custom property
-/// only after the view is next resized, while a literal colour shows at once.
+/// The colours are passed as literal values. zgui-editor 4dc5748 shows a colour named by a custom
+/// property only after the next resize, while a literal colour shows at once.
 pub(crate) fn table(colors: &[Option<Color>]) -> Vec<TextStyle> {
     let paint = |index: usize| -> Option<Paint> {
         Some(match colors.get(index).copied().flatten() {
@@ -64,7 +67,14 @@ pub(crate) fn table(colors: &[Option<Color>]) -> Vec<TextStyle> {
     table
 }
 
-// Built on the result worker, before publishing to the editor.
+/// Returns the styled spans of the identifiers in `result`, using `program` to tell them apart.
+///
+/// The declaration of the function and the declarations of its locals take their own tokens. A
+/// reference to an import takes the import token. Any other reference is a function if it starts
+/// a function, a label if it lies inside one, and a variable otherwise. Without a `program`, every
+/// reference is a variable.
+///
+/// This runs on the decompile worker, before the result is published to the editor.
 pub(crate) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec<Span> {
     let imports: HashSet<_> = program
         .into_iter()
@@ -135,10 +145,10 @@ pub(crate) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec
     spans
 }
 
-/// Returns each styled span's range in the shown text with its style index.
+/// Returns the range and style index of each span in the shown text.
 ///
-/// Spans move with an open draft, so an edited name keeps its colour. The hovered link is drawn on
-/// top of everything else.
+/// While a draft is open, the spans are shifted to match its text, so that an edited name keeps
+/// its colour. The hovered link replaces the spans it covers.
 pub(crate) fn styled(
     spans: &[Span],
     edit: Option<&EditState>,
@@ -174,9 +184,10 @@ pub(crate) fn styled(
     styled
 }
 
-/// Returns `styled` as per-line spans for the editor, over `text`.
+/// Returns the spans of `styled` split by line, in the form the editor takes.
 ///
-/// There is one entry per line, from line 0.
+/// There is one entry per line of `text`, starting from line 0. Each span's offsets are relative
+/// to the start of its line.
 pub(crate) fn lines(text: &ropey::Rope, styled: &[(Range<usize>, u16)]) -> Vec<StyleSpans> {
     let length = text.len_bytes();
     let mut lines: Vec<StyleSpans> = vec![SmallVec::new(); text.len_lines()];

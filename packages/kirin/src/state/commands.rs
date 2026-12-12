@@ -1,8 +1,8 @@
-//! The command registry.
+//! The registry of command handlers.
 //!
-//! Each entry pairs a command, as `kirin_app::commands` describes it, with the handler that runs
-//! it. Menus, the palette, key bindings and toolbar buttons look commands up here by ID, such as
-//! `kirin.save`, and run them through `crate::workspace::dispatch`.
+//! Each entry pairs a command from `kirin_app::commands` with the handler that runs it. Menus, the
+//! palette, key bindings and toolbar buttons find a command here by its ID, such as `kirin.save`,
+//! and run it through `crate::workspace::dispatch`.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -16,18 +16,18 @@ use crate::state::hub::WindowKey;
 /// Where a command was asked for.
 #[derive(Clone)]
 pub struct Invocation {
-    /// The main window it acts on: its project, its program views.
+    /// The main window that the command acts on, with its project and program views.
     pub window: WindowKey,
-    /// Window the command was asked in, which may be a detached window of `window`.
+    /// The window the command was asked in, which can be a detached window of `window`.
     ///
-    /// Dialogs open over it and Fullscreen acts on it.
+    /// Dialogs open over this window, and Fullscreen acts on it.
     pub here: Option<WindowHandle>,
 }
 
-/// Availability of a command now, and its checked state for toggles.
+/// The availability and toggle state of a command, as menus show them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandState {
-    /// `Ok` if the command can run. Otherwise holds the reason it can't, which menus show beside
+    /// `Ok` if the command can run. Otherwise the `Err` gives the reason, which menus show beside
     /// the greyed-out item.
     pub enabled: Result<(), String>,
     /// Whether a toggle command, such as Graph view or Fullscreen, is on. `None` for commands that
@@ -36,6 +36,7 @@ pub struct CommandState {
 }
 
 impl CommandState {
+    /// A command that can run and is not a toggle.
     pub const READY: Self = Self {
         enabled: Ok(()),
         checked: None,
@@ -48,6 +49,7 @@ impl CommandState {
         }
     }
 
+    /// Returns the state of a command that is not a toggle, with `enabled` as its availability.
     pub fn from_result(enabled: Result<(), String>) -> Self {
         Self {
             enabled,
@@ -64,17 +66,21 @@ impl CommandState {
 type Run = Rc<dyn Fn(&Invocation)>;
 type State = Rc<dyn Fn(&Invocation) -> CommandState>;
 
+/// A registered command with the handler that runs it.
 #[derive(Clone)]
 struct Entry {
     command: Command,
     run: Run,
+    /// The state of the command, or `None` if it has no conditions beyond its
+    /// requirements.
     state: Option<State>,
 }
 
+/// Registry of command handlers, shared through [`App`](crate::state::App).
 #[derive(Copy, Clone)]
 pub struct Commands {
     entries: StoredValue<BTreeMap<Cow<'static, str>, Entry>, LocalStorage>,
-    /// Commands run from the palette this session, most recent first.
+    /// Commands run from the palette this session. The most recent comes first.
     pub recent: RwSignal<Vec<String>, LocalStorage>,
 }
 
@@ -86,7 +92,7 @@ impl Commands {
         }
     }
 
-    /// Registers `command` with what running it does. It has no conditions beyond its
+    /// Registers the handler that runs `command`. The command has no conditions beyond its
     /// requirements.
     pub fn register(self, command: &Command, run: impl Fn(&Invocation) + 'static) {
         self.insert(command, Rc::new(run), None);
@@ -95,8 +101,8 @@ impl Commands {
     /// Registers `command` with a closure that reports whether it can run and whether it is
     /// checked.
     ///
-    /// The state closure may read signals, because menus read it inside tracked closures. It is
-    /// asked only once the requirements of the command hold.
+    /// The state closure may read signals, because menus read it inside tracked closures. It runs
+    /// only once the requirements of the command hold.
     pub fn register_with_state(
         self,
         command: &Command,
@@ -106,8 +112,8 @@ impl Commands {
         self.insert(command, Rc::new(run), Some(Rc::new(state)));
     }
 
-    // Panics if the command is already registered, because the second handler would silently
-    // replace the first.
+    // Panics if the command is already registered, since a second handler would silently replace
+    // the first.
     fn insert(self, command: &Command, run: Run, state: Option<State>) {
         self.entries.update_value(|entries| {
             let entry = Entry {
@@ -139,9 +145,10 @@ impl Commands {
 
     /// Returns what the handler of `id` reports about running it for `invocation`.
     ///
-    /// The requirements of the command are not checked here, but in
-    /// `crate::workspace::availability`. Reading this inside a reactive scope subscribes to
-    /// changes, so menus update while open.
+    /// The requirements of the command are checked in `crate::workspace::availability`, not here.
+    /// Reading this inside a reactive scope subscribes to changes, so open menus update.
+    ///
+    /// Returns a disabled state for an unknown `id`.
     pub fn state(self, id: &str, invocation: &Invocation) -> CommandState {
         match self.entry(id) {
             Some(Entry {
@@ -156,7 +163,7 @@ impl Commands {
     ///
     /// `crate::workspace::dispatch::run` checks first and is what callers use.
     pub fn call(self, id: &str, invocation: &Invocation) {
-        // A command reads state as a snapshot: it runs once, now, not when that state changes.
+        // The handler runs once, so its reads must not subscribe to later changes.
         let _zone = zgui::reactive::enter_non_reactive_zone();
         if let Some(entry) = self.entry(id) {
             (entry.run)(invocation);

@@ -1,8 +1,8 @@
-//! Go to and find in program.
+//! Go to and find in a program.
 //!
-//! What the user types is resolved as a Go to expression on every keystroke. It can be an address,
-//! a symbol, `name+10`, `+20` relative to the cursor, or `0x50+0x10`. Once typing pauses for 100
-//! ms, a worker also searches names, values and annotations.
+//! Each keystroke is resolved as a Go to expression. The query can be an address, a symbol,
+//! `name+10`, `+20` relative to the cursor, or `0x50+0x10`. Once typing pauses for 100 ms, a
+//! background worker also searches names, values, and annotations.
 
 use std::sync::Arc;
 
@@ -21,7 +21,9 @@ use zgui_ui::prelude::*;
 use super::footer::FooterProps;
 use crate::workspace::frame::Frame;
 
-/// Identifies a search. Results are shown only for the key they were asked with.
+/// Inputs of a search, which are the program, its revisions, and the query.
+///
+/// Results are shown only while the current key equals the key of the search that produced them.
 #[derive(Clone, PartialEq, Eq)]
 struct SearchKey {
     image: String,
@@ -83,7 +85,7 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
         let asked = wanted.clone();
         spawn_local(async move {
             crate::state::tasks::sleep(std::time::Duration::from_millis(100)).await;
-            // Typing went on meanwhile: a later search answers.
+            // The query changed during the pause. The effect for the new query runs its own search.
             if key.try_get_untracked().flatten().as_ref() != Some(&wanted) {
                 return;
             }
@@ -98,7 +100,7 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
     });
     on_cleanup_local(move || drop(search));
 
-    // What the list shows for the current query: the Go to row and the search's results.
+    // Rows for the current query, which are the Go to row and the search results.
     let shown = Memo::new(move |_| {
         let query = query.get();
         let Some(context) = context(source) else {
@@ -154,10 +156,10 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
     }
 }
 
-/// The rows for one query.
+/// The rows shown for one query, with a notice above them when there is one.
 ///
 /// The Go to row comes first, unless the query is a bare hex number, which may begin a name. The
-/// rows also hold the search's results and a notice.
+/// list also includes the search results.
 #[derive(Clone, PartialEq)]
 struct Shown {
     query: String,
@@ -166,6 +168,7 @@ struct Shown {
     searching: bool,
 }
 
+/// A result row, copied out of a `Match`.
 #[derive(Clone, PartialEq)]
 struct Row {
     label: String,
@@ -215,7 +218,7 @@ impl Shown {
         }
         let jump = jump.ok().flatten();
         let jump_first = jump.as_ref().is_some_and(|(_, first)| *first);
-        // An exact name the search also found shows as that result.
+        // An exact name that the search also finds is shown as the search's result.
         let shown_jump = jump.as_ref().map(|(jump, _)| {
             results
                 .as_ref()
@@ -232,8 +235,9 @@ impl Shown {
             rows.push((Row::of(jump), true));
         }
         if let Some(results) = &results {
-            // Search reads an address only as plain hex; the resolver understands offsets, so it
-            // decides.
+            // The search reads an address only as plain hex, but the Go to resolver also accepts
+            // offsets. A diagnostic from the search is shown only when the Go to expression neither
+            // jumps nor fails.
             if let Some(diagnostic) = &results.diagnostic {
                 if jump.is_none() && notice.is_none() {
                     notice = Some((Tone::Warning, diagnostic.clone()));
@@ -248,7 +252,7 @@ impl Shown {
                 ));
             }
             for result in &results.matches {
-                // The jump already covers this address.
+                // The Go to row already covers this destination, so the result is skipped.
                 if jump.as_ref().is_some_and(|(jump, _)| {
                     jump.destination == result.destination
                         && (result.kind == MatchKind::Address || result.label == query)
@@ -270,10 +274,19 @@ impl Shown {
     }
 }
 
-/// Returns the Go to expression in `query` as a result, and whether it leads the list.
+/// Resolves `query` as a Go to expression.
 ///
-/// It is an error only for a query that can only be an address expression: a leading offset, or
-/// `0x` with an offset.
+/// The `bool` in the result is true when the match leads the list. That is the case unless the
+/// query is a bare hex number.
+///
+/// # Returns
+///
+/// Returns `Ok(None)` if `query` is empty or does not resolve as an address.
+///
+/// # Errors
+///
+/// Returns an error only for a query that can only be an address expression. Such a query starts
+/// with `+` or `-`, or starts with `0x` and contains `+` or `-`.
 fn go_to(
     context: &ProgramContext,
     knowledge: Option<&kirin_app::knowledge::Knowledge>,

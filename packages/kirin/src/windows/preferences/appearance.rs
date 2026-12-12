@@ -1,5 +1,5 @@
-//! The Appearance page of Preferences. It covers the colour theme, the themes folder, and the
-//! interface and code fonts with a preview.
+//! The Appearance page of Preferences, where the user chooses the color theme and the interface and
+//! code fonts. It also has a button that opens the themes folder.
 
 use crate::state::App;
 use crate::theme::{self, FOLLOW_SYSTEM};
@@ -14,7 +14,8 @@ use super::parts::*;
 use crate::widgets::controls::ErrorLineProps;
 use crate::widgets::settings::SettingsCardProps;
 
-/// Returns the theme choices: Follow system, every theme, and a chosen theme that is missing.
+/// Returns the choices of the theme select: Follow system, every loaded theme, and the chosen
+/// theme when it is missing from the catalog.
 fn theme_choices() -> Vec<(String, String)> {
     let app = App::get();
     let current = app.prefs.values.with(|v| v.theme.clone());
@@ -33,7 +34,9 @@ fn theme_choices() -> Vec<(String, String)> {
     choices
 }
 
-/// Returns the theme file problems, and the notice for a chosen theme that is missing.
+/// Returns the problems with the theme files, and a notice when the chosen theme is missing.
+///
+/// The notice states which theme is used instead.
 fn theme_problems() -> Vec<String> {
     let app = App::get();
     let current = app.prefs.values.with(|v| v.theme.clone());
@@ -168,12 +171,12 @@ fn FontItem(monospace: bool) -> impl IntoView {
     }
 }
 
-/// Shows one listing line in the code font, coloured as the listing colours it.
+/// Shows one listing line in the code font, colored the way the listing colors it.
 #[component]
 fn CodePreview() -> impl IntoView {
     let line = assembly::instruction("x86_64", "mov", "rax, [rbp + 0x10]  // 0O 1Il", false);
-    // Text between tokens starts the token after it: zgui drops a run of spaces on its own and
-    // the spaces ending a run.
+    // Text between tokens is joined to the token after it. zgui drops a run of spaces on its own
+    // and the spaces ending a run. A gap therefore never stands alone.
     let mut spans: Vec<(String, Option<Kind>)> = Vec::new();
     let mut gap = String::new();
     let mut at = 0;
@@ -204,7 +207,7 @@ fn CodePreview() -> impl IntoView {
     }
 }
 
-/// Returns the syntax colour a token kind takes, as the listing draws it.
+/// Returns the syntax color class that the listing uses for a token kind.
 fn token_class(kind: Kind) -> &'static str {
     match kind {
         Kind::Mnemonic => "keyword",

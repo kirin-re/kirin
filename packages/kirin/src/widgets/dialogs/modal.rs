@@ -1,7 +1,7 @@
-//! Modal dialogs over a window, which a command, a task or a listener can open.
+//! Modal dialogs over a window. A command, a task, or a listener can open one.
 //!
 //! A window that can show them mounts one [`ModalHost`] inside its `ThemeRoot`. [`show_modal`] then
-//! builds a view inside a zgui-ui [`Dialog`] in that host, under the host's owner, so any state the
+//! builds a view inside a zgui-ui [`Dialog`] in that host, under the host's owner. Any state the
 //! view creates lives as long as the dialog. The view provides its own `DialogContent` or
 //! `AlertDialog` parts and closes itself with [`Modal::close`].
 
@@ -12,8 +12,10 @@ use zgui::prelude::*;
 use zgui::reactive::{Owner, UnsyncCallback};
 use zgui_ui::prelude::*;
 
+/// Builds the content of a modal, given the handle that closes it.
 type Build = Box<dyn FnOnce(Modal) -> AnyView>;
 
+/// A modal in a host. The view that builds its content runs when the modal first mounts.
 #[derive(Clone)]
 struct Entry {
     id: u64,
@@ -21,6 +23,7 @@ struct Entry {
     build: Rc<RefCell<Option<Build>>>,
 }
 
+/// The modal state of one window, mounted by [`ModalHost`].
 #[derive(Copy, Clone)]
 struct Host {
     window: WindowId,
@@ -29,14 +32,18 @@ struct Host {
 }
 
 thread_local! {
+    /// The hosts of the windows that mount a [`ModalHost`], in the order they were mounted.
     static HOSTS: RefCell<Vec<Host>> = const { RefCell::new(Vec::new()) };
+    /// The ID of the next modal.
     static NEXT: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
 }
 
-/// One open modal dialog.
+/// A modal dialog that [`show_modal`] opened.
 #[derive(Copy, Clone)]
 pub struct Modal {
+    /// Controls whether the dialog is open.
     open: RwSignal<bool, LocalStorage>,
+    /// Callbacks that run once, when the dialog closes.
     closed: StoredValue<Vec<Box<dyn FnOnce()>>, LocalStorage>,
 }
 
@@ -110,8 +117,8 @@ fn modal_view(entry: Entry) -> impl IntoView {
 
 /// Shows `view` in a modal dialog over `window`.
 ///
-/// When `window` is `None`, the dialog opens over the window whose host registered last. `view`
-/// runs once, under the owner of the dialog.
+/// The dialog opens over the host of `window` when that window has one. Otherwise it opens over
+/// the host that registered last. `view` runs once, under the owner of the dialog.
 ///
 /// # Returns
 ///
@@ -138,7 +145,8 @@ pub fn show_modal<V: IntoView + 'static>(
         closed: StoredValue::new_local(Vec::new()),
     });
     let build: Build = Box::new(move |modal| AnyView::new(view(modal)));
-    // Closed dialogs are dropped when the next one opens, after their exit animation ran.
+    // Closed dialogs are removed only when the next dialog opens, so that their exit animation
+    // can finish.
     host.entries.update(|entries| {
         entries.retain(|e| e.modal.open.try_get_untracked() == Some(true));
         entries.push(Entry {
@@ -150,7 +158,7 @@ pub fn show_modal<V: IntoView + 'static>(
     Some(modal)
 }
 
-/// Returns true if `window` shows a modal dialog. When `window` is `None`, checks every window.
+/// Returns true if `window` shows a modal dialog, or if any window does when `window` is `None`.
 pub fn modal_open(window: Option<WindowId>) -> bool {
     let hosts = HOSTS.with(|hosts| hosts.borrow().clone());
     hosts

@@ -1,7 +1,7 @@
-//! Keys that every form window handles.
+//! Keys shared by the forms, in windows and in popovers.
 //!
-//! Escape closes the form and Enter submits it. Application-wide commands, such as Preferences and
-//! Quit, work here as they do in a main window.
+//! Escape closes a form, and Enter in a field submits the form. Application-wide commands, such as
+//! Preferences and Quit, run in a form as they do in a main window.
 
 use crate::state::App;
 use crate::state::keys::Scopes;
@@ -15,7 +15,7 @@ pub fn is_escape(ev: &EventCx<'_, events::KeyDown>) -> bool {
 
 /// Returns true if the event is Enter without modifiers.
 ///
-/// Shift+Enter is a new line in a comment.
+/// Shift+Enter is not a submit, because in a comment field it inserts a new line.
 fn is_enter(ev: &EventCx<'_, events::KeyDown>) -> bool {
     ev.key == Key::Named(NamedKey::Enter) && !held(ev.modifiers) && !ev.modifiers.shift()
 }
@@ -35,7 +35,7 @@ fn held(modifiers: Modifiers) -> bool {
     modifiers.control() || modifiers.alt() || modifiers.meta()
 }
 
-/// Focuses `node` once it is in the document, so typing starts in a form's first field.
+/// Focuses `node` once it is in the document, so that typing starts in a form's first field.
 pub fn autofocus(node: NodeRef) {
     let effect = RenderEffect::new(move |done: Option<bool>| {
         if done == Some(true) {

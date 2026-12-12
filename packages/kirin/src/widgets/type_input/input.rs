@@ -9,29 +9,34 @@ use zgui_ui::prelude::*;
 use super::rows::CompletionRowsProps;
 use super::{TypeCompletion, TypeSource, Vocabulary, accept, offer};
 
-/// A text field for a type, which offers the program's type names for the word at the caret.
+/// A text field for a type. It offers the program's type names for the word at the caret.
 ///
-/// While suggestions are showing, Up and Down choose one, Enter inserts it and Escape closes the
-/// list. Otherwise, Down opens the list, Enter calls `on_submit` and Escape is left to whatever
-/// contains the field. In a table cell, `open_on_down` is off so that Down moves to the next row.
-// A component's props are its arguments.
+/// While suggestions are showing:
+///
+/// - Up and Down choose one.
+/// - Enter inserts the chosen suggestion.
+/// - Escape closes the list.
+///
+/// Otherwise, Down opens the list, Enter calls `on_submit`, and Escape reaches whatever contains
+/// the field. A table cell turns off `open_on_down`, so that Down moves to the next row.
+// The arguments of a component are its props, which is why there are this many.
 #[allow(clippy::too_many_arguments)]
 #[component]
 pub fn TypeInput(
-    /// The text, written on every keystroke and by an inserted row.
+    /// Text of the field, updated on every keystroke and when a row is inserted.
     value: RwSignal<String, LocalStorage>,
-    /// The types offered, read when the user types.
+    /// Source of the types that the field offers, read each time the user types.
     types: TypeSource,
-    /// The program's pointer size and byte order, for sizes in the rows.
+    /// Pointer size and byte order of the program, used for sizes in the rows.
     layout: DataLayout,
-    /// Whether the field takes C types, for fields and signatures, or data definitions, for Define
-    /// data.
+    /// Names the field completes: C types for fields and signatures, or data definitions
+    /// for Define data.
     #[prop(default = Vocabulary::C)]
     vocabulary: Vocabulary,
-    /// The completion state, when the caller needs to know whether rows show.
+    /// Completion state that a caller passes in to learn whether rows are showing.
     #[prop(optional)]
     completion: Option<TypeCompletion>,
-    /// Enter with no row chosen.
+    /// Called on Enter when no row is chosen.
     #[prop(optional)]
     on_submit: Option<UnsyncCallback<()>>,
     /// If true, Down opens the rows when they are closed.
@@ -42,14 +47,15 @@ pub fn TypeInput(
     /// Accessible name of the field.
     #[prop(into, optional)]
     label: Option<String>,
-    /// Where to record the field's element, to focus it or select its text.
+    /// Node that the caller uses to focus the field or select its text.
     #[prop(optional)]
     node_ref: Option<NodeRef>,
     #[prop(into, optional)] class: Classes,
 ) -> impl IntoView {
     let field = node_ref.unwrap_or_default();
     let state = completion.unwrap_or_default();
-    // The text an inserted row wrote, so its echo as a change does not search again.
+    // The text that the last inserted row wrote. The write counts as an edit, which the
+    // search skips.
     let inserted = StoredValue::new_local(None::<String>);
 
     let search = {
@@ -147,8 +153,8 @@ pub fn TypeInput(
         }
     };
 
-    // The rows are a surface of their own, anchored under the field; a press past them closes
-    // them as Escape does.
+    // The rows are an overlay of their own, anchored under the field. A press outside them closes
+    // them, as Escape does.
     let surface = OverlayState::new(
         Binding::controlled(
             Signal::derive_local(move || state.showing()),

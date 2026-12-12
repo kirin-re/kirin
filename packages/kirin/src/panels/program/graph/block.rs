@@ -1,6 +1,6 @@
-//! Draws a graph block as elements, with its heading, the function comment and the rows in view.
+//! Draws a graph block as elements for its heading, the function comment, and the rows in view.
 //!
-//! Blocks are drawn this way at zooms of
+//! The graph draws blocks this way at zooms of
 //! [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE) and above.
 
 use std::rc::Rc;
@@ -16,7 +16,7 @@ use crate::panels::program::graph::scene::selected;
 use crate::panels::program::graph::state::Laid;
 use crate::panels::program::graph::text_selection::{Links, SelectableTextProps};
 
-/// Shows block `index` of `laid`, placed in world pixels.
+/// Shows block `index` of `laid` at its place in world pixels.
 #[component]
 pub(crate) fn Block(laid: Laid, index: usize, cx: Ctx, requests: Requests) -> impl IntoView {
     let node = &laid.graph.nodes[index];
@@ -83,7 +83,8 @@ pub(crate) fn Block(laid: Laid, index: usize, cx: Ctx, requests: Requests) -> im
     }
 }
 
-/// Shows instruction row `line` of block `node`, with its label above it when there is a label.
+/// Shows instruction row `line` of block `node`. The instruction's label, if any, is shown in a row
+/// above it.
 #[component]
 fn Row(laid: Laid, node: usize, line: usize, cx: Ctx, requests: Requests) -> impl IntoView {
     let block = &laid.graph.nodes[node];

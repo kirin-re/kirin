@@ -1,4 +1,5 @@
-//! The view of an Inventory, Context or References panel. It is rebuilt from the panel's model on every mount.
+//! The view of an Inventory, Context, or References panel. The dock mounts a new view whenever the
+//! panel moves. The view reads the panel's model.
 
 use crate::widgets::icons;
 use crate::widgets::panel_state::{EmptyStateProps, NoticeProps, Tone};

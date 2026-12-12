@@ -1,4 +1,4 @@
-//! Keys in the layout table, both for moving the cursor and for the cell being edited.
+//! Handles key presses in the layout table, both while the cursor moves and while a cell is edited.
 
 use zgui::prelude::*;
 
@@ -6,9 +6,9 @@ use super::super::model::Model;
 use super::Move;
 
 impl Model {
-    /// Handles a key on the table while no cell is edited.
+    /// Handles a key press on the table while no cell is being edited.
     ///
-    /// Returns true if the key was used.
+    /// Returns `true` if the table used the key.
     pub(crate) fn grid_key(self, ev: &EventCx<'_, events::KeyDown>) -> bool {
         if self.grid.editing.get_untracked().is_some() {
             return false;
@@ -72,9 +72,9 @@ impl Model {
         true
     }
 
-    /// Handles a key in the cell being edited, after the field has had it.
+    /// Handles a key press in the cell being edited, after the field has seen it.
     ///
-    /// Returns true if the key was used.
+    /// Returns `true` if the key was used.
     pub(crate) fn cell_key(self, ev: &EventCx<'_, events::KeyDown>) -> bool {
         let modifiers = ev.modifiers;
         if modifiers.control() || modifiers.alt() || modifiers.meta() {

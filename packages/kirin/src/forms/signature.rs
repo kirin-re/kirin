@@ -1,7 +1,7 @@
-//! Small forms over the decompiler that change a local's type or override the signature used at one
-//! call.
+//! Small forms over the decompiler that change the type of a local, or override the signature of
+//! one call.
 //!
-//! Both are saved as project knowledge, which the next decompile applies. A function's own
+//! Both are saved as project knowledge, and the next decompile applies them. A function's own
 //! signature is edited with `crate::forms::function::edit`.
 
 use std::rc::Rc;
@@ -27,6 +27,7 @@ use crate::widgets::controls::ErrorLineProps;
 /// The item a signature form changes.
 #[derive(Clone)]
 enum Target {
+    /// A local variable, as the decompiler printed it in `baseline`.
     Local {
         baseline: Box<DecompilerOutput>,
         variable: Variable,
@@ -49,6 +50,7 @@ impl Target {
         }
     }
 
+    /// Returns the hint shown under the input.
     fn hint(&self) -> &'static str {
         match self {
             Self::Local { .. } => {
@@ -124,7 +126,7 @@ pub fn override_call_signature(context: ProgramContext, function: u64, call: Cal
     open(context, document, form);
 }
 
-/// Returns the callee's name the decompiler gives a call, kept in the text.
+/// Returns the callee's name from a prototype, or `call` when the prototype has no name.
 fn call_name(prototype: &str) -> String {
     prototype
         .split('(')
@@ -135,14 +137,14 @@ fn call_name(prototype: &str) -> String {
         .to_owned()
 }
 
-/// The values a signature form window opens with.
+/// The values that open a signature form.
 #[derive(Clone)]
 struct Form {
     title: String,
     target: Target,
     initial: String,
     placeholder: &'static str,
-    /// If true, the project holds a value that the clear button removes.
+    /// If true, the project contains a value that the clear button removes.
     saved: bool,
 }
 
@@ -169,9 +171,11 @@ fn parse_signature(text: &str, types: &TypeTable, layout: DataLayout) -> Result<
         .ok_or_else(|| "Write a prototype, such as long walk(struct Node *list)".into())
 }
 
-/// Returns the edit `text` asks for, or with `clear` the removal of the saved value.
+/// Returns the edit that saves `text`, or the removal of the saved value when `clear` is set.
 ///
-/// Runs on a worker. Returns an error when the text does not parse.
+/// The returned edit runs on a worker through `knowledge::edit`.
+///
+/// Returns an error when the text does not parse.
 fn work(
     target: &Target,
     document: Arc<Knowledge>,
@@ -266,7 +270,7 @@ fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) 
             submission.run(knowledge::edit(&image, edit), move || window.close());
         })
     };
-    // The project's types as they were when the form opened, which the text is parsed against.
+    // The types as they were when the form opened. The text is parsed against them.
     let types: crate::widgets::type_input::TypeSource = {
         let table = document.types(&context.program);
         Rc::new(move || Arc::clone(&table))

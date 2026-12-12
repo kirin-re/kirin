@@ -1,8 +1,8 @@
 //! The Edit function… form.
 //!
-//! It edits the function's name, signature, end and does-not-return flag, and on ARM raw images its
-//! instruction set. The name field and the name in the signature stay in step, so whichever the
-//! user typed in last is saved.
+//! The form edits the function's name, signature, end, and does-not-return flag. For a raw image
+//! with an instruction set, it also chooses ARM or Thumb. The name field and the name in the
+//! signature follow each other. The name typed last is the one saved.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,14 +27,14 @@ use crate::forms::style::*;
 use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
-/// Opens the form for the function that holds the cursor.
+/// Opens the form for the function at the cursor.
 ///
-/// `source` is the file the engine reads, which Fit to code needs. `at` is the window that the form
-/// and its toasts appear in.
+/// `source` is the file the engine reads, and Fit to code needs it. `at` is the window where the
+/// form and its toasts appear.
 ///
-/// The signature starts from the saved one if there is one. Otherwise it starts from the prototype
-/// last decompiled this session, and failing that from `fallback`, the prototype a call reads the
-/// function with.
+/// The form starts from the saved signature if there is one. Otherwise it starts from the
+/// prototype last decompiled this session. Failing that, it starts from `fallback`, the prototype a
+/// call reads the function with.
 pub fn edit(
     context: ProgramContext,
     source: Option<PathBuf>,
@@ -93,7 +93,7 @@ struct Start {
     name: String,
     /// The signature as C, with the function named `name`. Empty when no signature is known.
     signature: String,
-    /// If true, a signature is saved, so an empty field clears it.
+    /// If true, a signature is saved, and an empty field clears it.
     saved: bool,
     /// The project's types when the form opened, which the signature is read against.
     table: Arc<TypeTable>,
@@ -101,7 +101,7 @@ struct Start {
 
 /// Returns `text` with its function name replaced by `name`.
 ///
-/// The decompiler may have printed the function under an older name.
+/// The decompiler may have printed the function under another name.
 fn named(text: String, name: &str, table: &TypeTable, layout: DataLayout) -> String {
     if c::function_name_span(&text, name).is_some() {
         return text;
@@ -131,10 +131,18 @@ fn without_name(text: &str, name: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Returns the signature change `text` asks for.
+/// Returns the change that `text` makes to the signature.
 ///
-/// Returns `None` when it is unchanged from `original`, and `Some(None)` to clear a saved one.
-/// Returns an error when the text does not parse.
+/// # Returns
+///
+/// - `Ok(None)` if the signature is unchanged from `original`, or if `text` is empty and no
+///   signature is saved.
+/// - `Ok(Some(None))` if `text` is empty and a signature is saved, which clears it.
+/// - `Ok(Some(Some(signature)))` with the parsed signature otherwise.
+///
+/// # Errors
+///
+/// Returns an error if `text` does not parse as a prototype of `name`.
 fn signature_edit(
     text: &str,
     name: &str,
@@ -163,9 +171,13 @@ pub(crate) fn parse_address(text: &str) -> Option<u64> {
     u64::from_str_radix(digits, 16).ok()
 }
 
-/// Returns what the form's values change, given the function as analysis has it now.
+/// Returns the edit from `current`, the function as analysis has it now, to the form's values.
 ///
-/// Returns an error saying why they cannot be saved.
+/// The instruction set is compared only when `isa` is `Some((true, _))`.
+///
+/// # Errors
+///
+/// Returns an error if `end` is not a hexadecimal address or is not after `start`.
 fn changes(
     current: Option<&Function>,
     mut edit: FunctionEdit,
@@ -222,7 +234,7 @@ fn EditForm(
             .and_then(|raw| raw.isa.clone())
     });
     let original = without_name(&signature_text, &name);
-    // The function name as the signature spells it, which follows the Name field.
+    // The name the signature spells, which follows the Name field.
     let declared = StoredValue::new_local(name.clone());
     let name_value = RwSignal::new_local(name);
     let signature = RwSignal::new_local(signature_text);
@@ -287,7 +299,7 @@ fn EditForm(
                 .ok()
                 .and_then(|edits| edits.get(&start).cloned())
                 .unwrap_or_default();
-            // A segmented choice: clicking the chosen one again leaves it chosen.
+            // In a segmented control, clicking the chosen one again leaves it chosen.
             let chosen = isa
                 .get_untracked()
                 .into_iter()
@@ -337,7 +349,7 @@ fn EditForm(
             submission.run(edit, move || window.close());
         }
     };
-    // Fit to code: the end after the last instruction reachable from the start.
+    // Fit to code sets the end after the last instruction reachable from the start.
     let fit = {
         let program = Arc::clone(&context.program);
         move || {

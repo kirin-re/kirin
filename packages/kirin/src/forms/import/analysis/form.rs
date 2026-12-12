@@ -1,4 +1,4 @@
-//! State of the Analysis options dialog and the actions of its buttons.
+//! Holds the state of the Analysis options dialog and runs the actions of its buttons.
 
 use std::path::PathBuf;
 
@@ -18,26 +18,34 @@ pub enum Separate {
     Dwarf,
 }
 
+/// The state of an Analysis options dialog. Its methods run the actions behind the buttons.
 #[derive(Copy, Clone)]
 pub struct Form {
-    /// The program's own signature files are `options.signatures`.
+    /// The options the dialog edits. Their `signatures` are the program's own signature files, not
+    /// those of the signature folder.
     pub options: RwSignal<AnalysisOptions, LocalStorage>,
-    /// The program's options, when it is analyzed already.
+    /// The options the program was analyzed with, or `None` if it has not been analyzed.
     ///
-    /// Apply then changes how functions are named from now on, without analyzing again.
+    /// Apply changes how functions are named from now on, without analyzing again.
     pub current: StoredValue<Option<AnalysisOptions>, LocalStorage>,
     /// The signature folder's files, once read.
     pub folder_files: RwSignal<Option<Vec<PathBuf>>, LocalStorage>,
     /// The custom lane count, as typed.
     pub count: RwSignal<String, LocalStorage>,
-    /// Entry point of a raw image in hexadecimal, or empty for none. `None` for other programs.
+    /// The entry point of a raw image, typed in hexadecimal. Empty means none.
+    ///
+    /// `None` for programs that are not a single raw image.
     pub entry: Option<RwSignal<String, LocalStorage>>,
+    /// The programs that the dialog analyzes.
     pub targets: StoredValue<Vec<Target>, LocalStorage>,
+    /// The error shown in the dialog, set by a failed check or action.
     pub error: RwSignal<Option<String>, LocalStorage>,
     /// The debug information the programs offer, once read.
     pub debug: RwSignal<Option<Available>, LocalStorage>,
-    /// A debug file was chosen by hand in this dialog, which only analyzing reads.
+    /// If true, the user chose a debug file in this dialog. Apply is then unavailable, because only
+    /// analyzing reads the file.
     pub chose_file: RwSignal<bool, LocalStorage>,
+    /// The modal that shows the dialog, which the buttons close.
     pub modal: Modal,
 }
 
@@ -48,7 +56,7 @@ impl Form {
         current: Option<AnalysisOptions>,
         modal: Modal,
     ) -> Self {
-        // A raw image has no loader entry: the user says where analysis starts.
+        // A raw image has no loader entry, so the user chooses where analysis starts.
         let entry = match targets.as_slice() {
             [one] if one.program.raw_image.is_some() => Some(RwSignal::new_local(
                 start
@@ -96,7 +104,8 @@ impl Form {
 
     /// Reads what debug information the programs offer.
     ///
-    /// Several programs, such as an archive's members, never read a PDB.
+    /// With several programs, such as an archive's members, no PDB is offered. Only DWARF is
+    /// reported.
     fn detect(self) {
         let targets: Vec<_> = self.targets.with_value(|t| {
             t.iter()
@@ -127,7 +136,8 @@ impl Form {
 
     /// Reads the signature folder.
     ///
-    /// Files added to it while the dialog is open are counted when Kirin is back in front.
+    /// The dialog calls this again when its window gets focus, so that files added in the meantime
+    /// are counted.
     pub fn scan(self) {
         spawn_local(async move {
             let files = zgui::reactive::blocking(|| {
@@ -141,7 +151,8 @@ impl Form {
         });
     }
 
-    /// Asks for the separate debug file of `kind` the program names and checks it matches.
+    /// Asks the user for the separate debug file of `kind` named by the program, and checks that it
+    /// matches.
     pub fn choose_debug_file(self, kind: Separate) {
         let Some(source) = self.targets.with_value(|t| match t.as_slice() {
             [one] => Some(one.source.clone()),
@@ -194,7 +205,7 @@ impl Form {
         });
     }
 
-    /// Asks for the CMSIS-SVD file of the device, and checks that it reads.
+    /// Asks for the CMSIS-SVD file of the device and checks that it can be read.
     ///
     /// The project embeds it when the options are applied or analyzed with.
     pub fn choose_svd(self) {
@@ -252,7 +263,7 @@ impl Form {
         });
     }
 
-    /// Returns the options chosen, checked.
+    /// Returns the options the user chose, with the lane count and entry point checked.
     pub fn choice(self) -> Result<Choice, String> {
         let mut options = self.options.get_untracked();
         if let Lanes::Fixed(_) = options.lanes {
@@ -307,8 +318,8 @@ impl Form {
 
     /// Returns true if Apply can use these options.
     ///
-    /// Debug information and the entry point are only read during analysis, so changing them needs
-    /// Reanalyze.
+    /// Debug information and the entry point are read only during analysis. A change to them
+    /// needs Reanalyze.
     pub fn applicable(self) -> bool {
         let (dwarf, pdb) = self.options.with(|o| (o.dwarf, o.pdb));
         self.applies(dwarf, pdb, self.entry(), self.chose_file.get())
@@ -361,8 +372,8 @@ impl Form {
                 return;
             }
         };
-        // The choices (but not this program's own files, entry point or SVD file) are where the
-        // dialog starts next time.
+        // The choices become the defaults for the next dialog. This program's own files, entry
+        // point, and SVD file are not kept.
         let defaults = AnalysisOptions {
             signatures: Vec::new(),
             entry: None,
@@ -377,8 +388,9 @@ impl Form {
         crate::analysis::runs::start(targets, choice);
     }
 
-    /// Confirms the dialog, which applies the options to an analyzed program and analyzes any
-    /// other. Enter calls this.
+    /// Confirms the dialog. It applies the options to an analyzed program and analyzes any other.
+    ///
+    /// Enter calls this.
     pub fn confirm(self) {
         if self.analyzed() {
             self.apply();
@@ -388,7 +400,11 @@ impl Form {
     }
 }
 
-/// Returns the lane count typed, checked.
+/// Returns the lane count written in `text`.
+///
+/// # Errors
+///
+/// Returns an error unless `text` is a whole number from 1 to 256.
 pub fn lanes(text: &str) -> Result<usize, String> {
     text.trim()
         .parse()
@@ -397,7 +413,7 @@ pub fn lanes(text: &str) -> Result<usize, String> {
         .ok_or_else(|| "Discovery lanes must be a whole number from 1 to 256.".to_owned())
 }
 
-/// Returns a note naming the files that were not signature files, if any.
+/// Returns a note naming the files that were not signature files, or `None` if there are none.
 pub fn refused_files(refused: &[String]) -> Option<String> {
     (!refused.is_empty()).then(|| {
         format!(
@@ -410,7 +426,9 @@ pub fn refused_files(refused: &[String]) -> Option<String> {
     })
 }
 
-/// Returns what the signature folder holds, in a line.
+/// Returns a one-line summary of the signature files in `place`.
+///
+/// `files` is `None` while the folder is still being read.
 pub fn folder_summary(files: Option<&[PathBuf]>, place: &str) -> String {
     match files {
         None => format!("Reading {place}…"),

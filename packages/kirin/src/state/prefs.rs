@@ -1,4 +1,5 @@
-//! Preferences. Every window reads the same signal, and every change is saved in the background.
+//! The application preferences. Every window reads the same signal, and each change is saved in
+//! the background.
 
 use std::sync::Arc;
 
@@ -6,11 +7,14 @@ use kirin_app::preferences::{self, Preferences};
 use kirin_app::session::Writer;
 use zgui::prelude::*;
 
+/// The application preferences, read by every window.
 #[derive(Copy, Clone)]
 pub struct Prefs {
     pub values: RwSignal<Preferences, LocalStorage>,
     /// Why the preferences could not be read or saved, for the Preferences window.
     pub error: RwSignal<Option<String>, LocalStorage>,
+    /// Saves the preferences file in the background. A save that a newer edit supersedes is
+    /// dropped.
     writer: StoredValue<Arc<Writer>, LocalStorage>,
 }
 
@@ -30,7 +34,7 @@ impl Prefs {
         }
     }
 
-    /// Changes the preferences, applies them and saves them.
+    /// Applies `change` to the preferences, then applies and saves them.
     pub fn edit(self, change: impl FnOnce(&mut Preferences)) {
         self.values.update(change);
         let values = self.values.get_untracked();

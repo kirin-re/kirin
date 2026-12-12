@@ -1,5 +1,5 @@
-//! Installs the forms' stylesheet and provides two parts every form uses: a labelled field and a
-//! hint.
+//! Installs the forms' stylesheet and provides the parts every form uses: a labelled field, a
+//! labelled row, and a hint.
 
 use zgui::prelude::*;
 

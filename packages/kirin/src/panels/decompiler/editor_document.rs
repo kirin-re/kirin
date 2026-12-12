@@ -1,20 +1,25 @@
-//! The last editor text the panel accepted. Comparing against it means only real edits start a
-//! draft.
+//! Tracks the editor text that the panel last accepted, so that only real edits start a draft.
 
 use ropey::Rope;
 
+/// The last accepted editor text.
+///
+/// The text is compared by instance, not by contents, so an edit that keeps the length of the text
+/// still counts as an edit.
 #[derive(Default)]
 pub(crate) struct Accepted {
     text: Option<Rope>,
 }
 
 impl Accepted {
+    /// Returns true if `text` is the accepted text, or if no text has been accepted yet.
     pub fn matches(&self, text: &Rope) -> bool {
         self.text
             .as_ref()
             .is_none_or(|accepted| accepted.is_instance(text))
     }
 
+    /// Accepts `text` as the editor text, unless it is already the accepted instance.
     pub fn record(&mut self, text: &Rope) {
         if self
             .text

@@ -1,8 +1,8 @@
 //! The Memory regions window, which edits how a program's bytes are mapped into memory.
 //!
-//! The loader's regions never change. The user's edits are stored in the project and applied on top
-//! of them. Each image has at most one window, and asking for it again raises it at the region
-//! asked about.
+//! The loader's regions never change. The user's edits are saved in the project and applied on top
+//! of them. Each image has at most one window. Opening it again raises the window and reveals
+//! the requested region.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -37,8 +37,8 @@ fn key(image: &str) -> String {
 /// Opens the Memory regions window, or raises it if it is already open, at the region holding the
 /// context's address.
 ///
-/// When `edit` is true, it also opens the edit page for that region. `source` is the file the
-/// engine reads.
+/// When `edit` is true, it also opens the edit page for that region. `source` is the original
+/// binary, which a saved layout is checked against.
 pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool) {
     let app = App::get();
     let image = context.program.image.clone();
@@ -55,8 +55,8 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool) {
     let options = crate::widgets::window::options(title.clone())
         .with_size(980.0, 620.0)
         .with_min_size(640.0, 420.0);
-    // Plain values, not stored ones: the window is built after the caller's scope, such as a
-    // palette row, may already be gone.
+    // The window is built later, when the caller's scope (a palette row, say) may already be gone.
+    // The closure therefore moves in plain clones rather than stored values.
     let opened = app.dialogs.open(key(&image), options, move || {
         let manager = Manager::new(context.clone(), source.clone(), edit);
         view! { MemoryWindow(manager, title = title.clone()) }
@@ -77,7 +77,8 @@ struct Manager {
     revision: StoredValue<u64, LocalStorage>,
 }
 
-/// Returns the files regions can read: the program's own, then the others the project embeds.
+/// Returns the files that regions can read from. The program's own file comes first, followed by
+/// the other files that the project embeds.
 fn files(document: &Knowledge, program: &Program) -> Vec<FileChoice> {
     let primary = program.source_identity();
     let own = document
@@ -275,7 +276,7 @@ impl Manager {
         });
     }
 
-    /// Asks for a file and embeds it in the project, then offers it.
+    /// Opens a file picker, embeds the chosen file in the project, and offers it.
     fn add_file(self) {
         let image = self.image();
         if self.busy.get_untracked() || !crate::project::knowledge::ready_untracked(&image) {
@@ -321,7 +322,7 @@ impl Manager {
             match result {
                 Ok((document, added)) => {
                     let program = self.context.with_value(|c| c.program.clone());
-                    // Adding a file is not a layout change the page must reload for.
+                    // Adding a file leaves the layout as it was, so the page does not reload it.
                     if self.revision.get_value() == before {
                         self.revision.set_value(document.revision());
                     }
@@ -358,7 +359,7 @@ fn MemoryWindow(manager: Manager, title: String) -> impl IntoView {
     let state = RenderEffect::new(move |_| {
         editor.set_state(ready.get(), manager.busy.get());
     });
-    // Another window or undo changed the layout.
+    // Reloads the page when another window or an undo changes the layout.
     let follow = RenderEffect::new(move |_| {
         app.hub.projects.track();
         app.hub.baselines.track();

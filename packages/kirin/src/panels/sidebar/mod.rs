@@ -1,4 +1,4 @@
-//! The Inventory, Context and References panels, which sit in the sidebars and follow a program
+//! The Inventory, Context, and References panels, which sit in the sidebars and follow a program
 //! view.
 
 mod actions;

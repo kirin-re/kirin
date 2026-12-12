@@ -1,6 +1,7 @@
-//! Shows the selected type as C that can be edited as text.
+//! Shows the selected type as C text that the user can edit.
 //!
-//! Applying the text replaces every type it defines, matched by name.
+//! Applying the text sets every type it defines. If a defined type has the name of an existing
+//! type, the existing one is replaced.
 
 use kirin_app::keybindings::COMMAND_KEY;
 use zgui::prelude::*;
@@ -10,6 +11,7 @@ use zgui_ui::prelude::*;
 use super::model::Model;
 use crate::windows::types::c_language;
 
+/// Shows the selected type as editable C text, with Revert and Apply buttons under it.
 #[component]
 pub(crate) fn CView(model: Model) -> impl IntoView {
     let changed = Signal::derive_local(move || model.code_changed());
@@ -19,7 +21,8 @@ pub(crate) fn CView(model: Model) -> impl IntoView {
             model.code_revision.update(|r| *r += 1);
         }
     });
-    // Ctrl+S (Cmd+S) applies.
+    // Ctrl+S (Cmd+S) applies. The filter consumes the key even when nothing can be applied.
+    // Otherwise the editor would insert an `s`.
     let on_key: KeyFilter = Box::new(move |event, modifiers, _| {
         let apply = modifiers.primary()
             && !modifiers.alt()

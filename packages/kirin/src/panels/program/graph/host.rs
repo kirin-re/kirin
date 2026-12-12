@@ -1,7 +1,5 @@
-//! Connects the graph to the program view.
-//!
-//! Requests from the graph become navigation and selection in the view, and the graph's camera is
-//! stored in the view's history and session.
+//! Connects the graph to the program view. Requests from the graph are turned into navigation and
+//! selection in the view. The camera of the graph is stored in the view's history and session.
 
 use crate::state::App;
 use std::rc::Rc;
@@ -18,7 +16,8 @@ use crate::panels::program::menu::ListingMenuProps;
 use crate::panels::program::model::ProgramModel;
 
 impl ProgramModel {
-    /// Writes the graph camera into `navigation`, for history and the session.
+    /// Copies the graph camera into the viewport of `navigation`, which the history and the
+    /// session store.
     pub fn write_camera(self, navigation: &mut Navigation) {
         let camera = self.camera.get_untracked();
         let viewport = &mut navigation.current.viewport;
@@ -37,11 +36,12 @@ impl ProgramModel {
     }
 }
 
-/// Shows the graph presentation of the cursor's function.
+/// Shows the graph of the function at the cursor.
 #[component]
 pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
     let app = App::get();
-    // Forms open below the cursor's row, else near the top of the surface while it is off screen.
+    // Forms open below the cursor's row. When that row is off screen, they open near the top of the
+    // surface.
     if let Some(root) = model.root.get_value() {
         crate::widgets::dialogs::provide_anchor(root, move || {
             let (surface, row) = model.graph.cursor_row(model.selected_address());

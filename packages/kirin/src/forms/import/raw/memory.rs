@@ -41,7 +41,7 @@ fn GuessBanner(wizard: Wizard) -> impl IntoView {
                 ),
             };
             let address = found.address;
-            // While a region is open, its own fields hold the change.
+            // While a region is open, its fields contain an unsaved edit, so the Use button waits.
             let offer = move || !wizard.regions.editing() && !wizard.placed_at(address);
             view! {
                 AlertStrip(

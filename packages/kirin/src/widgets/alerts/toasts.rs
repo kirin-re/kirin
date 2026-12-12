@@ -5,9 +5,10 @@ use zgui_ui::toast::{Toast, ToastQueue};
 
 use super::Tone;
 
-/// Toast queues of every window, keyed by zgui window id.
+/// Routes toasts to the window they concern.
 ///
-/// The window that registered last shows toasts that name no window.
+/// Each window registers its toast queue under its zgui window ID. Toasts without a window go to
+/// the window that registered last.
 #[derive(Copy, Clone)]
 pub struct Toasts {
     queues: StoredValue<Vec<(WindowId, ToastQueue)>, LocalStorage>,

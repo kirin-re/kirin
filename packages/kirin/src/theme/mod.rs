@@ -17,10 +17,11 @@ pub use source::{Mode, Origin, ThemeSource};
 
 use zgui::prelude::*;
 
-/// The preference value that follows the desktop's appearance with the default pair.
+/// The preference value that follows the desktop's light or dark appearance, using the defaults.
 pub const FOLLOW_SYSTEM: &str = "System";
-/// The default themes for a light and a dark desktop.
+/// The id of the default light theme.
 pub const DEFAULT_LIGHT: &str = "default-light";
+/// The id of the default dark theme.
 pub const DEFAULT_DARK: &str = "default-dark";
 
 /// The theme catalog and installed fonts, shared by every window.

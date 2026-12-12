@@ -1,5 +1,5 @@
-//! Runs commands. Keys, menus, the palette and buttons all go through here, so every command
-//! follows the same rules about when it may run.
+//! Runs commands for keys, menus, the palette, and buttons. Every command goes through here, so all
+//! of them follow the same rules about when they may run.
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
@@ -10,12 +10,13 @@ use crate::workspace::availability;
 use crate::workspace::frame::Frame;
 use crate::workspace::workspaces::Workspaces;
 
-/// Runs command `id` as asked in the window `frame`.
+/// Runs command `id` as requested from the window `frame`.
 ///
-/// A command that cannot run now says why in an Info toast there. A detached window hands a
-/// command that targets the main window to its main window.
+/// A command that cannot run now shows its reason in an Info toast in that window. When `frame` is
+/// a detached window and the command targets the main window, the main window runs it instead.
 pub fn run(frame: Frame, id: &str) {
-    // A snapshot: the command's availability and its run read state once, now.
+    // Reads in this zone are untracked, so the availability check and the run both
+    // use the current state.
     let _zone = zgui::reactive::enter_non_reactive_zone();
     let workspaces = Workspaces::get();
     if crate::project::cleanup::quitting() {

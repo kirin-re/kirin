@@ -1,6 +1,6 @@
-//! Commands that program views implement.
+//! Commands that act on a program view.
 //!
-//! These are the navigation jumps, Back and Forward, Follow target, the graph toggle and opening
+//! These are the navigation jumps, Back and Forward, Follow target, the graph toggle, and opening
 //! another view of the same program. Each command acts on the active program view of the window it
 //! ran in.
 

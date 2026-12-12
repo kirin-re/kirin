@@ -1,9 +1,10 @@
 //! Handles files dropped on a main window.
 //!
-//! A Kirin project opens in this window if the window is free. Any further projects in the same
-//! drop open in new windows. The first file that is not a project is imported, and the user is
-//! asked where it should go if the window already holds a project. Any remaining files are listed
-//! in a toast. Drops are ignored while the window is showing a dialog.
+//! When a drop holds a project, the first project opens in this window if the window is free, and
+//! otherwise in a new window. Each further project opens in a new window. Binaries in that drop are
+//! not imported, because an import opens dialogs of its own. When a drop holds no project, the
+//! first binary is imported and the other binaries are named in a toast. Drops are ignored while
+//! the window waits for the user or the Move panel dialog is open.
 
 use std::path::PathBuf;
 
@@ -13,12 +14,12 @@ use zgui::prelude::*;
 
 use crate::workspace::frame::{Frame, Workspace};
 
-/// Files dropped on a window, sorted on a worker since reading headers is file IO.
+/// Files from one drop, sorted by the kind of file each one is.
 #[derive(Default, Debug, PartialEq)]
 struct Dropped {
     projects: Vec<PathBuf>,
     binaries: Vec<PathBuf>,
-    /// Folders and anything else that is not a readable file.
+    /// Folders, and paths that are not files.
     other: usize,
 }
 
@@ -36,13 +37,14 @@ fn sort(paths: Vec<PathBuf>) -> Dropped {
     dropped
 }
 
-/// Files were dropped on `workspace`'s window.
+/// Opens or imports the files dropped on `workspace`'s window.
 pub fn dropped(workspace: Workspace, paths: Vec<PathBuf>) {
-    // A wizard or prompt is open: it holds this window's attention.
+    // The window is busy with a question or a dialog, so the drop is ignored.
     if paths.is_empty() || workspace.frame.asking() || workspace.moving.get_untracked() {
         return;
     }
     spawn_local(async move {
+        // Sorting reads file headers, so it runs on a blocking worker.
         let dropped = blocking(move || sort(paths)).await;
         let _zone = zgui::reactive::enter_non_reactive_zone();
         open(workspace, dropped);
@@ -65,14 +67,14 @@ fn open(workspace: Workspace, dropped: Dropped) {
     let mut skipped: Vec<String> = Vec::new();
     let mut projects = projects.into_iter();
     if let Some(first) = projects.next() {
-        // Each project gets its own window, as Open project gives it.
+        // Each further project opens in a window of its own.
         crate::workspace::projects::open_project(workspace, first);
         for path in projects {
             crate::workspace::startup::open_window_then(move |workspace| {
                 crate::workspace::projects::open_project(workspace, path)
             });
         }
-        // Imports ask questions of their own: one thing at a time.
+        // An import opens dialogs of its own, so binaries are not imported next to a project.
         skipped.extend(binaries.iter().map(|path| kirin_app::text::file_name(path)));
     } else {
         let mut binaries = binaries.into_iter();

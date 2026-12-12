@@ -1,7 +1,8 @@
-//! Creating, editing and deleting functions: Create function (P), Delete function and the Edit
-//! function… form.
+//! Creates and deletes functions, and opens the Edit function… form for editing them. Create
+//! function is bound to P.
 //!
-//! Each edit is one project assertion that can be undone, applied over the results of analysis.
+//! Kirin records each edit as one project assertion that can be undone. The edit is layered over
+//! the results of analysis.
 
 mod form;
 
@@ -47,10 +48,10 @@ pub(crate) fn commit(
 
 /// Creates a function at the cursor.
 ///
-/// Undecoded bytes are disassembled along the flow from there in the same step. The extent ends at
-/// the last reachable instruction, before the next function.
+/// Undecoded bytes are disassembled in the same step, along the flow from the cursor. The
+/// function ends after its last reachable instruction, and reachability stops at the next function.
 ///
-/// `source` is the file the engine reads, and `at` is the window toasts go to.
+/// `source` is the file the engine reads, and `at` is the window that toasts go to.
 pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<WindowId>) {
     let app = App::get();
     let program = Arc::clone(&context.program);
@@ -83,7 +84,7 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<Windo
         );
         return;
     };
-    // The surrounding function's mode, on images where functions have one.
+    // Images whose functions have ISA modes take the mode of the function that contains `start`.
     let isa = program.function_at(start).and_then(|f| f.isa.clone());
     let decoded = program
         .instructions
@@ -111,7 +112,7 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<Windo
     });
 }
 
-/// Deletes the function holding the cursor. Its code stays.
+/// Deletes the function at the cursor. Its code is kept.
 pub fn delete(context: ProgramContext, at: Option<WindowId>) {
     let app = App::get();
     let program = Arc::clone(&context.program);

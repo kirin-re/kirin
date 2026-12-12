@@ -1,16 +1,21 @@
-//! Builds the rows of the references table. Rows are filtered and sorted, and the selected
-//! reference is kept by its identity.
+//! The rows of the references table, ordered by the filter and sort that the table applies.
+//! The selection is a row's index in `rows`, which does not change when the order does. The
+//! selection therefore stays on the same reference when the order changes.
 
 use kirin_app::reference_listing::Row;
 
 use crate::widgets::table::Sort;
 
+/// The rows of a references table and the order in which they are shown.
 #[derive(Default)]
 pub struct Rows {
+    /// Every reference of the table's address.
     pub rows: Vec<Row>,
+    /// The text that each row is matched against when filtering.
     search: Vec<String>,
     /// Row indices in the order shown.
     pub visible: Vec<usize>,
+    /// The column and direction to sort by, or `None` to show the rows in their index order.
     pub sort: Option<(usize, Sort)>,
     /// Row index of the selected reference.
     pub selected: Option<usize>,
@@ -63,7 +68,7 @@ impl Rows {
         });
     }
 
-    /// Returns where the selected reference shows now.
+    /// Returns the position of the selected reference among the visible rows.
     pub fn selected_position(&self) -> Option<usize> {
         let selected = self.selected?;
         self.visible.iter().position(|&row| row == selected)
@@ -74,7 +79,7 @@ impl Rows {
         self.rows.get(*self.visible.get(position)?)
     }
 
-    /// Returns a cell's text.
+    /// Returns the text of the cell at `position` and `column`.
     pub fn cell(&self, position: usize, column: usize) -> String {
         let Some(row) = self.at(position) else {
             return String::new();
@@ -92,9 +97,10 @@ impl Rows {
         }
     }
 
-    /// Returns the footer: counts by direction, or how many of all show.
+    /// Returns the footer text.
     ///
-    /// `note` follows the counts.
+    /// When every row is visible, the footer counts the incoming and outgoing references.
+    /// Otherwise it counts the matching references. `note` is appended to either form.
     pub fn footer(&self, note: &str) -> String {
         let incoming = self.rows.iter().filter(|row| row.incoming).count();
         let total = self.rows.len();

@@ -1,7 +1,7 @@
 //! Main windows and everything in them except the panels.
 //!
 //! This covers the window chrome, menus, the dock, the session, the palette, and the flows for
-//! opening, importing and saving projects.
+//! opening, importing, and saving projects.
 
 pub mod availability;
 pub mod chrome;

@@ -1,6 +1,6 @@
-//! Menus described as plain entries and drawn by a single renderer. The code's context menu, the
-//! language menu and the recovered types menu are all built this way, so what they offer is decided
-//! in ordinary code.
+//! Menus described as plain data and drawn by one renderer. The code's context menu, the language
+//! menu, and the suggested types menu are built this way. Ordinary code therefore chooses their
+//! entries.
 
 use std::rc::Rc;
 
@@ -8,7 +8,7 @@ use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-/// Boxes any view, for branches that differ in type.
+/// Converts any view into an `AnyView`, for branches that return different view types.
 pub(crate) trait IntoAnyView {
     fn into_any_view(self) -> AnyView;
 }
@@ -22,6 +22,7 @@ impl<T: IntoView> IntoAnyView for T {
 /// The action run when an entry is chosen.
 pub(crate) type Run = Rc<dyn Fn()>;
 
+/// One entry of a menu. [`render`] turns the entries into menu items.
 #[derive(Clone)]
 pub(crate) enum Entry {
     Item {
@@ -45,6 +46,7 @@ pub(crate) enum Entry {
 }
 
 impl Entry {
+    /// Returns an enabled item that runs `run` when chosen.
     pub fn item(label: impl Into<String>, run: impl Fn() + 'static) -> Self {
         Self::Item {
             label: label.into(),
@@ -54,6 +56,7 @@ impl Entry {
         }
     }
 
+    /// Returns an item that is greyed out and does nothing when chosen.
     pub fn disabled(label: impl Into<String>) -> Self {
         Self::Item {
             label: label.into(),
@@ -63,6 +66,7 @@ impl Entry {
         }
     }
 
+    /// Returns a checkable item that shows `checked` and runs `run` when chosen.
     pub fn check(label: impl Into<String>, checked: bool, run: impl Fn() + 'static) -> Self {
         Self::Check {
             label: label.into(),
@@ -72,7 +76,9 @@ impl Entry {
         }
     }
 
-    /// Returns the same entry, greyed out when `disabled`.
+    /// Returns the same entry, greyed out when `disabled` is true.
+    ///
+    /// Labels, separators, and submenus are returned unchanged.
     pub fn disabled_if(mut self, disabled: bool) -> Self {
         match &mut self {
             Self::Item { disabled: d, .. } | Self::Check { disabled: d, .. } => *d |= disabled,
@@ -82,7 +88,7 @@ impl Entry {
     }
 }
 
-/// Drops separators at either end and doubled ones.
+/// Drops the separators at either end and every run of repeated separators.
 pub(crate) fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
     let mut tidy: Vec<Entry> = Vec::with_capacity(entries.len());
     for entry in entries {
@@ -105,7 +111,7 @@ pub(crate) fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
     tidy
 }
 
-/// Returns the entries as menu items, for the content of a menu.
+/// Returns the menu items for `entries`, after [`tidy`] has removed redundant separators.
 pub(crate) fn render(entries: Vec<Entry>) -> Vec<AnyView> {
     tidy(entries).into_iter().map(render_one).collect()
 }

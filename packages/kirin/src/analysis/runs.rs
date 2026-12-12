@@ -23,11 +23,13 @@ use crate::state::tasks;
 pub struct Target {
     pub image: String,
     pub name: String,
-    /// Path the engine reads the program from. For a static-library member, this is the archive.
+    /// The file that the engine reads the program from. For a member of a static library, this is
+    /// the archive.
     pub source: PathBuf,
-    /// Program as it was when analysis was asked for.
+    /// The program as it was when analysis was requested.
     ///
-    /// A later baseline published meanwhile is analyzed instead.
+    /// If a later baseline is already published when [`start`] runs, the run analyzes that
+    /// baseline instead.
     pub program: Arc<Program>,
 }
 
@@ -50,7 +52,7 @@ pub enum Run {
     Failed(String),
 }
 
-/// State of an analysis run as the interface shows it: [`Run`] without its handles.
+/// An analysis run as the interface shows it, which is [`Run`] without its handles.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunState {
     Running,
@@ -70,7 +72,7 @@ pub struct Choice {
 }
 
 impl Choice {
-    /// Returns the options to analyze with: files from the signature folder, then those chosen.
+    /// Returns the options to analyze with. Files from the signature folder come first.
     ///
     /// Reads directories, so call it on a worker.
     pub fn resolve(self) -> AnalysisOptions {
@@ -110,11 +112,12 @@ fn runs() -> RwSignal<BTreeMap<String, Run>, LocalStorage> {
     App::get().analysis.runs
 }
 
-/// Activity owners of analysis runs, apart from every panel's.
+/// Gives each analysis run its activity owner id.
+///
+/// The counter starts at 2^48, far above the ids that `kirin_app::identity::allocate` hands out.
 static RUNS: AtomicU64 = AtomicU64::new(1 << 48);
 
-/// Asks how to analyze the programs just imported. Every import asks, except for programs that are
-/// already analyzed.
+/// Opens the Analysis options dialog for the imported programs that are not analyzed yet.
 pub fn after_import(targets: Vec<Target>, here: Option<WindowHandle>) {
     let targets: Vec<_> = targets
         .into_iter()
@@ -132,9 +135,9 @@ pub fn prompt(targets: Vec<Target>, here: Option<WindowHandle>) {
     crate::forms::import::analysis::ask(here.as_ref().map(WindowHandle::id), targets);
 }
 
-/// Returns the baseline that analysis last published for `image`.
+/// Returns the published baseline of `image`, which analysis and background decoding update.
 ///
-/// If analysis has not published one yet, returns the program a view shows.
+/// Falls back to the program of a view when no baseline is published yet.
 pub fn baseline(image: &str) -> Option<Arc<Program>> {
     let hub = App::get().hub;
     hub.baselines
@@ -270,14 +273,14 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
 
 /// Gives each analyzed program of `targets` the options of `choice` without analyzing it again.
 ///
-/// The options decide how functions are named from now on:
+/// Applying the options changes how functions are named from now on:
 ///
 /// - New signature files are matched against unnamed functions in the background.
 /// - Removed signature files name no more functions, but names they gave stay.
 /// - The registers of a new SVD file are read, and the mapped registers are typed as data.
 ///
 /// The new baseline is cached and recorded in the project like an analysis. If the options cannot
-/// be applied, the program keeps its options and its analysis notes explain why.
+/// be applied, the program keeps its options and records the reason in its analysis notes.
 pub fn apply(targets: Vec<Target>, choice: Choice) {
     let hub = App::get().hub;
     for target in targets {
@@ -304,13 +307,13 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
                     .iter()
                     .any(|file| !old.signatures.contains(file))
                 {
-                    // Matched again, now with the new files too; names are only given to
-                    // functions still unnamed.
+                    // Functions are matched again, now with the new files too. Names are only given
+                    // to functions still unnamed.
                     program.identified.clear();
                 }
                 kirin_app::analysis::peripherals::set_options(&mut program, &options)?;
                 program.revision += 1;
-                // A reopened project finds the cache with the options it records.
+                // A reopened project looks up the cache for the options it records.
                 let _ = kirin_app::analysis::open::save_cache(&program, &source, &notes);
                 kirin_app::program_view::ProgramView::new(program)
                     .map(|view| (view, notes.as_ref().clone()))
@@ -321,8 +324,8 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
             let (view, notes) = match work {
                 Ok(applied) => applied,
                 Err(error) => {
-                    // The program keeps its options, and the analysis notes say why. A program
-                    // whose panels closed meanwhile has no notes to show.
+                    // The program retains its options. Its analysis notes contain the reason. A
+                    // program whose panels closed meanwhile has no notes to show.
                     hub.baselines.update(|baselines| {
                         if let Some(baseline) = baselines.get_mut(&image) {
                             Arc::make_mut(&mut baseline.notes)
@@ -332,7 +335,8 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
                     return;
                 }
             };
-            // Background decoding published meanwhile: apply to that.
+            // Background decoding published a newer baseline meanwhile, so the options are applied
+            // to that one.
             let stale = hub.baselines.with_untracked(|b| {
                 b.get(&image)
                     .is_some_and(|b| b.view.program.revision != revision)
@@ -350,9 +354,9 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
     }
 }
 
-/// Records that `image` is labelled by hand, so that its view stops offering analysis.
+/// Records that `image` is labelled by hand. Its views then stop offering analysis.
 ///
-/// The × of the analysis notice calls this. Analysis → Analyze program… still works.
+/// The × of the analysis notice calls this. The Analyze program… command still runs the analysis.
 pub fn label_by_hand(image: String) {
     let hub = App::get().hub;
     hub.projects.update(|p| {
@@ -376,7 +380,7 @@ pub fn label_by_hand(image: String) {
 
 /// Returns true if views of `program` should offer to analyze it.
 ///
-/// They offer it until the program is analyzed or the user dismisses the offer.
+/// Views offer it until the program is analyzed or the user dismisses the offer.
 pub fn offered(program: &Program) -> bool {
     program.analysis.is_none()
         && !App::get().hub.projects.with(|p| {
@@ -388,8 +392,8 @@ pub fn offered(program: &Program) -> bool {
 
 /// Records in the project that `program` was analyzed.
 ///
-/// Waits until the project can take the edit, because the project of an import may still be
-/// being created.
+/// Waits until the project can take the edit, because an import may still be creating its
+/// project.
 async fn record(image: String, program: Arc<Program>) {
     let Some(document) = crate::project::knowledge::when_ready(&image).await else {
         return;

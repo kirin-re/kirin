@@ -1,4 +1,5 @@
-//! Windows that open beside the main window, such as Types, Strings, Follow target and Preferences.
+//! Windows that open beside the main window. Each one has its own module here, such as Types,
+//! Strings, Follow target, and Preferences.
 
 pub mod about;
 pub mod memory_regions;

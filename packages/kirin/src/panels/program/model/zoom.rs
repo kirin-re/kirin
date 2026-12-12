@@ -1,9 +1,9 @@
-//! Zooms the listing or the graph. The listing zooms between 60 % and 300 % and keeps one point in
+//! Zooms the listing or the graph. The listing zooms between 60 % and 300 % and holds one point in
 //! place while it does.
 //!
-//! A listing zoom only scales the rows as they are laid out, which costs no restyle or layout.
-//! The rows are laid out again at the new zoom once a zoom settles far enough away from the zoom
-//! they were laid out at, as [`keeps_layout`] decides.
+//! Scaling the rows as they are laid out costs no restyle or layout.
+//! The rows are laid out again at the new zoom once a zoom settles far enough from the zoom they
+//! were laid out at. [`keeps_layout`] decides how far is far enough.
 
 use kirin_app::navigation::Presentation;
 use zgui::prelude::*;
@@ -12,13 +12,14 @@ use super::ProgramModel;
 use crate::panels::program::graph::motion::{self, keeps_layout};
 use crate::panels::program::linear::viewport::Position;
 
-/// Ctrl+= and Ctrl+−'s step.
+/// The factor by which one Ctrl+= or Ctrl+− step changes the zoom.
 pub const STEP: f32 = 1.2;
 
-/// Creates the zoom the listing is laid out at.
+/// Creates the zoom that the listing is laid out at.
 ///
-/// It holds while `gesture` is set, so that a zoom in progress costs no layout. Otherwise it
-/// follows `zoom` once [`keeps_layout`] says the two are too far apart.
+/// The layout zoom does not change while `gesture` is set. That way a zoom in progress costs no
+/// layout.
+/// Otherwise it follows `zoom` once [`keeps_layout`] reports that the two are too far apart.
 pub(super) fn layout_zoom(
     zoom: Memo<f32>,
     gesture: RwSignal<Option<(f32, f32)>, LocalStorage>,
@@ -42,9 +43,9 @@ impl ProgramModel {
     /// Zooms the current presentation by `factor`, or back to 100 % when `factor` is `None`.
     ///
     /// The zoom eases into place, whether it comes from Ctrl+± and Ctrl+0 or from a wheel step with
-    /// Ctrl held. The listing keeps the point `anchor` still, given as x and y from its top left
-    /// corner. For Ctrl+wheel this is the pointer. Without an anchor, the cursor row stays in place
-    /// if it is visible, and otherwise the top left corner of the view does.
+    /// Ctrl held. The zoom holds the point `anchor` in place, given as x and y from the top left
+    /// corner of the listing. For Ctrl+wheel this is the pointer. Without an anchor, the cursor row
+    /// is held in place while it is visible. Otherwise the top left corner is held in place.
     pub fn zoom_by(self, factor: Option<f32>, anchor: Option<(f32, f32)>) {
         if self.presentation.get_untracked() == Presentation::Graph {
             self.graph.zoom(factor);
@@ -92,7 +93,7 @@ impl ProgramModel {
         self.settle_zoom_later(&timers);
     }
 
-    /// Returns the point the zoom in progress keeps still, starting a zoom if there is none.
+    /// Returns the point the zoom in progress holds in place, starting a zoom if there is none.
     fn begin_zoom(self, anchor: Option<(f32, f32)>) -> (f32, f32) {
         if let Some(held) = self.zoom_gesture.get_untracked() {
             return held;
@@ -102,7 +103,7 @@ impl ProgramModel {
         anchor
     }
 
-    /// Returns the point a zoom keeps still.
+    /// Returns the point a zoom holds in place.
     ///
     /// That is `anchor` when given, the cursor row while it is visible, and the top left otherwise.
     fn zoom_anchor(self, anchor: Option<(f32, f32)>) -> (f32, f32) {
@@ -128,8 +129,8 @@ impl ProgramModel {
 
     /// Ends the zoom in progress, laying the listing out again if it settled far enough away.
     ///
-    /// The point the zoom kept still stays in place across the new layout. This runs when zoom
-    /// input pauses and when the listing goes away.
+    /// The point the zoom held in place is kept on the same row across the new layout. Pausing zoom
+    /// input and closing the listing both call this.
     pub fn settle_zoom(self) {
         self.zoom_motion.stop();
         self.zoom_settle.cancel();
@@ -142,7 +143,7 @@ impl ProgramModel {
         self.keep_still(y, before, self.row_height_untracked());
     }
 
-    /// Shows the listing at `scale`, keeping `anchor` still.
+    /// Shows the listing at `scale`, holding `anchor` in place.
     fn apply_zoom(self, scale: f32, (anchor_x, anchor_y): (f32, f32)) {
         let old_scale = self.zoom.get_untracked();
         let scale = scale.clamp(0.6, 3.0);
@@ -153,14 +154,14 @@ impl ProgramModel {
         self.view
             .update(|v| v.navigation.current.viewport.linear_scale = scale);
         self.keep_still(anchor_y, old_height, self.row_height_untracked());
-        // Content widths scale with the zoom: keep the column under the anchor where it was.
+        // Content widths scale with the zoom. The column under the anchor is kept where it was.
         let old_left = self.left.get_untracked().max(0.0);
         self.left
             .set(((old_left + anchor_x) * scale / old_scale - anchor_x).max(0.0));
     }
 
-    /// Scrolls so that the point `y` pixels below the top stays on the same row after rows change
-    /// from `old_height` to `new_height`.
+    /// Scrolls so that the row under the point `y` pixels below the top is unchanged when the row
+    /// height changes from `old_height` to `new_height`.
     fn keep_still(self, y: f32, old_height: f32, new_height: f32) {
         if old_height == new_height {
             return;

@@ -1,8 +1,8 @@
 //! The context menu of the code.
 //!
-//! It starts with the actions for the clicked token, which may be a name, a local, a constant, a
-//! union field or a call. Then come items for where the token leads, the signature items and
-//! finally the clipboard items.
+//! The menu starts with the actions for the clicked token, which may be a name, a local, a
+//! constant, a union field, or a call. Items for where the token leads come next. The signature
+//! items follow, and the clipboard items come last.
 
 use crate::state::App;
 use kirin_app::decompile::references::Target;
@@ -72,7 +72,7 @@ impl Decompiler {
             });
         }
         if let Some((edge, forced)) = self.union_edge_at(offset) {
-            // The field printed is the one checked: forced or chosen.
+            // A field is checked when it is forced, or when its name is the one the code prints.
             let printed = self.token_text(offset).unwrap_or_default();
             let mut fields = vec![
                 Entry::check("Automatic", forced.is_none(), move || {
@@ -95,7 +95,7 @@ impl Decompiler {
             });
         }
         entries.push(Entry::Separator);
-        // Where the token leads, as Ctrl+click.
+        // Where Ctrl+click leads from the token.
         let context = self.context.get_untracked();
         let knowledge = context
             .as_ref()
@@ -124,7 +124,7 @@ impl Decompiler {
             }
             _ => {}
         }
-        // The function: a callee on a call to it, else this one.
+        // The function to edit is the callee of a call. Otherwise it is the shown function.
         if self.can_edit_knowledge() {
             let callee = self.callee_at(offset);
             let callee_name = callee.zip(context.as_ref()).map(|(callee, context)| {
@@ -190,7 +190,8 @@ impl Decompiler {
                 choose(Some(display)),
             ));
         }
-        // Only where the output language has a valid literal for the value.
+        // Character is greyed out when the output language has no character literal for the value,
+        // unless it is already chosen.
         let language = self
             .result
             .with_untracked(|r| r.as_ref().and_then(|r| OutputLanguage::parse(&r.language)))
@@ -200,7 +201,7 @@ impl Decompiler {
             Entry::check("Character", current == character, choose(character))
                 .disabled_if(!constant.has_character(language) && current != character),
         );
-        // The enumerations with members for the value, by name.
+        // The enumerations whose members name the value.
         let types = self
             .context
             .with_untracked(|c| {

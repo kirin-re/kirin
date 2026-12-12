@@ -1,7 +1,7 @@
 //! A single listing row.
 //!
-//! It is built once from its [`RowData`], and while it stays on screen only its selection styling
-//! changes.
+//! Its text is built once from its [`RowData`]. While the row is on screen, only its selection,
+//! the visibility of its columns, and the prototype of a function change.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -51,9 +51,9 @@ fn shape_class(data: &RowData) -> &'static str {
     }
 }
 
-/// Shows the fold column, with the chevron of the fold the row opens and closes.
+/// Returns the fold column of a row, with the chevron of the fold that the row opens and closes.
 ///
-/// The listing's press handler toggles it.
+/// Rows without a fold get an empty column. The listing's press handler toggles the fold.
 fn fold_cell(data: &RowData) -> AnyView {
     let Some(fold) = data.fold else {
         return view! { box(class = "kl-fold") {} }.boxed();
@@ -66,9 +66,11 @@ fn fold_cell(data: &RowData) -> AnyView {
     view! { box(class = "kl-fold kl-fold-toggle") { Icon(icon = icon) } }.boxed()
 }
 
-/// Shows a run of selectable syntax-coloured text: part 0 is the label, 1 the body, 2 the comment.
+/// Shows one part of a row as selectable, syntax-coloured text.
 ///
-/// Links follow on Ctrl+click or a double-click and preview their target on hover.
+/// `part` is 0 for the label, 1 for the body, and 2 for the comment.
+///
+/// A Ctrl or Cmd+click or a double-click follows a link. Hovering a link previews its target.
 fn run(
     listing: Listing,
     data: &RowData,
@@ -77,7 +79,7 @@ fn run(
     links: bool,
     sticky: bool,
 ) -> AnyView {
-    // The pinned copy of a heading is plain text: selection belongs to the row it stands for.
+    // The pinned copy of a heading is plain text, since its row owns the selection.
     if sticky {
         return view! { AssemblyText(line = line) }.boxed();
     }
@@ -123,7 +125,7 @@ fn run(
     .boxed()
 }
 
-/// Shows the Xrefs button: hovering previews the references, and a click lists them.
+/// Shows the Xrefs button. Hovering previews the references, and a click lists them.
 #[component]
 fn Xrefs(listing: Listing, address: u64, count: usize) -> impl IntoView {
     let model = listing.model;
@@ -148,6 +150,10 @@ fn Xrefs(listing: Listing, address: u64, count: usize) -> impl IntoView {
     }
 }
 
+/// Shows one row of the listing.
+///
+/// A `sticky` row is the pinned copy of a heading.
+/// It shows no selection, and its text cannot be selected.
 #[component]
 pub fn ListingRow(
     listing: Listing,
@@ -210,8 +216,8 @@ pub fn ListingRow(
         if !function {
             return view! { text(class = "kl-facts") {{facts}} }.boxed();
         }
-        // The prototype is looked up for this heading alone: decompiled this session first,
-        // else saved.
+        // The prototype is looked up for this heading alone. A prototype decompiled this session
+        // comes first, and a saved one is used otherwise.
         let (app, start) = (App::get(), data.address);
         let image = model.program.with_untracked(|p| p.image.clone());
         let text = move || {

@@ -1,9 +1,9 @@
-//! Shows an instruction in the same colours as the listing.
+//! Shows an instruction in the same colors as the listing.
 
 use kirin_app::assembly::{Kind, Line};
 use zgui::prelude::*;
 
-/// Returns the class that colors tokens of `kind`.
+/// Returns the CSS class that colors a token of `kind`.
 fn token_class(kind: Option<Kind>) -> &'static str {
     match kind {
         Some(Kind::Mnemonic) => "kirin-syntax-keyword",
@@ -20,7 +20,8 @@ fn token_class(kind: Option<Kind>) -> &'static str {
     }
 }
 
-/// Splits `line` into runs, each with the kind of its token, and plain text between tokens.
+/// Splits `line` into runs. Each token becomes a run tagged with its kind, and the plain text
+/// between tokens becomes runs without a kind.
 fn runs(line: &Line) -> Vec<(String, Option<Kind>)> {
     let mut runs = Vec::new();
     let mut at = 0;
@@ -40,7 +41,7 @@ fn runs(line: &Line) -> Vec<(String, Option<Kind>)> {
     runs
 }
 
-/// Shows `line` as inline runs inside one box, so that an ellipsis cuts the whole line.
+/// Shows `line` as inline runs in one box. The single box lets an ellipsis cut the whole line.
 #[component]
 pub fn Assembly(line: Line, #[prop(into, optional)] class: Classes) -> impl IntoView {
     let parts: Vec<AnyView> = runs(&line)

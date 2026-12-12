@@ -1,4 +1,4 @@
-//! Opens the windows the Inventory links to: Memory regions and Types.
+//! Opens the Memory regions and Types windows that the Inventory links to.
 
 use crate::state::App;
 use kirin_core::Selection;
@@ -29,7 +29,7 @@ pub fn memory(context: Context, edit: Option<u64>) {
     crate::windows::memory_regions::open(current, source, edit.is_some());
 }
 
-/// Opens the Types window. If `select` names a type, the window selects it.
+/// Opens the Types window, selecting the type `select` when one is given.
 pub fn types(context: Context, select: Option<u64>) {
     let Some(retained) = context.companion.bound.context() else {
         return;

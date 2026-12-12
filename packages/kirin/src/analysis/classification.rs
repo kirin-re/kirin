@@ -1,12 +1,12 @@
 //! Recomposes the program of an image with the classifications and other edits of its project.
 //!
 //! When the baseline or the knowledge of an image changes, the driver prepares the composed view
-//! on a worker ([`ClassificationRequest`]). It publishes the result in [`current`] for every view
-//! of the image and replaces the program in their published contexts. A view adopts it with
-//! [`project`], which keeps its expanded padding and collapsed arrays.
+//! on a worker ([`ClassificationRequest`]). The result is published in [`current`] for every view
+//! of the image, and it replaces the program in each view's context. A view adopts the result with
+//! [`project`]. The projection keeps the view's expanded padding and collapsed arrays.
 //!
-//! A request whose inputs changed meanwhile is cancelled. A result for a closed and reopened image
-//! is never published, and every snapshot that is not kept is retired.
+//! A request whose inputs change meanwhile is cancelled. A result for an image that was closed and
+//! reopened is never published. Snapshots that are not kept are retired.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -19,7 +19,7 @@ use zgui::prelude::*;
 use crate::state::App;
 use crate::state::tasks;
 
-/// The status bar activity owner for classifications.
+/// Activity owner of classifications in the status bar.
 const ACTIVITY: u64 = u64::MAX - 1;
 
 #[derive(Default)]
@@ -51,8 +51,9 @@ impl State {
     }
 }
 
-/// A classification of an image that failed. The image's views show it as a note, such as "Decoding
-/// at 0x0 failed: …".
+/// A failed classification of an image.
+///
+/// The views of the image show the error as a note, such as "Decoding at 0x0 failed: …".
 #[derive(Clone, Debug)]
 pub struct Failed {
     pub image: String,
@@ -63,11 +64,11 @@ pub struct Failed {
 #[derive(Copy, Clone)]
 pub struct Classification {
     states: StoredValue<HashMap<String, State>, LocalStorage>,
-    /// The latest composed program of each image. Views read it reactively.
+    /// The latest composed program of each image, which views read reactively.
     results: RwSignal<BTreeMap<String, Shared<Prepared>>, LocalStorage>,
-    /// Images whose classification runs.
+    /// Images with a classification in progress.
     running: RwSignal<std::collections::BTreeSet<String>, LocalStorage>,
-    /// Failures, for the views of the image to note.
+    /// Failures, which the views of each image show as notes.
     pub failed: Channel<Failed>,
 }
 
@@ -103,16 +104,19 @@ pub fn running_untracked(image: &str) -> bool {
 
 /// Builds the view that a program view adopts from `prepared`.
 ///
-/// Expanded padding and collapsed arrays carry over from `previous`, on a worker when there are
-/// any. Run one projection per view at a time. The caller restores its navigation
-/// (`ProgramView::restore_navigation`) and retires the view it replaces
-/// ([`crate::state::retire::parts`]).
+/// The folds that `previous` has changed are carried over on a worker. Without such folds, the
+/// prepared view is used as it is. Callers run one projection per view at a time. They restore
+/// the navigation with `ProgramView::restore_navigation` and retire the view that they replace,
+/// with [`crate::state::retire::parts`].
 ///
 /// # Returns
 ///
-/// Returns `None` if `prepared` stopped being current, or if `still_current` reports that the view
-/// changed meanwhile. Pass a check that the listing of the view is still the listing of
-/// `previous` (`Arc::ptr_eq`). The view then adopts the next result.
+/// Returns `None` in these cases:
+///
+/// - A newer result replaced `prepared` in the meantime, or a classification of the image runs.
+/// - The baseline or the knowledge of the image changed since the call started.
+/// - `still_current` returns false. The caller passes a check that the view's listing is still
+///   the listing of `previous` (`Arc::ptr_eq`).
 pub async fn project(
     previous: ProgramView,
     prepared: Shared<Prepared>,
@@ -152,7 +156,7 @@ fn baseline_revision(image: &str) -> Option<u64> {
 
 /// Forgets the classification of `image` and cancels its worker.
 ///
-/// The caller drops the returned state off the UI thread.
+/// Returns the snapshots that the classification held. The caller drops them off the UI thread.
 pub(crate) fn remove(image: &str) -> Option<impl Send + 'static> {
     let service = service();
     let state = service
@@ -179,7 +183,7 @@ pub(crate) fn remove(image: &str) -> Option<impl Send + 'static> {
     Some(parts)
 }
 
-/// Cancels every classification (on exit).
+/// Cancels the workers of every classification, for an orderly exit.
 pub(crate) fn cancel_all() {
     service().states.with_value(|s| {
         for state in s.values() {
@@ -208,8 +212,9 @@ fn set_running(service: Classification, image: &str, running: bool) {
 
 /// Runs one driver step for `image`.
 ///
-/// Starts a classification when the baseline or the knowledge changed since the last one, and
-/// cancels a running classification whose inputs went stale.
+/// Starts a classification when the baseline or the knowledge changed since the last one.
+///
+/// A running classification whose inputs went stale is cancelled.
 pub(crate) fn refresh(image: &str) {
     let app = App::get();
     let service = app.classification;
@@ -239,7 +244,7 @@ pub(crate) fn refresh(image: &str) {
     if busy == Some(true) {
         return;
     }
-    // Cloned only now: the driver runs on every selection change.
+    // Cloned only after the checks above, because the driver runs on every selection change.
     let Some(baseline) = hub.baselines.with_untracked(|b| b.get(image).cloned()) else {
         return;
     };
@@ -285,8 +290,8 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
         .baselines
         .with_untracked(|b| b.get(image).map(|b| b.view.program.revision));
     let knowledge_revision = crate::project::knowledge::snapshot(image).map(|d| d.revision());
-    // A closed and reopened image may have the same revisions: only the state that started this
-    // request may publish it.
+    // Only the state that started this request may publish it, because a closed and reopened
+    // image may have the same revisions.
     let current = service.states.with_value(|s| {
         s.get(image)
             .is_some_and(|state| state.owns_request(request_id))
@@ -303,7 +308,7 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
     });
     set_running(service, image, false);
     if baseline_revision != Some(key.0) || knowledge_revision != Some(key.1) {
-        // Rejected snapshots can be as large as published ones.
+        // A rejected result can be as large as a published one, so it is retired off the UI thread.
         crate::state::retire::retire(result.into_iter().map(|r| r as _));
         return;
     }
@@ -368,7 +373,7 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
 
 /// Calls `listener` with the error of each failed classification of `image`.
 ///
-/// The listener stays for as long as the current owner lives.
+/// The listener is removed when the reactive owner that called this function is cleaned up.
 pub fn on_failed(image: String, listener: impl Fn(&str) + 'static) {
     App::get().classification.failed.listen(move |failed| {
         if failed.image == image {

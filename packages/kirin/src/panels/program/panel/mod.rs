@@ -1,7 +1,8 @@
-//! Registers the `program` panel kind and gives other modules a way to reach program views.
+//! Registers the `program` panel kind and provides the functions that other modules use to reach
+//! program views.
 //!
-//! This module tells the dock how to title, show and save program views. Other modules use
-//! [`exists`], [`source`], [`navigate`] and [`select`] to work with a view.
+//! The dock uses the kind to title, show, save, and restore each view. Other modules use
+//! [`model`], [`source`], [`navigate`] and [`select`] to work with a view.
 
 mod commands;
 mod keys;
@@ -68,10 +69,10 @@ pub fn create(
         .insert(id, KIND, move || ProgramModel::new(id, view, notes, source))
 }
 
-/// Opens another view of the program that view `source` shows. View ▸ Program view uses this.
+/// Opens another view of the program that view `source` shows, for View ▸ Program view.
 ///
-/// The new view shows the same program, notes and file and starts at the same place, but with an
-/// empty history.
+/// The new view shows the same program, notes, and file. It starts at the same place as
+/// `source`, and its history is empty.
 pub fn duplicate(window: WindowKey, source: PanelId) -> Option<PanelId> {
     let model = model(source)?;
     let mut view = model.view.get_untracked();
@@ -83,7 +84,7 @@ pub fn duplicate(window: WindowKey, source: PanelId) -> Option<PanelId> {
     Some(id)
 }
 
-/// Handles the dock placing or moving view `id` in main window `window`.
+/// Records `window` as the main window of view `id` when the dock places or moves the view.
 fn placed(id: PanelId, window: WindowKey) {
     if let Some(model) = model(id) {
         model.window.set(Some(window));
@@ -93,7 +94,8 @@ fn placed(id: PanelId, window: WindowKey) {
 
 /// Returns the tab's text and its tooltip.
 ///
-/// The tooltip names the project when the tab shows one of its several files.
+/// When the project has several programs, the text is the program's name, and the tooltip is the
+/// project's title followed by that name.
 fn title(id: PanelId) -> (String, Option<String>) {
     let app = App::get();
     let Some(model) = model(id) else {
@@ -115,9 +117,9 @@ fn title(id: PanelId) -> (String, Option<String>) {
         })
 }
 
-/// Returns the file the engine reads for the program of view `panel`, once known.
+/// Returns the file that the engine reads for the program of view `panel`, if it is known.
 ///
-/// For an archive member this is the archive.
+/// For an archive member, the file is the archive.
 pub fn source(panel: PanelId) -> Option<PathBuf> {
     model(panel)?.source.get_untracked()
 }
@@ -129,7 +131,9 @@ pub fn navigate(panel: PanelId, address: u64) {
     }
 }
 
-/// Replaces the selection of view `panel`, which may hold disjoint ranges, keeping its history.
+/// Replaces the selection of view `panel`. The selection may contain disjoint ranges.
+///
+/// The history of the view is left unchanged.
 pub fn select(panel: PanelId, selection: kirin_core::Selection) {
     if let Some(model) = model(panel) {
         model.sync_selection(selection);

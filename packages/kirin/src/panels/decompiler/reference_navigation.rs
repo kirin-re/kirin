@@ -1,8 +1,8 @@
-//! Ctrl+click in the code.
+//! Follows Ctrl+clicks in the decompiled code.
 //!
-//! A click follows links from the engine's token map, such as callees and globals, then names the
-//! program knows, then numeric addresses. When a token cannot be followed, a message says why
-//! instead of ignoring the click.
+//! A click first uses the links from the engine's token map, such as callees and globals. Then
+//! come the names defined in the program, and last the numeric addresses. A token that cannot be
+//! followed shows a message with the reason, so the click is not ignored.
 
 use std::rc::Rc;
 
@@ -24,14 +24,15 @@ struct CacheKey {
     annotations: Option<u64>,
 }
 
-/// The links of the shown result, by start.
+/// The links of the shown result. The followable links are sorted by the start of their ranges.
 #[derive(Default)]
 pub(crate) struct Resolved {
     pub followable: Vec<Reference>,
-    /// Tokens a Ctrl+click cannot follow, and why.
+    /// Tokens that a Ctrl+click cannot follow, each with an explanation of why.
     pub unfollowable: Vec<lookup::Token>,
 }
 
+/// Cache of the last resolved links, with the inputs they were resolved for.
 #[derive(Default)]
 pub(crate) struct Links {
     key: Option<CacheKey>,
@@ -56,8 +57,8 @@ impl Decompiler {
         }
         let knowledge = crate::project::knowledge::snapshot(&context.program.image);
         let mut followable = references::resolve(&result, &context.program);
-        // Names the program knows that this result's native evidence did not link (a function
-        // found after it was decompiled), and addresses written as numbers.
+        // Tokens that the result's own evidence did not link are looked up by name, such as a
+        // function found after decompiling, and by numeric address.
         let (found, unfollowable): (Vec<_>, Vec<_>) =
             lookup::tokens(&result, &context.program, knowledge.as_deref(), &followable)
                 .into_iter()
@@ -129,7 +130,7 @@ impl Decompiler {
         let reference = match self.token_link(offset) {
             Some(Ok(reference)) => reference,
             Some(Err(token)) => {
-                // Say why nothing happens rather than ignoring the click.
+                // Show the token's explanation instead of ignoring the click.
                 let Some(message) = token.explanation() else {
                     return false;
                 };

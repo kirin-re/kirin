@@ -1,10 +1,10 @@
 //! The menubar in the title bar, built from `kirin_app::commands::MENUS`.
 //!
 //! When the title bar is too narrow for all the menus, they collapse into a single ☰ button at the
-//! start of the bar. Each item reads its label, key and state from the command registry, so an open
-//! menu updates as things change. Commands that do not apply to the active program, such as the ARM
-//! and Thumb commands on an x86 program, are hidden, and separators that end up at either end or
-//! next to each other are dropped.
+//! start of the bar. The label and state of each item are reactive, so an open menu updates when
+//! they change. Shortcuts come from the keymap. A command whose `Requirement::ArmRawImage` does not
+//! hold is left out. Other unmet requirements disable the item and show its reason. Separators that
+//! end up at either end or next to each other are dropped.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
@@ -26,7 +26,7 @@ pub enum Entry {
     /// A submenu's heading, where submenus are drawn inline.
     Heading(&'static str),
     Submenu(&'static Menu),
-    /// A command, its label without `prefix` (a submenu's title).
+    /// A command. Its label drops `prefix`, the title of the submenu that holds it.
     Command {
         command: &'static Command,
         prefix: Option<&'static str>,
@@ -35,7 +35,7 @@ pub enum Entry {
 
 /// Returns the entries of `menu` as `workspace` shows them now.
 ///
-/// With `nested`, submenus are kept. Otherwise a submenu's items are listed under a heading.
+/// With `nested`, submenus are kept. Otherwise each submenu is flattened under a heading.
 pub fn entries(menu: &'static Menu, workspace: Workspace, nested: bool) -> Vec<Entry> {
     let command = |command: &'static Command, prefix| {
         availability::applies(workspace, &command.id).then_some(Entry::Command { command, prefix })
@@ -61,7 +61,7 @@ pub fn entries(menu: &'static Menu, workspace: Workspace, nested: bool) -> Vec<E
     tidy(out)
 }
 
-/// Drops leading, trailing and doubled separators.
+/// Drops leading, trailing, and doubled separators.
 pub fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     for entry in entries {
@@ -113,7 +113,8 @@ pub fn MenuBar(workspace: Workspace) -> impl IntoView {
 }
 
 fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
-    // A submenu's items are menu items, which do not know the bar: choosing one closes it here.
+    // Items of a submenu have no access to the bar. The bar is passed in here so that choosing an
+    // item closes the open menu.
     let bar = MenubarContext::current();
     entries(menu, workspace, true)
         .into_iter()
@@ -243,7 +244,7 @@ fn command_item(workspace: Workspace, id: &'static str, prefix: Option<&'static 
     command_item_closing(workspace, id, prefix, None)
 }
 
-/// Shows the menu item for a command. Choosing it also closes the open menu of `bar`.
+/// Shows the menu item for a command. When `bar` is given, choosing the item closes its open menu.
 fn command_item_closing(
     workspace: Workspace,
     id: &'static str,

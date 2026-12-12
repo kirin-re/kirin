@@ -1,4 +1,4 @@
-//! A single row of the layout table, including the cell being edited.
+//! Draws one row of the layout table and its cells, including the cell being edited.
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
@@ -9,6 +9,7 @@ use super::view::{Shape, column_key};
 use super::{Column, Cursor, Key, Move};
 use crate::widgets::type_input::TypeInputProps;
 
+/// Draws the row at `index` of the shape, with a cell for each of its columns.
 #[component]
 pub(crate) fn GridRow(
     model: Model,
@@ -46,6 +47,8 @@ pub(crate) fn GridRow(
     }
 }
 
+/// Draws one cell of a row, which shows its text, a placeholder, or the editor while the cell is
+/// edited.
 #[component]
 fn GridCell(
     model: Model,
@@ -124,13 +127,15 @@ fn GridCell(
                         let again = model.grid.cursor.get_untracked() == Some(Cursor { key, column });
                         let modifiers = ev.modifiers;
                         model.select_cell(key, Some(column), modifiers.shift(), modifiers.primary());
+                        // A second click on the blank row starts a new field or member.
                         if again && key == Key::New {
                             model.start_edit(None);
                         }
                         ev.prevent_default();
                     }
                     Some(PointerButton::Secondary) => {
-                        // A right click inside the selection acts on it.
+                        // A right click inside the selection leaves the selection in place for the
+                        // menu.
                         let cursor = model.grid.cursor.get_untracked();
                         if !model.grid.marks.with_untracked(|m| m.selects(key, cursor)) {
                             model.select_cell(key, Some(column), false, false);
@@ -160,7 +165,7 @@ fn GridCell(
     }
 }
 
-/// Creates the field a cell is edited in. Type names are offered in the Type column.
+/// Creates the field that edits a cell. The Type column offers type names as the user types.
 #[component]
 fn CellEditor(model: Model, column: Column) -> impl IntoView {
     let field = model.grid.field;
@@ -181,7 +186,7 @@ fn CellEditor(model: Model, column: Column) -> impl IntoView {
             ev.stop_propagation();
         }
     };
-    // Clicking elsewhere keeps what was typed.
+    // Leaving the cell commits its text. A click elsewhere then keeps what was typed.
     let on_blur = move |_: &mut EventCx<'_, events::FocusOut>| model.commit_edit(Move::Stay);
     if column == Column::Type {
         let types = model.type_source();

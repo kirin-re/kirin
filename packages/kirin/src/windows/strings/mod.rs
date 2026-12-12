@@ -1,8 +1,8 @@
 //! The Strings window, which lists every string the program defines.
 //!
 //! There is one window per program view, and it does not block the rest of the app. The list can be
-//! filtered and sorted, and selecting a row navigates the view. The table rebuilds as analysis or
-//! knowledge changes and keeps the sort, the filter and the selected string.
+//! filtered and sorted, and selecting a row navigates the view. The table rebuilds when analysis or
+//! knowledge changes. The rebuild keeps the sort, the filter, and the selected string.
 
 mod rows;
 
@@ -23,13 +23,14 @@ use crate::widgets::filter::FilterProps;
 use crate::widgets::table::{Column, TableProps, TableState};
 use crate::widgets::window::{WindowBarProps, WindowFrameProps};
 
-/// An open window's state, for raising it again.
+/// The open Strings window of a program view. `open` raises it or points it at a new context.
 #[derive(Copy, Clone)]
 struct Window {
     context: RwSignal<ProgramContext, LocalStorage>,
 }
 
 thread_local! {
+    /// The open Strings windows, keyed by the program view each one shows.
     static OPEN: RefCell<HashMap<PanelId, Window>> = RefCell::new(HashMap::new());
 }
 
@@ -85,14 +86,15 @@ fn Strings(context: ProgramContext) -> impl IntoView {
     let rows = StoredValue::new_local(Rows::default());
     let generation = RwSignal::new_local(0_u64);
     let closed = RwSignal::new_local(false);
-    // The inputs the rows were built from: program and knowledge revision.
+    // The program and knowledge revision the rows were built from. A sync that finds the same
+    // pair skips the rebuild.
     let built = StoredValue::new_local(None::<(usize, u64)>);
     let building = StoredValue::new_local(0_u64);
 
-    // Builds run under the window's owner: an effect re-running (any selection move) must not
-    // cancel one in flight.
+    // Builds run under the window's owner. Re-running this effect, such as on a selection move,
+    // must not cancel a build in flight.
     let owner = zgui::reactive::Owner::current();
-    // The program view's latest program, as analysis or knowledge change it.
+    // The newest program of the program view. Analysis and knowledge changes replace it.
     let sync = RenderEffect::new(move |_| {
         let wanted = shown.with(|c| {
             (
@@ -110,7 +112,7 @@ fn Strings(context: ProgramContext) -> impl IntoView {
         let Some(current) = current else {
             return;
         };
-        // The latest program, for the title and row menus; the one asked for is let go.
+        // The window moves to the newest program, which the title and the row menus read.
         if latest.with_untracked(|l| !Arc::ptr_eq(&l.program, &current.program)) {
             latest.set(current.clone());
             shown.update_untracked(|c| *c = current.clone());
@@ -156,7 +158,7 @@ fn Strings(context: ProgramContext) -> impl IntoView {
             }
         }
     });
-    // The filter narrows the rows and starts over at the top, without a selection.
+    // Changing the filter narrows the rows, scrolls to the top, and clears the selection.
     let filtering = RenderEffect::new(move |_| {
         let query = query.get();
         rows.update_value(|r| {
@@ -188,7 +190,7 @@ fn Strings(context: ProgramContext) -> impl IntoView {
         drop(sorting);
     });
 
-    // Selecting a row goes there in the view.
+    // Selecting a row navigates the program view to its address.
     let navigate = move |position: usize| {
         let address = rows.with_value(|r| r.at(position).map(|row| row.address));
         rows.update_value(|r| r.selected = address);

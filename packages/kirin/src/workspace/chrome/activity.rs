@@ -1,9 +1,9 @@
 //! The right end of the status bar.
 //!
-//! It shows the task that is running, with a spinner, and to its right the background analysis of
-//! the active program. Each slot is as wide as its content and only appears when there is something
-//! to show. While analysis runs, its slot keeps a minimum width so that changing counts don't make
-//! it jump.
+//! The running task appears first, with a spinner, followed by the background analysis of the
+//! active program. Each slot is as wide as its content and appears only when it has something to
+//! show. While analysis runs, the analysis slot has a minimum width so that changing counts do not
+//! make it jump.
 
 use crate::analysis::decode::Status;
 use crate::state::App;
@@ -13,7 +13,7 @@ use zgui_ui::prelude::*;
 
 use crate::workspace::frame::Workspace;
 
-/// Returns the slot's short text.
+/// Returns the short text of the analysis slot for `status`.
 pub fn label(status: &Status) -> String {
     if status.stopped {
         "Analysis stopped".into()
@@ -37,7 +37,7 @@ pub fn label(status: &Status) -> String {
     }
 }
 
-/// Returns the slot's long form, for its tooltip.
+/// Returns the long description of the analysis slot for `status`, which its tooltip shows.
 pub fn description(status: &Status) -> String {
     if status.budget_paused {
         format!(
@@ -77,11 +77,12 @@ pub fn description(status: &Status) -> String {
 pub fn Activity(workspace: Workspace) -> impl IntoView {
     let app = App::get();
     let task = Memo::new(move |_| {
-        // Core reports "Applying analysis changes…" here itself.
+        // The classification service sets the "Applying analysis changes…" activity under
+        // its own key.
         let activities: Vec<String> = app.hub.activity.with(|a| a.values().cloned().collect());
         (!activities.is_empty()).then(|| activities.join(" · "))
     });
-    // An unanalyzed program says so in its view, not here.
+    // A program that is not analyzed shows its notice in the view, not in the status bar.
     let analyzed = Memo::new(move |_| {
         workspace
             .active_context()

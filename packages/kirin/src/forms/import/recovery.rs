@@ -1,9 +1,9 @@
 //! The startup dialog for unseen crash reports and unsaved work.
 //!
-//! If Kirin stopped without closing its projects, their working copies may hold unsaved changes
-//! (`project::orphans`). A single dialog over the first window lists the latest crash report, with
-//! Copy report and Show report buttons, and each such project. A project can be recovered, which
-//! opens it with its changes still unsaved, or discarded. Projects the user leaves alone are
+//! If Kirin stopped without closing its projects, their working copies may contain unsaved changes
+//! (`project::orphans`). One dialog over the first window shows the latest crash report, with Copy
+//! report and Show report buttons. It also lists each such project. Recovering a project opens it
+//! with its changes still unsaved. Discarding deletes them. Projects the user leaves alone are
 //! offered again at the next start.
 
 use crate::state::App;
@@ -16,7 +16,7 @@ use zgui_ui::prelude::*;
 use crate::widgets::{IconProps, icons};
 use kirin_app::text::{ago, tilde};
 
-/// Looks for a crash report and left working copies, then asks about them over `window`.
+/// Looks for unseen crash reports and left working copies, then asks about them over `window`.
 ///
 /// Without a window, the window whose modal host registered last is used. The search runs off the
 /// UI thread.
@@ -33,7 +33,9 @@ pub fn check(window: Option<WindowId>) {
     });
 }
 
-/// Shows the dialog for `crashes`, newest first, and for `orphans`, and marks the crashes as seen.
+/// Shows the recovery dialog for `crashes` and `orphans` over `window`.
+///
+/// `crashes` is ordered newest first. The first one is shown, and the others are counted.
 pub fn show(window: Option<WindowId>, crashes: Vec<CrashReport>, orphans: Vec<Orphan>) {
     let shown = show_modal(window, move |modal| {
         let startup = Startup::new(crashes, orphans);
@@ -48,7 +50,7 @@ pub fn show(window: Option<WindowId>, crashes: Vec<CrashReport>, orphans: Vec<Or
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Waiting,
-    /// Discard was clicked once, and a second click deletes the working copy.
+    /// The user clicked Discard once. A second click deletes the working copy.
     Confirming,
     Recovering,
     Discarding,
@@ -65,15 +67,18 @@ impl State {
         )
     }
 
+    /// Returns true while the row recovers or discards its project.
     fn busy(self) -> bool {
         matches!(self, Self::Recovering | Self::Discarding)
     }
 }
 
+/// Shared state of the recovery dialog. Each row of unsaved projects has its own state.
 #[derive(Copy, Clone)]
 struct Startup {
+    /// The newest crash report, if Kirin crashed.
     crash: StoredValue<Option<CrashReport>, LocalStorage>,
-    /// Further reports since the last start.
+    /// Reports saved since the last start, beyond the one shown.
     more: usize,
     orphans: StoredValue<Vec<Orphan>, LocalStorage>,
     states: RwSignal<Vec<State>, LocalStorage>,
@@ -157,7 +162,7 @@ impl Startup {
     }
 }
 
-/// Returns what the crash message says after "because of".
+/// Returns the cause of a crash, as a phrase that follows "because of".
 fn cause(report: &CrashReport) -> String {
     if report.message.is_empty() {
         "an internal error".to_owned()
@@ -166,7 +171,7 @@ fn cause(report: &CrashReport) -> String {
     }
 }
 
-/// Returns how many more reports were saved, as a sentence after the first.
+/// Returns a sentence counting the reports saved after the one shown, or an empty string.
 fn more_reports(more: usize) -> String {
     match more {
         0 => String::new(),
@@ -196,7 +201,7 @@ fn StartupDialog(startup: Startup) -> impl IntoView {
                 } else {}
                 if move || has_rows {
                     SettingsGroup(a11y:label = "Unsaved changes", class = "ki-dialog-fill") {
-                        // The dialog's title says it when nothing crashed.
+                        // The dialog title already labels the section when nothing crashed.
                         if move || crashed {
                             SettingsGroupLabel {"Unsaved changes"}
                         } else {}

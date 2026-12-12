@@ -1,4 +1,4 @@
-//! The layout table, with column headings and a virtualised list of rows.
+//! Draws the layout table, with its column headings and its rows in a virtualized list.
 
 use std::sync::Arc;
 
@@ -14,7 +14,8 @@ use super::menu::RowMenuProps;
 use super::row::GridRowProps;
 use super::{Column, Row, columns, rows, title};
 
-/// The layout that the rows of the selected type are drawn with.
+/// Layout of the selected type that the grid draws. The grid recomputes it when the type or its
+/// table changes.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Shape {
     pub columns: &'static [Column],
@@ -26,6 +27,7 @@ pub(crate) struct Shape {
     pub titles: Vec<&'static str>,
 }
 
+/// Draws the layout table of the selected type.
 #[component]
 pub(crate) fn Grid(model: Model) -> impl IntoView {
     install_stylesheet("kirin-types-grid", include_str!("grid.css"));
@@ -111,7 +113,7 @@ pub(crate) fn Grid(model: Model) -> impl IntoView {
     }
 }
 
-/// Returns the attribute by which a column's cells are sized.
+/// Returns the `data-column` value of a column, which the stylesheet uses to size its cells.
 pub(crate) fn column_key(column: Column) -> &'static str {
     match column {
         Column::Offset => "offset",

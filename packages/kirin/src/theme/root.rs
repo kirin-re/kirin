@@ -13,18 +13,22 @@ use zgui_ui_tokens::prelude::*;
 use super::{FOLLOW_SYSTEM, Mode, ThemeSource};
 use crate::state::App;
 
+/// Kirin's base stylesheet, installed by the root of every window.
 const BASE: &str = include_str!("base.css");
 
-/// Theme and fonts that preferences choose for a window.
+/// The themes and fonts that a window applies, as the preferences choose them.
 #[derive(Clone, PartialEq)]
 struct Applied {
+    /// The theme for a light desktop. With a fixed theme, both themes are that theme.
     light: ThemeSource,
+    /// The theme for a dark desktop.
     dark: ThemeSource,
     scheme: ColorScheme,
     sans: String,
     mono: String,
 }
 
+/// Returns the themes and fonts to apply, or `None` when the catalog has no matching theme.
 fn applied() -> Option<Applied> {
     let app = App::get();
     let (choice, ui_font, mono_font) = app
@@ -62,10 +66,10 @@ fn applied() -> Option<Applied> {
 }
 
 impl Applied {
-    /// Returns zgui-ui's tokens for `theme` with the chosen fonts in place of the theme's.
+    /// Returns zgui-ui's tokens for `theme`, with the chosen fonts in place of the theme's.
     ///
-    /// The fonts have to travel inside the theme: the provider declares the theme's tokens on
-    /// `:root` in a sheet installed after Kirin's, so a family declared anywhere else would lose.
+    /// The fonts must be declared with the theme's tokens. The provider declares those tokens on
+    /// `:root` in a sheet installed after Kirin's, so a font declared anywhere else would lose.
     fn tokens(&self, base: Theme, theme: &ThemeSource) -> Theme {
         base.with_css(&theme.root).with_css(&format!(
             "--zui-type-family-sans: {};\n--zui-type-family-mono: {};",
@@ -76,7 +80,7 @@ impl Applied {
 
 /// Builds the stylesheet of Kirin's own tokens and the theme's other rules.
 ///
-/// Following the desktop, each theme sits behind the media query that the token provider uses, so
+/// With the system scheme, each theme sits behind the media query that the token provider uses, so
 /// both follow the desktop together.
 fn sheet(applied: &Applied) -> String {
     let fonts = format!(":root {{\n--kirin-font-mono: {};\n}}\n", applied.mono);
@@ -97,10 +101,10 @@ fn sheet(applied: &Applied) -> String {
     }
 }
 
-/// Time the pointer rests on a control before its tooltip appears.
+/// How long the pointer rests on a control before its tooltip appears.
 ///
-/// Without it, moving the pointer across a toolbar raises a tooltip at every button it passes.
-/// Once one tooltip shows, moving to a neighbouring control shows the next one at once.
+/// Without a delay, moving the pointer across a toolbar would open a tooltip at every button it
+/// passes. Once one tooltip is showing, the tooltip of a neighboring control appears at once.
 const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 
 /// Wraps a window's content in the chosen theme. Every Kirin window starts with it.

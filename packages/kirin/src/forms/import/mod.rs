@@ -2,8 +2,7 @@
 //!
 //! These flows show as modal dialogs over a window through `crate::widgets::dialogs::show_modal`.
 //! They take the window they concern, where `None` means the window whose modal host registered
-//! last. The user's decision arrives through a callback on the UI thread, and cancelling calls
-//! nothing.
+//! last. The user's decision is passed to a callback on the UI thread. Cancelling calls nothing.
 //!
 //! - [`raw::open`] runs the raw-import wizard, which asks for the processor and then the memory
 //!   map. [`raw::choose`] picks the file to import.
@@ -14,8 +13,8 @@
 //! - [`recovery::check`] offers crash reports and unsaved working copies at startup.
 //! - [`signatures::export`] exports FLIRT signatures and Function ID databases from File ▸ Export.
 
-// `view!` needs a closure wherever a value changes (`if move || shown()`), which clippy
-// reads as redundant.
+// `view!` needs a closure wherever a value changes, as in `if move || shown()`. Clippy would
+// call those closures redundant, so the crate allows `clippy::redundant_closure`.
 
 pub mod analysis;
 pub mod archive;

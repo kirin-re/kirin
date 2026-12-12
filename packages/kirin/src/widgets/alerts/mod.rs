@@ -1,12 +1,12 @@
-//! Alerts in strips, toasts and the status bar, which all use the same tones.
+//! Alerts in strips, toasts, and the status bar. Strips and toasts both take a [`Tone`].
 //!
-//! - **Strips** sit above content. They are used for workspace banners, such as import progress,
-//!   import failures and problems with the layout or session, and for compact notices in panels. A
-//!   strip stays until its condition ends or the user dismisses it.
-//! - **Toasts** report that something the user asked for could not happen right now. They hide by
+//! - **Strips** sit above content. Workspace banners use them for import progress, import
+//!   failures, and problems with the layout or session. Panels use them for compact notices. A
+//!   strip is shown until its condition ends or the user dismisses it.
+//! - **Toasts** show that something the user asked for cannot happen right now. They hide
 //!   themselves.
-//! - **The status bar** only shows ambient state, such as background analysis and running tasks. It
-//!   never shows errors, which would be easy to miss there.
+//! - **The status bar** shows only ambient state, such as background analysis and running tasks.
+//!   It never shows errors, because they would be easy to miss there.
 
 mod strip;
 mod toasts;
@@ -18,9 +18,10 @@ use zgui_ui::toast::ToastKind;
 
 use crate::widgets::icons;
 
+/// The tone of an alert. Its icon and colors depend on the tone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tone {
-    /// Work in progress. Shows a spinner.
+    /// Work in progress, drawn with a spinner.
     Progress,
     Info,
     Warning,
@@ -28,7 +29,7 @@ pub enum Tone {
 }
 
 impl Tone {
-    /// Returns the attribute value that strips select their colors by.
+    /// Returns the `data-tone` attribute value, which strips use to choose their colors.
     pub const fn key(self) -> &'static str {
         match self {
             Self::Progress => "progress",
@@ -38,6 +39,7 @@ impl Tone {
         }
     }
 
+    /// Returns the icon that marks an alert of this tone.
     pub const fn icon(self) -> &'static str {
         match self {
             Self::Progress => icons::LOADER_CIRCLE,
@@ -47,6 +49,7 @@ impl Tone {
         }
     }
 
+    /// Returns the toast kind that shows an alert of this tone.
     pub const fn toast_kind(self) -> ToastKind {
         match self {
             Self::Progress => ToastKind::Loading,

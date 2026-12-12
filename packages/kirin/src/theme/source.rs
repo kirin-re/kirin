@@ -1,8 +1,8 @@
 //! Parses theme files.
 //!
-//! A theme file is a stylesheet. Its `:root` rules set zgui-ui's `--zui-*` tokens and Kirin's
-//! `--kirin-*` colours for syntax, the listing, the graph and the minimap, and `color-scheme` says
-//! whether the theme is light or dark:
+//! A theme file is a stylesheet. Its `:root` rule defines zgui-ui's `--zui-*` tokens and Kirin's
+//! `--kirin-*` colors for syntax, the listing, the graph, and the minimap. Its `color-scheme`
+//! property sets whether the theme is light or dark:
 //!
 //! ```css
 //! /* name: Nord */
@@ -16,10 +16,11 @@
 //!
 //! Every part is optional:
 //!
-//! - A `name:` line in a comment names the theme. Without it, the theme is named after its file.
+//! - A `name:` line in a comment gives the theme its name. Without one, the theme takes the
+//!   name of its file.
 //! - A theme without `color-scheme: light` is dark.
-//! - Rules for other selectors are applied as they are written, after Kirin's own styles.
-//! - Declarations outside any rule count as `:root` declarations.
+//! - Rules for other selectors are applied as written, after Kirin's own styles.
+//! - Declarations outside any rule are treated as `:root` declarations.
 
 use std::path::PathBuf;
 
@@ -40,19 +41,21 @@ pub enum Origin {
 /// One theme of the catalog.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeSource {
-    /// Its file stem: what preferences save.
+    /// The file stem. Kirin stores it in preferences to select the theme.
     pub id: String,
     pub name: String,
     pub mode: Mode,
     pub origin: Origin,
-    /// The custom property declarations of its `:root` rules, one per line.
+    /// The custom property declarations from its `:root` rules, one per line.
     pub root: String,
-    /// Its rules for other selectors and its at-rules, as written.
+    /// The rules for other selectors and the at-rules, copied as written.
     pub rules: String,
 }
 
 impl ThemeSource {
-    /// Reads a theme file's text. `id` is its file stem.
+    /// Parses the text of a theme file.
+    ///
+    /// `id` is the file stem. The theme takes it as its name when the file has no `name:` line.
     pub fn parse(id: &str, text: &str, origin: Origin) -> Self {
         let name = comments(text)
             .flat_map(str::lines)
@@ -96,7 +99,9 @@ impl ThemeSource {
         }
     }
 
-    /// Returns only the `--kirin-*` declarations, for the Kirin stylesheet.
+    /// Returns the `--kirin-*` declarations of `root`, one per line, for Kirin's own stylesheet.
+    ///
+    /// The full `root` is also passed to zgui-ui as CSS.
     pub fn kirin_declarations(&self) -> String {
         self.root
             .lines()
@@ -129,13 +134,13 @@ fn uncommented(css: &str) -> String {
 
 /// Splits a stylesheet into its top-level blocks.
 ///
-/// Each block is a rule or at-rule with its prelude and the text between its braces, nested
-/// blocks included. Text outside any rule comes back without a prelude.
+/// Each block consists of the prelude of a rule or at-rule and the text between its braces.
+/// Nested blocks appear unsplit inside that text. Text outside any rule has no prelude.
 fn blocks(css: &str) -> Vec<(Option<String>, String)> {
     let css = uncommented(css);
     let mut blocks = Vec::new();
     let mut depth = 0usize;
-    // Start of the current prelude, or of the current body once its brace opened.
+    // Where the current prelude starts, or where its body starts after the opening brace.
     let mut start = 0;
     let mut prelude = None;
     for (index, character) in css.char_indices() {

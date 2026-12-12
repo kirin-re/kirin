@@ -1,6 +1,6 @@
-//! Program views, projects and analysis progress, shared by every window and panel.
+//! Program views, projects, and analysis progress, shared by every window and panel.
 //!
-//! Each part is a separate signal, so a panel only updates when something it reads changes.
+//! Each part is its own signal, so a panel updates only when something it reads changes.
 
 pub mod projects;
 
@@ -15,29 +15,31 @@ use zgui::prelude::*;
 pub use self::projects::{Projects, State as Project, Status as ProjectStatus};
 use crate::state::reactive::Channel;
 
-/// Identifier of a main window, under which program views, projects and the session register.
+/// Identifies a main window. Its program views and projects are keyed by it.
 ///
 /// A detached window uses the key of its main window.
 pub type WindowKey = u64;
 
-/// Latest baseline of a program.
+/// The latest baseline of a program.
 ///
-/// Background analysis and classification publish new views of the program here, and every view
-/// of that image picks them up.
+/// Background analysis and classification publish new views of the program here. Every view of
+/// that image picks them up.
 #[derive(Clone)]
 pub struct Baseline {
     pub view: ProgramView,
     pub notes: Arc<Vec<String>>,
 }
 
-/// A companion asks the window holding a program view to show it at `address`.
+/// A request for the program view `source` to show `address`, in the window that holds it.
 #[derive(Clone, Debug)]
 pub struct Reveal {
     pub source: PanelId,
     pub address: u64,
 }
 
-/// Program views closed together: a project closed, or a window.
+/// Event sent when the program views of `window` close together.
+///
+/// Projects left without views can then close.
 #[derive(Clone, Debug)]
 pub struct ViewsClosed {
     pub window: WindowKey,
@@ -45,8 +47,7 @@ pub struct ViewsClosed {
 
 /// Shared program and project state.
 ///
-/// Its getters read signals in a tracked way, so a component that calls them updates when the
-/// value changes.
+/// Its getters are tracked, so a component that calls one updates when the value changes.
 #[derive(Copy, Clone)]
 pub struct Hub {
     /// Which program view each panel follows, and each window's active one.
@@ -61,13 +62,15 @@ pub struct Hub {
     pub decoding: RwSignal<BTreeSet<String>, LocalStorage>,
     /// Prototypes of the functions decompiled this session, keyed by image and start address.
     ///
-    /// Function headings in the listing show them. They are not saved.
+    /// Function headings in the listing show them. The prototypes are not saved.
     pub signatures: RwSignal<BTreeMap<(String, u64), String>, LocalStorage>,
-    /// One replaceable activity message per owner (a panel, a task), for the status bar.
+    /// The activity message of each owner, such as a panel or a task, for the status bar.
+    /// An owner has at most one message.
     pub activity: RwSignal<BTreeMap<u64, String>, LocalStorage>,
-    /// Decompiler panels holding an unsaved edit. Views cannot be closed while any are listed.
+    /// Decompiler panels with an unsaved edit. Program views cannot close while any are listed.
     pub annotation_drafts: RwSignal<BTreeSet<u64>, LocalStorage>,
-    /// Program source → the pane owning the current selection gesture. Not persisted.
+    /// The panel that owns the current selection gesture, keyed by program source. The map is not
+    /// persisted.
     pub selection_owners: StoredValue<BTreeMap<PanelId, PanelId>, LocalStorage>,
     pub reveal: Channel<Reveal>,
     pub views_closed: Channel<ViewsClosed>,
@@ -132,7 +135,7 @@ impl Hub {
             .with(|c| c.get(&panel).map(|context| context.program.image.clone()))
     }
 
-    /// Returns the same answer as [`Self::image_of`] without tracking.
+    /// Returns the same result as [`Self::image_of`] without tracking.
     pub fn image_of_untracked(self, panel: PanelId) -> Option<String> {
         self.contexts
             .with_untracked(|c| c.get(&panel).map(|context| context.program.image.clone()))

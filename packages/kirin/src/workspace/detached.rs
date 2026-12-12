@@ -1,12 +1,12 @@
 //! Detached windows, which hold panels moved out of a main window.
 //!
-//! A panel keeps running while it moves, and it still belongs to the main window's project. A
-//! detached window has a dock of its own, so tabs and splits work inside it, and a slim header
-//! instead of a title bar for moving it. Commands run in a detached window act on its main window
-//! through `dispatch`.
+//! A panel keeps running while it moves. It still belongs to the project of its main window. A
+//! detached window has a dock of its own, and tabs and splits work inside it. Its slim header
+//! replaces the title bar and moves the window. Commands run in a detached window act on its main
+//! window through `dispatch`.
 //!
-//! Closing a detached window closes its panels, and the Reattach panel item moves a panel back to
-//! its main window. Reset layout moves every detached panel back before it resets.
+//! Closing a detached window closes its panels. The Reattach panel item moves a panel back to its
+//! main window. Reset layout moves every detached panel back before it resets.
 
 use crate::state::App;
 use crate::state::hub::WindowKey;
@@ -49,7 +49,9 @@ impl Detached {
 
 const DEFAULT_SIZE: (f32, f32) = (640.0, 480.0);
 
-/// Opens a detached window of `main` holding `dock`'s layout.
+/// Opens a detached window of `main` with the dock layout `state`.
+///
+/// Returns `None` before the first window root has attached the window registry.
 fn open(main: Workspace, state: DockState, size: (f32, f32)) -> Option<Detached> {
     let workspaces = Workspaces::get();
     let key = workspaces.mint();
@@ -58,8 +60,8 @@ fn open(main: Workspace, state: DockState, size: (f32, f32)) -> Option<Detached>
     });
     workspaces.detached.update(|d| d.push(detached));
     let windows = App::get().dialogs.registry()?;
-    // The tab bars are the top bar of a detached window. Their height is `.zd-strip` in
-    // zdock's dock.css.
+    // On macOS the window buttons are centred in a band as tall as the tab bars. The tab bars are
+    // `.zd-strip` in zdock's dock.css, 30 px high.
     let options = crate::widgets::window::options("Kirin")
         .with_title_buttons(crate::widgets::window::title_buttons(30.0))
         .with_size(size.0.max(240.0), size.1.max(160.0))
@@ -139,7 +141,7 @@ pub fn detach_focused(frame: Frame) {
 
 /// Moves panel `id` from detached window `frame` back to its main window.
 ///
-/// The panel goes where [`crate::workspace::shell::place_for`] says.
+/// The panel is placed at the spot that [`crate::workspace::shell::place_for`] returns.
 pub fn reattach(frame: Frame, id: PanelId) {
     let Some(main) = Workspaces::get().workspace_untracked(frame.main) else {
         return;
@@ -157,7 +159,9 @@ pub fn reattach(frame: Frame, id: PanelId) {
     }
 }
 
-/// Makes a program view that has just moved the active view of its window.
+/// Marks a moved program panel as the active program view.
+///
+/// Panels of other kinds need nothing.
 fn activate_moved(id: PanelId) {
     let app = App::get();
     if app.panels.kind(id) == Some(crate::workspace::panel_kinds::PROGRAM) {
@@ -165,23 +169,24 @@ fn activate_moved(id: PanelId) {
     }
 }
 
-/// The time a tab released outside its window waits for another window to hear the pointer.
+/// How long a tab released outside its window waits for another window to receive the pointer.
 ///
 /// Wayland keeps a drag's events with the window it started in. The window under the pointer
-/// learns of the drag only once the pointer enters it: at once on most compositors, and at the
-/// next motion on some.
+/// receives the drag only once the pointer enters it. Most compositors report that at once. Some
+/// report it only at the next motion.
 const LANDING_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Places a tab that was dragged out of `frame` and released outside it.
 ///
-/// The tab joins the tab group under the pointer if the pointer is over another window of the same
-/// main window. If no group is there, it goes to that window's default place for its kind. If the
-/// pointer is not over any of those windows, the tab opens in a new detached window.
+/// If the pointer is over another window of the same main window, the tab joins the tab group under
+/// the pointer. If no group is there, it goes to that window's default place for its kind. If the
+/// pointer is over no such window, the tab opens in a new detached window. The function waits up to
+/// [`LANDING_WAIT`] for another window to receive the pointer.
 pub fn dropped_outside(frame: Frame, id: PanelId, _at: (f32, f32)) {
     let workspaces = Workspaces::get();
     let released = std::time::Instant::now();
-    // The window of the same main window that heard the pointer since the release. This read is
-    // tracked.
+    // The window of the same main window that received the pointer after the release. Reading it
+    // here is tracked, so the wait below wakes when a window receives the pointer.
     let landing = move || {
         let pointer = workspaces
             .pointer
@@ -206,7 +211,7 @@ pub fn dropped_outside(frame: Frame, id: PanelId, _at: (f32, f32)) {
         if !frame.dock.contains(id) {
             return;
         }
-        // A detached window's only panel stays: there is nothing to detach it from.
+        // A detached window does not give up its only panel, since that would leave it empty.
         if frame.is_detached() && frame.dock.panels().len() <= 1 {
             return;
         }
@@ -252,15 +257,15 @@ pub fn gather(main: Workspace) {
 
 /// Closes detached window `frame`, like its close button does.
 ///
-/// Each panel closes as if its tab were closed. If the window holds the last view of a project with
-/// unsaved changes, the user is asked first, and choosing Cancel keeps the window open.
+/// Each panel closes as if its tab were closed. If the window holds the last open view of a project
+/// with unsaved changes, the user is asked first. Choosing Cancel keeps the window open.
 pub fn close(frame: Frame) {
     if crate::workspace::projects::drafts_block(frame) {
         return;
     }
     let app = App::get();
     let panels = frame.dock.panels();
-    // A project whose every view is here, with unsaved changes, asks first.
+    // Asks only about a project whose views are all in this window.
     let images: Vec<String> = panels
         .iter()
         .filter_map(|id| {
@@ -316,17 +321,17 @@ fn close_now(frame: Frame) {
     remove(frame);
 }
 
-/// Removes detached window `frame` and disposes of its panels' remains.
+/// Removes detached window `frame` and forgets its panels once they unmount.
 pub fn remove(frame: Frame) {
     let workspaces = Workspaces::get();
-    // Removing its last panel removes the window already.
+    // A window already removed, such as by its last panel leaving, is not removed again.
     if !workspaces
         .detached
         .with_untracked(|d| d.iter().any(|d| d.frame.own == frame.own))
     {
         return;
     }
-    // Out of the dock first, so no view reads a model being disposed.
+    // The panels leave the dock first, so no view reads a model that is being disposed.
     let panels = frame.dock.panels();
     for panel in &panels {
         frame.dock.remove(*panel);
@@ -342,7 +347,8 @@ pub fn remove(frame: Frame) {
     workspaces.close_and_dispose(frame.own, frame.handle());
 }
 
-/// Shows a detached window: a slim header that moves the window, the dock, and what floats over it.
+/// Renders the root of a detached window, with its frame, its dock, and the overlays above
+/// the dock.
 #[component]
 fn DetachedRoot(detached: Detached) -> impl IntoView {
     let window = use_window();
@@ -366,7 +372,7 @@ fn DetachedRoot(detached: Detached) -> impl IntoView {
         })
     };
     on_cleanup_local(move || drop(focus));
-    // The main window's project, as its own title names it.
+    // The title matches the title of the main window.
     let title_effect = {
         let window = window.clone();
         RenderEffect::new(move |_| {

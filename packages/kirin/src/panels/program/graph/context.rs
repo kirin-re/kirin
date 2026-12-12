@@ -1,4 +1,5 @@
-//! State shared by the parts of the graph while a `GraphView` is mounted.
+//! Defines the requests that the graph sends to its host and the reactive context that blocks and
+//! rows read while a `GraphView` is mounted.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -10,36 +11,37 @@ use zgui::prelude::*;
 use crate::panels::program::graph::camera::{Area, snap_to_device};
 use crate::panels::program::graph::text_selection::TextSelection;
 
-/// Requests the graph makes of the program view hosting it.
+/// A request that the graph sends to the program view that hosts it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Request {
-    /// Select the instruction at this address. Sent when its row is pressed.
+    /// Request to select the instruction at this address. Sent when its row is pressed.
     Select(u64),
-    /// Extend the selection to this address. Sent on Shift+press, or when dragging over a block's
-    /// rows.
+    /// Request to extend the selection to this address. Sent on Shift+press, or when dragging over
+    /// a block's rows.
     Extend(u64),
-    /// Select the whole block starting at this address. Sent when its heading is pressed.
+    /// Request to select the whole block starting at this address. Sent when its heading is
+    /// pressed.
     SelectBlock(u64),
-    /// Go to this address and record it in the history. Sent by links and edge labels.
+    /// Request to go to this address and record it in the history. Sent by links and edge labels.
     Navigate(u64),
-    /// Follow what the instruction at this address refers to. Sent when its address is
+    /// Request to follow what the instruction at this address refers to. Sent when its address is
     /// double-clicked.
     Follow(u64),
-    /// The pointer is over a link to `target`, so the target's preview should show.
+    /// The pointer is over a link to `target`. The host should show the target's preview.
     ///
     /// The bounds of the link's text are in CSS pixels from the window's corner.
     Hover {
         target: u64,
         bounds: Rect<CssPx, Css>,
     },
-    /// Focus the program view. Sent when the surface is pressed or the toolbar clicked.
+    /// Request to take focus. Sent when the surface is pressed or the toolbar is clicked.
     Focus,
 }
 
-/// The host's handler for [`Request`]s.
+/// A handler that the host provides for [`Request`]s.
 pub type Requests = Rc<dyn Fn(Request)>;
 
-/// The reactive values every block and row reads.
+/// The reactive values that blocks and rows read while the graph is shown.
 #[derive(Clone, Copy)]
 pub(crate) struct Ctx {
     pub scale: Memo<f32>,
@@ -52,10 +54,10 @@ pub(crate) struct Ctx {
     pub text: TextSelection,
 }
 
-/// Returns the top and height of a block row that spans layout `y0` to `y1`, in a block whose top
-/// is `top`.
+/// Returns the top and height of a block row that spans the layout range `y0` to `y1`.
 ///
-/// The top is relative to the block's snapped top, and the height is in world pixels.
+/// `top` is the layout top of the block. The returned top is relative to the block's snapped top,
+/// and the height is in world pixels.
 pub(crate) fn slot(top: f32, y0: f32, y1: f32, scale: f32, device: f32) -> (f32, f32) {
     let edge = snap_to_device(top * scale, device);
     let (a, b) = (
@@ -65,9 +67,7 @@ pub(crate) fn slot(top: f32, y0: f32, y1: f32, scale: f32, device: f32) -> (f32,
     (a - edge, b - a)
 }
 
-/// Returns the rows of a block intersecting `area`, as indices into its lines.
-///
-/// The block's top is `top` (layout).
+/// Returns the range of lines in `node` that intersect `area`, as indices into `node.lines`.
 pub(crate) fn rows_in(
     node: &kirin_app::program_view::graph::Node,
     area: Area,
@@ -83,7 +83,7 @@ pub(crate) fn rows_in(
     first..first + lines.len()
 }
 
-/// Returns `value` as `px` text for a style property.
+/// Formats `value` as a CSS length in pixels, for a style property.
 pub(crate) fn px(value: f32) -> Option<String> {
     Some(format!("{value}px"))
 }

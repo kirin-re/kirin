@@ -1,18 +1,18 @@
-//! The desktop's file pickers, run on a worker. On Linux they go through the XDG portal.
+//! The desktop's file pickers, run on a blocking worker. On Linux they use the XDG desktop portal.
 
 use std::path::PathBuf;
 
-/// Request for an Open file picker.
+/// The options of an Open file picker.
 #[derive(Clone, Debug, Default)]
 pub struct PickFile {
     pub title: String,
     pub directory: Option<PathBuf>,
-    /// Name of a file filter and the extensions it matches, without dots.
+    /// The name shown for a file filter, and the extensions it matches. Extensions have no dots.
     pub filter: Option<(String, Vec<String>)>,
     pub multiple: bool,
 }
 
-/// Request for a Save file picker.
+/// The options of a Save file picker.
 #[derive(Clone, Debug, Default)]
 pub struct SaveFile {
     pub title: String,
@@ -23,8 +23,8 @@ pub struct SaveFile {
 
 /// Returns why the desktop cannot show a file picker, or `None` when it can.
 ///
-/// The picker reports a failure the same way as a cancel, so this is checked first. On Linux the
-/// XDG desktop portal must be running or activatable on the session bus.
+/// The picker returns no file both when the user cancels and when it fails. This check therefore
+/// runs first. On Linux, the XDG desktop portal must be running or activatable on the session bus.
 fn unavailable() -> Option<String> {
     #[cfg(target_os = "linux")]
     {
@@ -55,7 +55,7 @@ fn unavailable() -> Option<String> {
 
 /// Shows an Open picker and returns the files chosen, or none when it was cancelled.
 ///
-/// When the desktop cannot show a picker, says why in a toast and returns none.
+/// When the desktop cannot show a picker, a toast gives the reason and no files are returned.
 pub async fn pick_file(request: PickFile) -> Vec<PathBuf> {
     let chosen = zgui::reactive::blocking(move || {
         if let Some(reason) = unavailable() {
@@ -83,7 +83,7 @@ pub async fn pick_file(request: PickFile) -> Vec<PathBuf> {
 
 /// Shows a Save picker and returns the path chosen, or `None` when it was cancelled.
 ///
-/// When the desktop cannot show a picker, says why in a toast and returns `None`.
+/// When the desktop cannot show a picker, a toast gives the reason and the result is `None`.
 pub async fn save_file(request: SaveFile) -> Option<PathBuf> {
     let chosen = zgui::reactive::blocking(move || {
         if let Some(reason) = unavailable() {
@@ -108,7 +108,9 @@ pub async fn save_file(request: SaveFile) -> Option<PathBuf> {
     })
 }
 
-/// Reports in the window focused last that no picker could be shown.
+/// Shows an error toast that no picker could be shown. Without an app, the error is logged instead.
+///
+/// The toast goes to the window that registered last.
 fn report(reason: &str) {
     let message = format!("Could not show the file picker: {reason}");
     match crate::state::App::current() {

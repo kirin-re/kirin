@@ -1,7 +1,7 @@
 //! Shows a notice above the listing about the program's analysis.
 //!
-//! The notice appears while analysis runs, after it fails, and while the program has not been
-//! analyzed, unless the user has dismissed the offer to analyze it.
+//! The notice is shown while analysis runs, after it fails, and while the program has not been
+//! analyzed. The last state goes away once the user dismisses the offer for this program.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,9 +14,10 @@ use zgui_ui::prelude::*;
 
 use crate::analysis::runs::{self, RunState, Target};
 
-/// Shows the analysis notice for `program`, whose engine input is `source`.
+/// Shows the analysis notice for `program`.
 ///
-/// Without `source` the notice cannot offer analysis. Nothing shows when there is nothing to say.
+/// `source` is the file that the engine reads the program from, when it is known. Without it, the
+/// notice has no button that starts analysis. The notice shows nothing when no state applies.
 #[component]
 pub fn AnalysisNotice(
     #[prop(into)] program: Signal<Arc<Program>, LocalStorage>,

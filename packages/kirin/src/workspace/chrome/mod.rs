@@ -1,7 +1,5 @@
-//! Window chrome around the dock.
-//!
-//! This includes the title bar with its menubar and window buttons, the banners below it and the
-//! status bar.
+//! Window chrome around the dock. It contains the title bar with its menubar and window buttons,
+//! the banners below the title bar, and the status bar.
 
 mod activity;
 mod banners;
@@ -23,7 +21,7 @@ pub fn install_sheet() {
     install_stylesheet("kirin-shell", include_str!("shell.css"));
 }
 
-/// Keeps `frame.size` following the window's size, for as long as the returned effect lives.
+/// Updates `frame.size` when the window resizes, for as long as the returned effect lives.
 pub fn attach_window(frame: Frame, window: &WindowHandle) -> RenderEffect<()> {
     let size = window.size();
     RenderEffect::new(move |_| {
@@ -35,7 +33,7 @@ pub fn attach_window(frame: Frame, window: &WindowHandle) -> RenderEffect<()> {
     })
 }
 
-/// Registers this window's toast queue so that toasts meant for this window appear in it.
+/// Registers the toast queue of this window, so that the toasts for this window appear in it.
 ///
 /// Place it inside the window's `Toaster`.
 #[component]

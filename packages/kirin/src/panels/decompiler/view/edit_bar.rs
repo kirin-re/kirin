@@ -1,5 +1,6 @@
-//! The bar under the code while a draft is open. It names what is being edited, shows the draft's
-//! state, and has Cancel and Save buttons.
+//! The bar under the code while a draft is open.
+//!
+//! The bar shows the title of the draft and its state. It also has the Cancel and Save buttons.
 
 use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;

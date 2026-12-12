@@ -1,4 +1,4 @@
-//! Small reactive helpers: snapshots compared by identity, event channels, and memos for values
+//! Small reactive helpers for snapshots compared by identity, event channels, and memos for values
 //! that are not `Send`.
 
 use std::cell::{Cell, RefCell};
@@ -9,10 +9,10 @@ use std::sync::Arc;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
-/// An `Arc` that compares equal only to itself.
+/// An `Arc` that compares equal only when both point to the same allocation.
 ///
-/// Programs, knowledge and listings are snapshots that get replaced rather than changed. Comparing
-/// them by pointer is cheap and lets a memo stop propagating when it still holds the same snapshot.
+/// Programs, knowledge and listings are replaced rather than changed, so comparing them by pointer
+/// is cheap. A memo then stops propagating when it still holds the same snapshot.
 #[derive(Debug)]
 pub struct Shared<T: ?Sized>(pub Arc<T>);
 
@@ -43,7 +43,7 @@ impl<T: ?Sized> Deref for Shared<T> {
 
 type Listener<T> = Rc<dyn Fn(&T)>;
 
-/// Stream of events, such as a reveal request or views closing, as opposed to state.
+/// An event stream, such as reveal requests or views closing. Unlike state, an event is not kept.
 ///
 /// Subscribers are called on the UI thread in subscription order when an event is emitted.
 pub struct Channel<T: 'static> {
@@ -83,7 +83,7 @@ impl<T: 'static> Channel<T> {
         }
     }
 
-    /// Listens for as long as the current owner lives.
+    /// Subscribes `listener` until the current owner is disposed.
     pub fn listen(self, listener: impl Fn(&T) + 'static) {
         let id = self.next.with_value(|n| {
             let id = n.get();
@@ -101,8 +101,8 @@ impl<T: 'static> Channel<T> {
 
 /// Creates a memo of a value that is not `Send`, for as long as the current owner lives.
 ///
-/// `compute` runs whenever what it reads changes, and the signal is written only when the result
-/// differs, so readers wake only for a new value.
+/// `compute` runs again whenever a signal it reads changes. The signal is written only when the
+/// result differs, so readers wake only for a new value.
 pub fn local_memo<T: PartialEq + 'static>(
     compute: impl Fn() -> T + 'static,
 ) -> ReadSignal<T, LocalStorage> {

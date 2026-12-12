@@ -1,18 +1,18 @@
-//! Forms in popovers, anchored at the item they edit in the window that opens them.
+//! Opens forms as popovers, anchored at the item they edit in the window that opens them.
 //!
 //! A window that can show forms mounts one [`FormHost`] inside its theme, next to its `ModalHost`.
 //! [`show_form`] builds a form in that host, under the host's owner and inside a zgui-ui
-//! `PopoverContent`. The form gets its handle from [`Form::current`] and closes itself with
-//! [`Form::close`]. A window shows at most one form, and opening another replaces it unless the
-//! current one is saving.
+//! `PopoverContent`. Components inside the form read its handle with [`Form::current`] and close it
+//! with [`Form::close`]. A window shows at most one form, and opening another replaces it unless
+//! the current one is saving.
 //!
 //! A context menu that opens a form passes the pointer position with [`anchor_at_pointer`].
-//! Otherwise, the focused panel says where its cursor item is with [`provide_anchor`]. The form
-//! opens below that point, or above it if there is more room there. Without either, it opens near
-//! the top of the window.
+//! Otherwise, the panel that holds focus supplies the position of its cursor item through
+//! [`provide_anchor`]. The form opens below that point, or above it when there is no room below.
+//! Without either, it opens near the top of the window.
 //!
-//! Escape, a press outside the form and Cancel all close the form unless it is saving. Focus then
-//! returns to the panel it was opened from.
+//! Escape, a press outside the form, and Cancel all close the form unless it is saving. Focus then
+//! returns to the panel the form was opened from, if that panel provided an anchor.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -25,7 +25,7 @@ use zgui_ui::overlay::OverlayState;
 use zgui_ui::prelude::*;
 use zgui_ui_primitives::{Align, Placement, Side};
 
-/// A rectangle in a window's CSS pixels, the space pointer events report in.
+/// A rectangle in the CSS pixels of a window. Pointer events use this space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -53,16 +53,18 @@ impl Rect {
 /// Where a form opens.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Anchor {
-    /// The item being edited: the form opens below or above it.
+    /// The box of the item being edited.
+    ///
+    /// The form opens below it, or above it when there is no room below.
     Item(Rect),
-    /// A panel with no item to point at: the form opens near its top, centred.
+    /// The area of a panel that has no item to point at. The form opens centered near its top.
     Area(Rect),
 }
 
-/// Distance from the top of an area anchor to the form.
+/// Distance from the top of an area anchor to the form, in CSS pixels.
 const AREA_INSET: f32 = 48.0;
 
-/// Time that a pointer anchor waits for the form it was named for.
+/// How long a pointer anchor from [`anchor_at_pointer`] waits for a form to open.
 const POINTER_LIFETIME: Duration = Duration::from_secs(2);
 
 impl Anchor {
@@ -80,25 +82,25 @@ impl Anchor {
     }
 }
 
-/// An open form.
+/// A form opened by [`show_form`].
 #[derive(Copy, Clone)]
 pub struct Form {
     open: RwSignal<bool, LocalStorage>,
-    /// True while a save is running. The form stays open until it finishes.
+    /// If true, the form is saving. A saving form stays open.
     busy: RwSignal<bool, LocalStorage>,
     /// Its width in CSS pixels.
     width: f32,
-    /// The panel focus returns to when the form closes.
+    /// The panel that gets focus back when the form closes, if one provided an anchor.
     restore: StoredValue<Option<NodeRef>, LocalStorage>,
 }
 
 impl Form {
-    /// Returns the form that the calling component is inside.
+    /// Returns the form that encloses the calling component, or `None` outside a form.
     pub fn current() -> Option<Self> {
         use_local_context::<Self>()
     }
 
-    /// Closes the form unless it is saving, and returns focus to where it was.
+    /// Closes the form unless it is saving. Closing returns focus to the panel the form came from.
     pub fn close(self) {
         if self.busy.try_get_untracked() == Some(true) {
             return;
@@ -108,7 +110,7 @@ impl Form {
         }
     }
 
-    /// Closes the form from inside it, as after a save, however busy it said it was.
+    /// Clears the saving state and closes the form, even while it is saving. Call it after a save.
     pub fn finish(self) {
         self.busy.try_set(false);
         if self.open.try_get_untracked() == Some(true) {
@@ -116,14 +118,14 @@ impl Form {
         }
     }
 
-    /// Says whether the form is saving, which keeps it open.
+    /// Marks the form as saving or not. A saving form stays open.
     pub fn set_busy(self, busy: bool) {
         if self.busy.try_get_untracked() != Some(busy) {
             self.busy.try_set(busy);
         }
     }
 
-    /// Its width in CSS pixels.
+    /// Returns the width in CSS pixels.
     pub fn width(self) -> f32 {
         self.width
     }
@@ -139,6 +141,8 @@ impl Form {
 
 type Build = Box<dyn FnOnce() -> AnyView>;
 
+/// One form that a host shows, placed at its anchor. The view passed to `show_form` builds its
+/// contents.
 #[derive(Clone)]
 struct Entry {
     id: u64,
@@ -147,6 +151,7 @@ struct Entry {
     build: Rc<RefCell<Option<Build>>>,
 }
 
+/// The form state of one window, mounted by [`FormHost`].
 #[derive(Copy, Clone)]
 struct Host {
     window: WindowId,
@@ -156,6 +161,7 @@ struct Host {
     focused_node: Signal<Option<NodeId>, LocalStorage>,
 }
 
+/// A panel's anchor, registered by [`provide_anchor`].
 struct Provider {
     id: u64,
     root: NodeRef,
@@ -163,9 +169,13 @@ struct Provider {
 }
 
 thread_local! {
+    /// The hosts of the windows that mount a [`FormHost`], in the order they were mounted.
     static HOSTS: RefCell<Vec<Host>> = const { RefCell::new(Vec::new()) };
+    /// The anchors that panels provide, grouped by window.
     static PROVIDERS: RefCell<HashMap<WindowId, Vec<Provider>>> = RefCell::new(HashMap::new());
+    /// The latest pointer anchor. The next form to open takes it, and only its window can use it.
     static POINTER: RefCell<Option<(WindowId, Rect, Instant)>> = const { RefCell::new(None) };
+    /// The ID that the next call to `next_id` returns.
     static NEXT: Cell<u64> = const { Cell::new(1) };
 }
 
@@ -177,10 +187,10 @@ fn next_id() -> u64 {
     })
 }
 
-/// Sets where forms appear when they open while focus is inside `root`.
+/// Registers `anchor` as the place where forms open while focus is inside `root`.
 ///
-/// `anchor` is asked when a form opens. Call it from the component of a panel, in its window. It
-/// lasts as long as the component.
+/// `anchor` is called each time a form opens, so it can read the current cursor item. Call this
+/// from the component of a panel. The registration lasts as long as that component.
 pub fn provide_anchor(root: NodeRef, anchor: impl Fn() -> Option<Anchor> + 'static) {
     let Some(window) = try_use_window() else {
         return;
@@ -202,9 +212,10 @@ pub fn provide_anchor(root: NodeRef, anchor: impl Fn() -> Option<Anchor> + 'stat
     });
 }
 
-/// Anchors the next form opened in `window` at the pointer, at `x`, `y` in CSS pixels.
+/// Anchors the next form opened in `window` at `x`, `y` in CSS pixels.
 ///
-/// A menu item that opens a form calls this first, so the form appears where the menu opened.
+/// A menu item that opens a form calls this first, so the form appears where the menu opened. The
+/// anchor expires after `POINTER_LIFETIME`.
 pub fn anchor_at_pointer(window: WindowId, x: f32, y: f32) {
     let rect = Rect {
         x,
@@ -215,9 +226,9 @@ pub fn anchor_at_pointer(window: WindowId, x: f32, y: f32) {
     POINTER.with(|p| *p.borrow_mut() = Some((window, rect, Instant::now())));
 }
 
-/// Returns where a form in the window of `host` opens.
+/// Returns the anchor for a form in the window of `host`, and the panel that provided it.
 ///
-/// A fresh pointer anchor wins over the anchor of the focused panel.
+/// A fresh pointer anchor takes precedence over the anchor of the panel that holds focus.
 fn anchor_for(host: Host) -> (Option<Anchor>, Option<NodeRef>) {
     let pointer = POINTER
         .with(|p| p.borrow_mut().take())
@@ -227,7 +238,7 @@ fn anchor_for(host: Host) -> (Option<Anchor>, Option<NodeRef>) {
     let focused = host.focused_node.get_untracked();
     let provider = PROVIDERS.with(|p| {
         p.borrow().get(&host.window).and_then(|list| {
-            // The innermost panel holding focus: a later provider inside an earlier one wins.
+            // Providers are searched from the last one, so a nested panel registered later wins.
             list.iter()
                 .rev()
                 .find(|provider| focused.is_some_and(|node| provider.root.contains(node)))
@@ -301,10 +312,12 @@ fn form_view(entry: Entry) -> impl IntoView {
     OverlayState::new(open, false, None)
         .anchored_to(anchor)
         .provide();
-    // Built when the popover first mounts its content; a form never opens again once closed.
+    // The build runs when the popover first mounts its content. A closed form never reopens,
+    // because the next `show_form` creates a new entry.
     let build = Rc::clone(&entry.build);
     let content = move || build.borrow_mut().take().map(|build| build());
-    // The item's box, or the point under an area's top; the window's top fifth without one.
+    // The item's box, or the point near an area's top. Without an anchor, the form sits at the
+    // top fifth of the window.
     let placed = entry.anchor.map(Anchor::placed);
     let (left, top, width, height) = match placed {
         Some(rect) => (
@@ -340,15 +353,15 @@ fn form_view(entry: Entry) -> impl IntoView {
     }
 }
 
-/// Shows the form that `view` builds, `width` CSS pixels wide.
+/// Shows a form that `view` builds, `width` CSS pixels wide.
 ///
-/// The form opens in the host of `window`, otherwise of the focused window, and otherwise of the
-/// window whose host registered last. `view` runs once, under the owner of the form, with the
-/// [`struct@Form`] in context.
+/// The form opens in the host of `window` if that window has one. Otherwise it opens in the host
+/// of the focused window, or else in the host that registered last. `view` runs once, under the
+/// owner of the form, with the [`struct@Form`] in context.
 ///
 /// # Returns
 ///
-/// Returns `None` if no window has a host or the form of the window is saving.
+/// Returns `None` if no window has a host, or if the chosen host has a form that is saving.
 pub fn show_form<V: IntoView + 'static>(
     window: Option<WindowId>,
     width: f32,

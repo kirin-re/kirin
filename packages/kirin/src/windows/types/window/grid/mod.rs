@@ -1,9 +1,9 @@
-//! The layout table, whose rows and cells are edited like a spreadsheet.
+//! The layout table, which is edited like a spreadsheet.
 //!
-//! The arrow keys and Tab move the cursor. Typing, Enter, F2 or a double click starts editing a
-//! cell. Enter commits and moves down, Tab commits and moves right, and Escape cancels. The last
-//! row is always blank, so typing into it adds a field or member. Typing on undefined bytes creates
-//! a field there.
+//! The arrow keys and Tab move the cursor. Typing, Enter, F2, or a double click starts editing a
+//! cell. Enter commits and moves down, Tab commits and moves right, and Escape cancels the edit.
+//! The last row is always blank, and typing into it adds a field or member. Typing into undefined
+//! bytes creates a field at that offset.
 
 mod cell;
 mod keys;
@@ -23,7 +23,7 @@ use kirin_core::{
 
 use super::numbers::{parse_number, parse_signed};
 
-/// A row's identity, stable across a save that only edits a cell.
+/// Identifies a row of the layout table, for the cursor and the selection.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Key {
     /// A field or member, by index.
@@ -34,6 +34,7 @@ pub(crate) enum Key {
     New,
 }
 
+/// A column of the layout table.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Column {
     /// The offset of a field, or the value of an enumeration member.
@@ -44,12 +45,14 @@ pub(crate) enum Column {
     Comment,
 }
 
+/// The cell that the cursor is on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Cursor {
     pub key: Key,
     pub column: Column,
 }
 
+/// A step of the cursor, or `Stay` to leave it where it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Move {
     Stay,
@@ -59,13 +62,20 @@ pub(crate) enum Move {
     Right,
 }
 
-/// One table row: its identity and the text of each column.
+/// One row of the layout table, with the text shown in each of its columns.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Row {
     pub key: Key,
     pub cells: Vec<(Column, String)>,
 }
 
+/// Returns the columns that the rows of `def` show.
+///
+/// Returns no columns for a kind that has no table. The columns are:
+///
+/// - A structure: offset, size, type, name, and comment.
+/// - A union: size, type, name, and comment.
+/// - An enumeration: offset, name, and comment. Its offset column shows the member's value.
 pub(crate) fn columns(def: &TypeDef) -> &'static [Column] {
     use Column::*;
     match def.kind {
@@ -75,6 +85,8 @@ pub(crate) fn columns(def: &TypeDef) -> &'static [Column] {
         _ => &[],
     }
 }
+
+/// Returns the columns that the user can edit, which leaves out the computed size.
 pub(crate) fn editable(def: &TypeDef) -> Vec<Column> {
     columns(def)
         .iter()
@@ -82,13 +94,20 @@ pub(crate) fn editable(def: &TypeDef) -> Vec<Column> {
         .filter(|c| *c != Column::Size)
         .collect()
 }
-/// Returns the column a cursor lands in on a row that has no column for it yet.
+
+/// Returns the column that the cursor starts in when it has no column yet.
+///
+/// An enumeration has no type column, so its cursor starts in the name column.
 pub(crate) fn first_column(def: &TypeDef) -> Column {
     match def.kind {
         TypeKind::Enum { .. } => Column::Name,
         _ => Column::Type,
     }
 }
+
+/// Returns the heading of `column` in the table of `def`.
+///
+/// An enumeration's offset column is headed "Value".
 pub(crate) fn title(def: &TypeDef, column: Column) -> &'static str {
     match (column, &def.kind) {
         (Column::Offset, TypeKind::Enum { .. }) => "Value",
@@ -100,6 +119,10 @@ pub(crate) fn title(def: &TypeDef, column: Column) -> &'static str {
     }
 }
 
+/// Returns the rows of the layout table for `def`.
+///
+/// Each field or member has a row. A structure also has a gap row for each run of undefined bytes,
+/// and the blank row that adds a field or member comes last. A kind without a table has no rows.
 pub(crate) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<Row> {
     let mut rows = Vec::new();
     match &def.kind {
@@ -172,10 +195,19 @@ pub(crate) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<
     rows
 }
 
-/// Returns `def` with `text` typed into the cell at `cursor`.
+/// Returns the edit that `text` makes to the cell at `cursor` in `def`.
 ///
-/// The result is the new definition, the edited row's key in it, and an undo label. It is `None`
-/// when nothing changes.
+/// # Returns
+///
+/// - `Ok(None)` when the edit changes nothing. That happens when the text equals the cell's
+///   value, when the text is empty on a gap or the blank row, and for a column that cannot be
+///   edited, such as the offset of a union.
+/// - Otherwise, the new definition, the key of the edited row in it, and an undo label.
+///
+/// # Errors
+///
+/// Returns a message for the user when `text` is not valid for the cell, such as an offset that
+/// is not a number or a type that the table does not know.
 pub(crate) fn edit_cell(
     table: &TypeTable,
     def: &TypeDef,
@@ -319,6 +351,9 @@ pub(crate) fn edit_cell(
 }
 
 /// Returns the cursor after `step` in `rows`.
+///
+/// Starts from the first row and column when `cursor` is `None`. Returns `None` when `rows` is
+/// empty or `def` has no editable column.
 pub(crate) fn stepped(
     cursor: Option<Cursor>,
     rows: &[Row],
@@ -337,7 +372,8 @@ pub(crate) fn stepped(
         .iter()
         .position(|r| r.key == cursor.key)
         .unwrap_or_else(|| {
-            // A gap that was filled: the row now at or after its offset.
+            // When the row is gone, such as a gap that a new field filled, the cursor moves to the
+            // blank row.
             match cursor.key {
                 Key::Gap(_) | Key::Item(_) => rows
                     .len()
@@ -417,7 +453,7 @@ mod tests {
         assert_eq!(key, Key::Item(0));
         assert_eq!(label, "Add field field_0x0");
         assert_eq!(def.kind.fields()[0].offset, 0);
-        // The blank row appends after the last field and grows the record.
+        // The blank row appends a field after the last one. The record grows to fit it.
         let cursor = Cursor {
             key: Key::New,
             column: Column::Type,
@@ -427,7 +463,7 @@ mod tests {
             .unwrap();
         assert_eq!(key, Key::Item(2));
         assert!(matches!(def.kind, TypeKind::Struct { size: 16, .. }));
-        // Then its name; an unchanged cell is no edit.
+        // Then the name. An unchanged cell makes no edit.
         let cursor = Cursor {
             key,
             column: Column::Name,

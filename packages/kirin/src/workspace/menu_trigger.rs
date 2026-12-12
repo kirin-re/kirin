@@ -1,11 +1,12 @@
 //! A menubar title that opens on press, like menubars on the desktop.
 //!
 //! Pressing a title opens its menu, and pressing the title of the open menu closes it. While a menu
-//! is open, moving the pointer onto another title switches to that menu, which zgui-ui already
-//! handles.
+//! is open, moving the pointer onto another title switches to that menu. zgui-ui already
+//! handles that.
 //!
-//! zgui-ui's `MenubarTrigger` toggles on click instead. Here the press opens or closes the menu,
-//! and the click that follows toggles it back, so this trigger toggles once more to undo it.
+//! zgui-ui's `MenubarTrigger` toggles its menu on click. This trigger opens or closes the menu on
+//! press, so the click that follows would toggle it back. The undo handler below toggles once more
+//! to cancel that.
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
@@ -13,13 +14,16 @@ use zgui_ui::prelude::*;
 
 use crate::Boxed;
 
+/// Renders a menubar title that opens its menu on a primary press.
+///
+/// Outside a menubar menu, it renders a plain `MenubarTrigger`.
 #[component]
 pub fn PressTrigger(title: &'static str) -> impl IntoView {
     let Some(menu) = MenubarMenuContext::current() else {
         return view! { MenubarTrigger {{title}} }.boxed();
     };
-    // Whether the menu was open before the press: a press outside an open menu closes it in the
-    // capture phase, ahead of this title's own listeners, and the effect has not seen that yet.
+    // Whether the menu was open before the press. A press outside an open menu closes it in the
+    // capture phase, before this title's listeners run, and the tracking effect has not caught up.
     let was_open = StoredValue::new_local(false);
     let tracking = {
         let menu = menu.clone();
@@ -39,7 +43,8 @@ pub fn PressTrigger(title: &'static str) -> impl IntoView {
             }
         }
     };
-    // Only a click from the pointer: one from the keyboard names no button, and opens the menu.
+    // zgui reports keyboard activation as a click with no button set. That click already opens the
+    // menu through zgui-ui's toggle, so only pointer clicks are undone here.
     let undo_click = move |ev: &mut EventCx<'_, events::Click>| {
         if ev.button.is_some() {
             menu.toggle();

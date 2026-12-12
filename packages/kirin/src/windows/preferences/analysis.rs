@@ -1,5 +1,5 @@
-//! The Analysis page of Preferences. It covers library signatures, the engine and its processes,
-//! their memory limits, and how much memory background analysis may use.
+//! The Analysis page of Preferences, with settings for library signatures, engine processes and
+//! their memory limits, and the memory that background analysis may use.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
@@ -62,7 +62,8 @@ fn SignaturesGroup() -> impl IntoView {
     }
 }
 
-/// Shows which engine runs, how many decode in the background at once, and the memory each may use.
+/// Shows the engine path, how many engines decode in the background at once, and the memory each
+/// engine process may use.
 #[component]
 fn EnginesGroup() -> impl IntoView {
     let app = App::get();
@@ -111,7 +112,7 @@ fn EnginesGroup() -> impl IntoView {
             }
         })
     });
-    // The engine's path as typed; empty searches for one.
+    // The field shows the path as typed. An empty path makes Kirin search for the engine.
     let path = RwSignal::new_local(app.prefs.values.with_untracked(|v| {
         v.engine_path
             .as_ref()

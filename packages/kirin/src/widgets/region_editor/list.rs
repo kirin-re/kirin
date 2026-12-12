@@ -12,6 +12,7 @@ use crate::widgets::{IconProps, icons};
 
 const ROW: f32 = 44.0;
 
+/// Shows the regions of `editor` in a virtual list, with a header and a context menu per row.
 #[component]
 pub fn RegionList(editor: RegionEditor) -> impl IntoView {
     let port = NodeRef::new();
@@ -61,6 +62,7 @@ pub fn RegionList(editor: RegionEditor) -> impl IntoView {
     }
 }
 
+/// Shows the row of the region at `index`.
 #[component]
 fn RegionRow(
     editor: RegionEditor,
@@ -76,7 +78,7 @@ fn RegionRow(
             .unwrap_or_default()
     };
     let block = move || editor.layout.with(|l| l.blocks.get(index).cloned());
-    // Address spaces are named only when the map has more than one.
+    // Address spaces are named only when some region lies outside the primary space.
     let span = move || {
         let primary = editor.primary();
         editor.layout.with(|l| {
@@ -98,7 +100,7 @@ fn RegionRow(
             a11y:role = {Role::ListItem},
             a11y:selected = selected,
             a11y:disabled = disabled,
-            // Selecting waits while a page is open or the host is busy.
+            // Selecting does nothing while a page is open or the host is busy.
             on:click = move |_| editor.select(index),
             // A right click selects the row too, so its menu acts on it.
             on:pointer_down = move |ev| {
@@ -117,10 +119,10 @@ fn RegionRow(
     }
 }
 
-/// Creates the context menu of row `index`.
+/// Returns the context menu items for row `index`.
 ///
-/// The actions apply to the selected region, so they are disabled while another row stays
-/// selected, as it does while a page is open.
+/// The actions apply to the selected region, so they are disabled unless row `index` is the
+/// selected one.
 #[component]
 fn RegionMenu(editor: RegionEditor, index: usize) -> impl IntoView {
     let mut items = Vec::new();

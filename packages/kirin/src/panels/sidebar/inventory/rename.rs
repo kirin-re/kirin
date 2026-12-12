@@ -1,8 +1,8 @@
 //! Renames an Inventory entry in place.
 //!
-//! The new name is saved through the project history, the same way the annotation form saves it.
-//! Enter or leaving the field saves, Escape cancels, and clearing the field restores the name from
-//! analysis.
+//! The new name is saved as a knowledge edit, the same way the annotation form saves it. Enter or
+//! leaving the field saves the name. Escape cancels the rename, and clearing the field restores the
+//! name from analysis.
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
@@ -52,8 +52,8 @@ fn cancel(context: Context) {
     }
 }
 
-/// Saves the typed name. When `refocus_after` is true, focus goes back to the list, which happens
-/// after Enter but not after leaving the field.
+/// Saves the typed name. Focus returns to the list when `refocus_after` is true. That is the
+/// case after Enter, but not after the field loses focus.
 fn commit(context: Context, refocus_after: bool) {
     let inventory = context.inventory;
     let Some(rename) = inventory.renaming.get_untracked() else {
@@ -147,7 +147,8 @@ fn toast(context: Context, tone: Tone, message: impl Into<String>) {
     App::get().toasts.show(window, tone, message);
 }
 
-/// Creates the field in place of the entry's label, with its address after it.
+/// Creates the field that replaces the entry's label. `trailing` is the address, shown after the
+/// field.
 #[component]
 pub fn RenameField(context: Context, #[prop(into)] trailing: String) -> impl IntoView {
     let inventory = context.inventory;
@@ -162,15 +163,15 @@ pub fn RenameField(context: Context, #[prop(into)] trailing: String) -> impl Int
         let wanted = inventory
             .renaming
             .with(|r| r.as_ref().is_some_and(|r| !r.busy && !r.focused));
-        // Read the binding too, so this runs again once the field exists.
+        // Reading `field` tracks it, so this runs again once the field is bound.
         if wanted && field.get().is_some() {
             field.focus();
             field.select_all();
         }
     });
     on_cleanup_local(move || drop(focus));
-    // A press outside the field saves: a press on a gap or in another panel need not move focus,
-    // so leaving the field alone would keep the editor open.
+    // A press outside the field saves the name. A press on a gap or in another panel need not move
+    // focus, so focus loss alone would leave the editor open.
     let area = NodeRef::new();
     let guard = StoredValue::new_local(None::<zgui::view::ListenerGuard>);
     let outside = RenderEffect::new(move |_| {

@@ -1,7 +1,7 @@
-//! Paints the graph's marks.
+//! Paints the marks of the graph.
 //!
-//! Each [`Layer`] has its own custom element that draws its marks in the element's CSS `color`. The
-//! elements are stacked over the area the scene was built for.
+//! Each [`Layer`] has its own custom element, which draws the layer's marks in the element's CSS
+//! `color`. The elements are stacked over the area that the scene was built for.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,7 +12,7 @@ use zgui::prelude::*;
 
 use crate::panels::program::graph::scene::{Box4, LAYERS, Layer, Scene};
 
-/// The scene every layer reads, shared with whoever rebuilds it.
+/// The scene that the layers paint from. [`Layers::show`] replaces it.
 pub type SharedScene = Rc<RefCell<Scene>>;
 
 struct Paint {
@@ -56,7 +56,7 @@ impl CustomElement for Paint {
     }
 }
 
-/// The layers' elements and the handles that repaint them.
+/// Paints the graph layers from a shared scene, with one custom element for each layer.
 pub struct Layers {
     pub scene: SharedScene,
     handles: Vec<CustomHandle<Paint>>,

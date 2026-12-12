@@ -34,7 +34,7 @@ pub(crate) fn FindBar(model: Decompiler) -> impl IntoView {
         }
         _ => {}
     };
-    // The field takes the keyboard once the bar is there.
+    // The field receives keyboard focus once the bar is shown.
     let focus = set_timeout(std::time::Duration::ZERO, move || field.focus());
     on_cleanup_local(move || drop(focus));
     view! {

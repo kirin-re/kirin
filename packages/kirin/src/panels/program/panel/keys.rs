@@ -1,8 +1,8 @@
 //! Keys that the program view handles itself, such as cursor movement, zoom, copy, Ctrl+Enter and
 //! Escape.
 //!
-//! These keys are not commands, so they cannot be rebound. Any key the view does not handle goes on
-//! to the workspace's key bindings.
+//! These keys are not commands, so users cannot rebind them. A key bound to a command runs that
+//! command instead. Any other key the view does not handle goes on to the workspace's key bindings.
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
@@ -14,15 +14,15 @@ use crate::panels::program::model::{Motion, ProgramModel};
 const TOO_LARGE: &str =
     "Selection is too large to copy. Select at most 4,096 listing rows and 1 MiB of text.";
 
-/// Handles `ev` if it is one of the view's keys, and returns true if it did.
+/// Handles `ev` if it is one of the view's keys. Returns true if it did.
 pub fn handle(
     model: ProgramModel,
     ev: &EventCx<'_, events::KeyDown>,
     clipboard: Option<&Clipboards>,
     here: Option<WindowId>,
 ) -> bool {
-    // A key bound to a command (a user's binding may take a cursor key) is the command's, and the
-    // workspace runs it: command bindings win over the fixed panel keys.
+    // A key bound to a command belongs to that command, and the workspace runs it. A user may bind
+    // a cursor key, so command bindings win over the fixed keys here.
     let chords = crate::state::keys::chords(ev);
     let scopes = crate::state::keys::Scopes {
         workspace: true,
@@ -50,7 +50,7 @@ pub fn handle(
         _ => None,
     };
     if let Some(motion) = motion {
-        // The live Shift state, not the first keystroke's: a held key repeats that one.
+        // Shift is read from this event, so a held key follows Shift as it changes.
         model.move_cursor(motion, shift);
         return true;
     }
@@ -86,7 +86,10 @@ pub fn handle(
     }
 }
 
-/// Copies the selected rows as the listing shows them, for Ctrl+C.
+/// Copies the selection for Ctrl+C.
+///
+/// Selected text is copied first. Otherwise the selected listing rows are copied as the listing
+/// shows them.
 fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<WindowId>) {
     let app = App::get();
     let (program, listing, selection) = model.view.with_untracked(|v| {
@@ -102,8 +105,8 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
             clipboard.set_text(ClipboardKind::Standard, text);
         }
     };
-    // Selected text first: the graph's, or the listing's, whose runs off screen are rebuilt from
-    // their rows.
+    // Selected text comes first, from the graph or from the listing. Listing text that is off
+    // screen is rebuilt from the rows.
     let selected = if model.presentation.get_untracked() == Presentation::Graph {
         model.graph.copy_text()
     } else {

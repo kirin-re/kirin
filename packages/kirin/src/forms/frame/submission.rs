@@ -1,4 +1,4 @@
-//! The save state of a form and the buttons that save or cancel it.
+//! Tracks the save of a form and provides the Cancel and Save buttons that act on it.
 //!
 //! A form saves through [`Submission::run`], which disables the form while the save runs and
 //! shows its error under the fields. The frame keeps the form open until the save finishes.
@@ -9,12 +9,12 @@ use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-/// Save state of a form: whether a save is running, and the error of the last attempt.
+/// The save state of a form. Its fields and buttons read it to disable themselves during a save.
 #[derive(Clone, Copy)]
 pub struct Submission {
     /// If true, a save is running and the form is disabled.
     pub busy: RwSignal<bool, LocalStorage>,
-    /// Error shown under the fields, from a save or from checking the input.
+    /// The error shown under the fields, set by a failed save or by checking the input.
     pub error: RwSignal<Option<String>, LocalStorage>,
 }
 
@@ -39,7 +39,8 @@ impl Submission {
 
     /// Runs `save` with the form disabled, then calls `saved` or shows the error.
     ///
-    /// `saved` usually closes the form. Nothing is shown if the form closed meanwhile.
+    /// `saved` usually closes the form. If the form has closed meanwhile, neither `saved` nor the
+    /// error runs.
     pub fn run(
         self,
         save: impl Future<Output = Result<(), String>> + 'static,
@@ -60,7 +61,7 @@ impl Submission {
     }
 }
 
-/// Shows the Cancel button of a form, which closes it unless a save is running.
+/// Shows the Cancel button of a form, which closes the form and is disabled while a save runs.
 #[component]
 pub fn CancelButton(submission: Submission) -> impl IntoView {
     let close = super::use_close();

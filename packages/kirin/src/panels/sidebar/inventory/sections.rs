@@ -50,9 +50,9 @@ pub fn Sections(context: Context) -> impl IntoView {
     }
 }
 
-/// Asks for the next frame, unless one is already asked for.
+/// Requests the next frame, unless one is already requested.
 ///
-/// Each frame advances the layout and asks again while a group still moves.
+/// Each frame advances the layout and requests another while a group still moves.
 fn animate(
     timers: Timers,
     inventory: Inventory,

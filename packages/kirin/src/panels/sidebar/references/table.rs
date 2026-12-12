@@ -20,13 +20,19 @@ use crate::widgets::table::{Column, TableProps, TableState};
 /// The table's state, kept by the panel or window that shows it.
 #[derive(Copy, Clone)]
 pub struct ReferenceTable {
+    /// The program whose references the table shows, once one is shown.
     pub context: RwSignal<Option<ProgramContext>, LocalStorage>,
+    /// The address whose references the table shows.
     pub address: RwSignal<u64, LocalStorage>,
     pub query: RwSignal<String, LocalStorage>,
+    /// If true, the table lists only outgoing references.
     targets_only: bool,
+    /// Controls the narrow columns and the navigation on double-click or Enter.
     compact: bool,
+    /// The rows and their order, rebuilt by `show`.
     rows: StoredValue<Rows, LocalStorage>,
-    /// The inputs the rows were built from: program, references, address and knowledge revision.
+    /// The inputs of the last build. They are the program and references pointers, the address,
+    /// and the knowledge revision. `show` skips a build whose inputs are unchanged.
     built: StoredValue<Option<(usize, usize, u64, u64)>, LocalStorage>,
     /// Bumped whenever the rows or their order change.
     pub generation: RwSignal<u64, LocalStorage>,
@@ -58,7 +64,7 @@ impl ReferenceTable {
             this.table.scroll_to_top();
             this.generation.update(|g| *g += 1);
         });
-        // Sorting keeps the selected reference selected, wherever it moves.
+        // Sorting moves the selection along with its reference.
         let sorting = RenderEffect::new(move |_| {
             let sort = this.table.sort.get();
             let position = this.rows.try_update_value(|rows| {
@@ -131,14 +137,16 @@ impl ReferenceTable {
         })
     }
 
-    /// Returns the footer text for `note`. It updates when the table's generation changes.
+    /// Returns the footer text with `note` appended.
+    ///
+    /// The footer reads `generation` as a tracked signal, so the text updates when the rows change.
     pub fn footer(self, note: &str) -> String {
         self.generation.track();
         self.rows.with_value(|rows| rows.footer(note))
     }
 }
 
-/// Returns the columns, narrow when compact.
+/// Returns the columns, which are narrow when `compact`.
 fn columns(compact: bool) -> Vec<Column> {
     [
         ("Direction", 85., 84.),
@@ -161,13 +169,13 @@ fn columns(compact: bool) -> Vec<Column> {
     .collect()
 }
 
-/// Creates the address, filter and `trailing` controls, then the table and its count.
+/// Creates the address and filter bar, then the table and its footer.
 #[component]
 pub fn ReferenceTableView(
     model: ReferenceTable,
-    /// A row was chosen: its mapped address.
+    /// Called with the mapped address of the row that was activated.
     on_activate: UnsyncCallback<u64>,
-    /// Appended to the count.
+    /// Text appended to the footer.
     #[prop(into, optional)]
     note: Option<Signal<String, LocalStorage>>,
     /// Controls after the filter.
@@ -212,9 +220,9 @@ pub fn ReferenceTableView(
             on_activate.run(address);
         }
     });
-    // Without a compact layout (the Follow target window), selecting a row navigates. The compact
-    // References panel follows the selection, so it navigates on double-click or Enter instead and
-    // keeps its list in place while the selection moves.
+    // Without the compact layout (the Follow target window), selecting a row navigates to it. The
+    // compact References panel follows the selection instead, so it navigates on double-click or
+    // Enter. Navigating only on activation keeps its list in place while the selection moves.
     let navigate_on_select = !model.compact;
     let select = UnsyncCallback::new(move |position: usize| {
         model
@@ -256,8 +264,8 @@ pub fn ReferenceTableView(
 
 /// Creates one cell.
 ///
-/// Access kinds share the memory-region permission colours. Addresses and symbols use the listing's
-/// colours, and instructions are highlighted.
+/// Access kinds use the memory-region permission colors. Addresses and symbols use the listing
+/// colors, and instructions are highlighted.
 fn cell(model: ReferenceTable, position: usize, column: usize) -> AnyView {
     let (text, tone, line) = model.rows.with_value(|rows| {
         let Some(row) = rows.at(position) else {

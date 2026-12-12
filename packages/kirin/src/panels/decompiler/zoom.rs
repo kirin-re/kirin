@@ -1,23 +1,23 @@
-//! Zooms the code between 60 % and 300 % with Ctrl+=, Ctrl+−, Ctrl+0 and Ctrl+wheel, keeping the
-//! line under the pointer in place.
+//! Zooms the code between 60 % and 300 %. Ctrl+=, Ctrl+−, and Ctrl+0 change the zoom. Ctrl+wheel
+//! changes it around the pointer, keeping the line under the pointer in place.
 
 use zgui::prelude::*;
 use zgui_editor::{Command, ScrollCmd};
 
 use crate::panels::decompiler::model::{Decompiler, ZOOM};
 
-/// Returns the zoom that `factor` makes of `zoom`, within bounds.
+/// Returns `zoom` scaled by `factor`, clamped to the zoom bounds.
 ///
-/// `None` goes back to 100 %.
+/// `None` resets the zoom to 100 %.
 pub(crate) fn zoomed(zoom: f32, factor: Option<f32>) -> f32 {
     factor.map_or(1.0, |factor| {
         (zoom * factor).clamp(*ZOOM.start(), *ZOOM.end())
     })
 }
 
-/// Returns the new top line that keeps `anchor`, a fractional line, at the same height on screen.
+/// Returns the top line after the lines grow by `ratio`, keeping `anchor` at the same height.
 ///
-/// The lines grow by `ratio` starting from `top`.
+/// `top` and `anchor` are fractional line numbers. The result is never negative.
 pub(crate) fn anchored_top(top: f64, anchor: f64, ratio: f64) -> f64 {
     (anchor - (anchor - top) / ratio).max(0.0)
 }
@@ -25,9 +25,8 @@ pub(crate) fn anchored_top(top: f64, anchor: f64, ratio: f64) -> f64 {
 impl Decompiler {
     /// Scales the code by `factor`, or back to 100 % for `None`.
     ///
-    /// Keeps the code under the window point `anchor` in place.
-    ///
-    /// The default anchor is the view's top left.
+    /// Keeps the code under the window point `anchor` in place. Without an `anchor`, the top
+    /// visible line stays where it is.
     pub(crate) fn zoom_by(self, factor: Option<f32>, anchor: Option<(f32, f32)>) {
         let old = self.zoom.get_untracked();
         let zoom = zoomed(old, factor);

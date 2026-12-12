@@ -1,16 +1,19 @@
-//! Vertical scroll state of the listing. It records the top of the listing, and whether a saved
-//! position is still waiting for its row to exist.
+//! Tracks the vertical scroll position of the listing.
+//!
+//! A saved position may name a row that the listing does not have yet. The scroll state therefore
+//! also has a flag for whether a restore is still waiting for that row.
 
 use super::viewport::Position;
 
+/// Vertical scroll position of the listing, which can be held while a restore waits for its row.
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct Scroll {
     /// The position at the top edge.
     pub top: Position,
-    /// Controls whether a saved position waits for an address the listing does not hold yet.
+    /// If true, a restore is waiting for a row that the listing does not have yet.
     ///
-    /// The map is still being composed, so the saved position is kept rather than saving row zero
-    /// over it.
+    /// A newer listing is still being composed in the background. Until it arrives, the saved
+    /// position is kept rather than replaced with row zero.
     waiting: bool,
 }
 
@@ -20,12 +23,12 @@ impl Scroll {
         self.waiting
     }
 
-    /// Keeps the saved address until the listing can resolve it.
+    /// Marks a restore as waiting for its row. `top` keeps its value until then.
     pub fn wait_for_row(&mut self) {
         self.waiting = true;
     }
 
-    /// Gives up a waiting restore, as the user scrolled or navigated.
+    /// Ends a waiting restore, as a user scroll or navigation does.
     ///
     /// Returns true if a restore was waiting.
     pub fn cancel_restore(&mut self) -> bool {

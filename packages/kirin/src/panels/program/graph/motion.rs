@@ -1,11 +1,10 @@
-//! Eased scrolling and zooming, driven by frames. The graph and the linear listing both use it.
+//! Eased scrolling and zooming, run on frames. The graph and the linear listing both use it.
 //!
-//! A motion moves from its current value toward a target over a short time and slows as it arrives.
-//! When more input comes in during the motion, it heads for the new target from wherever it has got
-//! to.
+//! A motion moves a value toward its target over a short time and slows down as it arrives. Input
+//! that arrives during a motion starts a new one. The new motion heads for its target from the
+//! value that the old motion has reached.
 //!
-//! A touchpad gesture also coasts on after the fingers lift, at the speed it let go with, the way
-//! zgui's own scroll containers do.
+//! A touchpad gesture also coasts on after the fingers lift, at the speed of its last movements.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -21,29 +20,31 @@ pub const DURATION: Duration = Duration::from_millis(140);
 /// Pause in zoom input after which a zoom settles.
 pub const SETTLE: Duration = Duration::from_millis(150);
 
-/// Returns true if content laid out at zoom `laid_out` may still be shown scaled to `zoom` once a
-/// zoom settles.
+/// Returns true if content laid out at zoom `laid_out` can stay as it is when a zoom settles at
+/// `zoom`.
 ///
-/// A zoom in progress only scales what is laid out, which costs no restyle or layout. Past this
-/// ratio between the two zooms, scaled text grows too soft, so a settled zoom is laid out again.
+/// While a zoom is in progress, the laid-out content is only scaled. Past a ratio of 1.5 between
+/// the two zooms, scaled text becomes too soft. A settled zoom then lays the content out again.
 pub fn keeps_layout(zoom: f32, laid_out: f32) -> bool {
     (zoom / laid_out).max(laid_out / zoom) <= 1.5
 }
 
-/// Returns the ease-out cubic of `t`: quick to start, gentle to arrive.
+/// Returns the cubic ease-out of `t`, which starts quickly and slows toward the end.
+///
+/// `t` is clamped to the range from 0 to 1.
 pub fn ease_out(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(3)
 }
 
-/// Returns true if `delta` is a step from a notched wheel, which animates.
+/// Returns true if the scroll event is a step from a notched wheel, which should animate.
 ///
-/// A touchpad's continuous scrolling follows the fingers directly, so it does not animate.
+/// A touchpad's continuous scrolling follows the fingers directly, so it is not a step.
 pub fn stepped(delta: &ScrollDelta, phase: ScrollPhase) -> bool {
     matches!(delta, ScrollDelta::Lines { .. }) || phase == ScrollPhase::Discrete
 }
 
-/// Runs a callback once input pauses for [`SETTLE`]. More input puts it off again.
+/// Delays a callback until input has paused for [`SETTLE`].
 #[derive(Copy, Clone)]
 pub struct Debounce {
     pending: StoredValue<Option<TimeoutHandle>, LocalStorage>,
@@ -62,30 +63,33 @@ impl Debounce {
         }
     }
 
-    /// Runs `callback` after [`SETTLE`], replacing the callback waiting.
+    /// Runs `callback` after input has paused for [`SETTLE`].
+    ///
+    /// A new call replaces the callback that is still waiting.
     pub fn after_pause(self, timers: &Timers, callback: impl FnOnce() + 'static) {
         self.pending
             .set_value(Some(timers.set_timeout(SETTLE, callback)));
     }
 
-    /// Drops the callback waiting.
+    /// Drops the callback that is waiting, if any.
     pub fn cancel(self) {
         let _ = self.pending.try_set_value(None);
     }
 }
 
-/// Share of a coast's speed that survives one second, the same as in zgui's scroll containers.
+/// Share of a coast's speed that remains after one second.
 const REMAINING_PER_SECOND: f32 = 0.002;
 
 /// Speed in pixels per second below which a coast stops.
 const STOPPED: f32 = 1.0;
 
-/// Time after a gesture's last movement past which its speed no longer holds, in seconds.
+/// Seconds after a gesture's last movement past which its speed is no longer used.
 ///
-/// Fingers that rest before they lift let go with nothing.
+/// Fingers that rest before they lift therefore release no coast.
 const STALE: f32 = 0.1;
 
-/// Gap between two events too short to measure a speed over, in seconds.
+/// Gap in seconds below which an event is folded into the previous one, since its speed cannot be
+/// measured.
 const COALESCED: f32 = 0.001;
 
 /// Speed of a touchpad gesture, measured from its movements.
@@ -94,7 +98,7 @@ struct Flick {
     /// Pixels per second on each axis.
     velocity: [f32; 2],
     last: Option<Duration>,
-    /// If true, `velocity` holds a measurement.
+    /// If true, `velocity` has been measured rather than left at its initial zero.
     sampled: bool,
 }
 
@@ -115,7 +119,7 @@ impl Flick {
             self.last = Some(last);
             return;
         }
-        // The first measurement is taken whole, and each later one is averaged with the speed.
+        // The first measurement is used as it is. Later ones are averaged with the speed so far.
         let weight = if self.sampled { 0.5 } else { 0.0 };
         self.sampled = true;
         self.velocity = std::array::from_fn(|axis| {
@@ -133,10 +137,10 @@ impl Flick {
     }
 }
 
-/// Follows a touchpad gesture, so that the view can coast on once the fingers lift.
+/// Tracks the speed of a touchpad gesture, so that the view can coast on after the fingers lift.
 ///
-/// libinput sends nothing after the lift, so the view carries the movement on itself. Where the
-/// platform sends momentum events of its own, as macOS does, those move the view instead.
+/// Without momentum events from the platform, the view carries the movement on itself. macOS sends
+/// momentum events, and those move the view instead.
 #[derive(Copy, Clone)]
 pub struct Inertia {
     flick: StoredValue<Flick, LocalStorage>,
@@ -155,11 +159,13 @@ impl Inertia {
         }
     }
 
-    /// Notes a touchpad scroll of `delta` pixels at `at`.
+    /// Records a touchpad scroll of `delta` pixels at `at`.
     ///
     /// # Returns
     ///
-    /// Returns the coast to run when this event lifts the fingers with the gesture still moving.
+    /// Returns the coast to run when this event lifts the fingers while the gesture still moves.
+    ///
+    /// Returns `None` otherwise.
     pub fn follow(self, phase: ScrollPhase, delta: [f32; 2], at: Timestamp) -> Option<Coast> {
         let at = at.since_origin();
         match phase {
@@ -168,7 +174,7 @@ impl Inertia {
                 None
             }
             ScrollPhase::Moved | ScrollPhase::Ended => {
-                // A lift usually reports no movement, and measuring it would halve the speed.
+                // A lift usually reports no movement, and measuring that zero halves the speed.
                 if delta.iter().any(|d| d.abs() >= 0.01) {
                     self.flick.update_value(|f| f.measure(delta, at));
                 }
@@ -179,7 +185,7 @@ impl Inertia {
                 self.flick.set_value(Flick::default());
                 coast
             }
-            // Momentum means the platform carries this gesture on itself.
+            // Momentum events come from the platform, which carries the gesture on itself.
             _ => {
                 self.flick.set_value(Flick::default());
                 None
@@ -188,7 +194,8 @@ impl Inertia {
     }
 }
 
-/// Movement a touchpad gesture keeps after the fingers lift, slowing down exponentially.
+/// The movement that a touchpad gesture carries on after the fingers lift. Its speed falls off
+/// exponentially.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Coast {
     /// Pixels per second on each axis at the lift.
@@ -205,18 +212,18 @@ impl Coast {
         Duration::from_secs_f32((STOPPED / speed).ln() / REMAINING_PER_SECOND.ln())
     }
 
-    /// Returns the distance on each axis travelled `seconds` after the lift.
+    /// Returns the distance travelled on each axis `seconds` after the lift.
     ///
-    /// This is the integral of the decaying speed, so the distance does not depend on the frame
-    /// rate.
+    /// It integrates the decaying speed, so the result does not depend on the frame rate.
     fn travelled(&self, seconds: f32) -> [f32; 2] {
         let share = (1.0 - REMAINING_PER_SECOND.powf(seconds)) / -REMAINING_PER_SECOND.ln();
         self.velocity.map(|v| v * share)
     }
 
-    /// Runs the coast on `tween`, calling `step` each frame with the movement since the last one.
+    /// Runs the coast on `tween`, calling `step` on each frame with the movement since the previous
+    /// frame.
     ///
-    /// Any other motion started on `tween`, or a stop, ends the coast.
+    /// A later motion or stop on `tween` ends the coast.
     pub fn run(self, tween: Tween, timers: &Timers, step: impl Fn([f32; 2]) + 'static) {
         let duration = self.duration();
         let done = Cell::new([0.0f32; 2]);
@@ -228,11 +235,11 @@ impl Coast {
     }
 }
 
-/// One motion at a time: starting another replaces it.
+/// Runs one motion at a time. Starting another motion replaces the running one.
 #[derive(Copy, Clone)]
 pub struct Tween {
     frame: StoredValue<Option<FrameHandle>, LocalStorage>,
-    /// Bumped by every start and stop, so a superseded motion's frames do nothing.
+    /// Increased by every start and stop, so that the frames of a replaced motion do nothing.
     generation: StoredValue<u64, LocalStorage>,
 }
 
@@ -261,17 +268,17 @@ impl Tween {
         let _ = self.frame.try_set_value(None);
     }
 
-    /// Runs `step` once a frame with the eased progress, replacing any motion running.
+    /// Calls `step` on each frame with the eased progress, replacing any motion that is running.
     ///
-    /// Progress goes from just above 0 to exactly 1 at the end.
+    /// The progress is just above 0 on the first frame and exactly 1 at the end.
     pub fn run(self, timers: &Timers, duration: Duration, step: impl Fn(f64) + 'static) {
         self.run_linear(timers, duration, move |t| step(ease_out(t)));
     }
 
-    /// Runs `step` once a frame with the share of `duration` that has passed, replacing any
-    /// motion running.
+    /// Calls `step` on each frame with the share of `duration` that has passed, replacing any
+    /// motion that is running.
     ///
-    /// The share goes from just above 0 to exactly 1 at the end.
+    /// The share is just above 0 on the first frame and exactly 1 at the end.
     pub fn run_linear(self, timers: &Timers, duration: Duration, step: impl Fn(f64) + 'static) {
         self.stop();
         let generation = self.generation.get_value();
@@ -291,7 +298,7 @@ impl Tween {
             if self.generation.try_get_value() != Some(generation) {
                 return;
             }
-            // The first frame already moves a frame's worth.
+            // The clock starts one frame early, so the first frame moves by a full frame's worth.
             let start = start.unwrap_or_else(|| {
                 Timestamp::from_origin(at.since_origin().saturating_sub(Duration::from_millis(8)))
             });

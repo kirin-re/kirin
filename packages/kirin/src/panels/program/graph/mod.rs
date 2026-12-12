@@ -1,5 +1,5 @@
-//! The graph presentation of a function, along with two parts the listing shares with it: text
-//! selection and assembly token colours.
+//! The graph presentation of a function, along with two parts that the listing shares with it: text
+//! selection and assembly token colors.
 //!
 //! # Using it from the program view
 //!
@@ -20,29 +20,30 @@
 //! }
 //! ```
 //!
-//! The view stores the camera in its navigation history and session. It reads the camera with
-//! [`GraphState::camera`] when taking a snapshot and restores it with [`GraphState::set_camera`].
+//! The view stores the camera in its navigation history and session, and restores a stored camera
+//! with [`GraphState::set_camera`].
 //!
-//! The view's keys drive the graph through [`GraphState`]. It calls [`center`](GraphState::center)
-//! after navigating or when another panel changes the selection, [`reveal`](GraphState::reveal)
-//! after moving the cursor, and [`present`](GraphState::present) when switching to Graph. The zoom
-//! keys call [`zoom`](GraphState::zoom), Copy calls [`copy_text`](GraphState::copy_text), and a
-//! change of the address selection clears [`text_selection`](GraphState::text_selection). Camera
-//! moves requested before the function is laid out wait until it is.
+//! The view calls [`center`](GraphState::center) after navigating or when another panel changes the
+//! selection, and [`reveal`](GraphState::reveal) after the cursor moves. It calls
+//! [`present`](GraphState::present) when it switches to Graph. The zoom keys call
+//! [`zoom`](GraphState::zoom), Copy calls [`copy_text`](GraphState::copy_text), and a change of the
+//! address selection clears [`text_selection`](GraphState::text_selection). Camera moves requested
+//! before the function is laid out wait until it is.
 //!
-//! Listing rows use `SelectableText` with their own [`TextSelection`], and [`assembly_style`] for
-//! token colours.
+//! Listing rows use `SelectableText` with their own [`TextSelection`] and take their token colors
+//! from [`assembly_style`].
 //!
 //! # Drawing
 //!
-//! At [`camera::DETAIL_SCALE`] and above, blocks are elements. Only blocks and rows near the view
-//! are mounted, inside one layer that moves by whole device pixels. Panning moves what is already
-//! built and keeps text on the glyph atlas, and zooming lays the blocks out again at the new font
-//! size.
+//! At [`camera::DETAIL_SCALE`] and above, blocks are elements. Only the blocks and rows near the
+//! view are mounted, in one container that moves in whole device pixels. Panning moves what is
+//! already built. A zoom in progress scales what is laid out, and a settled zoom lays the blocks
+//! out again at the new font size.
 //!
-//! Edges at every zoom, and whole blocks below that scale, are painted by custom elements, one per
-//! colour. Below the scale, a block's text becomes bars coloured by token kind. The painted area
-//! extends a screen beyond the view on every side, so panning within it paints nothing new.
+//! Edges are painted at every zoom, and whole blocks are painted below that scale. Both are painted
+//! by custom elements, one for each color. Below the scale, a block's text becomes bars colored by
+//! token kind. The painted area reaches one screen beyond the view on every side, so panning within
+//! it needs no repaint.
 
 pub mod assembly_style;
 mod block;

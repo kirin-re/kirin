@@ -1,7 +1,7 @@
 //! The decompiler panel.
 //!
 //! It decompiles the function at the program view's cursor and shows the result in a code editor,
-//! where names, comments, declarations and types can be edited in place.
+//! where names, comments, declarations, and types can be edited in place.
 //!
 //! [`register`] adds the `decompiler` panel kind and the commands that open one, `kirin.decompiler`
 //! and `kirin.show-decompiler`. The forms the panel opens, such as Change type and Override call
@@ -41,7 +41,7 @@ pub use view::DecompilerViewProps;
 /// The panel kind name the dock and the session use.
 pub const KIND: &str = "decompiler";
 
-/// Registers the decompiler panel kind and its commands. Called once at startup.
+/// Registers the decompiler panel kind and its commands. `main` calls it once at startup.
 pub fn register() {
     let app = App::get();
     app.panels.register_kind(
@@ -78,10 +78,11 @@ pub fn register() {
         });
 }
 
-/// Adds a decompiler following the window's active program view.
+/// Adds a decompiler that follows the program view last active in the window.
 ///
-/// It joins the tab group of another decompiler, or the focused group. Move panel… puts it anywhere
-/// else.
+/// The decompiler follows the active program view when the window has none. It joins the tab group
+/// of the most recently active decompiler, or the focused group when there is none. Move panel…
+/// places it elsewhere.
 pub fn add(invocation: &Invocation) -> PanelId {
     let app = App::get();
     let window = invocation.window;
@@ -99,9 +100,9 @@ pub fn add(invocation: &Invocation) -> PanelId {
     id
 }
 
-/// Shows and focuses a decompiler the window has, adding one when there is none.
+/// Shows and focuses a decompiler that the window has, adding one when there is none.
 ///
-/// The decompiler follows the program view, so it shows the cursor's function.
+/// A decompiler that follows the program view shows the cursor's function.
 pub fn show(invocation: &Invocation) {
     let app = App::get();
     let found = crate::workspace::shell::panels_of(invocation.window, KIND)

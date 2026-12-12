@@ -1,19 +1,32 @@
-//! Keeps the caret and selection on the same identifier when the decompiled text is refreshed.
+//! Keeps the caret and selection on the same identifier after a save reprints the code.
+//!
+//! A save can move a name or change its length. A selection is therefore captured as positions
+//! within the name and restored against the new text.
 use std::ops::Range;
 
+/// One end of a selection inside a name.
+///
+/// `Character` counts characters rather than bytes, so a change in UTF-8 width keeps the position
+/// on the same character. `End` marks the end of the name, however long the name becomes.
 #[derive(Clone, Copy)]
 enum Boundary {
     Character(usize),
     End,
 }
 
+/// A caret or selection inside a name.
 pub(crate) struct Selection {
     start: Boundary,
     end: Boundary,
+    /// True if the head of the selection is at its start.
     pub reversed: bool,
 }
 
 impl Selection {
+    /// Returns the position of `selection` within the name `name` at `field`.
+    ///
+    /// Returns None if the selection is not inside `field`, or if one of its ends is not on a
+    /// character boundary of the name.
     pub fn capture(
         name: &str,
         field: Range<usize>,
@@ -41,6 +54,9 @@ impl Selection {
         })
     }
 
+    /// Returns the selection at the same position within the name at `field` of `document`.
+    ///
+    /// Returns None if `field` is not a range of `document` on character boundaries.
     pub fn restore(&self, document: &str, field: Range<usize>) -> Option<Range<usize>> {
         let name = document.get(field.clone())?;
         let position = |boundary| {
@@ -77,8 +93,8 @@ mod tests {
         let selection = Selection::capture("α日本tail", 20..32, 22..28, true).unwrap();
         let output = "fn pkg::読み込み()";
         let start = output.find("pkg::").unwrap();
-        // The selected second through third characters remain relative to the
-        // new token, regardless of changed UTF-8 widths or document position.
+        // The selected second and third characters keep their offsets within the new name,
+        // whatever the UTF-8 widths or the position in the document.
         assert_eq!(
             selection.restore(output, start..output.len() - 2),
             Some(start + 1..start + 3)

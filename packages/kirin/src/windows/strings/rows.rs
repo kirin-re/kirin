@@ -1,11 +1,12 @@
-//! Builds the rows of the Strings table. Rows must match every word of the filter, are sorted, and
-//! the selected string is kept by its address.
+//! Builds the rows of the Strings table. A row is shown only when it matches every word of the
+//! filter, and the rows are sorted. The selection is stored as an address, so sorting and
+//! rebuilding do not clear it.
 
 use kirin_app::strings::Row;
 
 use crate::widgets::table::Sort;
 
-/// The columns: label and starting width.
+/// The table's columns, each as a label and a starting width.
 pub const COLUMNS: [(&str, f32); 6] = [
     ("Address", 120.),
     ("Name", 150.),
@@ -15,18 +16,23 @@ pub const COLUMNS: [(&str, f32); 6] = [
     ("String", 560.),
 ];
 
+/// The strings of a program, filtered and sorted into the order the table shows.
 #[derive(Default)]
 pub struct Rows {
+    /// Every string of the program.
     pub rows: Vec<Row>,
+    /// The lowercase text of each row, which `filter` matches against.
     search: Vec<String>,
     /// Row indices in the order shown.
     pub visible: Vec<usize>,
+    /// The sorted column and its direction. `None` leaves the rows in their own order.
     pub sort: Option<(usize, Sort)>,
-    /// The selected string's address, kept through sorting and rebuilds.
+    /// The address of the selected string, if any.
     pub selected: Option<u64>,
 }
 
 impl Rows {
+    /// Creates the table over `rows`. Nothing is visible until `filter` runs.
     pub fn new(rows: Vec<Row>, sort: Option<(usize, Sort)>, selected: Option<u64>) -> Self {
         Self {
             search: rows.iter().map(Row::search_text).collect(),
@@ -37,7 +43,7 @@ impl Rows {
         }
     }
 
-    /// Shows the rows containing every word of `query`.
+    /// Shows the rows that contain every word of `query`, ignoring case.
     pub fn filter(&mut self, query: &str) {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         self.visible = self
@@ -49,6 +55,7 @@ impl Rows {
         self.sort_visible();
     }
 
+    /// Sorts the visible rows by the sort column, with ties kept in index order.
     pub fn sort_visible(&mut self) {
         let rows = &self.rows;
         let Some((column, direction)) = self.sort else {
@@ -74,7 +81,7 @@ impl Rows {
         });
     }
 
-    /// Returns where the string at `address` shows.
+    /// Returns the position of the row at `address` among the visible rows, or `None` if hidden.
     pub fn position(&self, address: u64) -> Option<usize> {
         self.visible
             .iter()
@@ -86,7 +93,7 @@ impl Rows {
         self.rows.get(*self.visible.get(position)?)
     }
 
-    /// Returns a cell's text. A string that is not ASCII names its encoding.
+    /// Returns the text of a cell. A string that is not ASCII is followed by its encoding.
     pub fn cell(&self, position: usize, column: usize) -> String {
         let Some(row) = self.at(position) else {
             return String::new();
@@ -104,9 +111,9 @@ impl Rows {
         }
     }
 
-    /// Returns the footer: how many strings there are, or how many of all show.
+    /// Returns the footer text, a count of the visible strings out of all of them.
     ///
-    /// `closed` notes that the view has closed.
+    /// If `closed` is true, the footer text also includes a note that the program view has closed.
     pub fn footer(&self, closed: bool) -> String {
         let total = self.rows.len();
         let mut text = if self.visible.len() == total {

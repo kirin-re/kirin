@@ -5,15 +5,18 @@ use zgui::prelude::*;
 use super::Tone;
 use crate::widgets::IconProps;
 
-/// How tightly a strip is laid out. Workspace banners use `Regular`, and notices inside a panel use
-/// `Compact`.
+/// How much space a strip takes.
+///
+/// Workspace banners use `Regular`. Notices inside a panel use `Compact`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Density {
     Regular,
     Compact,
 }
 
-/// Shows a strip with the icon of `tone`, an optional title, a message and actions as children.
+/// Shows a strip with the icon of `tone`.
+///
+/// The strip also shows an optional title and a message, and its children are the actions.
 #[component]
 pub fn AlertStrip(
     tone: Tone,

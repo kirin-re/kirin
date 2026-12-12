@@ -1,7 +1,8 @@
 //! State shared by every window and panel.
 //!
-//! [`App`] holds handles to all of it: the hub of open programs and projects, panel models,
-//! commands, key bindings, preferences, single-instance windows and background tasks.
+//! [`App`] holds a handle to each part. The submodules define the parts, such as the hub of open
+//! programs and projects, the panel models, the commands, the key bindings, and the background
+//! tasks.
 
 pub mod app;
 pub mod button_layout;

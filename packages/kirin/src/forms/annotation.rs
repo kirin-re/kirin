@@ -33,7 +33,7 @@ pub fn function_comment(context: ProgramContext) {
 
 /// Opens the editor for `property` of the item at the context's cursor.
 ///
-/// Inside an item with a user type, names and comments belong to the field, so the field form opens
+/// Inside an item of a user type, a name or comment belongs to the field, so the field form opens
 /// instead.
 pub fn edit(context: ProgramContext, property: Property) {
     let Some(document) = crate::forms::function::document(&context, None) else {
@@ -67,7 +67,9 @@ pub fn edit(context: ProgramContext, property: Property) {
     });
 }
 
-/// Returns the form title, such as "Edit name: main", naming the item by its symbol or address.
+/// Returns the form title, such as "Edit name: main".
+///
+/// The item is named by its symbol, or by its address when it has none.
 fn title(context: &ProgramContext, document: &Knowledge, property: Property) -> String {
     let address = context.address();
     let item = kirin_app::symbols::name(&context.program, Some(document), address)

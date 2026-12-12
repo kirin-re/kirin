@@ -1,4 +1,4 @@
-//! The Inventory panel, which lists the program's symbols, annotations, types and memory regions in
+//! The Inventory panel. It lists the program's symbols, annotations, types, and memory regions in
 //! groups.
 
 mod arrange;
