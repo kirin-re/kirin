@@ -11,7 +11,6 @@ use crate::state::hub::WindowKey;
 use crate::state::panels::KindSpec;
 use crate::widgets::source_menu::SourceMenuItemsProps;
 use kirin_app::navigation::{Binding, PanelId};
-use kirin_core::Selection;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 
@@ -48,35 +47,40 @@ pub fn register() {
     );
     app.commands.register_with_state(
         &commands::REFERENCES,
-        move |invocation| reveal_references(invocation.window),
+        move |invocation| {
+            reveal_references(invocation.window);
+        },
         move |invocation| availability(invocation),
     );
 }
 
-/// Shows the references to `address` in program view `source`.
+/// Shows the references to `address` in the program of program view `source`.
 ///
-/// If the selection of the view is not at `address`, this function selects `address` first. The
-/// Show references… item of the view does the same. The References panel then lists the references
-/// of the selection.
+/// The selection of the view does not move, so that panels that follow it, such as the decompiler,
+/// stay where they are. The References panel lists the references to `address` until the selection
+/// moves.
 pub fn show_references(source: PanelId, address: u64) {
     let app = App::get();
     let Some(context) = app.hub.contexts.with_untracked(|c| c.get(&source).cloned()) else {
         return;
     };
-    if context.address() != address {
-        let location = context.program.location(address);
-        crate::panels::program::select(source, Selection::Object(location));
-    }
-    if let Some(window) = app.hub.window_of(source) {
-        reveal_references(window);
+    let Some(window) = app.hub.window_of(source) else {
+        return;
+    };
+    let companion = Companion::get(reveal_references(window));
+    if let Some(companion) = companion
+        && let Some(references) = companion.references
+    {
+        references.hold(companion.bound, &context, address);
     }
 }
 
-/// Shows the References panel of main window `window`, following its program view.
+/// Shows the References panel of main window `window`, following its program view, and returns
+/// its id.
 ///
 /// If the window has no References panel, one is opened in a new detached window, which the user
 /// can dock.
-fn reveal_references(window: WindowKey) {
+fn reveal_references(window: WindowKey) -> PanelId {
     let found = crate::workspace::shell::panels_of(window, REFERENCES)
         .into_iter()
         .next();
@@ -96,6 +100,7 @@ fn reveal_references(window: WindowKey) {
         }
     };
     crate::workspace::shell::show_panel(id);
+    id
 }
 
 /// Returns whether Strings and References can run. Both need a program view.

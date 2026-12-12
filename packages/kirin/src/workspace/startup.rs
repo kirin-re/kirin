@@ -10,7 +10,7 @@ use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
 use crate::workspace::frame::{Workspace, WorkspaceRootProps};
-use crate::workspace::session::{self, Layout, SessionFile, WindowState};
+use crate::workspace::session::{self, SessionFile, WindowState};
 use crate::workspace::workspaces::Workspaces;
 
 /// Options given on the command line.
@@ -98,7 +98,7 @@ pub fn snapshot() -> SessionFile {
             WindowState {
                 width,
                 height,
-                layout: Layout::of(workspace.dock()),
+                layout: crate::workspace::layout::saved(workspace),
                 detached: workspaces
                     .detached_of(workspace.key)
                     .into_iter()

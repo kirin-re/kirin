@@ -10,7 +10,11 @@ use crate::widgets::source_menu::SourceToggleProps;
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
 
+use kirin_app::context::ProgramContext;
+use kirin_app::navigation::PanelId;
+
 use crate::panels::sidebar::actions;
+use crate::panels::sidebar::bound::Bound;
 use crate::panels::sidebar::companion::Companion;
 
 pub use table::{ReferenceTable, ReferenceTableViewProps};
@@ -19,11 +23,19 @@ pub use table::{ReferenceTable, ReferenceTableViewProps};
 #[derive(Clone, Copy)]
 pub struct References {
     pub table: ReferenceTable,
-    /// Address to which the list last navigated the program view.
-    ///
-    /// While the selection stays at this address, the table shows the references that it showed
-    /// before the jump.
-    jumped: StoredValue<Option<u64>, LocalStorage>,
+    /// Address that the table shows in place of the selection, while the selection stays put.
+    held: StoredValue<Option<Hold>, LocalStorage>,
+}
+
+/// Address that the table shows while the selection of one program view stays at another address.
+///
+/// After the list navigates the program view, the table keeps the references that it showed before
+/// the jump. Show references holds the table on an address without moving the selection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Hold {
+    source: PanelId,
+    selected: u64,
+    shown: u64,
 }
 
 impl Default for References {
@@ -37,7 +49,26 @@ impl References {
     pub fn new() -> Self {
         Self {
             table: ReferenceTable::new(false, true),
-            jumped: StoredValue::new_local(None),
+            held: StoredValue::new_local(None),
+        }
+    }
+
+    /// Shows the references to `address` without moving the selection of the program view.
+    ///
+    /// The table returns to the selection once the selection moves. `bound` is the binding of the
+    /// panel.
+    pub fn hold(self, bound: Bound, context: &ProgramContext, address: u64) {
+        self.held.set_value(Some(Hold {
+            source: context.source,
+            selected: context.address(),
+            shown: address,
+        }));
+        // A panel that follows another program view shows the address when it follows this one.
+        if bound
+            .retained
+            .with_untracked(|c| c.as_ref().is_some_and(|c| c.source == context.source))
+        {
+            self.table.show(context.clone(), address);
         }
     }
 }
@@ -50,8 +81,7 @@ pub fn ReferencesView(companion: Companion) -> impl IntoView {
         .references
         .expect("a References panel has a references table");
     let table = references.table;
-    // The list follows the selection, except at the address to which the list navigated. There the
-    // table shows the references that it showed before.
+    // The list follows the selection, except while a hold applies to it.
     let follow = RenderEffect::new(move |_| {
         // Knowledge edits rebuild the rows too.
         app.hub.projects.track();
@@ -59,16 +89,14 @@ pub fn ReferencesView(companion: Companion) -> impl IntoView {
             return;
         };
         let selected = context.address();
-        let jumped = references.jumped.get_value() == Some(selected);
-        if !jumped {
-            references.jumped.set_value(None);
+        let held = references
+            .held
+            .get_value()
+            .filter(|hold| hold.source == context.source && hold.selected == selected);
+        if held.is_none() {
+            references.held.set_value(None);
         }
-        let address = if jumped && table.context.with_untracked(Option::is_some) {
-            table.shown()
-        } else {
-            selected
-        };
-        table.show(context, address);
+        table.show(context, held.map_or(selected, |hold| hold.shown));
     });
     on_cleanup_local(move || drop(follow));
     let activate = UnsyncCallback::new(move |address: u64| {
@@ -76,7 +104,11 @@ pub fn ReferencesView(companion: Companion) -> impl IntoView {
             return;
         }
         if let Some(context) = bound.context() {
-            references.jumped.set_value(Some(address));
+            references.held.set_value(Some(Hold {
+                source: context.source,
+                selected: address,
+                shown: table.shown(),
+            }));
             actions::go(&context, address, false);
         }
     });

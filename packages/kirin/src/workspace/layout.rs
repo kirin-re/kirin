@@ -1,4 +1,4 @@
-//! Default layout, Reset layout, and Restore previous layout.
+//! Default layout, Reset layout, Restore previous layout, and the saved layout of a main window.
 //!
 //! The default layout has three columns. The Inventory is on the left at 240 px. The program views
 //! (or the welcome panel) are in the middle. The Decompiler and Context panels share a tab group on
@@ -14,7 +14,7 @@ use zgui::prelude::*;
 
 use crate::workspace::frame::Workspace;
 use crate::workspace::panel_kinds::{CONTEXT, DECOMPILER, INVENTORY, PROGRAM, REFERENCES, WELCOME};
-use crate::workspace::session::Layout;
+use crate::workspace::session::{Layout, PanelRecord};
 
 /// Panels for which a layout has a default place.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -115,6 +115,38 @@ pub fn default_layout(workspace: Workspace) {
         .load(DockState::new())
         .expect("an empty layout is valid");
     lay_out_home(workspace);
+}
+
+/// Returns the layout of main window `workspace` in the form that the session saves.
+///
+/// The session cannot reopen the program view of an untitled project, so that view is left out.
+/// If no program view of the window is saved, the first view left out is saved as a welcome panel
+/// in its place. Without it, the tab group of the view would be dropped when the session is
+/// restored, and the next program view would open beside a sidebar panel instead of in the middle.
+pub fn saved(workspace: Workspace) -> Layout {
+    let app = App::get();
+    let dock = workspace.dock();
+    let mut layout = Layout::of(dock);
+    if layout
+        .panels
+        .iter()
+        .any(|record| matches!(record.kind.as_str(), PROGRAM | WELCOME))
+    {
+        return layout;
+    }
+    let unsaved = dock.panels().into_iter().find(|id| {
+        app.panels.kind(*id) == Some(PROGRAM) && !layout.panels.iter().any(|r| r.id == *id)
+    });
+    if let Some(id) = unsaved
+        && let Some(state) = app.panels.spec(WELCOME).and_then(|spec| (spec.save)(id))
+    {
+        layout.panels.push(PanelRecord {
+            id,
+            kind: WELCOME.to_owned(),
+            state,
+        });
+    }
+    layout
 }
 
 /// Removes the welcome panels from the center, where the first program view replaces them.
