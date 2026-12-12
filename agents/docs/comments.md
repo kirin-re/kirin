@@ -116,7 +116,7 @@ From `WalkedCode::add` in Kirin. A return value with several cases becomes a lis
 ```rust
 /// Merges `walked` and returns the addresses where the code changed.
 ///
-/// Takes the entries, instructions and jump tables out of `walked` and leaves its references
+/// Takes the entries, instructions, and jump tables out of `walked` and leaves its references
 /// for the caller. The returned addresses are:
 ///
 /// - Instructions decoded for the first time.
@@ -133,7 +133,7 @@ From `filler::fills` in Kirin. A classification rule is a list, with real instru
 /// An instruction that writes decoding context is never filler, even with no p-code, such
 /// as a Thumb `it`. Otherwise two kinds of instruction count:
 ///
-/// - One that changes no register, flag or memory: `nop`, RISC-V `c.nop`, a register
+/// - One that changes no register, flag, or memory: `nop`, RISC-V `c.nop`, a register
 ///   moved to itself (`mov r0,r0`), or a register combined with an identity constant
 ///   (PowerPC `ori r0,r0,0`).
 /// - A trap that does not continue: x86 `int3` and `ud2`, ARM `udf`, AArch64 `brk`.
@@ -234,7 +234,7 @@ From `machinst/buffer.rs` in cranelift-codegen. Only the opening is shown, becau
 From `project/working.rs` in Kirin:
 
 ```rust
-//! Manages the locks, owner records and recovery of the working copies that open projects edit.
+//! Manages the locks, owner records, and recovery of the working copies that open projects edit.
 //!
 //! Each working copy is a `.kirin` database in the working folder with sidecar files beside
 //! it. The process that uses a copy holds a file lock on its `.lock` sidecar, and the `.json`

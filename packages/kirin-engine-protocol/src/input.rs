@@ -1,4 +1,4 @@
-//! Describes everything the engine needs to load a program.
+//! Defines [`Input`], which describes a program for the engine to load.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

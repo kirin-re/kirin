@@ -224,7 +224,7 @@ pub struct Open {
 /// Work that a server does with its program.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Purpose {
-    /// Decompiling, identifying and fingerprinting functions.
+    /// Decompiling, identifying, and fingerprinting functions.
     Decompile {
         /// Types to install before the load-time passes, so that debug info uses them.
         types: EngineTypes,
@@ -362,7 +362,7 @@ pub struct Decompile {
     /// Program-scoped directives (`prototype`, `data`) for this request only.
     pub program: Vec<String>,
 
-    /// Function-scoped directives, such as `name`, `type` and `comment`.
+    /// Function-scoped directives, such as `name`, `type`, and `comment`.
     pub function: Vec<String>,
 
     /// Print language, such as `rust-language`. `None` uses the program's print language.
@@ -430,7 +430,7 @@ pub struct DirectiveOutcome {
     /// Text of the directive.
     pub directive: String,
 
-    /// Engine status word, such as `applied`, `unused` or `rejected`.
+    /// Engine status word, such as `applied`, `unused`, or `rejected`.
     pub status: String,
     /// Detail that comes with the status, if any.
     pub detail: Option<String>,

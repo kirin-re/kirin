@@ -1,10 +1,13 @@
-//! Project persistence and revision-checked user knowledge.
+//! Stores the user's knowledge about a program in `.kirin` project files.
 //!
-//! A `.kirin` project is a SQLite database (`application_id = KIRN`,
-//! `user_version = 2`) managed through [`Store`]. It stores durable user edits
-//! (renames, comments, types, and embedded source files) with undo/redo
-//! transactions, separate from replaceable analysis snapshots and UI layouts.
-//! [`Project`] is an in-memory snapshot materialized from a store.
+//! A `.kirin` project is an SQLite database that [`Store`] reads and writes. It has the
+//! application ID `KIRN` and the schema version [`PROJECT_VERSION`].
+//!
+//! A project contains the images and source files of a program. It also records the user's
+//! edits (such as renames, comments, and types) as transactions that can be undone and redone.
+//!
+//! These edits are separate from replaceable analysis snapshots and from UI layouts.
+//! [`Project`] is an in-memory copy of a project, read from a store at one revision.
 
 mod store;
 
@@ -14,54 +17,72 @@ use kirin_core::Location;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Current project database schema version (`user_version` pragma).
+/// Schema version that [`Store`] writes and accepts, stored in the `user_version` pragma.
 pub const PROJECT_VERSION: u32 = 2;
 
-/// Provenance of a project assertion.
+/// Source of an [`Assertion`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Origin {
+    /// Recorded by the user.
     User,
+    /// Recorded by an extension.
     Extension(String),
+    /// Imported from a file. The string identifies that file.
     Imported(String),
 }
 
-/// User or extension fact recorded at a location and property key.
+/// A value recorded for an [`AssertionKey`], such as a name or a comment.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Assertion {
+    /// Recorded value. Its format depends on the property.
     pub value: String,
+    /// Where the value came from.
     pub origin: Origin,
 }
 
-/// Composite key identifying an assertion in a project.
+/// Identifies an [`Assertion`] by the location it describes and its property name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct AssertionKey {
+    /// Location that the assertion describes.
     pub location: Location,
+    /// Property name, namespaced by kind, such as `annotation.name`.
     pub property: String,
 }
 
-/// Single assertion mutation within a [`Transaction`].
+/// Change to one assertion within a [`Transaction`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Change {
+    /// Assertion that the change applies to.
     pub key: AssertionKey,
+    /// Value before the change, or `None` if the assertion did not exist.
     pub before: Option<Assertion>,
+    /// Value after the change, or `None` if the change removes the assertion.
     pub after: Option<Assertion>,
 }
 
-/// Atomic undoable group of assertion changes.
+/// Group of assertion changes that is undone and redone as one step.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Transaction {
+    /// Name of the step that the undo and redo menu items show.
     pub label: String,
+    /// Changes to apply in order. Each key may appear only once.
     pub changes: Vec<Change>,
 }
 
-/// Identity and loader metadata for a binary image stored in a project.
+/// Binary image that a project describes.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ImageIdentity {
+    /// Content identity of the image. The `image` part of its [`Location`]s refers to it.
     pub id: String,
+    /// Path of the file the image was imported from, or empty if there is none.
     pub original_path: String,
+    /// Hex SHA-256 of the image's source file, or empty if the source has no SHA-256 identity.
     pub sha256: String,
+    /// Processor the image was loaded for.
     pub processor: String,
+    /// Kuna tag of the engine that loaded the image.
     pub processor_version: String,
+    /// ABI the image was loaded with. Kirin records `unknown` when the ABI is not known.
     pub abi: String,
 
     /// Source file that this image's loader interpretation reads from.
@@ -69,38 +90,51 @@ pub struct ImageIdentity {
     pub primary_source: Option<String>,
 }
 
-/// Metadata for an embedded source file (`id` is `sha256:<hex>` of its contents).
+/// Source file embedded in a project.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceFile {
+    /// Content identity in the form `sha256:` followed by the hex hash of the contents.
     pub id: String,
+    /// File name. Kirin uses it when it unpacks the file.
     pub name: String,
 
-    /// Original path when added (used only as a hint for relinking).
+    /// Path the file had when it was added. Kirin reads the file from this path only if it
+    /// still matches `id`.
     pub original_path: String,
+    /// Size of the contents in bytes. It must match the embedded bytes.
     pub size: u64,
 }
 
-/// Versioned JSON payload stored for an extension namespace.
+/// JSON payload that an extension stores under its namespace.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ExtensionData {
+    /// Version of the payload's format. The extension sets it.
     pub schema: u32,
+    /// Payload in a format that the extension defines.
     pub value: serde_json::Value,
 }
 
-/// In-memory snapshot of a project database materialized from a [`Store`].
+/// Copy of a project's contents at one revision, read from a [`Store`].
+///
+/// Edits made to the store afterwards do not change the copy.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Project {
+    /// Schema version that the snapshot was read with. It is [`PROJECT_VERSION`].
     pub schema: u32,
+    /// Revision the snapshot was read at. Edits pass it back as their expected revision.
     pub revision: u64,
+    /// Images in the project in the order they were added.
     pub images: Vec<ImageIdentity>,
+    /// Metadata of the embedded source files. They are sorted by identity.
     #[serde(default)]
     pub sources: Vec<SourceFile>,
-    // Store::snapshot orders these by key. Deserialization keeps the same
-    // invariant so rendering can look up annotations without scanning a project.
+    // The entries are sorted by key, which `assertion` relies on for its binary search.
+    // `Store::snapshot` returns them in that order, and deserialization sorts them too.
     #[serde(deserialize_with = "read_assertions")]
     assertions: Vec<(AssertionKey, Assertion)>,
     undo: Vec<Transaction>,
     redo: Vec<Transaction>,
+    /// Extension payloads keyed by their namespace.
     pub extensions: BTreeMap<String, ExtensionData>,
 }
 
@@ -120,12 +154,12 @@ impl Default for Project {
 }
 
 impl Project {
-    /// Iterates over all assertions in sorted key order.
+    /// Returns all assertions in key order.
     pub fn assertions(&self) -> impl Iterator<Item = (&AssertionKey, &Assertion)> {
         self.assertions.iter().map(|(key, value)| (key, value))
     }
 
-    /// Looks up an assertion by exact `key` using binary search.
+    /// Returns the assertion stored under `key`, or `None` if there is none.
     pub fn assertion(&self, key: &AssertionKey) -> Option<&Assertion> {
         self.assertions
             .binary_search_by(|(candidate, _)| candidate.cmp(key))
@@ -133,12 +167,12 @@ impl Project {
             .map(|index| &self.assertions[index].1)
     }
 
-    /// Returns the label of the next transaction that would be undone.
+    /// Returns the label of the transaction that undo would revert, or `None` if there is none.
     pub fn undo_label(&self) -> Option<&str> {
         self.undo.last().map(|t| t.label.as_str())
     }
 
-    /// Returns the label of the next transaction that would be redone.
+    /// Returns the label of the transaction that redo would reapply, or `None` if there is none.
     pub fn redo_label(&self) -> Option<&str> {
         self.redo.last().map(|t| t.label.as_str())
     }

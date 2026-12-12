@@ -2,7 +2,7 @@
 
 ## Workspace Overview
 
-Kirin is a Rust workspace of five core crates, the engine and a desktop frontend built on [zgui](https://github.com/zortax/zgui):
+Kirin is a Rust workspace of five core crates, the engine, and a desktop frontend built on [zgui](https://github.com/zortax/zgui):
 
 - `packages/kirin-core`: Pure domain types and immutable snapshots (`Program`, `Location`, `Selection`, `TypeTable`, `DecompilerOutput`).
 - `packages/kirin-project`: SQLite-backed project storage (`Store`, `Project`, `Assertion`, undo/redo transactions).
@@ -14,13 +14,13 @@ Kirin is a Rust workspace of five core crates, the engine and a desktop frontend
 The desktop is `packages/kirin`, which docks its panels with [zdock](https://github.com/kirin-re/zdock):
 
 - `packages/kirin`: The application. Its modules under `src/`:
-  - `state`: Shared reactive state: `App` (every shared handle), `Hub` (signals that windows and panels share), commands, keymap, preferences, panel models and background tasks.
-  - `project` and `analysis`: Services that tie the core crates to that state: open projects and their knowledge edits, analysis runs, background decoding and classification.
-  - `workspace`: Main and detached windows: chrome, menus, the dock host, session, palette, welcome screen and project flows.
-  - `panels`: Dock panels: the program view (linear listing, graph, minimap), the decompiler, and the Inventory, Context and References sidebars.
-  - `windows`: Windows of their own: Types, Strings, Follow target, Memory regions, Preferences (with the keyboard shortcut editor) and About.
+  - `state`: Shared reactive state: `App` (every shared handle), `Hub` (signals that windows and panels share), commands, keymap, preferences, panel models, and background tasks.
+  - `project` and `analysis`: Services that tie the core crates to that state: open projects and their knowledge edits, analysis runs, background decoding, and classification.
+  - `workspace`: Main and detached windows: chrome, menus, the dock host, session, palette, welcome screen, and project flows.
+  - `panels`: Dock panels: the program view (linear listing, graph, minimap), the decompiler, and the Inventory, Context, and References sidebars.
+  - `windows`: Windows of their own: Types, Strings, Follow target, Memory regions, Preferences (with the keyboard shortcut editor), and About.
   - `forms`: Edit forms and the import flows (raw import wizard, archive picker, Analysis options, recovery, signature export).
-  - `widgets` and `theme`: Reusable components that hold no application state, and the CSS themes, fonts and icons.
+  - `widgets` and `theme`: Reusable components that hold no application state, and the CSS themes, fonts, and icons.
 
 ## Code Guidelines
 
@@ -107,7 +107,7 @@ struct Key { ... }
 
 ### 2. Break Up Dense Paragraphs With Markdown
 
-Do not chain three or more clauses together using colons, semicolons, em-dashes, and parentheticals in a single wall of text.
+Do not chain three or more clauses together using colons, semicolons, em-dashes, and parentheticals in a single wall of text. A short parenthetical in the middle of a sentence is fine, and often clearer than commas, because the closing parenthesis shows where the aside ends.
 
 - Use one sentence per idea.
 - Use bullet lists when listing multiple conditions, variants, or stop criteria.
@@ -156,7 +156,7 @@ The habits below usually fail that test, but they are patterns, not banned const
 
 After writing or rewriting the docs of a file, read its comments in a row with `agents/tools/comments show <file>`. If a construction keeps coming back where it does not fit, rewrite those uses. Repetition is fine when the things described are parallel, such as sibling fields or variants, and those should read alike. Use one word for one concept rather than varying synonyms.
 
-- **Components don't think or speak:** The engine, a request, or Kirin itself do not "know", "answer", "want", or "decide" anything. Say what the code does, or describe the data. Literal behavior is fine: Kirin does reject an engine of another protocol, because the check returns an error. A running process may be the subject when that is genuinely the most natural wording, such as *"the walk finds the code itself"*, but keep it rare.
+- **Components don't think or speak:** The engine, a request, or Kirin itself do not "know", "ask", "answer", "say", "want", or "decide" anything. Say what the code does, or describe the data. Literal behavior is fine: Kirin does reject an engine of another protocol, because the check returns an error. A running process may be the subject when that is genuinely the most natural wording, such as *"the walk finds the code itself"*, but keep it rare.
   - Avoid: *"The engine reads no PDB, so it holds no PDB records."*
   - Prefer: *"Kuna does not parse PDB files, so its type table never contains PDB records."*
 - **Use verbs literally:** Words like *holds*, *keeps*, *stays*, *takes*, and *grows* often stand in for a more precise term. Use *names* only for giving something a name, as when the user names a function. When data identifies or refers to something, say *identifies*, *refers to*, *records*, or *contains*, or make the program or the person the subject.
@@ -171,10 +171,10 @@ After writing or rewriting the docs of a file, read its comments in a row with `
 - **Finish the sentence where it ends:** Do not tack a short qualifier, such as an order, a sort key, or a condition, onto a complete sentence after a comma. Attach the qualifier where it belongs, or give it its own sentence that says what it means. A trailing clause with its own verb is fine, and so is the end of a list.
   - Avoid: ending a summary with a detached *", in order."* or *", newest first."*
   - Prefer: *"Returns the folders to search for separate debug files. Earlier folders are searched first."*
-  - Put a comma before *and* only when it joins two full clauses, each with its own subject and verb. Two verbs that share a subject take no comma, and neither do two noun phrases: *"Opens the paths and reports what failed"*, *"the start and end of the range"*. Keep a comma only when the first half ends in a clause that would otherwise run into the second.
+  - Put a comma before *and* when it joins two full clauses, each with its own subject and verb, or ends a list of three or more items (the Oxford comma). Two verbs that share a subject take no comma, and neither do two noun phrases: *"Opens the paths and reports what failed"*, *"the start and end of the range"*. Keep a comma only when the first half ends in a clause that would otherwise run into the second.
 - **Describe results from the function's side:** A function returns a value; its inputs do not "get" or "receive" one. When the result depends on several conditions, list them under `# Returns` or `# Errors`, each with its full condition.
 - **Compare only to things the reader knows:** *"Lays out fields as C does"* is fine. *"As a restored analysis does"* sends the reader looking for the other code, so state the behavior directly.
-- **Keep possessives, `of` chains, and pronouns light:** Avoid *"the kit's and the panels' own keys"*, but avoid its replacement too: *"the address of the instruction of the split value"* is harder to read than one apostrophe. Also avoid clipped *", else"* and bare pronouns like *"finds none"*. Do not rewrite a clear sentence only to remove an apostrophe or a pronoun.
+- **Keep possessives, `of` chains, and pronouns light:** Stacked possessives such as *"the kit's and the panels' own keys"* are hard to read, but so are the clauses that replace them. *"The address of the instruction of the split value"* is harder to read than one apostrophe, and *"the caller's expected revision"* is shorter than *"the revision the caller expects"*. Also avoid clipped *", else"* and bare pronouns like *"finds none"*, and check that each *it* or *they* can refer to only one noun. Do not rewrite a clear sentence only to remove an apostrophe or a pronoun.
 
 ### 4. Separate `//!`, `///`, and `//` by Purpose
 

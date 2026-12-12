@@ -260,7 +260,7 @@ fn json_and_future_schemas_are_rejected_without_rewriting() {
     assert!(Store::open(&path.0).is_err());
     assert_eq!(std::fs::read(&path.0).unwrap(), before);
 
-    // Earlier schemas are refused too: Kirin is prerelease, without migrations.
+    // Earlier schemas are refused too, because this version has no migration path.
     let connection = rusqlite::Connection::open(&path.0).unwrap();
     connection.pragma_update(None, "user_version", 1).unwrap();
     drop(connection);

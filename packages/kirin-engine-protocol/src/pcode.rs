@@ -199,7 +199,7 @@ pub struct Op {
     pub inputs: u16,
 }
 
-/// Location in an address space: a register, memory, a temporary or a constant.
+/// Location in an address space: a register, memory, a temporary, or a constant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Varnode {
     /// Index of the address space in [`crate::Lifted::spaces`].

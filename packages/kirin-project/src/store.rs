@@ -1,17 +1,26 @@
-//! SQLite-backed [`Store`] implementation.
+//! Implements [`Store`] on SQLite.
+//!
+//! Each write runs in one immediate SQLite transaction. Before it changes anything, the store
+//! checks that the project is still at the caller's expected revision.
 
 use super::*;
 use kirin_core::Location;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{fmt, path::Path, time::Duration};
+// The ASCII bytes of "KIRN".
 const APPLICATION_ID: i64 = 0x4b49524e;
 
-/// Errors returned by [`Store`] operations.
+/// Errors that [`Store`] operations return.
 #[derive(Debug)]
 pub enum Error {
+    /// An SQLite error.
     Sql(rusqlite::Error),
+    /// A file system error.
     Io(std::io::Error),
+    /// Input that the store does not accept. The string explains why.
     Invalid(String),
+    /// The project does not have the state that the operation expects. The string is a message
+    /// for the user.
     Conflict(&'static str),
 }
 
@@ -39,16 +48,19 @@ impl From<std::io::Error> for Error {
     }
 }
 
-/// Convenience result alias for [`Store`] operations.
+/// Result type that every [`Store`] operation returns.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// SQLite-backed persistence handle for a `.kirin` project database.
+/// Reads and writes one `.kirin` project database through an open SQLite connection.
 pub struct Store {
     connection: Connection,
 }
 
 impl Store {
-    /// Creates a new project database with `sources` and `images` (fails if the file exists).
+    /// Creates a project database at `path` with `sources` and `images`.
+    ///
+    /// Parent folders are created as needed. The call fails if `path` already exists. If
+    /// creation fails after the file was made, the file is removed.
     pub fn create(
         path: &Path,
         sources: &[(SourceFile, &[u8])],
@@ -96,7 +108,13 @@ impl Store {
         initialized
     }
 
-    /// Opens an existing project database, rejecting unrecognized formats or schema versions.
+    /// Opens an existing project database at `path`.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::Invalid`] if the file does not have the Kirin application ID and the current
+    ///   schema version.
+    /// - [`Error::Sql`] if the file cannot be read as a database.
     pub fn open(path: &Path) -> Result<Self> {
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         let app: i64 = connection.pragma_query_value(None, "application_id", |r| r.get(0))?;
@@ -120,12 +138,17 @@ impl Store {
         assertion(&self.connection, key)
     }
 
-    /// Applies `transaction` at `expected` revision and returns the new revision.
+    /// Applies `transaction` if the project is still at revision `expected`, and returns the
+    /// new revision.
+    ///
+    /// Committing removes the transactions that were undone, so they can no longer be redone.
+    /// An empty transaction changes nothing and returns the current revision.
     ///
     /// # Errors
     ///
-    /// Returns a conflict if the revision or an assertion changed, and an invalid-input
-    /// error if the transaction repeats a key.
+    /// - [`Error::Conflict`] if the revision differs from `expected`.
+    /// - [`Error::Conflict`] if the current value of an assertion differs from its `before` value.
+    /// - [`Error::Invalid`] if the transaction repeats a key.
     pub fn commit(&mut self, expected: u64, transaction: Transaction) -> Result<u64> {
         let tx = self
             .connection
@@ -187,8 +210,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Returns a conflict if the revision changed, or a message if there is nothing to
-    /// undo.
+    /// - [`Error::Conflict`] if the revision differs from `expected`.
+    /// - [`Error::Conflict`] if there is no transaction to undo.
+    /// - [`Error::Conflict`] if an assertion no longer matches the history.
     pub fn undo(&mut self, expected: u64) -> Result<u64> {
         self.history(expected, false)
     }
@@ -197,8 +221,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Returns a conflict if the revision changed, or a message if there is nothing to
-    /// redo.
+    /// - [`Error::Conflict`] if the revision differs from `expected`.
+    /// - [`Error::Conflict`] if there is no undone transaction to redo.
+    /// - [`Error::Conflict`] if an assertion no longer matches the history.
     pub fn redo(&mut self, expected: u64) -> Result<u64> {
         self.history(expected, true)
     }
@@ -253,7 +278,10 @@ impl Store {
         Ok(next)
     }
 
-    /// Materializes a full in-memory [`Project`] snapshot (prefer indexed lookups for normal queries).
+    /// Returns a [`Project`] with the whole contents of the store at the current revision.
+    ///
+    /// The call reads every image, source, assertion, and transaction. To read one assertion, use
+    /// [`Store::assertion`] instead.
     pub fn snapshot(&self) -> Result<Project> {
         let tx = self.connection.unchecked_transaction()?;
         let (revision, cursor) = meta(&tx)?;
@@ -310,7 +338,9 @@ impl Store {
         sources(&self.connection)
     }
 
-    /// Embeds a source file if its identity is not already present.
+    /// Embeds a source file unless a file with the same identity is already present.
+    ///
+    /// If the file is already present, nothing changes and the current revision is returned.
     pub fn add_source(&mut self, expected: u64, source: &SourceFile, bytes: &[u8]) -> Result<u64> {
         let tx = self
             .connection
@@ -326,7 +356,10 @@ impl Store {
         Ok(next)
     }
 
-    /// Adds an image, any missing source files it references, and its extension payloads atomically.
+    /// Adds `image` to the project in one transaction.
+    ///
+    /// The `extensions` payloads are written with it, and so are the files of `added` that the
+    /// store does not have yet. The addition is not an undo step.
     pub fn add_image(
         &mut self,
         expected: u64,
@@ -370,7 +403,11 @@ impl Store {
         Ok(next)
     }
 
-    /// Streams an embedded file's bytes to `out`.
+    /// Writes the bytes of the embedded source `id` to `out` and returns how many were written.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Invalid`] if the project has no source with `id`.
     pub fn read_source(&self, id: &str, out: &mut impl std::io::Write) -> Result<u64> {
         let row: i64 = self
             .connection
@@ -383,7 +420,11 @@ impl Store {
         Ok(std::io::copy(&mut blob, out)?)
     }
 
-    /// Writes a compacted copy of the project to `path` atomically.
+    /// Writes a compacted copy of the project to `path`.
+    ///
+    /// The copy is first written to a temporary file beside `path` and then renamed over it, so
+    /// `path` changes only once the copy is complete. The store's own file is not changed, and
+    /// later edits do not change the copy.
     pub fn save_to(&self, path: &Path) -> Result<()> {
         let directory = path
             .parent()
@@ -407,6 +448,7 @@ impl Store {
                 .open(&temporary)?
                 .sync_all()?;
             std::fs::rename(&temporary, path)?;
+            // Syncing the folder makes the rename itself durable.
             if let Ok(directory) = std::fs::File::open(directory) {
                 let _ = directory.sync_all();
             }
@@ -420,12 +462,17 @@ impl Store {
         result
     }
 
-    /// Stores the extension `data` under `namespace` and returns the new revision.
+    /// Stores `data` under `namespace` and returns the new revision.
+    ///
+    /// The payload replaces any earlier one.
+    ///
+    /// Extension payloads are not undo steps.
     ///
     /// # Errors
     ///
-    /// Returns a conflict if the revision changed, or an invalid-input error if the
-    /// namespace is not qualified.
+    /// - [`Error::Conflict`] if the revision differs from `expected`.
+    /// - [`Error::Invalid`] if `namespace` has no dot. A valid namespace looks like
+    ///   `example.findings`.
     pub fn set_extension(
         &mut self,
         expected: u64,
@@ -452,7 +499,8 @@ impl Store {
     }
 }
 
-// Writes source bytes via incremental blob I/O to avoid buffering whole files in SQLite memory.
+// The bytes go to SQLite in 1 MiB chunks through blob I/O, so SQLite does not buffer the whole
+// file.
 fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()> {
     if bytes.len() as u64 != source.size {
         return Err(Error::Invalid(
