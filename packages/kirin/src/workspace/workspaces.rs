@@ -48,7 +48,7 @@ pub struct Workspaces {
     /// The last pointer position a window heard, in its CSS pixels, and when it was heard.
     ///
     /// A tab dragged out of one window lands where the pointer turns up next.
-    pub pointer: StoredValue<Option<Pointer>, LocalStorage>,
+    pub pointer: RwSignal<Option<Pointer>, LocalStorage>,
     next: StoredValue<WindowKey, LocalStorage>,
     scope: StoredValue<Rc<Scope>, LocalStorage>,
     owners: StoredValue<HashMap<WindowKey, Mounted>, LocalStorage>,
@@ -64,7 +64,7 @@ impl Workspaces {
             session: Saver::new(),
             touched: RwSignal::new_local(0),
             recent: Recent::load(),
-            pointer: StoredValue::new_local(None),
+            pointer: RwSignal::new_local(None),
             next: StoredValue::new_local(1),
             scope: StoredValue::new_local(Rc::new(Scope::new())),
             owners: StoredValue::new_local(HashMap::new()),
@@ -79,7 +79,7 @@ impl Workspaces {
 
     /// Notes that window `own` heard the pointer at `(x, y)`.
     pub fn heard_pointer(self, own: WindowKey, x: f32, y: f32) {
-        self.pointer.set_value(Some(Pointer {
+        self.pointer.set(Some(Pointer {
             window: own,
             x,
             y,
@@ -104,11 +104,19 @@ impl Workspaces {
         key
     }
 
+    /// Returns a new owner above every window, which lives until it is unmounted.
+    ///
+    /// Reactive state that must outlive the window it was created from belongs to one, such as a
+    /// watch for that window closing.
+    pub fn mount(self) -> Mounted {
+        self.scope.with_value(|s| s.mount())
+    }
+
     /// Runs `build` under an owner that lives until [`Workspaces::dispose`] is called for `key`.
     ///
     /// A window's state outlives its view, which zgui may build again, but not the window itself.
     pub fn own<T>(self, key: WindowKey, build: impl FnOnce() -> T) -> T {
-        let mounted = self.scope.with_value(|s| s.mount());
+        let mounted = self.mount();
         let value = mounted.with(build);
         self.owners.update_value(|o| {
             o.insert(key, mounted);
@@ -130,20 +138,19 @@ impl Workspaces {
 
     /// Closes `handle` and disposes of everything window `key` owned once the window is gone.
     ///
-    /// The view still reads that state until it unmounts.
+    /// The view still reads that state until it unmounts. zgui drops the view of a window before
+    /// it reports why the window closed, so the close reason marks the moment to dispose.
     pub fn close_and_dispose(self, key: WindowKey, handle: Option<WindowHandle>) {
-        if let Some(handle) = &handle {
-            handle.close();
-        }
+        let handle = handle.inspect(WindowHandle::close);
         crate::state::tasks::run(async move {
-            for _ in 0..100 {
-                if handle.as_ref().is_none_or(|h| !h.is_open()) {
-                    break;
-                }
-                crate::state::tasks::sleep(std::time::Duration::from_millis(20)).await;
+            if let Some(handle) = handle {
+                // The reason is read under an owner above the windows. The scope of the closing
+                // window ends before zgui reports the reason.
+                let owner = self.mount();
+                let reason = owner.with(|| handle.close_reason());
+                crate::state::tasks::until(move || reason.with(Option::is_some)).await;
+                owner.unmount();
             }
-            // A frame more, for the view's last effects.
-            crate::state::tasks::sleep(std::time::Duration::from_millis(50)).await;
             let _zone = zgui::reactive::enter_non_reactive_zone();
             self.dispose(key);
         });

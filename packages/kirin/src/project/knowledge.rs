@@ -338,19 +338,12 @@ pub fn redo(context: &ProgramContext) {
     change(&context.program.image, Knowledge::redo);
 }
 
-/// Runs `operation` on the knowledge of the project holding `image` once it can take an edit.
+/// Returns the knowledge of the project holding `image` once the project can take an edit.
 ///
-/// Polls until then, because the project of an import may still be being created. Returns `None`
-/// if the project closed first.
+/// The project of an import may still be being created. Returns `None` if the project closed
+/// first.
 pub(crate) async fn when_ready(image: &str) -> Option<Arc<Knowledge>> {
-    loop {
-        let exists = hub().projects.with_untracked(|p| p.contains_key(image));
-        if !exists {
-            return None;
-        }
-        if let Some(document) = document(image) {
-            return Some(document);
-        }
-        tasks::sleep(std::time::Duration::from_millis(200)).await;
-    }
+    let waited = image.to_owned();
+    tasks::until(move || ready(&waited) || !hub().projects.with(|p| p.contains_key(&waited))).await;
+    document(image)
 }

@@ -20,9 +20,10 @@ use crate::workspace::workspaces::Workspaces;
 
 /// The element each panel's content is mounted in, across all windows.
 ///
-/// Key handling uses it to check whether focus is inside a program view.
+/// Key handling uses it to check whether focus is inside a program view. Work that has to wait for
+/// a panel to mount or unmount tracks it.
 #[derive(Copy, Clone)]
-pub struct Mounts(StoredValue<HashMap<PanelId, NodeRef>, LocalStorage>);
+pub struct Mounts(RwSignal<HashMap<PanelId, NodeRef>, LocalStorage>);
 
 impl Mounts {
     /// Returns the registry, provided above every window by `provide_mounts`.
@@ -33,13 +34,18 @@ impl Mounts {
     /// Returns the panel whose content holds `node`.
     pub fn panel_holding(self, node: NodeId) -> Option<PanelId> {
         self.0
-            .with_value(|m| m.iter().find(|(_, r)| r.contains(node)).map(|(id, _)| *id))
+            .with_untracked(|m| m.iter().find(|(_, r)| r.contains(node)).map(|(id, _)| *id))
+    }
+
+    /// Returns the element that the content of `panel` is mounted in. This read is tracked.
+    pub fn content(self, panel: PanelId) -> Option<NodeRef> {
+        self.0.with(|m| m.get(&panel).copied())
     }
 }
 
 /// Provides the registry of mounted panels. Call it once, above every window.
 pub fn provide_mounts() {
-    provide_context(Mounts(StoredValue::new_local(HashMap::new())));
+    provide_context(Mounts(RwSignal::new_local(HashMap::new())));
 }
 
 /// Shows the dock of `frame`, with Kirin's panels.
@@ -85,7 +91,7 @@ fn host(frame: Frame) -> DockHost {
     .with_modified(crate::workspace::tabs::modified)
     .with_menu(move |id| menu(frame, id))
     .with_closable(move |id| closable(id))
-    .with_activated(move |id| focus_content(mounts, id))
+    .with_activated(move |id| focus_content(frame, mounts, id))
     .with_focused(move |id| focused(frame, id))
     .with_dropped_outside(move |id, at| crate::workspace::detached::dropped_outside(frame, id, at))
 }
@@ -102,11 +108,11 @@ pub fn title(id: PanelId) -> String {
 fn content(mounts: Mounts, id: PanelId) -> AnyView {
     let app = App::get();
     let mounted = NodeRef::new();
-    mounts.0.update_value(|m| {
+    mounts.0.update(|m| {
         m.insert(id, mounted);
     });
     on_cleanup_local(move || {
-        mounts.0.try_update_value(|m| {
+        mounts.0.try_update(|m| {
             if m.get(&id).is_some_and(|r| *r == mounted) {
                 m.remove(&id);
             }
@@ -122,21 +128,36 @@ fn content(mounts: Mounts, id: PanelId) -> AnyView {
     .boxed()
 }
 
-/// Moves keyboard focus into the content of panel `id` once it is mounted.
+/// Moves keyboard focus into the content of panel `id` once it is mounted and laid out.
 ///
 /// In a program view the listing takes focus. In other panels the first focusable element does.
-fn focus_content(mounts: Mounts, id: PanelId) {
-    crate::state::tasks::run(async move {
-        crate::state::tasks::sleep(std::time::Duration::from_millis(30)).await;
+/// A panel that never mounts is waited for until its window closes.
+fn focus_content(frame: Frame, mounts: Mounts, id: PanelId) {
+    // Read here, inside the window. The task does not run in the window's scope.
+    let host = zgui::view::current_host();
+    let timers = Timers::current().expect("a panel activates inside its window");
+    Workspaces::get().spawn(frame.own, async move {
+        crate::state::tasks::until(move || {
+            mounts.content(id).is_some_and(|node| node.get().is_some())
+        })
+        .await;
+        // Only laid-out elements take focus, and a tab that was hidden is laid out by the frame
+        // after the one that shows it. A frame callback runs before that frame's flush, so this
+        // task resumes after the layout.
+        let (laid_out, next_frame) = futures_channel::oneshot::channel();
+        let _requested = timers.request_frame(move |_| {
+            let _ = laid_out.send(());
+        });
+        let _ = next_frame.await;
         if let Some(model) = crate::panels::program::model(id) {
             model.focus();
             return;
         }
-        let Some(node) = mounts.0.try_with_value(|m| m.get(&id).copied()).flatten() else {
+        let Some(node) = mounts.0.with_untracked(|m| m.get(&id).copied()) else {
             return;
         };
         // Focus already inside it (a click there) stays where it is.
-        let inside = zgui::view::current_host()
+        let inside = host
             .and_then(|host| host.focused().get_untracked())
             .is_some_and(|focused| node.contains(focused));
         if !inside {

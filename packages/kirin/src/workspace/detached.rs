@@ -180,29 +180,29 @@ const LANDING_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 pub fn dropped_outside(frame: Frame, id: PanelId, _at: (f32, f32)) {
     let workspaces = Workspaces::get();
     let released = std::time::Instant::now();
+    // The window of the same main window that heard the pointer since the release. This read is
+    // tracked.
+    let landing = move || {
+        let pointer = workspaces
+            .pointer
+            .get()
+            .filter(|p| p.at > released && p.window != frame.own)?;
+        let target = workspaces.frame(pointer.window)?;
+        (target.main == frame.main).then_some((target, pointer))
+    };
+    let expired = RwSignal::new_local(false);
     crate::state::tasks::run(async move {
-        let mut waited = std::time::Duration::ZERO;
-        while waited < LANDING_WAIT {
-            // Each step reads the windows once, now; no zone is held across the sleep.
-            let zone = zgui::reactive::enter_non_reactive_zone();
-            let heard = workspaces
-                .pointer
-                .try_get_value()
-                .flatten()
-                .filter(|p| p.at > released && p.window != frame.own);
-            if let Some(pointer) = heard
-                && let Some(target) = workspaces.frame(pointer.window)
-                && target.main == frame.main
-            {
-                move_into(frame, target, id, pointer.x, pointer.y);
-                return;
-            }
-            drop(zone);
-            let step = std::time::Duration::from_millis(20);
-            crate::state::tasks::sleep(step).await;
-            waited += step;
-        }
+        crate::state::tasks::sleep(LANDING_WAIT).await;
+        expired.try_set(true);
+    });
+    crate::state::tasks::run(async move {
+        crate::state::tasks::until(move || expired.get() || landing().is_some()).await;
+        expired.dispose();
         let _zone = zgui::reactive::enter_non_reactive_zone();
+        if let Some((target, pointer)) = landing() {
+            move_into(frame, target, id, pointer.x, pointer.y);
+            return;
+        }
         if !frame.dock.contains(id) {
             return;
         }
@@ -331,7 +331,7 @@ pub fn remove(frame: Frame) {
     for panel in &panels {
         frame.dock.remove(*panel);
     }
-    crate::workspace::projects::after_unmount(move || {
+    crate::workspace::projects::after_unmount(panels.clone(), move || {
         for panel in panels {
             crate::workspace::projects::forget(panel);
         }

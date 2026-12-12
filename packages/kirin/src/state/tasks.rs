@@ -77,6 +77,21 @@ pub async fn sleep(duration: Duration) {
     }
 }
 
+/// Resolves once `condition` returns true.
+///
+/// The condition runs at once, and again each time a signal it read changes. Everything that can
+/// make it true must therefore be read through a tracked read.
+pub async fn until(condition: impl Fn() -> bool + 'static) {
+    let (met, done) = oneshot::channel();
+    let mut met = Some(met);
+    let _effect = zgui::reactive::RenderEffect::new(move |_| {
+        if met.is_some() && condition() {
+            let _ = met.take().expect("checked above").send(());
+        }
+    });
+    let _ = done.await;
+}
+
 /// Runs `future` on the UI thread to completion, even if the component that started it unmounts.
 ///
 /// Service bookkeeping, such as clearing a busy flag or publishing a result, must not be lost
@@ -144,6 +159,23 @@ mod tests {
         assert_eq!(receive.recv_timeout(Duration::from_secs(30)), Ok(1));
         assert!(started.elapsed() >= Duration::from_millis(20));
         assert!(receive.try_recv().is_err());
+    }
+
+    #[test]
+    fn until_resolves_once_a_signal_makes_the_condition_true() {
+        use std::task::{Context, Poll, Waker};
+        use zgui::prelude::*;
+        zgui::reactive::install().ok();
+        let owner = Owner::new();
+        owner.with(|| {
+            let ready = RwSignal::new_local(false);
+            let mut waiting = std::pin::pin!(until(move || ready.get()));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(waiting.as_mut().poll(&mut cx).is_pending());
+            ready.set(true);
+            zgui::reactive::flush();
+            assert_eq!(waiting.as_mut().poll(&mut cx), Poll::Ready(()));
+        });
     }
 
     // A minimal executor for the test that parks until it is woken.

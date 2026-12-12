@@ -1,7 +1,6 @@
 //! Deletes working copies off the UI thread and holds the flag that says Kirin is quitting.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use crate::state::App;
 use kirin_app::knowledge::Knowledge;
@@ -58,9 +57,7 @@ pub fn begin_quit() -> bool {
 pub fn quit_when_idle(then: impl FnOnce() + 'static) {
     let cleanup = App::get().cleanup;
     crate::state::tasks::run(async move {
-        while cleanup.pending.get_untracked() > 0 {
-            crate::state::tasks::sleep(Duration::from_millis(50)).await;
-        }
+        crate::state::tasks::until(move || cleanup.pending.get() == 0).await;
         then();
     });
 }

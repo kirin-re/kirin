@@ -384,7 +384,7 @@ pub fn remove_panel(id: PanelId) {
             ));
         }
         (_, Some(frame)) => dispose(id, frame),
-        (_, None) => after_unmount(move || {
+        (_, None) => after_unmount(vec![id], move || {
             forget(id);
             REMOVING.with_borrow_mut(|r| r.remove(&id));
         }),
@@ -406,7 +406,7 @@ fn last_view_in_main(workspace: Workspace, id: PanelId) -> bool {
 /// A project left without views closes, and so does a detached window left without panels.
 fn dispose(id: PanelId, frame: Frame) {
     let image = App::get().hub.image_of_untracked(id);
-    after_unmount(move || {
+    after_unmount(vec![id], move || {
         forget(id);
         REMOVING.with_borrow_mut(|r| r.remove(&id));
         if let Some(image) = image
@@ -444,12 +444,17 @@ fn reopen(id: PanelId, frame: Frame) {
     }
 }
 
-/// Runs `then` once the views removed now have unmounted, in the next frames.
+/// Runs `then` once the content of every panel in `panels` has unmounted.
 ///
-/// It may then dispose of what they read.
-pub fn after_unmount(then: impl FnOnce() + 'static) {
+/// It may then dispose of what that content read. A panel whose content was never mounted, such as
+/// one already out of every dock, counts as unmounted.
+pub fn after_unmount(panels: Vec<PanelId>, then: impl FnOnce() + 'static) {
+    let mounts = crate::workspace::dock_host::Mounts::get();
     crate::state::tasks::run(async move {
-        crate::state::tasks::sleep(std::time::Duration::from_millis(50)).await;
+        crate::state::tasks::until(move || {
+            panels.iter().all(|panel| mounts.content(*panel).is_none())
+        })
+        .await;
         let _zone = zgui::reactive::enter_non_reactive_zone();
         then();
     });
@@ -555,7 +560,7 @@ fn remove_window(workspace: Workspace) {
     for panel in &panels {
         workspace.dock().remove(*panel);
     }
-    after_unmount(move || {
+    after_unmount(panels.clone(), move || {
         for panel in panels {
             forget(panel);
         }

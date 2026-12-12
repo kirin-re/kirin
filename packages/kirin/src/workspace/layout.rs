@@ -121,7 +121,9 @@ pub fn remove_welcome(workspace: Workspace) {
     for panel in workspace.dock().panels() {
         if app.panels.kind(panel) == Some(WELCOME) {
             workspace.dock().remove(panel);
-            crate::workspace::projects::after_unmount(move || app.panels.remove(panel));
+            crate::workspace::projects::after_unmount(vec![panel], move || {
+                app.panels.remove(panel)
+            });
         }
     }
 }
@@ -177,7 +179,7 @@ fn lay_out_home(workspace: Workspace) {
         if *role == Some(Role::Welcome) && has_views {
             dock.remove(*id);
             let id = *id;
-            crate::workspace::projects::after_unmount(move || app.panels.remove(id));
+            crate::workspace::projects::after_unmount(vec![id], move || app.panels.remove(id));
             continue;
         }
         let column = Column::of(*role);
@@ -239,7 +241,7 @@ pub fn restore(workspace: Workspace) {
         if app.panels.kind(panel) == Some(PROGRAM) {
             dock.add(panel, crate::workspace::shell::place_for(dock, panel));
         } else {
-            crate::workspace::projects::after_unmount(move || {
+            crate::workspace::projects::after_unmount(vec![panel], move || {
                 crate::workspace::projects::forget(panel)
             });
         }

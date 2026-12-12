@@ -117,6 +117,27 @@ impl Decode {
         self.tick.track();
     }
 
+    /// Returns the inputs of the next batch of `image`, or `None` while a batch may not run.
+    ///
+    /// A batch waits while decoding is paused, while a classification of the image is prepared,
+    /// while interactive work runs, and while its inputs are being prepared or need a rebuild.
+    fn batch_inputs(
+        self,
+        image: &str,
+        analysis: &BackgroundAnalysis,
+    ) -> Option<Arc<kirin_app::analysis::decode::inputs::Prepared>> {
+        if analysis.progress().paused || crate::analysis::classification::running_untracked(image) {
+            return None;
+        }
+        // Interactive decompilation/editing has priority over the next batch.
+        if interactive(self.hub) {
+            return None;
+        }
+        let prepared = self.current_inputs(image)?;
+        let input = prepared.result.as_ref().ok()?;
+        (!input.reset).then_some(prepared)
+    }
+
     fn with_state<T>(self, image: &str, f: impl FnOnce(&mut ImageState) -> T) -> Option<T> {
         self.states
             .try_update_value(|s| s.get_mut(image).map(f))
@@ -421,6 +442,7 @@ pub fn cancel_unused(image: &str) {
     if let Some(state) = &state {
         state.analysis.cancel();
     }
+    decode.wake();
     set_decoding(decode.hub, image, false);
     let classification = crate::analysis::classification::remove(image);
     let mut baseline = None;
@@ -454,6 +476,7 @@ pub fn shutdown() -> impl Future<Output = ()> {
             state.analysis.cancel();
         }
     });
+    decode.wake();
     crate::analysis::classification::cancel_all();
     let snapshots = decode.hub.baselines.with_untracked(|b| {
         b.iter()
@@ -586,22 +609,20 @@ fn start(image: String, source: PathBuf) {
             if analysis.is_cancelled() || analysis.idle() {
                 break;
             }
-            let prepared = (|| {
-                if analysis.progress().paused
-                    || crate::analysis::classification::running_untracked(&image)
-                {
-                    return None;
-                }
-                // Interactive decompilation/editing has priority over the next batch.
-                if interactive(hub) {
-                    return None;
-                }
-                let prepared = decode.current_inputs(&image)?;
-                let input = prepared.result.as_ref().ok()?;
-                (!input.reset).then_some(prepared)
-            })();
-            let Some(prepared) = prepared else {
-                tasks::sleep(Duration::from_millis(100)).await;
+            let Some(prepared) = decode.batch_inputs(&image, &analysis) else {
+                // Whatever blocks the batch bumps a signal when it changes: `wake` for the
+                // session and its inputs, the activity for interactive work, and the
+                // classification service for its own runs.
+                let (image, analysis) = (image.clone(), analysis.clone());
+                tasks::until(move || {
+                    decode.track();
+                    hub.activity.track();
+                    crate::analysis::classification::running(&image);
+                    analysis.is_cancelled()
+                        || analysis.idle()
+                        || decode.batch_inputs(&image, &analysis).is_some()
+                })
+                .await;
                 continue;
             };
             set_decoding(hub, &image, true);
@@ -712,6 +733,7 @@ fn rebuild(image: String, source: PathBuf) {
     if started.is_none() {
         return;
     }
+    decode.wake();
     // Shown as running analysis meanwhile.
     set_decoding(hub, &image, true);
     let Some(program) = hub
