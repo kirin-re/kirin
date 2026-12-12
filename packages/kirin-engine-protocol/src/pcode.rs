@@ -1,11 +1,11 @@
-//! Raw p-code as the engine lifts it.
+//! Raw p-code that the engine lifts from instructions.
 
 use serde::{Deserialize, Serialize};
 
-/// P-code operation.
+/// Operation that a p-code [`Op`] performs.
 ///
-/// Raw p-code, which SLEIGH produces, uses only part of these. The decompiler-only
-/// operations are listed so that every opcode the engine knows has a variant.
+/// Raw p-code from SLEIGH uses only some of these operations. The others are used only by the
+/// decompiler. They are listed so that every opcode the engine defines has a variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Opcode {
     Copy,
@@ -83,7 +83,7 @@ pub enum Opcode {
     Spull,
 }
 
-// Each opcode with the name SLEIGH and the engine give it.
+// SLEIGH name of each opcode, which the engine also uses.
 #[cfg(any(test, feature = "opcode-names"))]
 const NAMES: [(Opcode, &str); 73] = [
     (Opcode::Copy, "COPY"),
@@ -163,7 +163,11 @@ const NAMES: [(Opcode, &str); 73] = [
 
 #[cfg(any(test, feature = "opcode-names"))]
 impl Opcode {
-    /// Returns the opcode SLEIGH names `name`, such as `INT_ADD`.
+    /// Returns the opcode with the SLEIGH name `name`, such as `INT_ADD`.
+    ///
+    /// # Returns
+    ///
+    /// Returns `None` if no opcode has that name.
     pub fn from_name(name: &str) -> Option<Opcode> {
         NAMES
             .iter()
@@ -171,7 +175,7 @@ impl Opcode {
             .map(|(opcode, _)| *opcode)
     }
 
-    /// Returns the name SLEIGH gives the opcode.
+    /// Returns the SLEIGH name of the opcode.
     pub fn name(self) -> &'static str {
         NAMES
             .iter()
@@ -181,10 +185,12 @@ impl Opcode {
     }
 }
 
-/// P-code operation with its operands.
+/// P-code operation of a lifted instruction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Op {
+    /// Kind of operation, such as `INT_ADD`.
     pub opcode: Opcode,
+    /// Location that the operation writes, or `None` if it writes nothing.
     pub output: Option<Varnode>,
 
     /// Number of inputs of the operation in [`crate::Lifted::inputs`].
@@ -196,9 +202,11 @@ pub struct Op {
 /// Location in an address space: a register, memory, a temporary or a constant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Varnode {
-    /// Index into the address space names of the lifted window.
+    /// Index of the address space in [`crate::Lifted::spaces`].
     pub space: u16,
+    /// Offset of the location in its address space.
     pub offset: u64,
+    /// Size of the location in bytes.
     pub size: u32,
 }
 

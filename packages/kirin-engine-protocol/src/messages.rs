@@ -1,4 +1,4 @@
-//! Requests and answers of one-off runs and servers.
+//! Requests that one-off runs and servers read and the results that they write.
 
 use crate::{EngineTypes, Input, Op};
 use kirin_core::{
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 /// Why a request failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Failure {
-    /// The engine's own message, such as a load error or a panic.
+    /// Error message from the engine, such as a load error or a panic.
     Engine(String),
 
     /// The request allocated more than its allowance.
@@ -26,21 +26,22 @@ pub enum Failure {
 // MARK: One-off runs
 //
 
-/// Request of a one-off run.
+/// Request that a one-off run reads.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Query {
     /// Loads a program and lists its functions.
     Discover {
+        /// Program to load.
         input: Input,
 
-        /// Decode lanes for discovery. `None` lets the engine choose.
+        /// Number of decode lanes for discovery. `None` uses the engine default.
         lanes: Option<usize>,
     },
 
     /// Lists the strings in the mapped bytes of a program.
     Strings { input: Input },
 
-    /// Demangles each name, keeping its position.
+    /// Demangles each name.
     Demangle { names: Vec<String> },
 
     /// Lists the registers of a CMSIS-SVD device description.
@@ -53,105 +54,119 @@ pub enum Query {
     Targets,
 }
 
-/// Answer of a one-off run, in the variant of its [`Query`].
+/// Reply that a one-off run writes. Each [`Query`] variant has a matching variant here.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Reply {
+    /// Reply to [`Query::Discover`].
     Discovered(Box<Discovery>),
+    /// Reply to [`Query::Strings`].
     Strings(Vec<FoundString>),
 
-    /// Each name demangled, or `None` where the name is not mangled.
+    /// Reply to [`Query::Demangle`].
+    ///
+    /// The names are in the order of the query. A name is `None` if it is not mangled.
     Demangled(Vec<Option<String>>),
 
-    /// Registers sorted by address.
+    /// Reply to [`Query::SvdRegisters`]. The registers are sorted by address.
     SvdRegisters(Vec<DataSymbol>),
+    /// Reply to [`Query::ArchiveMembers`].
     ArchiveMembers(Vec<ArchiveMember>),
 
-    /// Targets in the order of the language definitions.
+    /// Reply to [`Query::Targets`]. The targets are in the order of the language definitions.
     Targets(Vec<kirin_core::raw_image::Target>),
 }
 
-/// Functions of a program and the facts its load established.
+/// Result of discovering the functions of a program.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Discovery {
-    /// SLEIGH language the program loaded in.
+    /// SLEIGH language id that the program was loaded with.
     pub target: String,
 
-    /// Why discovery found no executable function, if it found none.
+    /// Reason that discovery found no executable function.
+    ///
+    /// `None` if discovery found at least one executable function.
     pub error: Option<String>,
+    /// Functions that discovery found.
     pub functions: Vec<Function>,
+    /// Facts established while loading the program.
     pub load_facts: LoadFacts,
 }
 
 /// Function the engine discovered.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Function {
+    /// Name of the function.
     pub name: String,
+    /// Address of the first byte of the function.
     pub address: u64,
+    /// Size of the function in bytes.
     pub size: u64,
 }
 
-/// What the loader did to the file, and facts it read from metadata.
+/// Facts that the loader established from the file and its metadata.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LoadFacts {
-    /// Slots whose loaded bytes differ from the file, sorted by address.
+    /// Slots whose loaded bytes differ from the file. They are sorted by address.
     pub fixups: Vec<LoadFixup>,
 
-    /// Why some fixups could not be read, if any could not.
+    /// Reason that some fixups could not be read. `None` if every fixup was read.
     pub fixups_incomplete: Option<String>,
 
-    /// Data slots that hold a pointer, sorted by slot.
+    /// Data slots that contain a pointer. They are sorted by address.
     pub pointers: Vec<DataPointer>,
+    /// Part of the program that [`LoadFacts::pointers`] covers.
     pub pointer_coverage: PointerCoverage,
 
-    /// Starts of the functions that never return, sorted.
+    /// Sorted entry addresses of the functions that never return.
     pub noreturn: Vec<u64>,
 
-    /// Extents of single functions, from unwind or debug metadata, sorted.
+    /// Sorted extents of single functions that unwind or debug metadata describe.
     pub function_bodies: Vec<(u64, u64)>,
 
-    /// Where the loader placed a relocatable object, which has no addresses of its own.
+    /// Layout that the loader chose for a relocatable object, which has no addresses of its own.
     ///
-    /// `None` for every other program.
+    /// `None` if the program is not a relocatable object.
     pub object: Option<ObjectLayout>,
 }
 
 /// Addresses the loader gave the sections and external symbols of a relocatable object.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectLayout {
-    /// Placed sections, sorted by address.
+    /// Sections of the object in address order.
     pub sections: Vec<ObjectSection>,
 
     /// `(symbol index, address)` of each external symbol that a relocation references.
     ///
-    /// COMMON symbols are included, at the addresses of their storage.
+    /// COMMON symbols are included at the addresses of their storage.
     pub externals: Vec<(usize, u64)>,
 
-    /// Address range of the external symbol slots, which hold no bytes.
+    /// Address range of the external symbol slots, which contain no bytes.
     pub external_range: Option<std::ops::Range<u64>>,
 }
 
-/// Data slot holding a pointer.
+/// Data slot that contains a pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataPointer {
+    /// Address of the slot.
     pub slot: u64,
 
     /// Width of the slot in bytes.
     pub width: u8,
 }
 
-/// How much of the program's data pointers [`LoadFacts::pointers`] lists.
+/// Part of the program's data pointers that [`LoadFacts::pointers`] lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PointerCoverage {
-    /// Every pointer the metadata lists.
+    /// The list contains every pointer in the metadata.
     Complete,
 
-    /// The pointers in the part of the metadata that could be read.
+    /// The list contains the pointers from the part of the metadata that could be read.
     Partial { reason: Option<String> },
 
-    /// The program keeps pointer metadata of a kind the engine does not read.
+    /// The program has pointer metadata of a kind the engine does not read.
     Unsupported { reason: Option<String> },
 
-    /// The program keeps no pointer metadata.
+    /// The program has no pointer metadata.
     #[default]
     None,
 }
@@ -159,6 +174,7 @@ pub enum PointerCoverage {
 /// String found in mapped bytes.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FoundString {
+    /// Address of the first byte of the string.
     pub address: u64,
 
     /// Length in bytes, including the terminator.
@@ -167,15 +183,18 @@ pub struct FoundString {
     /// Encoding of the characters: ASCII, UTF-8 with a multi-byte sequence, or
     /// little-endian UTF-16.
     pub encoding: Encoding,
+    /// If true, the string ends with a NUL terminator.
     pub nul_terminated: bool,
+    /// Characters of the string.
     pub text: String,
 }
 
 /// Member of an archive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArchiveMember {
-    /// Selector for the member, `name` or `name#K`.
+    /// Selector of the member, which is `name` or `name#K`.
     pub selector: String,
+    /// Size of the member in bytes.
     pub size: u64,
 
     /// If true, the engine can load the member as an object file.
@@ -186,66 +205,78 @@ pub struct ArchiveMember {
 // MARK: Servers
 //
 
-/// First message to a server: the program it loads and keeps loaded.
+/// First message that a server reads.
+///
+/// It describes the program to load and the work that the server does with it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Open {
+    /// Program to load.
     pub input: Input,
+    /// Work that the server does with the program. It also changes how the program is loaded.
     pub purpose: Purpose,
 
-    /// Bytes each request may allocate beyond the loaded program, where the platform can
-    /// limit it.
+    /// Bytes that each request may allocate beyond the loaded program.
+    ///
+    /// The limit applies only on platforms that can enforce it.
     pub memory: Option<u64>,
 }
 
-/// What a server's program is loaded for.
+/// Work that a server does with its program.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Purpose {
     /// Decompiling, identifying and fingerprinting functions.
     Decompile {
-        /// Types installed before the load-time passes, so debug info adopts them.
+        /// Types to install before the load-time passes, so that debug info uses them.
         types: EngineTypes,
 
-        /// Program-scoped directives applied at load, such as `typedef`.
+        /// Program-scoped directives to apply at load time, such as `typedef`.
         directives: Vec<String>,
 
         /// CMSIS-SVD file whose registers are declared as volatile globals.
         svd: Option<PathBuf>,
     },
 
-    /// Lifting code windows. The load skips the whole-image discovery walk.
+    /// Lifting code windows. Loading skips the discovery walk over the whole image.
     Decode,
 
-    /// Walking every function of the program for the references of its instructions.
+    /// Finding references by walking every function of the program.
     ///
-    /// The server walks once, starting when the program is opened, and answers [`Request::References`] with
-    /// what the walk found so far.
+    /// The walk starts when the server opens the program. The answer to each
+    /// [`Request::References`] contains what the walk found since the previous one.
     References {
         /// Address ranges of peripheral registers that no region maps.
         ///
-        /// An access to one is a reference, as an access to mapped memory is.
+        /// Accesses to these registers count as references in the same way as accesses to mapped
+        /// memory.
         peripherals: Vec<std::ops::Range<u64>>,
     },
 }
 
-/// Answer to [`Open`].
+/// Message that a server writes after [`Open`] when the program loaded.
+///
+/// If loading fails, the server writes a [`Failure`] instead.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Opened {
-    /// Seconds the load took.
+    /// Number of seconds that loading took.
     pub seconds: f64,
 
-    /// Declarations the engine refused when it installed the types, with its reasons.
+    /// `(declaration, reason)` for each declaration that the engine could not install.
     pub refused: Vec<(String, String)>,
 }
 
-/// Request to a server.
+/// Request to a server. Each variant has a matching [`Answer`] variant.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
+    /// Decompiles a function.
     Decompile(Decompile),
+    /// Identifies library functions.
     Identify(Identify),
+    /// Fingerprints named functions.
     SignatureRecords(SignatureRecords),
+    /// Writes signature files.
     WriteSignatures(WriteSignatures),
 
-    /// Lifts the instructions of each window to raw p-code, in a single answer.
+    /// Lifts the instructions of each window to raw p-code. One answer contains every window.
     ///
     /// A window ends at the first code unit that does not decode.
     Lift(Vec<Window>),
@@ -255,9 +286,9 @@ pub enum Request {
 
     /// Returns what the walk found since the previous request.
     ///
-    /// The answer waits until the walk finishes another function, or ends.
+    /// The server sends the answer once the walk finishes another function or ends.
     References {
-        /// Function entry that the walk takes up next if it still waits in the queue.
+        /// Function entry for the walk to visit next if that entry is still queued.
         first: Option<u64>,
     },
 
@@ -265,17 +296,24 @@ pub enum Request {
     Cancel,
 }
 
-/// Answer of a server, in the variant of its [`Request`].
+/// Answer of a server to a [`Request`]. Each request variant has a matching variant here.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Answer {
+    /// Answer to [`Request::Decompile`].
     Decompiled(Box<Decompiled>),
+    /// Answer to [`Request::Identify`].
     Identified(Identified),
+    /// Answer to [`Request::SignatureRecords`].
     SignatureRecords(Vec<SignatureRecord>),
+    /// Answer to [`Request::WriteSignatures`].
     SignaturesWritten(SignaturesWritten),
-    /// The lifted windows of a [`Request::Lift`], in the order it listed them.
+    /// Answer to [`Request::Lift`]. The windows are in the order that the request lists them.
     Lifted(Vec<Lifted>),
+    /// Answer to [`Request::Disassemble`].
     Disassembled(Vec<PlainInstruction>),
+    /// Answer to [`Request::References`].
     References(WalkedReferences),
+    /// The request failed. The [`Failure`] gives the reason.
     Failed(Failure),
 }
 
@@ -283,11 +321,12 @@ pub enum Answer {
 // MARK: References
 //
 
-/// References that the walk of a [`Purpose::References`] server found.
+/// Results that the reference walk of a [`Purpose::References`] server found since the
+/// previous answer.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WalkedReferences {
-    /// References of the functions walked since the previous answer, or of the whole
-    /// program if `complete`.
+    /// References of the functions walked since the previous answer. When `complete` is true,
+    /// they cover the whole program.
     pub references: Vec<InstructionReference>,
 
     /// If true, the walk ended and `references` replaces those of earlier answers.
@@ -314,18 +353,19 @@ pub struct WalkedReferences {
 // MARK: Decompiling
 //
 
-/// Decompiles one function.
+/// Request to decompile one function.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Decompile {
+    /// Address of the function.
     pub address: u64,
 
     /// Program-scoped directives (`prototype`, `data`) for this request only.
     pub program: Vec<String>,
 
-    /// Function-scoped directives (`name`, `type`, `comment`, ...).
+    /// Function-scoped directives, such as `name`, `type` and `comment`.
     pub function: Vec<String>,
 
-    /// Print language, such as `rust-language`. `None` keeps the program's.
+    /// Print language, such as `rust-language`. `None` uses the program's print language.
     pub language: Option<String>,
 
     /// Values split out of their variables.
@@ -341,48 +381,58 @@ pub struct Decompiled {
     /// Print language, such as `c-language`.
     pub language: String,
 
-    /// Outcome of each directive of the request, program-scoped ones first, in order.
+    /// Outcome of each directive of the request. Program-scoped directives come first, and each
+    /// group is in request order.
     pub directives: Vec<DirectiveOutcome>,
 
-    /// For each split of the request, whether its value ended up in a variable of its own.
+    /// One flag for each split of the request. A flag is true if the value ended up in a
+    /// variable of its own.
     pub splits: Vec<bool>,
 
-    /// For each facet of the request, whether its field is the one read there.
+    /// One flag for each facet of the request. A flag is true if the forced field is the one
+    /// read at that edge.
     pub facets: Vec<bool>,
 
-    /// Decompiled function, or the engine's reason it could not decompile it.
+    /// Decompiled function, or the reason that the engine could not decompile it.
     pub function: Result<DecompiledFunction, String>,
 }
 
-/// Code of a decompiled function, with what the engine knows about it.
+/// Output of decompiling one function.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DecompiledFunction {
+    /// Name of the function.
     pub name: String,
+    /// Text of the decompiled function.
     pub code: String,
 
-    /// Byte ranges of the instructions the function decoded.
+    /// Byte ranges of the instructions that make up the function.
     pub ranges: Vec<(u64, u64)>,
 
-    /// Analysis warnings, each with its line and address when known.
+    /// Analysis warnings. Each includes its line and address when they are known.
     pub warnings: Vec<String>,
+    /// Instructions that contribute to each line of `code`.
     pub line_mappings: Vec<LineMapping>,
+    /// Variables of the function.
     pub variables: Vec<Variable>,
+    /// Types that the engine used or recovered for the function.
     pub types: Vec<EngineType>,
 
     /// Token map of `code`, or empty if it could not be verified.
     pub tokens: Vec<Token>,
 
-    /// Text of each comment the request placed, in request order.
+    /// Spans of the comments that the request placed. They are in request order.
     pub comments: Vec<CommentSpan>,
 }
 
 /// Outcome of one directive.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DirectiveOutcome {
+    /// Text of the directive.
     pub directive: String,
 
     /// Engine status word, such as `applied`, `unused` or `rejected`.
     pub status: String,
+    /// Detail that comes with the status, if any.
     pub detail: Option<String>,
 
     /// If true, the directive stopped the decompile.
@@ -393,94 +443,120 @@ pub struct DirectiveOutcome {
 // MARK: Signatures
 //
 
-/// Names library functions at known function starts.
+/// Request to identify library functions at known function starts.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Identify {
-    /// Function starts, with the name the caller already has for each, if any.
+    /// `(start, name)` of each function to identify. The name is `None` if the function has no
+    /// name yet.
     pub functions: Vec<(u64, Option<String>)>,
+    /// FLIRT signature files to match against.
     pub flirt: Vec<PathBuf>,
+    /// Function-ID databases to match against.
     pub fid: Vec<PathBuf>,
 
-    /// Decode lanes for building the listing.
+    /// Number of decode lanes for building the listing.
     pub lanes: usize,
 }
 
 /// Answer to [`Identify`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Identified {
+    /// Library name of each function that a signature matched.
     pub names: Vec<LibraryName>,
 
-    /// What became of each signature file and each function-ID database.
+    /// Outcome for each signature file and each function-ID database.
     pub files: Vec<SignatureFile>,
 }
 
 /// Library name for a function.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LibraryName {
+    /// Address of the function.
     pub address: u64,
+    /// Library name of the function.
     pub name: String,
+    /// Kind of signature that matched the function.
     pub by: Matcher,
 
     /// Signature file or database that matched.
     pub file: PathBuf,
 
-    /// Library named in a FLIRT file header.
+    /// Library name from the header of the FLIRT file, if the header has one.
     pub library: Option<String>,
 }
 
-/// Kind of signature that names a function.
+/// Kind of signature that matched a function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Matcher {
+    /// FLIRT signature.
     Flirt,
+    /// Function-ID database.
     Fid,
 }
 
 /// Outcome for one signature file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SignatureFile {
+    /// Signature file or database.
     pub path: PathBuf,
+    /// Kind of the file.
     pub kind: Matcher,
 
-    /// Why the file was not used, if it was not.
+    /// Reason that the file was not used. `None` if it was used.
     pub unused: Option<String>,
 }
 
-/// Fingerprints the named functions.
+/// Request to fingerprint named functions.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SignatureRecords {
+    /// `(address, name)` of each function to fingerprint.
     pub functions: Vec<(u64, String)>,
+    /// Number of decode lanes for fingerprinting.
     pub lanes: usize,
 }
 
-/// Fingerprint and pattern of one named function.
+/// Signatures computed for one named function.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SignatureRecord {
+    /// Address of the function.
     pub address: u64,
+    /// Name of the function.
     pub name: String,
 
     /// Function-ID hashes. `None` for a function too short to hash.
     pub fid: Option<FidHashes>,
 
-    /// FLIRT pattern as hex, with `..` for a variable byte. `None` for a function with too
-    /// few fixed leading bytes.
+    /// FLIRT pattern in hex, where each variable byte is written as `..`.
+    ///
+    /// `None` for a function with too few fixed leading bytes.
     pub pattern: Option<String>,
 }
 
 /// Function-ID hashes of a function.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct FidHashes {
+    /// Operand-masked digest that does not depend on the position of the function or on its
+    /// relocations. The function-ID database indexes its records by this hash.
     pub full_hash: u64,
+    /// Digest that also folds in usable scalar values. It breaks ties between functions with
+    /// the same `full_hash`.
     pub specific_hash: u64,
+    /// Number of code units in the function. Calls are not counted.
     pub code_unit_size: i16,
+    /// Count of the scalar values that `specific_hash` folds in. The count is capped at 127.
     pub specific_addl: u8,
+    /// If true, the hashed body ends with a terminator, such as a return or a halt.
     pub terminated: bool,
 }
 
-/// Writes signature files from [`SignatureRecord`]s.
+/// Request to write signature files from [`SignatureRecord`]s.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WriteSignatures {
+    /// Fingerprints to write into the files.
     pub records: Vec<SignatureRecord>,
+    /// FLIRT file to write, if any.
     pub flirt: Option<PathBuf>,
+    /// Function-ID database to write, if any.
     pub fid: Option<PathBuf>,
 
     /// Library name written into the FLIRT header.
@@ -490,11 +566,13 @@ pub struct WriteSignatures {
 /// Answer to [`WriteSignatures`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SignaturesWritten {
+    /// Number of function-ID records written.
     pub fid_records: usize,
+    /// Number of FLIRT modules written.
     pub flirt_modules: usize,
 
-    /// Groups of names the FLIRT file left out because their functions have identical
-    /// bytes.
+    /// Groups of names that were left out of the FLIRT file because their functions have
+    /// identical bytes.
     pub collisions: Vec<Vec<String>>,
 }
 
@@ -502,40 +580,47 @@ pub struct SignaturesWritten {
 // MARK: Decoding
 //
 
-/// Code window, from an input address.
+/// Range of code to lift or list. An instruction count or a byte count bounds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {
+    /// Address where the window starts.
     pub start: u64,
 
-    /// Most instructions to list.
+    /// Largest number of instructions in the window.
     pub count: Option<u32>,
 
-    /// Most bytes to list.
+    /// Largest number of bytes in the window.
     pub bytes: Option<u64>,
 }
 
 /// Lifted window of a [`Request::Lift`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Lifted {
-    /// Address space names that [`crate::Varnode::space`] indexes.
+    /// Names of the address spaces. [`crate::Varnode::space`] indexes this list.
     pub spaces: Vec<String>,
+    /// Instructions of the window in decode order.
     pub instructions: Vec<Instruction>,
 
-    /// P-code operations of all instructions, in order.
+    /// P-code operations of every instruction in the window.
     ///
-    /// A window lists them once instead of per instruction, so that a window of thousands of
-    /// instructions does not take two allocations for each operation to send and receive.
+    /// The operations of each instruction follow those of the instruction before it. All
+    /// instructions share this one list so that a window of thousands of instructions does not
+    /// allocate a list for each one.
     pub ops: Vec<Op>,
 
-    /// Inputs of all operations in `ops`, in order.
+    /// Inputs of every operation in `ops`.
+    ///
+    /// The inputs of each operation follow those of the operation before it.
     pub inputs: Vec<crate::Varnode>,
 
-    /// Decode failure that ended the window, if one did.
+    /// Decode failure that ended the window. `None` if the window ended for another reason.
     pub error: Option<DecodeError>,
+    /// Why the window ended.
     pub stop: Stop,
 
-    /// If true, the window ended before the bounds the request asked for.
+    /// If true, the window ended before it reached the bounds of the request.
     pub truncated: bool,
+    /// Notes that the lift recorded about the window.
     pub notes: Vec<String>,
 }
 
@@ -545,22 +630,26 @@ pub enum Stop {
     /// An instruction did not decode.
     DecodeError,
 
-    /// The window listed as many instructions as it may.
+    /// The window reached its instruction count.
     InstructionLimit,
 
-    /// Mapped memory ended.
+    /// The window reached the end of mapped memory.
     MappedEnd,
 
-    /// The window reached its byte bound.
+    /// The window reached its byte count.
     RangeEnd,
 }
 
-/// Lifted instruction.
+/// Instruction of a lifted window.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Instruction {
+    /// Address of the instruction.
     pub address: u64,
+    /// Bytes of the instruction.
     pub bytes: Vec<u8>,
+    /// Mnemonic, such as `mov`.
     pub mnemonic: String,
+    /// Operands as the engine prints them.
     pub operands: String,
 
     /// Number of p-code operations of the instruction in [`Lifted::ops`].
@@ -568,23 +657,31 @@ pub struct Instruction {
     /// The operations of each instruction follow those of the instruction before it.
     pub ops: u32,
 
-    /// Context writes the lift committed, such as a Thumb `it` setting the condition of the
-    /// next instructions. An instruction with no p-code and no commits does nothing.
+    /// Number of context writes that the instruction commits, such as a Thumb `it` setting the
+    /// condition of the next instructions.
+    ///
+    /// An instruction with no p-code and no commits does nothing.
     pub context_commits: u32,
 }
 
-/// Code unit that did not decode.
+/// Code unit that failed to decode.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecodeError {
+    /// Address of the code unit.
     pub address: u64,
+    /// Error message from the decoder.
     pub message: String,
 }
 
-/// Instruction as plain disassembly shows it, with a delay slot as its own instruction.
+/// Instruction as plain disassembly shows it. A delay slot is its own instruction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlainInstruction {
+    /// Address of the instruction.
     pub address: u64,
+    /// Size of the instruction in bytes.
     pub size: u64,
+    /// Mnemonic, such as `mov`.
     pub mnemonic: String,
+    /// Operands as the engine prints them.
     pub operands: String,
 }

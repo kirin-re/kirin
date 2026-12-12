@@ -1,19 +1,22 @@
-//! Frames: a little-endian `u32` byte length, then that many bytes of postcard.
+//! Writes and reads messages as length-prefixed frames on a byte stream.
+//!
+//! Each frame starts with its length in bytes as a little-endian `u32`. The postcard encoding
+//! of the message follows.
 
 use serde::{Serialize, de::DeserializeOwned};
 use std::io::{self, Read, Write};
 
-/// Largest frame either side accepts.
+/// Largest frame in bytes that [`encode`] produces and [`read`] accepts.
 ///
-/// The largest messages are lifted windows and decompiler output, which stay far
-/// below this. A longer length prefix means the stream is not a frame stream.
+/// [`read`] checks the length prefix before it allocates the frame, so a corrupt prefix
+/// cannot cause a large allocation.
 pub const MAX_FRAME: u32 = 1 << 30;
 
 /// Encodes `message` as one frame.
 ///
 /// # Panics
 ///
-/// Panics if the encoding exceeds [`MAX_FRAME`].
+/// Panics if the encoded message is longer than [`MAX_FRAME`].
 pub fn encode<T: Serialize>(message: &T) -> Vec<u8> {
     let mut bytes = vec![0; 4];
     postcard::to_io(message, &mut bytes).expect("encoding into memory");
@@ -29,7 +32,11 @@ pub fn encode<T: Serialize>(message: &T) -> Vec<u8> {
 ///
 /// # Errors
 ///
-/// Returns the error of the underlying write.
+/// Returns any error from writing or flushing.
+///
+/// # Panics
+///
+/// Panics if the encoded message is longer than [`MAX_FRAME`].
 pub fn write<T: Serialize>(writer: &mut impl Write, message: &T) -> io::Result<()> {
     writer.write_all(&encode(message))?;
     writer.flush()
@@ -43,8 +50,8 @@ pub fn write<T: Serialize>(writer: &mut impl Write, message: &T) -> io::Result<(
 ///
 /// # Errors
 ///
-/// Returns `InvalidData` for a frame over [`MAX_FRAME`] or one that does not decode
-/// as `T`, and `UnexpectedEof` for a stream that ends inside a frame.
+/// - `InvalidData` if the frame is longer than [`MAX_FRAME`] or does not decode as `T`.
+/// - `UnexpectedEof` if the stream ends inside a frame.
 pub fn read<T: DeserializeOwned>(reader: &mut impl Read) -> io::Result<Option<T>> {
     let mut prefix = [0; 4];
     let mut filled = 0;
@@ -67,7 +74,9 @@ pub fn read<T: DeserializeOwned>(reader: &mut impl Read) -> io::Result<Option<T>
     decode(&bytes).map(Some)
 }
 
-/// Decodes the body of one frame, without its length prefix.
+/// Decodes the body of one frame.
+///
+/// `bytes` must not include the length prefix.
 ///
 /// # Errors
 ///

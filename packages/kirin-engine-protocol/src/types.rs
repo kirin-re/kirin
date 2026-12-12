@@ -1,7 +1,8 @@
-//! Types in the form the engine installs them, and their encoding from a [`TypeTable`].
+//! Converts the types of a [`TypeTable`] into the form that the engine installs.
 //!
-//! The engine reads C declarations for names and enumerations, and an exact layout for
-//! each structure and union, since C text cannot place every field where Kirin has it.
+//! The engine reads enumerations and forward declarations as C text. It reads each structure
+//! and union as an exact layout, because C text cannot place every field at the offset that
+//! Kirin records for it.
 
 use kirin_core::data::{DataLayout, Scalar};
 use kirin_core::types::{
@@ -9,12 +10,12 @@ use kirin_core::types::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Types in the form the engine installs them, as built by [`EngineTypes::build`].
-///
-/// Holds C declarations, and records described by their exact layout.
+/// Types that [`EngineTypes::build`] prepares for the engine to install.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EngineTypes {
+    /// C declarations in the order that the engine installs them.
     pub declarations: Vec<String>,
+    /// Record layouts in the order that the engine installs them.
     pub records: Vec<EngineRecord>,
 }
 
@@ -26,51 +27,64 @@ pub struct EngineRecord {
 
     /// If true, the fields overlap as in a C union.
     pub union: bool,
+    /// Size of the record in bytes.
     pub size: u64,
+    /// Alignment of the record in bytes.
     pub align: u64,
+    /// Fields that are not bit-fields.
     pub fields: Vec<EngineField>,
+    /// Bit-fields of the record.
     pub bits: Vec<EngineBits>,
 }
 
-/// Field of an [`EngineRecord`].
-///
-/// `ty` is a C declaration of a placeholder name, such as `struct node *_`.
+/// Field of an [`EngineRecord`] that is not a bit-field.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EngineField {
+    /// Name of the field.
     pub name: String,
+    /// C declaration of the field's type that uses `_` as the name, such as `struct node *_`.
     pub ty: String,
+    /// Offset of the field in bytes. It is zero for a field of a union.
     pub offset: u64,
 }
 
 /// Bit-field of an [`EngineRecord`].
 ///
-/// The storage unit is `size` bytes at `offset`, and the field holds bits
+/// The storage unit is `size` bytes at `offset`, and the field contains bits
 /// `lsb..lsb + width` of the value of that unit.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EngineBits {
+    /// Name of the field.
     pub name: String,
+    /// C declaration of the field's type that uses `_` as the name, such as `struct node *_`.
     pub ty: String,
+    /// Offset of the storage unit in bytes.
     pub offset: u64,
+    /// Size of the storage unit in bytes.
     pub size: u64,
+    /// Index of the field's lowest bit in the storage unit.
     pub lsb: u32,
+    /// Number of bits in the field.
     pub width: u32,
 }
 
 impl EngineTypes {
-    /// Returns the types the engine needs for `roots`, in the order it installs them.
+    /// Returns the types the engine needs for `roots`.
     ///
-    /// C declarations (forward declarations and enumerations) come first. Record layouts
-    /// follow, each after the records it holds by value.
+    /// The types are in the order that the engine installs them. C declarations, which are
+    /// forward declarations and enumerations, come first. Record layouts follow, and each comes
+    /// after the records it contains by value.
     ///
-    /// `engine_has` reports a record the engine already holds exactly. When Kirin could
-    /// only approximate such a record, the layout of the engine is the better one, so
-    /// only a forward declaration is sent. A record that an installed record holds by
-    /// value is still sent, since the engine could not complete the holder otherwise.
+    /// `engine_has` reports whether the engine already has the exact layout of a record. If
+    /// Kirin could only approximate such a record, it is sent only as a forward declaration,
+    /// because the engine's layout is more accurate. A record that another sent record contains
+    /// by value is still sent in full, because the engine cannot complete the containing record
+    /// without it.
     ///
     /// # Returns
     ///
-    /// Returns the engine types, and the records that could only be approximated with
-    /// the reason for each.
+    /// Returns the engine types and the records that could only be approximated. Each
+    /// approximated record comes with the reason.
     pub fn build(
         table: &TypeTable,
         roots: &[TypeId],
@@ -91,9 +105,8 @@ impl EngineTypes {
             })
             .collect();
 
-        // Records left to the engine: approximated ones it holds exactly,
-        // unless a record that is installed holds one by value, which the
-        // engine could not then complete.
+        // Records that Kirin could only approximate are left to the engine's exact layout, unless a
+        // sent record contains them by value.
         let mut skipped: std::collections::BTreeSet<TypeId> = records
             .iter()
             .copied()
@@ -122,8 +135,8 @@ impl EngineTypes {
             }
         }
 
-        // Forward declarations: opaque names, and the records the engine
-        // keeps, which the installed types may point at.
+        // Opaque types and the records that the engine already has need forward declarations,
+        // because the sent types may point at them.
         for id in &ids {
             let Some(def) = table.get(*id) else { continue };
 
@@ -253,15 +266,14 @@ impl EngineTypes {
     }
 }
 
-// Returns the layout of one record for the engine, with notes for what it leaves out.
+// Returns the engine layout of one record and a note for each field that the layout leaves out.
 //
-// Every field is placed at its offset, each bit-field in its storage unit, together
-// with the size and the alignment the record can have. The engine cannot hold these,
-// so they are left out and reported in the notes:
+// Each field goes at its offset, and each bit-field goes in its storage unit. A field is
+// left out when the engine cannot place it:
 //
-// - Overlapping fields.
-// - Flexible array members.
-// - Bit-fields in unions or outside their unit.
+// - An overlapping field.
+// - A flexible array member.
+// - A bit-field in a union, a zero-width bit-field, or one that does not fit its storage unit.
 fn record(table: &TypeTable, id: TypeId, layout: DataLayout) -> (EngineRecord, Vec<String>) {
     let def = table.get(id).expect("caller checked");
 
@@ -271,8 +283,8 @@ fn record(table: &TypeTable, id: TypeId, layout: DataLayout) -> (EngineRecord, V
         _ => unreachable!(),
     };
 
-    // Its alignment divides its size: the largest field alignment that
-    // does (a packed record's is 1).
+    // The alignment divides the size, so it is the largest field alignment that does.
+    // It is at most 16.
     let limit = 1u64 << size.max(1).trailing_zeros().min(4);
     let align = fields
         .iter()
@@ -379,7 +391,7 @@ mod tests {
     }
 
     // Builds `struct Node` with a pointer to itself and two bit-fields, `enum Color`, and
-    // `struct List`, which holds two nodes and a color by value.
+    // `struct List`, which contains two nodes and a color by value.
     fn table() -> TypeTable {
         let mut table = TypeTable::default();
         let node = TypeId(1);
@@ -478,7 +490,7 @@ mod tests {
 
     #[test]
     fn records_keep_misaligned_fields_and_bit_order() {
-        // A record with a misaligned field is laid out as it is, types kept.
+        // A record with a misaligned field keeps its layout and its field types.
         let mut table = TypeTable::default();
         table.insert(
             TypeId(1),
