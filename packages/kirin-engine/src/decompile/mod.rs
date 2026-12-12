@@ -1,5 +1,4 @@
-//! The engine decompiles one function per request here, in a program loaded with the types of
-//! Kirin.
+//! Decompilation of one function per request with the types of Kirin installed.
 //!
 //! - `types` installs the types of Kirin while the program loads.
 //! - `marks` applies the splits and union facets of a request and marks each token.

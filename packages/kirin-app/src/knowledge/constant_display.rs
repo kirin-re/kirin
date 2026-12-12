@@ -1,3 +1,5 @@
+//! Display of constants in decompiled code.
+//!
 //! The user can choose how a constant is printed in the decompiled code of a function.
 //!
 //! This is the Binary Ninja Display As feature. A constant is printed in a chosen number format, or

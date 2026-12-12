@@ -1,4 +1,4 @@
-//! The `kirin-engine serve` mode loads one program and runs the requests about it.
+//! `kirin-engine serve` mode, which loads one program and runs requests about it.
 //!
 //! The first frame is an [`Open`], which loads the program. Every later frame is an [`Envelope`]
 //! that contains a [`Request`], and its reply is an [`Envelope`] with the same id.

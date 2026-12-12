@@ -1,3 +1,5 @@
+//! Compact filter field with a search icon.
+//!
 //! The filter field is a compact text field with a search icon at its start. Toolbars and lists use
 //! it.
 
@@ -14,7 +16,7 @@ pub fn Filter(
     /// Callback that runs on every change after `value` is updated.
     #[prop(optional)]
     on_change: Option<UnsyncCallback<String>>,
-    /// Attributes passed on to the input (key handlers and accessibility attributes, for example).
+    /// Attributes passed on to the input (e.g. key handlers and accessibility attributes).
     #[prop(attrs)]
     attrs: Attrs,
 ) -> impl IntoView {

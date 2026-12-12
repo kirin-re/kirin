@@ -1,3 +1,5 @@
+//! Background freeing of large values.
+//!
 //! Kirin frees large shared values on a background thread.
 //!
 //! Dropping a large program snapshot on the UI thread can stall the interface, so this module

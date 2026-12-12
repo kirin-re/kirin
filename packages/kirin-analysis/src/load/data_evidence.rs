@@ -1,4 +1,6 @@
-//! The loader builds the data evidence of an object file from its symbol tables.
+//! Data evidence of object files.
+//!
+//! The loader builds it from their symbol tables.
 //!
 //! Pointer words are added later by function discovery (`functions --load-facts`), because the
 //! engine can read every relocation format.

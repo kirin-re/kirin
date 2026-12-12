@@ -1,3 +1,5 @@
+//! Default layout, Reset layout, and Restore previous layout.
+//!
 //! Kirin builds the default layout here and implements Reset layout, Restore previous layout, and
 //! opening panels in their default roles.
 //!

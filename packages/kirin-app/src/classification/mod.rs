@@ -1,3 +1,5 @@
+//! User knowledge over automatic analysis.
+//!
 //! Kirin applies user knowledge on top of an automatic-analysis snapshot.
 //!
 //! Composition runs on a worker thread because decoding classified code calls the engine, which is

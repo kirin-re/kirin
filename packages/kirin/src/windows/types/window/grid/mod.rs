@@ -1,4 +1,4 @@
-//! The layout table is edited like a spreadsheet.
+//! Layout table of a record, edited like a spreadsheet.
 //!
 //! The arrow keys and Tab move the cursor. Typing, Enter, F2, or a double click starts editing a
 //! cell. Enter commits and moves down, Tab commits and moves right, and Escape cancels the edit.
@@ -201,13 +201,13 @@ pub(crate) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<
 ///
 /// - Returns `Ok(None)` if the edit changes nothing. That happens when the text equals the value of
 ///   the cell, when the text is empty on a gap or the blank row, and for a column that cannot be
-///   edited (the offset of a union, for example).
+///   edited (e.g. the offset of a union).
 /// - Otherwise, returns the new definition, the key of the edited row in it, and an undo label.
 ///
 /// # Errors
 ///
-/// Returns a message for the user if `text` is not valid for the cell (an offset that is not a
-/// number or a type that the table does not know, for example).
+/// Returns a message for the user if `text` is not valid for the cell (e.g. an offset that is not a
+/// number or a type that the table does not know).
 pub(crate) fn edit_cell(
     table: &TypeTable,
     def: &TypeDef,
@@ -372,7 +372,7 @@ pub(crate) fn stepped(
         .iter()
         .position(|r| r.key == cursor.key)
         .unwrap_or_else(|| {
-            // If the row is gone (a gap that a new field filled, for example), the cursor moves to
+            // If the row is gone (e.g. a gap that a new field filled), the cursor moves to
             // the blank row.
             match cursor.key {
                 Key::Gap(_) | Key::Item(_) => rows

@@ -1,3 +1,5 @@
+//! Confirmation before data replaces decoded instructions.
+//!
 //! Kirin asks "Replace code with data?" before data is defined over decoded instructions.
 //!
 //! The question appears as a modal dialog over the window from which the edit came. Escape cancels.

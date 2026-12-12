@@ -1,3 +1,5 @@
+//! Models of the open panels.
+//!
 //! Kirin keeps the state of every open panel in its model.
 //!
 //! The view of a panel is rebuilt every time it is mounted, which happens when its tab moves to

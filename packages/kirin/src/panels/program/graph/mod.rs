@@ -1,3 +1,5 @@
+//! Graph presentation of a function.
+//!
 //! The graph presentation shows a function. This module also contains two parts that the listing
 //! uses: text selection and assembly token colors.
 //!

@@ -1,3 +1,5 @@
+//! Frame that Kirin draws around every window.
+//!
 //! Kirin draws a frame around every window with corners, a border, resize edges, a title bar, and
 //! window buttons.
 //!

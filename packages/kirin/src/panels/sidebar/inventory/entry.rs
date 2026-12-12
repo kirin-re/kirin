@@ -1,3 +1,5 @@
+//! Inventory rows for symbols, annotations, types, and regions.
+//!
 //! Each Inventory row shows a symbol, an annotation, a type, or a region. Clicking the row goes to
 //! its address, and clicking a type opens the Types window.
 
@@ -74,8 +76,8 @@ fn EntryButton(context: Context, row: usize) -> impl IntoView {
     let range = data_range(&data);
     let selected = move || data_contains(&range, bound.address.get());
     let closed = bound.source_closed;
-    // A type shows its kind and size, as in the Types window. Other entries show their aside (the
-    // library of an import, for example) in place of the address when they have one.
+    // A type shows its kind and size, as in the Types window. Other entries show their aside (e.g.
+    // the library of an import) in place of the address when they have one.
     let (kind, trailing) = match data.detail.split_once(" · ") {
         Some((kind, size)) if category == Category::Types => {
             (Some(kind.to_owned()), size.to_owned())

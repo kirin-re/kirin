@@ -1,3 +1,5 @@
+//! Memory map model.
+//!
 //! These modules model the memory map that the memory window shows.
 //!
 //! - `layout` contains the memory blocks that the user edits.

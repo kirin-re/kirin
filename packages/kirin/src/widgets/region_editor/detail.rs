@@ -1,3 +1,5 @@
+//! Details of the selected region in the region editor.
+//!
 //! The region editor shows the place in memory of the selected region, the source of its bytes, and
 //! actions that apply to it.
 

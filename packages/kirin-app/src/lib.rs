@@ -1,3 +1,5 @@
+//! Headless application layer.
+//!
 //! This crate contains the headless application layer that all windows of the desktop frontend use.
 //!
 //! It contains navigation, panel bindings, commands, project and knowledge editing, decompiler

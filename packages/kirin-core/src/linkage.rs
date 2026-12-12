@@ -1,3 +1,5 @@
+//! Imports and exports.
+//!
 //! The loader reads the imports and exports from the headers of a program image.
 //!
 //! It records only what the headers contain. Imports are matched to PLT stubs or thunks later,

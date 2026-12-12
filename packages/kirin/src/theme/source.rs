@@ -1,3 +1,5 @@
+//! Parsing of theme files.
+//!
 //! Kirin parses theme files here.
 //!
 //! A theme file is a stylesheet. Its `:root` rule defines zgui-ui's `--zui-*` tokens and Kirin's

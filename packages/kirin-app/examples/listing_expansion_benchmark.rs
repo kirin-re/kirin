@@ -1,3 +1,5 @@
+//! Listing expansion benchmark.
+//!
 //! This benchmark compares collapsing synthetic arrays one at a time with one batched `set_folds`
 //! call.
 //!

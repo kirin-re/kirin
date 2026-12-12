@@ -1,3 +1,5 @@
+//! Region editor model.
+//!
 //! The region editor model contains the layout that the editor shows, its selection, and its open
 //! page.
 //!

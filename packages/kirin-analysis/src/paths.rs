@@ -1,3 +1,5 @@
+//! Folders for Kirin files.
+//!
 //! Kirin keeps its files in `kirin` folders inside the platform folders that the `dirs` crate
 //! returns.
 //!

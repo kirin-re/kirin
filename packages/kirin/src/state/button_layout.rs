@@ -1,3 +1,5 @@
+//! Window button layout.
+//!
 //! The desktop places window buttons on each side of a title bar, and Kirin follows that layout.
 //!
 //! On Linux, the layout is the `button-layout` setting of `org.gnome.desktop.wm.preferences`. Kirin
@@ -24,7 +26,7 @@ pub struct ButtonLayout {
 }
 
 impl Default for ButtonLayout {
-    // Used when the desktop reports no layout (without a portal or outside Linux, for example). All
+    // Used when the desktop reports no layout (e.g. without a portal or outside Linux). All
     // three buttons go at the end.
     fn default() -> Self {
         Self::parse(":minimize,maximize,close")
@@ -35,7 +37,7 @@ impl ButtonLayout {
     /// Parses a layout such as `appmenu:minimize,maximize,close`.
     ///
     /// The colon separates the start from the end. Without a colon, every button is at the start.
-    /// Entries other than the three buttons (`appmenu`, `icon`, and `spacer`, for example) are
+    /// Entries other than the three buttons (e.g. `appmenu`, `icon`, and `spacer`) are
     /// skipped.
     pub fn parse(layout: &str) -> Self {
         let side = |part: &str| {

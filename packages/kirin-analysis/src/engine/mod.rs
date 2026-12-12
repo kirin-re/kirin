@@ -1,3 +1,5 @@
+//! The analysis engine process.
+//!
 //! Kirin runs its analysis engine, `kirin-engine`, as a separate process and exchanges
 //! `kirin-engine-protocol` messages with it.
 //!

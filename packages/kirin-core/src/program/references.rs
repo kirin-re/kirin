@@ -1,3 +1,5 @@
+//! References of instructions.
+//!
 //! The engine's reference walk finds the calls, branches, memory reads and writes, and address
 //! constants of each instruction.
 //!

@@ -1,3 +1,5 @@
+//! Types window body.
+//!
 //! The main area of the Types window shows either the import page or the header of the selected
 //! type, its notices, and its layout or C text.
 

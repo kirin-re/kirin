@@ -1,4 +1,4 @@
-//! The user can create, delete, or correct functions.
+//! Functions that the user creates, deletes, or corrects.
 //!
 //! Each edit is an assertion keyed by the function start. Kirin applies the edits over every
 //! analysis result, so a new analysis does not undo them.

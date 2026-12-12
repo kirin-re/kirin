@@ -1,3 +1,5 @@
+//! Records recovered by the engine, offered as project types.
+//!
 //! The decompiler offers the records that the engine recovered (`struct_N`) as project types to
 //! adopt.
 //!

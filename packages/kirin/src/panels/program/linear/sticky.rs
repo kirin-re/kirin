@@ -1,4 +1,4 @@
-//! The listing pins the heading of the current section at its top.
+//! Heading of the current section pinned at the top of the listing.
 //!
 //! Once the row of a function or headed run scrolls out of view, its heading is pinned at the top
 //! of the listing. The end of the section pushes the heading up, as CSS `position: sticky` does.

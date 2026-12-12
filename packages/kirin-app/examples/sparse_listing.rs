@@ -1,3 +1,5 @@
+//! Sparse listing example.
+//!
 //! This example writes a project for checking scrolling and expansion over sparse memory in the UI.
 //!
 //! It adds a sparse block and a zero-filled block to the memory layout of `/usr/bin/true`. The

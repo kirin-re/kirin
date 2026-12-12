@@ -1,5 +1,6 @@
-//! Kirin decodes code on a decode server one window at a time and converts the listings of the
-//! windows into instructions.
+//! Decoding on a decode server, one window at a time.
+//!
+//! The listings of the windows are converted into instructions.
 
 use super::{Linear, convert::convert_instructions, pcode::Listing};
 use crate::{

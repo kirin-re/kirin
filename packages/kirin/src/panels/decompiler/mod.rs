@@ -1,9 +1,11 @@
+//! Panel that decompiles the function at the cursor of a program view.
+//!
 //! The decompiler panel decompiles the function at the cursor of the program view and shows the
 //! result in a code editor. Names, comments, declarations, and types can be edited there in place.
 //!
 //! [`register`] adds the `decompiler` panel kind and its commands, `kirin.decompiler`
-//! and `kirin.show-decompiler`. The forms that the panel opens (Change type and Override call
-//! signature, for example) are in separate modules.
+//! and `kirin.show-decompiler`. The forms that the panel opens (e.g. Change type and Override call
+//! signature) are in separate modules.
 
 mod actions;
 mod editing;

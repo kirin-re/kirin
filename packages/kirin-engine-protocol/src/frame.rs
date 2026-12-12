@@ -1,4 +1,4 @@
-//! Writes and reads messages as length-prefixed frames on a byte stream.
+//! Length-prefixed frames of messages on a byte stream.
 //!
 //! Each frame starts with its length in bytes as a little-endian `u32`. The postcard encoding
 //! of the message follows.

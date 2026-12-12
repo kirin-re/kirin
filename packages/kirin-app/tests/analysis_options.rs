@@ -1,4 +1,4 @@
-//! These tests check analysis after import.
+//! Tests of analysis after import.
 //!
 //! A program loads without discovery and is then analyzed with chosen options, such as DWARF types
 //! on or off and FLIRT signatures for stripped library functions. The project saves those options.

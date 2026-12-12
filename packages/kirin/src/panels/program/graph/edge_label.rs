@@ -1,3 +1,5 @@
+//! Labels at the start of graph edges.
+//!
 //! A label is drawn at the start of each edge from
 //! [`LABEL_SCALE`](crate::panels::program::graph::camera::LABEL_SCALE) up.
 //!

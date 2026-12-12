@@ -1,3 +1,5 @@
+//! Split debug info tests.
+//!
 //! These tests read debug info that is stored outside the program's own sections.
 //!
 //! The cases are compressed sections, separate debug files, and dwz supplementary files. A

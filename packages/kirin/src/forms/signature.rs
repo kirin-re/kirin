@@ -1,3 +1,5 @@
+//! Local type and call signature forms.
+//!
 //! Two small forms over the decompiler change the type of a local or override the signature of one
 //! call.
 //!

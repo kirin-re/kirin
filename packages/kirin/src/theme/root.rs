@@ -1,3 +1,5 @@
+//! Theme at the window root.
+//!
 //! Every window applies the theme and font preferences at its root.
 //!
 //! Every window mounts [`ThemeRoot`] first, so a preference change restyles all windows through CSS

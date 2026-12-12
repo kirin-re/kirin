@@ -1,3 +1,5 @@
+//! Creating, deleting, and editing functions.
+//!
 //! The user can create and delete functions and open the Edit function… form to edit them. Create
 //! function is bound to P.
 //!

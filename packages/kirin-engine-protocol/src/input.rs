@@ -1,3 +1,5 @@
+//! Description of a program for the engine to load.
+//!
 //! Defines [`Input`], which describes a program for the engine to load.
 
 use serde::{Deserialize, Serialize};

@@ -1,3 +1,5 @@
+//! Signature file export.
+//!
 //! The engine writes signature files from named functions here. Export is the reverse of
 //! [`super::identify()`].
 //!

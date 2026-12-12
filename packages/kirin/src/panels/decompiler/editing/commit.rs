@@ -1,3 +1,5 @@
+//! Saving an open draft on a worker as one undo step.
+//!
 //! Kirin saves an open draft on a worker as one undo step. When the save finishes, the caret
 //! returns to the edited name.
 

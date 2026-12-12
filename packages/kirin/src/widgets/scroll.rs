@@ -1,3 +1,5 @@
+//! Scrolling rows into view.
+//!
 //! These functions keep a row of a virtualized list in view.
 
 use zgui::geom::{DevicePx, Point};

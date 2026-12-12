@@ -1,3 +1,5 @@
+//! Type name completion.
+//!
 //! Kirin completes type names wherever the user types a type.
 //!
 //! This covers field types, typedef targets, retyped locals, prototypes, and data definitions. The

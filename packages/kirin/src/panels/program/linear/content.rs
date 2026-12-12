@@ -1,3 +1,5 @@
+//! Listing row content.
+//!
 //! Kirin builds the text of a listing row from the program.
 //!
 //! This code uses no interface types, so rows can be built and tested without a view.

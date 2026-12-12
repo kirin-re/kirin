@@ -1,3 +1,5 @@
+//! Editable C text of the selected type.
+//!
 //! The Types window can show the selected type as C text that the user can edit.
 //!
 //! Applying the text sets every type that it defines. If a defined type has the name of an existing

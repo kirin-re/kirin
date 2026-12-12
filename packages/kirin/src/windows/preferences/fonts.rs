@@ -1,3 +1,5 @@
+//! Font pickers for the interface and code fonts.
+//!
 //! The font pickers offer the bundled code font, the system default, or an installed family.
 //!
 //! Each choice is given as one select value.
@@ -41,7 +43,7 @@ pub fn options(
     families: &[String],
     system: &str,
 ) -> Vec<(String, String)> {
-    // macOS hides its interface family behind a leading dot (`.SF NS`, for example).
+    // macOS hides its interface family behind a leading dot (e.g. `.SF NS`).
     let shown = system.trim_start_matches('.');
     let fallback = if monospace { MONO_FAMILY } else { shown };
     let mut options = Vec::new();

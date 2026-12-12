@@ -1,3 +1,5 @@
+//! Strings of a program.
+//!
 //! The Strings window lists every string that the program defines. A string can come from the
 //! engine, from data inference, or from a user classification.
 

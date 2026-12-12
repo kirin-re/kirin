@@ -1,3 +1,5 @@
+//! Functions joined by unwind extents.
+//!
 //! The engine can split one source function into several functions. Kirin joins them again with the
 //! extents of the program's unwind data.
 //!

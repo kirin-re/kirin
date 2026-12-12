@@ -1,3 +1,5 @@
+//! List of regions in the region editor.
+//!
 //! The region editor lists the regions one per row under a header that counts them.
 
 use zgui::prelude::*;

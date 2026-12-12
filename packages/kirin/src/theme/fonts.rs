@@ -1,3 +1,5 @@
+//! Bundled, installed, and desktop fonts.
+//!
 //! Kirin registers the bundled code font, lists the installed font families for the font pickers,
 //! and finds the fonts that the desktop uses.
 
@@ -55,8 +57,8 @@ impl Fonts {
             shared: false,
             system_fonts: true,
         });
-        // A family is listed under every name that its fonts give it ("Montserrat Light" beside
-        // "Montserrat", for example), so each name is replaced by the name of its family.
+        // A family is listed under every name that its fonts give it (e.g. "Montserrat Light"
+        // beside "Montserrat"), so each name is replaced by the name of its family.
         let names: Vec<String> = collection.family_names().map(str::to_owned).collect();
         let mut families: Vec<String> = names
             .iter()

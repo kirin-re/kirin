@@ -1,4 +1,4 @@
-//! The graph presentation shows the function at the cursor.
+//! Graph of the function at the cursor.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -409,7 +409,7 @@ pub fn GraphView(
         let requests = requests.clone();
         move |ev: &mut EventCx<'_, events::PointerDown>| {
             let at = local(ev.position);
-            // A press stops the camera where it is (during a coast, for example).
+            // A press stops the camera where it is (e.g. during a coast).
             state.settle();
             match ev.button {
                 Some(PointerButton::Primary) => {

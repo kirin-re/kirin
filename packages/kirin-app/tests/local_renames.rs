@@ -1,3 +1,5 @@
+//! Local rename tests.
+//!
 //! These tests check name collisions between renamed arguments, and that variables keep their
 //! identity after a rename.
 

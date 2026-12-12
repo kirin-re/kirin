@@ -1,3 +1,5 @@
+//! Keyboard shortcuts page.
+//!
 //! The Keyboard shortcuts page of Preferences lists each command under its menu with its keys. The
 //! user can change the keys here.
 //!

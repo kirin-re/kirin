@@ -1,3 +1,5 @@
+//! Scripted runs on the headless platform of zgui.
+//!
 //! Kirin can run from a script on zgui's headless platform so that checks and screenshots work
 //! without a display server.
 //!
@@ -5,7 +7,7 @@
 //! arguments are passed to Kirin as usual.
 //!
 //! Windows draw offscreen on the graphics device, and input is delivered the way a compositor
-//! delivers it. The clock moves only for the commands of the script (`wait`, for example), so
+//! delivers it. The clock moves only for the commands of the script (e.g. `wait`), so
 //! screenshots are reproducible.
 //!
 //! Each line of the script is one command, and `#` starts a comment:

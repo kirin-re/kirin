@@ -1,4 +1,4 @@
-//! The region editor opens a page to edit, create, or split a region.
+//! Pages to edit, create, or split a region.
 
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};

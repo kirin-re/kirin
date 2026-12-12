@@ -1,4 +1,6 @@
-//! These are the dock panels of the desktop. Each panel kind has its own module.
+//! Dock panels of the desktop, one module per panel kind.
+//!
+//! Each panel kind has its own module.
 
 pub mod decompiler;
 pub mod program;

@@ -1,3 +1,5 @@
+//! Listing width estimate.
+//!
 //! For each snapshot, a worker estimates the width of the listing content. A new snapshot cancels
 //! the request for the previous one.
 

@@ -1,4 +1,4 @@
-//! Forms open as popovers, anchored at the item that they edit in the window that opens them.
+//! Popovers that forms open in, anchored at the edited item.
 //!
 //! A window that can show forms mounts one [`FormHost`] inside its theme, next to its `ModalHost`.
 //! [`show_form`] builds a form in that host under the owner of the host and inside a zgui-ui

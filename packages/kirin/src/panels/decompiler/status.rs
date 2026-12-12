@@ -1,4 +1,4 @@
-//! The decompiler explains why it has no text to show.
+//! Reasons why the decompiler has no text to show.
 
 use crate::widgets::icons;
 use crate::widgets::panel_state::Tone;

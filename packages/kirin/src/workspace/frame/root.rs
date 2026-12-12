@@ -1,3 +1,5 @@
+//! Main window root.
+//!
 //! The view of a main window stacks the title bar, banners, dock or welcome screen, and status bar.
 //! Overlays float above them.
 

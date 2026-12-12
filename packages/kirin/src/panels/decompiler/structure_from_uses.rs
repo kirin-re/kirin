@@ -1,3 +1,5 @@
+//! Structures from local uses.
+//!
 //! The user can create a structure from the uses of a decompiler local, or fill an existing
 //! structure from them. Ghidra's *Create structure from uses* and *Auto fill* do the same.
 //!

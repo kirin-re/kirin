@@ -1,5 +1,4 @@
-//! The loader reads a file into memory the way the operating system or the device would lay it out,
-//! before any analysis.
+//! Loading of files into memory the way the system or device lays them out.
 //!
 //! Each submodule handles one kind of input:
 //!
@@ -215,8 +214,8 @@ fn parse(bytes: &Bytes) -> Result<object::File<'_>> {
 
 // Returns the name of each symbol keyed by the address of the symbol.
 //
-// Section and file symbols are skipped, and so are names that start with `$` (the ARM mapping
-// symbols, for example). If several symbols have the same address, a global one is preferred over a
+// Section and file symbols are skipped, and so are names that start with `$` (e.g. the ARM mapping
+// symbols). If several symbols have the same address, a global one is preferred over a
 // local one. On ARM, the mode bit of a Thumb function address is cleared.
 //
 // `sections` contains the placement of the sections of a relocatable object. It is empty for other

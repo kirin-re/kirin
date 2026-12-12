@@ -1,4 +1,4 @@
-//! Kirin tracks the main and detached windows that it has open.
+//! Main and detached windows that Kirin has open.
 //!
 //! Each main window opens at most one project, as a VS Code window opens one folder. Detached
 //! windows belong to a main window. All windows use the same session and recent files list.

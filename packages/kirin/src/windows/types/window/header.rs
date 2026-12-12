@@ -1,3 +1,5 @@
+//! Header of the selected type in the Types window.
+//!
 //! The header of the selected type shows its kind, name, size, and description. The header also has
 //! the flags of an enumeration, the layout or C switch, and a More menu.
 

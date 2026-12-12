@@ -1,3 +1,5 @@
+//! Hub of program views, projects, and analysis progress that windows share.
+//!
 //! The hub contains the program views, projects, and analysis progress that every window and panel
 //! uses.
 //!
@@ -66,7 +68,7 @@ pub struct Hub {
     ///
     /// Function headings in the listing show them. The prototypes are not saved.
     pub signatures: RwSignal<BTreeMap<(String, u64), String>, LocalStorage>,
-    /// Activity message of each owner (a panel or a task, for example) for the status bar. An owner
+    /// Activity message of each owner (e.g. a panel or a task) for the status bar. An owner
     /// has at most one message.
     pub activity: RwSignal<BTreeMap<u64, String>, LocalStorage>,
     /// Decompiler panels with an unsaved edit. Program views cannot close while any are listed.

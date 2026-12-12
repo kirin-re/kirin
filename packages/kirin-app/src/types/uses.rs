@@ -1,9 +1,11 @@
+//! Record layouts from pointer uses.
+//!
 //! Kirin recovers a record layout from the way one function uses a pointer.
 //!
 //! This is the equivalent of Ghidra's *Create structure from uses* and *Auto fill*. The function is
 //! decompiled with the pointer retyped as `void *`. The decompiler then prints every access through
-//! the pointer as a cast at a constant offset (`((int *)a0)[4]`, `*(short *)&v1[5]`, or `*(int
-//! *)((long)a0 + 1)`, for example).
+//! the pointer as a cast at a constant offset (e.g. `((int *)a0)[4]`, `*(short *)&v1[5]`, or
+//! `*(int *)((long)a0 + 1)`).
 //!
 //! These spellings form a small closed set, which this module parses:
 //!

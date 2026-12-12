@@ -1,3 +1,5 @@
+//! Imports and exports.
+//!
 //! Kirin resolves where imports are reached and which addresses are exported.
 //!
 //! This combines the loader linkage with analysis results. An import is reached through its stub
@@ -18,7 +20,7 @@ pub struct Reached {
     /// Address of the stub or slot through which the import is reached.
     pub address: u64,
 
-    /// If true, `address` is code (the import stub, for example) and not a slot.
+    /// If true, `address` is code (e.g. the import stub) and not a slot.
     pub function: bool,
 }
 

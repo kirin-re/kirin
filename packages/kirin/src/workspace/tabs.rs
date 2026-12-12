@@ -1,3 +1,5 @@
+//! Tabs and window titles.
+//!
 //! Kirin shows tab details, marks tabs with unsaved changes, and sets the window title.
 //!
 //! A tab search entry shows a detail line under the name of the tab, and a tab shows a dot when its

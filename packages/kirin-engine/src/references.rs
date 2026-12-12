@@ -1,4 +1,4 @@
-//! A `Purpose::References` server runs the reference walk here.
+//! Reference walk of a `Purpose::References` server on its own thread.
 //!
 //! Kuna's walk keeps its state inside one call, so the walk runs to its end on a separate thread.
 //! After each function, the walk sends the references, decoded instructions, and jump tables that

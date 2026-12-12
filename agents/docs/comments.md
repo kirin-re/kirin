@@ -215,7 +215,7 @@ fn section_by_name(&self, section_name: &str) -> Option<Self::Section<'_>>
 
 ## Module Docs
 
-A module doc says what the module owns and how its parts relate. An architectural module can open with the problems it solves before its strategy.
+A module doc opens with a short title line that says what the module is about, such as `//! Keyboard shortcuts of commands.` Do not open with a sentence whose subject is Kirin or the module, such as "Kirin manages the keyboard shortcuts of commands." A one- or two-word label such as `//! Startup.` is too vague. Write `//! Command-line parsing, session restore, and the first main windows at startup.` instead. After a blank `//!` line, the body says what the module owns and how its parts relate. An architectural module can describe the problems it solves before its strategy.
 
 From `machinst/buffer.rs` in cranelift-codegen. Only the opening is shown, because the original continues for a hundred lines:
 
@@ -234,7 +234,7 @@ From `machinst/buffer.rs` in cranelift-codegen. Only the opening is shown, becau
 From `project/working.rs` in Kirin:
 
 ```rust
-//! Manages the locks, owner records, and recovery of the working copies that open projects edit.
+//! Working copies of open projects.
 //!
 //! Each working copy is a `.kirin` database in the working folder with sidecar files beside
 //! it. The process that uses a copy holds a file lock on its `.lock` sidecar, and the `.json`

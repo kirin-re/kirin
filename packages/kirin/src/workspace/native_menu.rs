@@ -1,3 +1,5 @@
+//! Native macOS menus.
+//!
 //! On macOS, the menus go to the system menubar instead of the title bar.
 //!
 //! macOS also expects an application menu and a Window menu. The application menu lists About,

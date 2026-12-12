@@ -1,3 +1,5 @@
+//! Rows of the Inventory panel.
+//!
 //! Kirin builds the flat row list of the Inventory panel in the sidebar.
 //!
 //! The rows show imports, exports, code, data, types, annotations, and regions. Each group starts
@@ -15,7 +17,7 @@ pub enum Category {
     /// Data items and labels outside executable memory.
     Data,
 
-    /// User annotations (the names and comments that the user added, for example).
+    /// User annotations (e.g. the names and comments that the user added).
     Annotations,
 
     /// Memory regions of the program.

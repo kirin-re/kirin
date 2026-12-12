@@ -1,4 +1,4 @@
-//! This benchmark builds a listing of a synthetic dense program and looks up rows in it.
+//! Benchmark of building and querying the listing of a dense program.
 //!
 //! It needs no engine or GUI. The optional first two arguments are the instruction count and the
 //! region count. The example prints the resident memory of the process from `/proc`.

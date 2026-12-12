@@ -1,3 +1,5 @@
+//! Working copies of open projects.
+//!
 //! Kirin manages the working copies that open projects edit.
 //!
 //! While a working copy is open, the process that opened it holds a lock on `COPY.lock`. The

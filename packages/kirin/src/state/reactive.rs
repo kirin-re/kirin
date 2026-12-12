@@ -1,3 +1,5 @@
+//! Small reactive helpers.
+//!
 //! These are small reactive helpers: snapshots compared by identity, event channels, and memos for
 //! values that are not `Send`.
 
@@ -43,7 +45,7 @@ impl<T: ?Sized> Deref for Shared<T> {
 
 type Listener<T> = Rc<dyn Fn(&T)>;
 
-/// Stream of events (reveal requests or views closing, for example). Unlike state, an event is not
+/// Stream of events (e.g. reveal requests or views closing). Unlike state, an event is not
 /// kept.
 ///
 /// When an event is emitted, subscribers are called on the UI thread in subscription order.

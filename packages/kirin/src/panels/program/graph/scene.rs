@@ -1,3 +1,5 @@
+//! Marks that the graph paints instead of laying out.
+//!
 //! The graph paints some marks instead of laying them out. Edges are painted at every zoom. Below
 //! [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE), whole blocks are painted
 //! too, with their text drawn as bars.
@@ -133,7 +135,7 @@ pub struct Marks {
     pub fills: Vec<(Box4, f32)>,
     /// Outlined rectangles, each with its corner radius and line width.
     pub outlines: Vec<(Box4, f32, f32)>,
-    /// Filled shapes that are not rectangles (arrowheads and slanted segments, for example).
+    /// Filled shapes that are not rectangles (e.g. arrowheads and slanted segments).
     pub path: BezPath,
 }
 

@@ -1,3 +1,5 @@
+//! Titled groups of settings drawn as bordered cards.
+//!
 //! A settings card is a titled group of settings drawn as a bordered card. Preferences and the
 //! Analysis options form both use it.
 //!

@@ -1,4 +1,4 @@
-//! Kirin converts the engine listing into instructions and their flow.
+//! Conversion of the engine listing into instructions and their flow.
 //!
 //! Conversion sets the operands of each instruction and the references that those operands contain.
 //! It also splits delay-slot branches from their slots. The references that follow from earlier

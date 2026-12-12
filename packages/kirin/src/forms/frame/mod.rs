@@ -1,7 +1,7 @@
-//! Every form uses the same frame.
+//! Frame that every form uses.
 //!
 //! A form opens either as a popover anchored at the item that it edits ([`popover`]), or in a
-//! window of its own (Preferences, for example).
+//! window of its own (e.g. Preferences).
 //!
 //! [`FormFrame`] gives a form its title and closes it on Escape. It lays out the children of the
 //! form, usually a `FormBody` and a `FormFooter`. A form cannot be closed while it is saving, so a
@@ -74,7 +74,7 @@ pub fn FormFrame(
     /// If true, a save is running. The form cannot be closed until it finishes.
     #[prop(into, default = Signal::stored_local(false))]
     busy: Signal<bool, LocalStorage>,
-    /// If true, the window itself is focused on open so that its keys (Escape, for example) work at
+    /// If true, the window itself is focused on open so that its keys (e.g. Escape) work at
     /// once.
     ///
     /// Set it for a window without a field to start in.

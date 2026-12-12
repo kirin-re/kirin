@@ -1,3 +1,5 @@
+//! Text formatting and parsing for the interface.
+//!
 //! Kirin formats numbers, sizes, paths, and times for the interface, and parses hexadecimal numbers
 //! as people type them.
 

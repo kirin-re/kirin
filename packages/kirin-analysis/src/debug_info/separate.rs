@@ -1,3 +1,5 @@
+//! Separate debug files.
+//!
 //! Distributions often ship the debug info of a program in a separate file. Kirin finds that file
 //! in the places where GDB looks for it.
 //!

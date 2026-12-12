@@ -1,4 +1,4 @@
-//! Kirin opens a program and produces its first listing.
+//! Opening a program into its first listing.
 //!
 //! The file is first read the way its loader lays it out (`load`). When analysis is requested, the
 //! engine's function inventory follows. A first listing is then lifted linearly from the entry
@@ -67,7 +67,7 @@ impl Engine {
     /// Loads a raw image and prepares it for analysis.
     ///
     /// If an entry is set, it becomes a function that background decoding starts from. Kirin's own
-    /// analysis (strings and data inference, for example) runs afterward in `kirin-app`.
+    /// analysis (e.g. strings and data inference) runs afterward in `kirin-app`.
     pub fn analyze_raw(
         &self,
         input: &Path,

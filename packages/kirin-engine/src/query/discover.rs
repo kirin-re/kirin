@@ -1,5 +1,4 @@
-//! The engine discovers the functions of a program here and collects the facts established while
-//! loading it.
+//! Function discovery and load facts.
 
 use kirin_engine_protocol::{Discovery, Function, Input};
 

@@ -1,3 +1,5 @@
+//! Call signature overrides.
+//!
 //! A call signature override is the prototype that Kirin uses to decompile one call.
 //!
 //! Ghidra calls this Override Signature, and Binary Ninja calls it Override Call Type. Indirect

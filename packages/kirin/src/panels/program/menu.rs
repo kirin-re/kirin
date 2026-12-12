@@ -1,4 +1,6 @@
-//! Kirin builds the context menu for a listing row here. The rows of the graph use the same menu.
+//! Listing row context menu.
+//!
+//! The rows of the graph use the same menu.
 //!
 //! The menu offers only actions that apply to the clicked address. An action that applies but
 //! cannot run right now is disabled, and its label shows the reason. Items that run commands show

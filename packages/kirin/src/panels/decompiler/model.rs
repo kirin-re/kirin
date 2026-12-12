@@ -1,3 +1,5 @@
+//! Decompiler panel model.
+//!
 //! The decompiler panel keeps its state in a model, which is kept when the view is unmounted and
 //! mounted again.
 //!
@@ -110,7 +112,7 @@ pub struct Decompiler {
     /// If true, a knowledge edit is being saved.
     pub(crate) saving: RwSignal<bool, LocalStorage>,
     pub(crate) edit: RwSignal<Option<EditState>, LocalStorage>,
-    /// Error that the open draft shows (a refused save, for example).
+    /// Error that the open draft shows (e.g. a refused save).
     pub(crate) edit_error: RwSignal<Option<String>, LocalStorage>,
     pub(crate) warnings_open: RwSignal<bool, LocalStorage>,
     /// Local name fields of the shown result.

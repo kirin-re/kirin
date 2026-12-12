@@ -1,3 +1,5 @@
+//! Location context menu.
+//!
 //! Rows in the Inventory, Context, Strings, and References have a context menu.
 //!
 //! The menu offers the same items as the listing does for the address of the row. These items show

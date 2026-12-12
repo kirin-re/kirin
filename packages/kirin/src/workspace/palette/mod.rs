@@ -1,5 +1,7 @@
-//! The command palette (`kirin.commands`) and finder (`kirin.find`) open as a command dialog
-//! near the top of their window.
+//! Command palette and finder.
+//!
+//! The command palette (`kirin.commands`) and finder (`kirin.find`) open as a command dialog near
+//! the top of their window.
 //!
 //! Escape or a click outside closes them. Unlike other dialogs, the palette does not dim the window
 //! behind it.

@@ -1,3 +1,5 @@
+//! User type tests.
+//!
 //! These tests check that user types appear in the decompiler output.
 //!
 //! Each test compiles a small C program, runs the engine on it, and checks the decompiled code. The

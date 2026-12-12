@@ -1,4 +1,4 @@
-//! Kirin writes the DWARF debug info of a program as C declarations.
+//! DWARF debug info as C declarations.
 //!
 //! The text is used in the debug-info layer and on the import page of the Types window. The import
 //! uses the same parser, preview, and undo step as a pasted header, so the result matches what the
@@ -123,7 +123,7 @@ pub(super) enum Tag {
     /// Variable. It has an `address` only if it is at a fixed address.
     Variable,
 
-    /// Entry that the writer does not spell (a namespace, for example). Its children are still
+    /// Entry that the writer does not spell (e.g. a namespace). Its children are still
     /// read.
     #[default]
     Other,

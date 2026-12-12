@@ -1,3 +1,5 @@
+//! Knowledge and settings commands.
+//!
 //! Kirin registers the handlers of the commands that edit knowledge and of the commands that open
 //! Preferences, the shortcut editor, and About.
 //!

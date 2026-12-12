@@ -1,3 +1,5 @@
+//! Type name completion in declarations.
+//!
 //! While the user edits a declaration (the prototype or the declaration of a local), the decompiler
 //! suggests type names in a popup under the caret.
 //!

@@ -1,5 +1,4 @@
-//! All panels use these loading, empty, and notice states so that they show waiting and failure in
-//! the same way.
+//! Loading, empty, and notice states that all panels use.
 //!
 //! - [`Loading`] and [`EmptyState`] replace the content of a panel while it has nothing to show.
 //! - [`Notice`] is a slim strip above content that is still shown (e.g. text that is stale

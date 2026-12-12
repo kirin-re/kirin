@@ -1,6 +1,7 @@
-//! Kirin builds the program for a raw image from its regions and their file bytes. It
-//! also computes the content identity of a raw image and lists the targets that the engine offers
-//! for raw images.
+//! Programs for raw images.
+//!
+//! Each program is built from the regions of the image and their file bytes. It also computes the
+//! content identity of a raw image and lists the targets that the engine offers for raw images.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{

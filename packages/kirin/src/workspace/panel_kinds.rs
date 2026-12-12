@@ -1,8 +1,10 @@
+//! Panel kinds of the workspace and saving and restoring panels.
+//!
 //! Kirin registers the panel kinds of the workspace here, and saves and restores panels of every
 //! kind.
 //!
 //! The welcome panel shows the welcome screen in layouts that include one. A working panel replaces
-//! a panel that could not be restored (a program view whose file is gone, for example). The
+//! a panel that could not be restored (e.g. a program view whose file is gone). The
 //! placeholder retains the saved state of that panel so that a later session can try again.
 //!
 //! A saved panel of a kind that this build does not know is restored as a placeholder that keeps

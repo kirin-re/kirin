@@ -1,3 +1,5 @@
+//! Addresses where the user started disassembly.
+//!
 //! An analysis seed is an address where the user started disassembly.
 //!
 //! Automatic analysis starts decoding at a seed the same way it does at an entry point. The seed is

@@ -1,4 +1,4 @@
-//! This benchmark measures the startup and background analysis of one program.
+//! Benchmark of startup and background analysis for one program.
 //!
 //! It uses the same open and background analysis code as the application and prints its timings and
 //! memory use as one JSON line.

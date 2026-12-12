@@ -1,3 +1,5 @@
+//! Data type inference.
+//!
 //! Kirin infers the types of data from loader evidence and from the widths of instruction accesses.
 //!
 //! The result is derived data that is rebuilt on every inference. User classifications are layered
@@ -588,7 +590,7 @@ impl<'a> Inference<'a> {
     /// the text. A short string therefore costs only its length.
     ///
     /// `run` is the printable ASCII run that the previous call read, and this call updates it. For
-    /// addresses inside one long run (unterminated Go string data, for example), the scan reuses
+    /// addresses inside one long run (e.g. unterminated Go string data), the scan reuses
     /// the run instead of scanning to the end of the window for each address.
     fn text_at(&self, address: u64, run: &mut Option<AsciiRun>) -> Option<(Encoding, u64)> {
         let available = self
@@ -611,7 +613,7 @@ impl<'a> Inference<'a> {
     ///
     /// The scan runs only for raw images whose evidence lists no pointers. A raw image has no
     /// relocations, so its metadata does not show which words are addresses. The scan therefore
-    /// finds tables that no direct access reaches (dispatch tables and vtables, for example).
+    /// finds tables that no direct access reaches (e.g. dispatch tables and vtables).
     ///
     /// - An aligned pointer-sized word in unclaimed bytes that contains a mapped address is typed
     ///   as a pointer.

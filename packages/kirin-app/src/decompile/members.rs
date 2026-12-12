@@ -1,4 +1,6 @@
-//! Kirin resolves structure members in decompiled code (`list->next` or `cfg.mode`, for example) to
+//! Structure members in decompiled code.
+//!
+//! Kirin resolves structure members in decompiled code (e.g. `list->next` or `cfg.mode`) to
 //! the user type that declares them. The user can then rename a member wherever the code reads it.
 //!
 //! The engine identifies the owner of each field token by its own spelling of the type. Only user

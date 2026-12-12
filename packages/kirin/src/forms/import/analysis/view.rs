@@ -1,3 +1,5 @@
+//! Analysis options view.
+//!
 //! The Analysis options dialog shows the entry point, debug information, library signatures, the
 //! SVD file, and discovery lanes.
 //!
@@ -22,8 +24,8 @@ const CUSTOM: &str = "Custom";
 
 /// Shows a settings row in the layout of zgui-ui's `SettingsItem` with a description that changes.
 ///
-/// `SettingsItem` takes a fixed description. These rows need one that follows live state (the files
-/// found in the signature folder, for example).
+/// `SettingsItem` takes a fixed description. These rows need one that follows live state (e.g. the
+/// files found in the signature folder).
 #[component]
 fn Setting(
     #[prop(into)] title: String,

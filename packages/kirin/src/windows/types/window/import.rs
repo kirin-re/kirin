@@ -1,3 +1,5 @@
+//! Import C page.
+//!
 //! On the Import C page, the user pastes C, opens a header, or reads the debug info of the program.
 //! The page previews the types that the text defines before they are imported.
 

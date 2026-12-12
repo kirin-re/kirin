@@ -1,3 +1,5 @@
+//! Splits, union facets, and token meanings of a decompile request.
+//!
 //! The engine applies the splits and union facets of a request to a decompile here. It also records
 //! the meaning of each token of the code beyond the token map of the engine.
 //!

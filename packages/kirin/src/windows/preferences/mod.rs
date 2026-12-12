@@ -1,3 +1,5 @@
+//! Preferences window and its pages.
+//!
 //! The Preferences window has pages for appearance, the listing of the program view, analysis, and
 //! keyboard shortcuts.
 //!

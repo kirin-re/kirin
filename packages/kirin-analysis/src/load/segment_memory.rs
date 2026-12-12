@@ -1,3 +1,5 @@
+//! Virtual memory of program segments.
+//!
 //! The loader maps the segments of a program and their sections into virtual memory.
 //!
 //! For ELF, these are the `PT_LOAD` segments and the allocated sections. For Mach-O, they are the

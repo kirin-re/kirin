@@ -1,3 +1,5 @@
+//! Kirin desktop application.
+//!
 //! This is Kirin's desktop application.
 //!
 //! `main` sets up logging and fonts and registers every panel kind and command. It then passes the

@@ -1,3 +1,5 @@
+//! Layout table view.
+//!
 //! The layout table shows its column headings and its rows in a virtualized list.
 
 use std::sync::Arc;

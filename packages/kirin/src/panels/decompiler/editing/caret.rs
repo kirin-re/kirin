@@ -1,3 +1,5 @@
+//! Caret restoration after a save.
+//!
 //! Kirin keeps the caret and selection on the same identifier after a save prints the code again.
 //!
 //! A save can move a name or change its length, so a selection is captured as positions within the

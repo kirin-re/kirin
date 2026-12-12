@@ -1,3 +1,5 @@
+//! Selectable text runs.
+//!
 //! Kirin draws a run of selectable monospace text. A run is either a part of a listing row or a
 //! graph instruction.
 

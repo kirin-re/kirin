@@ -1,3 +1,5 @@
+//! Program views for imports and projects.
+//!
 //! Kirin opens program views for the programs that an import or a project brings in.
 //!
 //! The model of a program view is stored with its panel in the panel store. This module chooses

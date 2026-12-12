@@ -1,4 +1,4 @@
-//! At startup, Kirin asks about unseen crash reports and unsaved work.
+//! Prompts about crash reports and unsaved work at startup.
 //!
 //! If Kirin stopped without closing its projects, their working copies may contain unsaved changes
 //! (`project::orphans`). One dialog over the first window shows the latest crash report with Copy

@@ -1,3 +1,5 @@
+//! Identifiers in decompiler output.
+//!
 //! Kuna prints identifiers in decompiler output in its own spelling. The functions here check
 //! whether a printed identifier is the spelling of a native symbol name.
 //!

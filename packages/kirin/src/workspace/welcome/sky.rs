@@ -1,6 +1,7 @@
-//! The welcome screen has an animated backdrop. The shader draws a black hole as a grid of 5x7
-//! glyphs, one per cell. The pointer and press ripples warp the view. [`SkyHandle`] passes
-//! the pointer and press input to the shader.
+//! Animated black hole backdrop of the welcome screen.
+//!
+//! The shader draws a black hole as a grid of 5x7 glyphs, one per cell. The pointer and press
+//! ripples warp the view. [`SkyHandle`] passes the pointer and press input to the shader.
 
 use zgui::canvas::zgui_color::{Color, ColorSpace};
 use zgui::geom::{Css, CssPx, DevicePx, Point, Rect};
@@ -430,7 +431,7 @@ struct Sky {
 impl Sky {
     /// Advances the simulation by `elapsed` seconds and returns whether a repaint is needed.
     fn advance(&mut self, elapsed: f32) -> bool {
-        // A large frame delta (the one after a window is hidden, for example) is capped, because a
+        // A large frame delta (e.g. the one after a window is hidden) is capped, because a
         // large step would make the pointer spring overshoot.
         let elapsed = elapsed.min(0.05);
         self.clock += f64::from(elapsed);

@@ -1,4 +1,4 @@
-//! The raw-import wizard imports images without a header.
+//! Wizard that imports images without a header.
 //!
 //! On the first step, the user chooses the processor. On the second step, the user lays out the
 //! memory map, which sets where each part of the file is loaded. Finishing the wizard passes a

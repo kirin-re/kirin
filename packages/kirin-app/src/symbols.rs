@@ -1,3 +1,5 @@
+//! Names and operand text of addresses.
+//!
 //! Kirin resolves the names and operand text that the listing, the references, and the search show
 //! for an address. User names are preferred over the analysis symbols.
 
@@ -95,7 +97,7 @@ pub fn destination(program: &Program, knowledge: Option<&Knowledge>, address: u6
 /// Returns a description of `address` for the source column of a reference.
 ///
 /// The description is the name of `address`. Without a name, it is the function and offset
-/// (`main+0x13`, for example), or the bare address outside a function. Unlike [`destination`], this
+/// (e.g. `main+0x13`), or the bare address outside a function. Unlike [`destination`], this
 /// function never returns a `loc_` label.
 pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> String {
     name(program, knowledge, address)
@@ -126,7 +128,7 @@ pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> 
 ///
 /// A peripheral register that the instruction reads or writes without a literal for it is noted
 /// after the operands. For `r0, [r1]`, the output is `r0, [r1]  ; RCC_CR`. An access inside the
-/// register adds an offset to the note (`; RCC_CR+0x2`, for example). Other operands are shown as
+/// register adds an offset to the note (e.g. `; RCC_CR+0x2`). Other operands are shown as
 /// the engine gives them.
 pub fn operands(
     program: &Program,

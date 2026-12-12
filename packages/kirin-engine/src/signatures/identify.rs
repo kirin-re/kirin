@@ -1,3 +1,5 @@
+//! Library function identification.
+//!
 //! The engine identifies library functions at the function starts that the caller gives.
 //!
 //! The FLIRT and function-ID passes of the engine run only over the listing that its own discovery

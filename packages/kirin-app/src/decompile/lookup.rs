@@ -1,3 +1,5 @@
+//! Ctrl+click lookup of decompiler tokens.
+//!
 //! Kirin looks up the decompiler tokens that Ctrl+click follows when the references do not link
 //! them.
 //!
@@ -250,9 +252,8 @@ impl Names {
         // them.
         //
         // Imports are placed at the address that `linkage::resolve` gives them, as the Inventory
-        // shows them. That place replaces any other place with the same name (an entry that the
-        // engine named after the slot of the import, for example), unless the user named the
-        // import.
+        // shows them. That place replaces any other place with the same name (e.g. an entry that
+        // the engine named after the slot of the import), unless the user named the import.
         for export in &program.linkage.exports {
             for name in std::iter::once(&export.name).chain(&export.demangled) {
                 by_name

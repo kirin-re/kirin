@@ -1,3 +1,5 @@
+//! Layout table rows.
+//!
 //! Each row of the layout table is drawn with its cells, including the cell being edited.
 
 use zgui::prelude::*;

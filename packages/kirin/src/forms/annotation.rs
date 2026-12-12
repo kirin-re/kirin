@@ -1,3 +1,5 @@
+//! Rename, comment, and function comment forms.
+//!
 //! These are the Rename…, Edit comment…, and Edit function comment… forms.
 //!
 //! Each form edits one annotation of one item. Annotations are saved as project assertions and do

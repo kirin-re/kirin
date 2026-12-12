@@ -1,3 +1,5 @@
+//! Move panel dialog.
+//!
 //! The Move panel dialog lets the user move a panel from the keyboard into another tab group or
 //! into a new split beside another panel.
 

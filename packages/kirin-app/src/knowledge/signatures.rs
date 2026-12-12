@@ -1,4 +1,4 @@
-//! The user can save function signatures and local variable types.
+//! Saved function signatures and local variable types.
 //!
 //! The decompiler applies both as `prototype` and `type` directives. Local types are matched to
 //! variables by evidence in the unannotated output, as local names are. A type is never moved to

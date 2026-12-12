@@ -1,5 +1,7 @@
-//! Kirin converts key presses into the spelling of the binding table (e.g.
-//! `secondary-shift-p`, `alt-left`, or `*`).
+//! Key chord spelling.
+//!
+//! Kirin converts key presses into the spelling of the binding table (e.g. `secondary-shift-p`,
+//! `alt-left`, or `*`).
 
 use kirin_app::keybindings::normalize;
 use zgui::prelude::*;

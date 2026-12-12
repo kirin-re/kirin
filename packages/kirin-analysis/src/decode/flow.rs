@@ -1,4 +1,6 @@
-//! Kirin builds the basic blocks of a function from the control flow of its decoded p-code.
+//! Basic blocks of a function.
+//!
+//! They are built from the control flow of its decoded p-code.
 
 use kirin_core::program::{Block, Edge, Function, Program};
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,3 +1,5 @@
+//! Spatial index of graph nodes and edges.
+//!
 //! Kirin indexes the nodes and edges of a graph by their rectangles, so that the graph view can
 //! find the ones inside a rectangle.
 //!

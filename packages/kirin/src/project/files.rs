@@ -1,3 +1,5 @@
+//! Opening, saving, and closing project files.
+//!
 //! Kirin opens, saves, and closes project files here. The functions here also report on open
 //! projects for unsaved-changes prompts and the recent files list.
 //!
@@ -281,8 +283,8 @@ pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option
 
 /// Writes the project and records it as saved.
 ///
-/// The write runs as a separate task. It completes even if the caller stops waiting (when the
-/// prompt that asked for it closes, for example) so that a written file never looks unsaved.
+/// The write runs as a separate task. It completes even if the caller stops waiting (e.g. when the
+/// prompt that asked for it closes) so that a written file never looks unsaved.
 async fn write(
     image: String,
     document: Arc<Knowledge>,

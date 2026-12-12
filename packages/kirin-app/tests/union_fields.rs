@@ -1,3 +1,5 @@
+//! Union field tests.
+//!
 //! These tests force a union field where code reads the union (Ghidra's "Force Union Field").
 //!
 //! The decompiler reads the union through the chosen field. Choosing Automatic lets the decompiler

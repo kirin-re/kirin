@@ -1,3 +1,5 @@
+//! Region editor view.
+//!
 //! The region editor shows the memory map at the top. Below it are the region list and either the
 //! open page or the detail of the selected region.
 

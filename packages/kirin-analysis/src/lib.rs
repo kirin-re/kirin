@@ -1,3 +1,5 @@
+//! Program analysis with `kirin-engine`.
+//!
 //! This crate turns a file into a `Program` with `kirin-engine`, Kirin's analysis engine built on
 //! Kuna.
 //!

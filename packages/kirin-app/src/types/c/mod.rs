@@ -1,3 +1,5 @@
+//! C declaration parsing.
+//!
 //! Kirin parses C declarations for the type editor, header import, and engine suggestions.
 //!
 //! The parser accepts the C that headers and the C view contain. That covers records, enums,
@@ -214,7 +216,7 @@ pub fn function_name_span(text: &str, name: &str) -> Option<std::ops::Range<usiz
 
 /// Parses a function prototype such as `long walk(struct Node *list)` for the function `name`.
 ///
-/// Analysis names (`std::walk`, for example) are not always C identifiers. When `text` contains
+/// Analysis names (e.g. `std::walk`) are not always C identifiers. When `text` contains
 /// `name` as a function name, that occurrence is replaced by a C identifier before parsing. The
 /// name that the text itself declares is not compared with `name`.
 ///

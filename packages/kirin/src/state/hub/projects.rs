@@ -1,3 +1,5 @@
+//! Open projects in the hub.
+//!
 //! The hub tracks the open projects, the knowledge that each one edits, and where each is saved.
 
 use kirin_app::{knowledge::Knowledge, project::ProjectProgram};
@@ -5,8 +7,8 @@ use std::{path::PathBuf, sync::Arc};
 
 /// Open project.
 ///
-/// A project contains one or more programs (the members of a static library or files added to it,
-/// for example). It belongs to one main window.
+/// A project contains one or more programs (e.g. the members of a static library or files added to
+/// it). It belongs to one main window.
 #[derive(Clone)]
 pub struct State {
     /// Main window that shows the project ([`crate::state::hub::WindowKey`]).

@@ -1,4 +1,4 @@
-//! Each command has a row in the shortcut editor with its keys and buttons to change them.
+//! Row of a command in the shortcut editor.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};

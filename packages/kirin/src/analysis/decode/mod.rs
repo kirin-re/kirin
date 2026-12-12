@@ -1,3 +1,5 @@
+//! Background decoding with one session per image.
+//!
 //! Kirin decodes programs in the background with one session per image. All views of the image use
 //! that session.
 //!

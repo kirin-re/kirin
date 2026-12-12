@@ -1,3 +1,5 @@
+//! Local split tests.
+//!
 //! These tests split a value out of a merged decompiler variable (Ghidra's "Split Out As New
 //! Variable"). The variable keeps its name, while the split value can be renamed. Undoing restores
 //! the merged variable.

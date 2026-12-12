@@ -1,3 +1,5 @@
+//! Go To expressions.
+//!
 //! Kirin resolves Go To expressions to addresses.
 //!
 //! An expression is an exact symbol name or an address, optionally followed by `+` and `-` offsets.
@@ -62,7 +64,7 @@ fn base(program: &Program, knowledge: Option<&Knowledge>, text: &str) -> Result<
 
 /// Resolves `query` to an address inside a mapped region.
 ///
-/// A query that starts with an offset (`+40`, for example) is relative to `origin`.
+/// A query that starts with an offset (e.g. `+40`) is relative to `origin`.
 ///
 /// # Errors
 ///

@@ -1,3 +1,5 @@
+//! Virtualized listing scroll.
+//!
 //! A virtualized listing lays out only a window of rows around the scroll position.
 //!
 //! Row numbers are kept as exact `u64` values, because adjacent rows near the end of a 64-bit

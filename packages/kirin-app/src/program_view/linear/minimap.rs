@@ -1,4 +1,4 @@
-//! The scrollbar minimap draws an overview of the listing.
+//! Minimap overview of the listing in the scrollbar.
 //!
 //! Kirin bins the listing rows by kind for the overview and places labels for the mapped regions.
 //! The functions here also compute the scrollbar thumb and which row a dragged thumb selects.

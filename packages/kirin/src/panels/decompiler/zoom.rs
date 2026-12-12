@@ -1,3 +1,5 @@
+//! Zooming the code between 60 % and 300 %.
+//!
 //! The user can zoom the code between 60 % and 300 %. Ctrl+=, Ctrl+−, and Ctrl+0 change the zoom.
 //! Ctrl+wheel changes it around the pointer and keeps the line under the pointer in place.
 

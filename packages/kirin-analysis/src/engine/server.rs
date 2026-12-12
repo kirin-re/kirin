@@ -1,4 +1,6 @@
-//! Kirin keeps programs loaded in resident engine servers between requests.
+//! Resident engine servers.
+//!
+//! They keep programs loaded between requests.
 //!
 //! `kirin-engine serve` loads one program and answers requests about it. Loading takes most of the
 //! time of a single decompile or decode. A server therefore loads the program once, and every later
@@ -143,7 +145,7 @@ pub(crate) type Reply = (Decompiled, Vec<(String, String)>);
 ///
 /// A reply depends only on the server key and the request, because each request runs in a fresh
 /// copy of the loaded program. Repeated requests are answered from here. An edit that changes only
-/// Kirin's rendering (renaming a local, for example) needs no engine request. A type edit changes
+/// Kirin's rendering (e.g. renaming a local) needs no engine request. A type edit changes
 /// the server key, so its requests go to the engine again.
 static REPLIES: Mutex<VecDeque<(Key, Decompile, Reply)>> = Mutex::new(VecDeque::new());
 
@@ -187,7 +189,7 @@ pub(crate) fn decompile(
     };
     let reply = (*decompiled, refused);
 
-    // An engine error may be transient (a memory or time limit, for example), so it is not cached.
+    // An engine error may be transient (e.g. a memory or time limit), so it is not cached.
     if reply.0.function.is_ok() {
         let mut replies = REPLIES.lock().unwrap();
         if kept(&replies).is_none() {

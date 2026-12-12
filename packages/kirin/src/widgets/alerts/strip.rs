@@ -1,3 +1,5 @@
+//! Alert strips above content.
+//!
 //! An alert strip appears above content. Workspace banners and notices inside panels use it.
 
 use zgui::prelude::*;

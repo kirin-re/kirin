@@ -1,4 +1,4 @@
-//! These tests check the incoming references against the engine.
+//! Tests of incoming references against the engine.
 //!
 //! Incoming references come from the reference walk, which background analysis runs beside
 //! decoding. The calls that the walk finds must match the ones that `kuna xrefs` reports.

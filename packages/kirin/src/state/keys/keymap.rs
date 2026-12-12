@@ -1,3 +1,5 @@
+//! Effective key bindings.
+//!
 //! Kirin computes the effective key bindings, which are the defaults with the user's overrides
 //! applied.
 

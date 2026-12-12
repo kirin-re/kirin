@@ -1,3 +1,5 @@
+//! Inventory group arrangement.
+//!
 //! For the current frame, Kirin computes the layout of the groups of the Inventory. Each group gets
 //! the rows of its list and a height.
 

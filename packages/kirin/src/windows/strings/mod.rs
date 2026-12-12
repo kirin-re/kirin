@@ -1,4 +1,4 @@
-//! The Strings window lists every string that the program defines.
+//! Strings window with every string that the program defines.
 //!
 //! There is one window per program view, and it does not block the rest of the app. The list can be
 //! filtered and sorted, and selecting a row navigates the view. The table is rebuilt when analysis

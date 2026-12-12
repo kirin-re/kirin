@@ -1,4 +1,4 @@
-//! Kirin computes the column positions of a listing row at a given zoom.
+//! Column positions of a listing row at a given zoom.
 //!
 //! The stylesheet and the press hit test both read these values, so the columns that are
 //! drawn always match the columns that are clicked.

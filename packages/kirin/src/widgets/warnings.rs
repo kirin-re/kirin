@@ -1,3 +1,5 @@
+//! Toolbar button that opens a list of warnings or notes.
+//!
 //! The warnings button is a toolbar button in the warning color that opens a list of warnings or
 //! notes.
 //!

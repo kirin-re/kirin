@@ -1,4 +1,4 @@
-//! The user can act on tokens in the decompiled code.
+//! Actions on tokens in the decompiled code.
 //!
 //! The context menu offers these actions, and Ctrl+click follows the link of a token. The edits
 //! that act on a single token are Split out as new variable, Force union field, Display as, Change

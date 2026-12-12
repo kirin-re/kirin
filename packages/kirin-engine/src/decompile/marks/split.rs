@@ -1,4 +1,4 @@
-//! Splits a merged local at one of its values (Ghidra's "Split Out As New Variable").
+//! Splits of merged locals at one of their values (Ghidra's "Split Out As New Variable").
 //!
 //! The merge pass joins values that share storage into one variable when their lives do not
 //! overlap. Each value has the merge group it was given, so a variable whose values belong to

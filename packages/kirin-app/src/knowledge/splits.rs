@@ -1,3 +1,5 @@
+//! Splits of merged decompiler variables.
+//!
 //! The user can split a value out of a merged decompiler variable. This is Ghidra's Split Out As
 //! New Variable feature.
 //!

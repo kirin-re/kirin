@@ -1,3 +1,5 @@
+//! Memory map overview.
+//!
 //! The memory map shows a downsampled overview of each address space.
 
 use crate::memory::layout::Layout;

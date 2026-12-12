@@ -1,3 +1,5 @@
+//! Jobs of a background decoding batch.
+//!
 //! Background decoding chooses the jobs of a batch from the queue and decodes them in parallel.
 
 use super::BackgroundAnalysis;

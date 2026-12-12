@@ -1,5 +1,4 @@
-//! The graph toolbar has buttons to fit and center the function, to zoom, and to show or hide the
-//! overview.
+//! Graph toolbar with fit, center, zoom, and overview buttons.
 
 use crate::widgets::{IconProps, icons};
 use kirin_app::keybindings::COMMAND_KEY;

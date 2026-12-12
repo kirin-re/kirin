@@ -1,4 +1,4 @@
-//! Loads a protocol [`Input`] through Kuna's command-line loader.
+//! Loading of a protocol input through the command-line loader of Kuna.
 //!
 //! The input is converted to the flags that `kuna decompile` would take, so a program loads here
 //! exactly as Kuna's own commands load it. A memory map is staged in place of the file.

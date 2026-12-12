@@ -1,3 +1,5 @@
+//! Import descriptions of binaries without headers.
+//!
 //! A [`RawImage`] is the import description of a binary without headers, which Kirin calls a raw
 //! image.
 //!

@@ -1,3 +1,5 @@
+//! Inventory list positions.
+//!
 //! Kirin maps the positions in the list of a group to Inventory rows without building every row
 //! each frame. In Symbols, the list also contains the subgroup headers.
 

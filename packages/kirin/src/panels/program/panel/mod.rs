@@ -1,3 +1,5 @@
+//! Program panel kind.
+//!
 //! Kirin registers the `program` panel kind here. Other modules reach program views through the
 //! functions of this module.
 //!

@@ -1,3 +1,5 @@
+//! Application preferences shared by every window.
+//!
 //! Every window reads the application preferences from the same signal, and each change is saved in
 //! the background.
 
@@ -19,8 +21,8 @@ pub struct Prefs {
 }
 
 impl Prefs {
-    /// Reads `preferences.json` and applies the settings that act outside the interface (engine
-    /// memory limits, for example).
+    /// Reads `preferences.json` and applies the settings that act outside the interface (e.g.
+    /// engine memory limits).
     pub fn load() -> Self {
         let (values, error) = match preferences::load() {
             Ok(values) => (values, None),

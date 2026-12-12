@@ -1,3 +1,5 @@
+//! Processor step of the raw-import wizard.
+//!
 //! On the first step of the raw-import wizard, the user chooses the processor for the file. On
 //! targets such as ARM, the user also chooses the instruction set.
 

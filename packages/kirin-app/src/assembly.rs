@@ -1,3 +1,5 @@
+//! Tokenized assembly text.
+//!
 //! Kirin tokenizes the assembly text that the listing and graph show.
 //!
 //! This module does not decode instructions or infer references. Instruction text comes from the

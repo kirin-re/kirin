@@ -1,3 +1,5 @@
+//! Analysis options state.
+//!
 //! The Analysis options dialog keeps its state here and runs the actions of its buttons.
 
 use std::path::PathBuf;
@@ -104,7 +106,7 @@ impl Form {
 
     /// Reads the debug information that the programs offer.
     ///
-    /// With several programs (the members of an archive, for example), no PDB is offered, and only
+    /// With several programs (e.g. the members of an archive), no PDB is offered, and only
     /// DWARF is reported.
     fn detect(self) {
         let targets: Vec<_> = self.targets.with_value(|t| {

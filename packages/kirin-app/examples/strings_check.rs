@@ -1,3 +1,5 @@
+//! Analysis results check.
+//!
 //! This example prints the functions, data, and linkage that analysis finds after background
 //! decoding.
 //!

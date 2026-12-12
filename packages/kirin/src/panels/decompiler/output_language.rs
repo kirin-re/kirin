@@ -1,3 +1,5 @@
+//! Output language choice.
+//!
 //! The user can choose the output language of the shown function.
 //!
 //! The engine picks one language for a whole image, so C++ with some Rust linked in is printed as

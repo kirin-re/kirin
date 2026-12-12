@@ -1,3 +1,5 @@
+//! Handle to all shared state and services.
+//!
 //! [`App`] contains a handle to all shared state and services. The application provides it once,
 //! above every window.
 
@@ -41,7 +43,7 @@ pub struct App {
     pub cleanup: Cleanup,
     /// Title bar buttons on each side, as the desktop lays them out.
     pub button_layout: RwSignal<ButtonLayout, LocalStorage>,
-    /// Problems found during startup (an unreadable key bindings file, for example). The first
+    /// Problems found during startup (e.g. an unreadable key bindings file). The first
     /// window shows them.
     pub startup_problems: StoredValue<Vec<String>, LocalStorage>,
 }
@@ -75,7 +77,7 @@ impl App {
         app
     }
 
-    /// Returns the application where no context reaches (in tasks on the UI thread, for example).
+    /// Returns the application where no context reaches (e.g. in tasks on the UI thread).
     ///
     /// Returns `None` before [`App::provide`] has run.
     pub fn current() -> Option<Self> {

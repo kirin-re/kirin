@@ -1,3 +1,5 @@
+//! Window chrome around the dock: title bar, banners, and status bar.
+//!
 //! The window chrome surrounds the dock. It consists of the title bar with its menubar and window
 //! buttons, banners below the title bar, and the status bar.
 

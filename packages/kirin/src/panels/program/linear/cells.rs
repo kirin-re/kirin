@@ -1,3 +1,5 @@
+//! Raw byte cells.
+//!
 //! The listing draws the hex or text column of a row of unclassified bytes as a single text and
 //! marks the selection and cursor on top.
 //!

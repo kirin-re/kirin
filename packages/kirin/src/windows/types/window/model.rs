@@ -1,3 +1,5 @@
+//! Types window model.
+//!
 //! Each Types window keeps its state in a model, which also makes the edits of the window.
 //!
 //! Each edit is one project transaction, so project undo reverts it. Data typed with the edited

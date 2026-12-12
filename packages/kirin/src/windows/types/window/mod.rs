@@ -1,4 +1,4 @@
-//! Each program has its own Types window.
+//! Types window of each program.
 //!
 //! The window edits a type either as C text or as a layout of fields at offsets, a layout bar, and
 //! enumeration members.

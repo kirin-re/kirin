@@ -1,3 +1,5 @@
+//! External symbols in decompiled code.
+//!
 //! Kirin resolves the editable external symbols in decompiled code to their native addresses.
 
 use crate::knowledge::{Knowledge, Property};

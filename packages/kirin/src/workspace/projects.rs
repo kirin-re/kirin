@@ -1,3 +1,5 @@
+//! Projects in windows.
+//!
 //! Kirin connects project files to windows here.
 //!
 //! This module opens, saves, and closes projects. It also closes windows, quits Kirin, and asks
@@ -454,8 +456,8 @@ fn reopen(id: PanelId, frame: Frame) {
 
 /// Runs `then` once the content of every panel in `panels` has unmounted.
 ///
-/// `then` can then dispose of what that content read. A panel that was never mounted (one already
-/// removed from every dock, for example) counts as unmounted.
+/// `then` can then dispose of what that content read. A panel that was never mounted (e.g. one
+/// already removed from every dock) counts as unmounted.
 pub fn after_unmount(panels: Vec<PanelId>, then: impl FnOnce() + 'static) {
     let mounts = crate::workspace::dock_host::Mounts::get();
     crate::state::tasks::run(async move {

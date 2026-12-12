@@ -1,4 +1,4 @@
-//! Kirin limits how much memory each engine process may use.
+//! Memory limits of engine processes.
 //!
 //! The user's memory policy sets the cap of each run. Kirin also samples the resident memory of a
 //! process for the watchdog and estimates how many background engines fit at once.

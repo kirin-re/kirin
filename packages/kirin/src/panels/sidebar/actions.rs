@@ -1,4 +1,4 @@
-//! Sidebar panels request these actions from program views and other windows.
+//! Actions that sidebar panels request from program views and windows.
 
 use crate::state::App;
 use crate::state::hub::Reveal;

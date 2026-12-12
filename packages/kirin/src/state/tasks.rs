@@ -1,3 +1,5 @@
+//! Async work that is not tied to a window.
+//!
 //! Kirin runs async work that is not tied to a window here (timers, and tasks that must outlive the
 //! component that started them).
 
@@ -97,7 +99,7 @@ pub async fn until(condition: impl Fn() -> bool + 'static) {
 
 /// Runs `future` on the UI thread to completion, even if the component that started it unmounts.
 ///
-/// Service bookkeeping (clearing a busy flag or publishing a result, for example) must not be lost
+/// Service bookkeeping (e.g. clearing a busy flag or publishing a result) must not be lost
 /// when the form that asked for it closes. Once the shared state is gone, which happens as Kirin
 /// quits, the future is dropped at its next poll.
 pub fn run(future: impl Future<Output = ()> + 'static) {

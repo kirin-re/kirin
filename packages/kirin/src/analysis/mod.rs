@@ -1,4 +1,4 @@
-//! Kirin analyzes the open programs.
+//! Analysis of open programs.
 //!
 //! An analysis run builds the baseline of a program after import. Background decoding then extends
 //! that baseline function by function. Classification combines the baseline with the edits of the

@@ -1,3 +1,5 @@
+//! Linear listing view.
+//!
 //! The linear listing is rendered with the arrow gutter, the sticky heading, the minimap or
 //! scrollbar, the hover card, and the context menu.
 //!
@@ -373,7 +375,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         let begin_drag = begin_drag.clone();
         move |ev: &mut EventCx<'_, events::PointerDown>| {
             hover::dismiss(model);
-            // A press stops a scroll that is still moving (a coast, for example).
+            // A press stops a scroll that is still moving (e.g. a coast).
             model.scroll_motion.stop();
             // The pinned heading handles its own presses, so the listing ignores them.
             if listing.sticky.contains(ev.target) {

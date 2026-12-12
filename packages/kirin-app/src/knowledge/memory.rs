@@ -1,3 +1,5 @@
+//! User memory layouts.
+//!
 //! The user can replace the loader's memory layout of an image with a layout of their own.
 //!
 //! The whole layout is stored as one assertion, so each edit is atomic and undoable.

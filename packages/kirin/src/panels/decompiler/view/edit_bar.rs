@@ -1,4 +1,4 @@
-//! A bar appears under the code while a draft is open.
+//! Bar under the code while a draft is open.
 //!
 //! The bar shows the title and state of the draft. It also has the Cancel and Save buttons.
 

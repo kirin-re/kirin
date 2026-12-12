@@ -1,3 +1,5 @@
+//! Inventory, Context, and References panels in the sidebars.
+//!
 //! The Inventory, Context, and References panels are shown in the sidebars and follow a program
 //! view.
 

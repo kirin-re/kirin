@@ -1,4 +1,4 @@
-//! These are the import wizards, the memory map editor, and the Analysis options dialog.
+//! Import wizards, the memory map editor, and the Analysis options dialog.
 //!
 //! These flows are shown as modal dialogs over a window through
 //! `crate::widgets::dialogs::show_modal`. They take the window that they concern, where `None`

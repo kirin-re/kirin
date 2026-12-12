@@ -1,3 +1,5 @@
+//! Colored instruction text.
+//!
 //! This widget shows an instruction in the same colors as the listing.
 
 use kirin_app::assembly::{Kind, Line};

@@ -1,3 +1,5 @@
+//! Sorting of Inventory rows into groups.
+//!
 //! Kirin sorts Inventory rows into groups. The Inventory runs this on a worker once per rebuild.
 //!
 //! A large program has hundreds of thousands of rows, which is too many to go through every frame.

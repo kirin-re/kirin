@@ -1,3 +1,5 @@
+//! Comments in decompiler output.
+//!
 //! Kirin inserts the saved function and local comments into decompiler output.
 //!
 //! The engine places comments on instructions. Function and local comments are attached to the

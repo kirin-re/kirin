@@ -1,3 +1,5 @@
+//! Installation of Kirin types.
+//!
 //! The engine installs the types of Kirin in a program before its load-time passes run so that
 //! debug info and analysis adopt them.
 //!

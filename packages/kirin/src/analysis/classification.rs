@@ -1,3 +1,5 @@
+//! Classification of open programs.
+//!
 //! Kirin recomposes the program of an image with the classifications and other edits of its
 //! project.
 //!

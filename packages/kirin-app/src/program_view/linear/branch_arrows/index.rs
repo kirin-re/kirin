@@ -1,3 +1,5 @@
+//! Interval index of branches.
+//!
 //! The reference index builds an interval index over the branches of a program once per snapshot.
 
 use super::{Branch, Program, ReferenceKind};

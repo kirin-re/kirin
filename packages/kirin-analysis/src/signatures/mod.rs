@@ -1,3 +1,5 @@
+//! Library function signatures.
+//!
 //! Kirin names library functions by matching signature files against a program.
 //!
 //! The engine runs its FLIRT and function-ID matchers through the `Identify` request of the

@@ -1,4 +1,6 @@
-//! The loader reads a linked container (ELF, PE, or Mach-O) into a program before engine analysis.
+//! Linked containers (ELF, PE, and Mach-O).
+//!
+//! The loader reads a linked container into a program before engine analysis.
 
 use crate::{Error, Result};
 use kirin_core::bytes::Bytes;

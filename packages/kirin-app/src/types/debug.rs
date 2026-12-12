@@ -1,3 +1,5 @@
+//! Debug info types.
+//!
 //! Kirin reads the debug info of a program as a derived type layer.
 //!
 //! The layer is read from the program file during analysis and stored on the program as

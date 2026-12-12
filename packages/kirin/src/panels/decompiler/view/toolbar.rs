@@ -1,4 +1,4 @@
-//! The decompiler panel has a toolbar.
+//! Toolbar of the decompiler panel.
 //!
 //! Its buttons refresh the code, choose its language, adopt recovered types, edit a statement
 //! comment, show warnings, copy the function, follow a program view, and find text.

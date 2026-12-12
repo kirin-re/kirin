@@ -1,4 +1,4 @@
-//! Each program view keeps a graph state that outlives each mount of the view.
+//! Graph state of a program view that outlives each mount.
 //!
 //! The state consists of the laid-out graph, the camera, camera moves that wait for a layout, the
 //! overview, and text selection.

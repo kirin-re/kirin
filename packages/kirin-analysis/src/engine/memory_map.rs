@@ -1,3 +1,5 @@
+//! Memory maps for the engine.
+//!
 //! The engine reads a raw image through a memory map that Kirin builds. It reads the code of a
 //! linked program the same way.
 //!

@@ -1,4 +1,4 @@
-//! This module contains the state that every window and panel shares.
+//! State that every window and panel shares.
 //!
 //! [`App`] contains a handle to each part. The submodules define the parts: the hub of open
 //! programs and projects, panel models, commands, key bindings, and background tasks.

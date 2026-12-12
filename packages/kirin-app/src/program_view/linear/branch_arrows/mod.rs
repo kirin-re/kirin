@@ -1,4 +1,4 @@
-//! The linear listing draws branch arrows beside its rows.
+//! Branch arrows beside the rows of the linear listing.
 //!
 //! `Index` finds the branches that cross a range of addresses, and `layout` places them in lanes so
 //! that each arrow can be drawn beside the rows it crosses.
@@ -34,7 +34,7 @@ impl Branch {
         self.from.max(self.to)
     }
 
-    /// Returns `true` if the target is at or before the branch (in a loop, for example).
+    /// Returns `true` if the target is at or before the branch (e.g. in a loop).
     pub fn backward(&self) -> bool {
         self.to <= self.from
     }

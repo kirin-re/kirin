@@ -1,3 +1,5 @@
+//! Status bar activity.
+//!
 //! The right end of the status bar shows activity.
 //!
 //! The running task appears first with a spinner, followed by the background analysis of the active

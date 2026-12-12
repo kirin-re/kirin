@@ -1,4 +1,4 @@
-//! The footer of the palette shows how many rows match and which keys work.
+//! Footer of the palette with the match count and keys.
 
 use zgui::prelude::*;
 use zgui_ui::prelude::*;

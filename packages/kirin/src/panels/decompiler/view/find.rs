@@ -1,4 +1,4 @@
-//! The find bar appears over the code while the user searches it.
+//! Find bar over the decompiled code.
 
 use crate::widgets::icons;
 use zgui::prelude::*;

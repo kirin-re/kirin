@@ -1,3 +1,5 @@
+//! Inputs of background decoding.
+//!
 //! Background decoding reads its inputs from project knowledge. A worker thread prepares them.
 
 use crate::knowledge::{ClassifiedRange, Knowledge};

@@ -1,3 +1,5 @@
+//! Colours for identifiers by what they refer to.
+//!
 //! The decompiler colours identifiers by what they refer to on top of the syntax highlighting.
 //!
 //! Functions, variables, labels, and imports each get their own editor text style. A qualified

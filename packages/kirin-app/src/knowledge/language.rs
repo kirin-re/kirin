@@ -1,3 +1,5 @@
+//! Output language of single functions.
+//!
 //! The user can choose the decompiler output language of a single function.
 //!
 //! An image has at most one language (`Program::language`), so a C++ function in an image that is

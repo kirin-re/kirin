@@ -1,3 +1,5 @@
+//! Resize grips on the edges and corners of a window.
+//!
 //! A window that draws its own frame has grips on its edges and corners for resizing.
 
 use zgui::prelude::*;

@@ -1,4 +1,4 @@
-//! Thin scrollbars are drawn over the listing.
+//! Thin scrollbars over the listing.
 //!
 //! The vertical scrollbar appears when the minimap is hidden. The horizontal one appears when the
 //! content is wider than the listing. Each scrollbar represents the whole listing. A dragged thumb

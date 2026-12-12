@@ -1,3 +1,5 @@
+//! Inventory group heights.
+//!
 //! Kirin computes the heights of the groups of the Inventory itself. With flex layout, opening and
 //! closing would animate unpredictably.
 //!

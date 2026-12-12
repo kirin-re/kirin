@@ -1,4 +1,4 @@
-//! Kirin defines its built-in commands and their menus here.
+//! Built-in commands and menus.
 //!
 //! A [`Command`] is plain data. Built-in commands are statics. Code refers to them as
 //! `commands::SAVE`, so a misspelled command does not compile. The desktop host registers a handler
@@ -79,7 +79,7 @@ pub enum Target {
     MainWindow,
 
     /// Main window that was focused last. The command uses it even when it is run in a window
-    /// without a workspace (Preferences or a form, for example).
+    /// without a workspace (e.g. Preferences or a form).
     Application,
 }
 

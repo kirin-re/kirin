@@ -1,10 +1,12 @@
+//! Whether a command applies, can run now, and what it is called.
+//!
 //! Kirin decides here whether a command applies at all, whether it can run in a window right now,
 //! and what it is called there. Menus, the palette, keys, and buttons all call into this module so
 //! that they agree with one another.
 //!
-//! The requirements that `kirin_app::commands` declares (needing a program or an editable project,
-//! for example) are checked here for every command in the same way. A condition that only one
-//! command needs (whether there is control flow at the cursor, for example) comes from the state
+//! The requirements that `kirin_app::commands` declares (e.g. needing a program or an editable
+//! project) are checked here for every command in the same way. A condition that only one
+//! command needs (e.g. whether there is control flow at the cursor) comes from the state
 //! that the handler of the command registered.
 //!
 //! Every function here is tracked, so an open menu updates as the program changes.

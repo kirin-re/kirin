@@ -1,3 +1,5 @@
+//! Catalog of bundled and user themes.
+//!
 //! The theme catalog lists the themes that Kirin can use. The bundled themes come first, followed
 //! by those in the user's themes folder.
 

@@ -1,3 +1,5 @@
+//! Domain types of Kirin.
+//!
 //! This crate contains the domain types that the other Kirin crates share.
 //!
 //! The central type is [`program::Program`], an immutable snapshot of one analysis of a program.

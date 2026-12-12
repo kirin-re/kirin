@@ -1,4 +1,4 @@
-//! Kirin builds the linear listing of a program.
+//! Construction of the linear listing.
 //!
 //! The builder visits the memory regions in address order. Each region gets a heading row unless an
 //! object crosses into it. Objects inside the region become rows. Bytes inside a region that no

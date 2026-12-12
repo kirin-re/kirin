@@ -1,4 +1,4 @@
-//! A popup of type names appears under the caret in a declaration draft.
+//! Popup of type names under the caret in a declaration draft.
 
 use zgui::prelude::*;
 

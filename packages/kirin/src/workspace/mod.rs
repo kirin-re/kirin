@@ -1,4 +1,4 @@
-//! The workspace contains the main windows and everything in them except the panels.
+//! Main windows and everything in them except the panels.
 //!
 //! This includes the window chrome, menus, dock, session, palette, and the flows for
 //! opening, importing, and saving projects.

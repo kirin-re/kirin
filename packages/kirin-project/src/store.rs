@@ -1,4 +1,4 @@
-//! Implements [`Store`] on SQLite.
+//! SQLite implementation of [`Store`].
 //!
 //! Each write runs in one immediate SQLite transaction. Before it changes anything, the store
 //! checks that the project is still at the caller's expected revision.

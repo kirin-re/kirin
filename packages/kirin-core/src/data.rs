@@ -1,3 +1,5 @@
+//! Mapped bytes read as values of a type.
+//!
 //! Data items are mapped bytes that Kirin reads as values of a type and shows in the listing.
 //!
 //! [`DataType`] is the type of a data item. [`DataEvidence`] contains the facts from the loader

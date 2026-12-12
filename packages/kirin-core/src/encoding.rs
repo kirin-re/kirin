@@ -1,3 +1,5 @@
+//! Instruction bytes and memory references stored for cheap cloning.
+//!
 //! Instruction bytes and memory references are stored so that cloning an instruction is cheap.
 //!
 //! A large program has many instructions, and cloning a program clones each of them. With a heap

@@ -1,4 +1,4 @@
-//! The code view of the decompiler is an editor over the document of the model.
+//! Code editor over the document of the decompiler model.
 //!
 //! The view adds the keys, pointer handling, marks, and context menu of the panel to the editor.
 

@@ -1,3 +1,5 @@
+//! Program view preferences.
+//!
 //! On the Program view page of Preferences, the user sets what the linear listing shows.
 
 use crate::state::App;

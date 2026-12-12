@@ -1,3 +1,5 @@
+//! Memory regions window.
+//!
 //! The Memory regions window edits how the bytes of a program are mapped into memory.
 //!
 //! The regions of the loader never change. The user's edits are saved in the project and applied on
@@ -55,7 +57,7 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool) {
     let options = crate::widgets::window::options(title.clone())
         .with_size(980.0, 620.0)
         .with_min_size(640.0, 420.0);
-    // The window is built later, when the scope of the caller (a palette row, for example) may
+    // The window is built later, when the scope of the caller (e.g. a palette row) may
     // already be gone. The closure therefore moves in plain clones instead of stored values.
     let opened = app.dialogs.open(key(&image), options, move || {
         let manager = Manager::new(context.clone(), source.clone(), edit);

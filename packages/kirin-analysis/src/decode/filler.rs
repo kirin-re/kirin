@@ -1,4 +1,4 @@
-//! Kirin recognizes filler instructions from their p-code on any instruction set.
+//! Recognition of filler instructions from their p-code on any instruction set.
 //!
 //! Filler is what an assembler or linker puts into alignment gaps. It consists of instructions that
 //! do nothing and traps that stop execution. Because the check reads only p-code, no instruction
@@ -9,7 +9,7 @@ use kirin_engine_protocol::Opcode;
 
 /// Returns `true` if `instruction` only fills space, judged from its p-code.
 ///
-/// An instruction that writes decoding context (a Thumb `it`, for example) is never filler, even if
+/// An instruction that writes decoding context (e.g. a Thumb `it`) is never filler, even if
 /// it has no p-code. Otherwise two kinds of instruction count:
 ///
 /// - An instruction that changes no register, flag, or memory. Examples are `nop`, RISC-V `c.nop`,

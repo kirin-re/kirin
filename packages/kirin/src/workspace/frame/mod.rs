@@ -1,3 +1,5 @@
+//! State of the windows that have a dock.
+//!
 //! Kirin keeps the state of the windows that have a dock, both main and detached.
 //!
 //! Besides the dock, a main window keeps its banners, any running import, and its layout from
@@ -81,8 +83,8 @@ impl Frame {
 
     /// Returns `true` if the window waits for the user.
     ///
-    /// That covers a prompt, the palette, and a modal dialog (the import wizards, Analysis options,
-    /// or recovery, for example).
+    /// That covers a prompt, the palette, and a modal dialog (e.g. the import wizards, Analysis
+    /// options, or recovery).
     pub fn asking(self) -> bool {
         self.prompt.with_untracked(Option::is_some)
             || self.palette.with_untracked(Option::is_some)

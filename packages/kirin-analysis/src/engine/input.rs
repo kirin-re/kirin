@@ -1,3 +1,5 @@
+//! Engine input of a run.
+//!
 //! Kirin chooses for each run what the engine reads for a program.
 //!
 //! - Most programs are read from their own file.

@@ -1,3 +1,5 @@
+//! Content identity of input files.
+//!
 //! Kirin identifies input files by the hash of their content.
 //!
 //! Each file is read or mapped once and hashed once. Later checks compare file metadata instead of

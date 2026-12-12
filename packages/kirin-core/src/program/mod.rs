@@ -1,3 +1,5 @@
+//! Immutable snapshots of one analysis of a program.
+//!
 //! A [`Program`] is an immutable snapshot of one analysis of a program. Kirin builds it from loader
 //! metadata and engine analysis results.
 //!

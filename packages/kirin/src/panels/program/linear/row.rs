@@ -1,3 +1,5 @@
+//! Listing rows built once from their row data.
+//!
 //! Each listing row builds its text once from its [`RowData`].
 //!
 //! While the row is on screen, only its selection, the visibility of its columns, and any function

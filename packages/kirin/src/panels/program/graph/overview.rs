@@ -1,3 +1,5 @@
+//! Floating overview map of the whole graph.
+//!
 //! The overview is a small map of the whole graph that floats over it. It shows the selected block
 //! and visible area.
 //!

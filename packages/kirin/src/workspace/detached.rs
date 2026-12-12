@@ -1,3 +1,5 @@
+//! Detached windows that panels can move into.
+//!
 //! The user can move panels out of a main window into detached windows.
 //!
 //! A panel keeps running while it moves, and it still belongs to the project of its main window. A
@@ -326,7 +328,7 @@ fn close_now(frame: Frame) {
 /// Removes detached window `frame` and forgets its panels once they unmount.
 pub fn remove(frame: Frame) {
     let workspaces = Workspaces::get();
-    // A window that was already removed (by its last panel leaving, for example) is not removed
+    // A window that was already removed (e.g. by its last panel leaving) is not removed
     // again.
     if !workspaces
         .detached

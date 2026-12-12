@@ -1,3 +1,5 @@
+//! Lexer that splits C text into tokens and comments.
+//!
 //! The C lexer splits C text into tokens and comments. It evaluates numeric `#define`s and records
 //! `#pragma pack` changes as tokens.
 

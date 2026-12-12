@@ -1,4 +1,4 @@
-//! Each program has its own Types window.
+//! Types window of each program.
 //!
 //! Code outside the window changes types with `commit` and `delete`, and copies them as C with
 //! `copy_as_c`.

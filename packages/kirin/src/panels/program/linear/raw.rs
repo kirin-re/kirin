@@ -1,3 +1,5 @@
+//! Unclassified byte rows.
+//!
 //! The listing lays out unclassified bytes as hex editor cells and finds the byte under a press.
 
 use kirin_core::program::Program;

@@ -1,4 +1,4 @@
-//! Kirin sends decompile requests to the engine and converts the replies.
+//! Decompile requests to the engine.
 //!
 //! Each request contains the function entry, user annotations, and output language. Each
 //! reply is converted to a [`DecompilerOutput`]. The output contains the decompiled text, its line

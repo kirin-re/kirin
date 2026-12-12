@@ -1,5 +1,6 @@
-//! Some windows exist at most once (the Types and Strings windows, for example). Opening one that
-//! is already open raises it.
+//! Windows that exist at most once (e.g. Types and Strings).
+//!
+//! Opening one that is already open raises it.
 
 use std::collections::HashMap;
 

@@ -1,3 +1,5 @@
+//! Program view toolbar.
+//!
 //! The toolbar of a program view has Back and Forward, the breadcrumb of the cursor location, a
 //! spinner while functions decode, the analysis notes, and a Linear and Graph switch.
 //!

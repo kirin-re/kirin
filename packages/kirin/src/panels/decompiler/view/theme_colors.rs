@@ -1,3 +1,5 @@
+//! Semantic style colors from the theme.
+//!
 //! The decompiler reads the theme colors of the semantic styles from the computed style.
 //!
 //! The editor needs literal colors, so they are read again whenever a theme switch changes them.

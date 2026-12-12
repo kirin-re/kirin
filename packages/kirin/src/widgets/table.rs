@@ -1,3 +1,5 @@
+//! Sortable table of fixed-height rows.
+//!
 //! The table widget is a sortable table of fixed-height rows. The references and strings tables use
 //! it.
 //!

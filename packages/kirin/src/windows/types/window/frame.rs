@@ -1,3 +1,5 @@
+//! Types window frame.
+//!
 //! The frame of the Types window draws the title bar of the window with an Undo button and places
 //! the type list beside the selected type.
 //!
@@ -27,8 +29,8 @@ pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
         root.window_shortcut()
     });
     on_cleanup_local(move || drop(shortcut));
-    // The model is reloaded when the knowledge of the program changes (after an undo or an edit in
-    // another window, for example). The reload does not run while a save is in progress.
+    // The model is reloaded when the knowledge of the program changes (e.g. after an undo or an
+    // edit in another window). The reload does not run while a save is in progress.
     let reload = RenderEffect::new(move |_| {
         let image = model.image();
         let revision = App::get().hub.knowledge(&image).map_or(0, |d| d.revision());

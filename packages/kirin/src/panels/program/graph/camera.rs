@@ -1,3 +1,5 @@
+//! Camera of the graph: center point, zoom, and the values derived from them.
+//!
 //! The camera of the graph is the layout point at the center of the surface together with the zoom.
 //!
 //! This module also computes the values that follow from a camera: device-pixel snapping, fitting
@@ -63,7 +65,7 @@ impl Camera {
 
     /// Returns the zoom within the limits.
     ///
-    /// A zoom that is not finite (one restored from a session, for example) returns 1.
+    /// A zoom that is not finite (e.g. one restored from a session) returns 1.
     pub fn zoom(&self) -> f32 {
         if self.scale.is_finite() {
             self.scale.clamp(MIN_SCALE, MAX_SCALE)

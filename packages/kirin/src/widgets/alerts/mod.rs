@@ -1,3 +1,5 @@
+//! Alerts in strips, toasts, and the status bar.
+//!
 //! Kirin shows alerts in strips, toasts, and the status bar. Strips and toasts both take a
 //! [`Tone`].
 //!

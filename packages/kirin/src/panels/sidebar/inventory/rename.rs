@@ -1,4 +1,4 @@
-//! The user can rename an Inventory entry in place.
+//! Renaming an Inventory entry in place.
 //!
 //! The new name is saved as a knowledge edit, in the same way as in the annotation form. Enter or
 //! leaving the field saves the name. Escape cancels the rename, and clearing the field restores the

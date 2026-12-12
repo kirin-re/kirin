@@ -1,3 +1,5 @@
+//! Rows of the listing that are on screen.
+//!
 //! The listing tracks which of its rows are on screen.
 //!
 //! A listing can contain more rows than a pixel offset can address precisely. A raw image that

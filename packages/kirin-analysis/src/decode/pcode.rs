@@ -1,5 +1,6 @@
-//! Kirin reads the raw p-code of lifted instructions and classifies the address space of each
-//! varnode.
+//! Raw p-code of lifted instructions.
+//!
+//! The address space of each varnode is classified here.
 //!
 //! In the engine's output, the space of a varnode is an index into the space names of the window.
 //! All operations of a window are in one list. Kirin splits them up so that each

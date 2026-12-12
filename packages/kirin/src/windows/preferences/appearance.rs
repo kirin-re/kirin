@@ -1,3 +1,5 @@
+//! Appearance page of Preferences.
+//!
 //! On the Appearance page of Preferences, the user chooses the color theme and the interface and
 //! code fonts. The page also has a button that opens the themes folder.
 

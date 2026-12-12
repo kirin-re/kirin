@@ -1,3 +1,5 @@
+//! Recursive-descent parser from C tokens to type definitions.
+//!
 //! The C parser is a recursive-descent parser that turns the tokens of a C text into type
 //! definitions.
 //!

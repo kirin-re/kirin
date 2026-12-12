@@ -1,3 +1,5 @@
+//! References table for one address.
+//!
 //! The references table lists the references of one address. It can be filtered and sorted.
 //!
 //! The table is compact in the References panel and full width in the Follow target window.

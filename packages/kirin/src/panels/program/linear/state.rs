@@ -1,3 +1,5 @@
+//! Mounted listing state.
+//!
 //! The mounted listing derives its state from its model.
 //!
 //! That state covers the source of its rows, the viewport, the rows on screen, their columns, and

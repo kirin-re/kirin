@@ -1,4 +1,4 @@
-//! The welcome screen is shown instead of the dock while a window has no program view.
+//! Welcome screen shown while a window has no program view.
 //!
 //! It offers import and open, lists recent projects, and shows a few shortcuts.
 

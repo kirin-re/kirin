@@ -1,3 +1,5 @@
+//! Display As tests.
+//!
 //! These tests cover Display As on decompiled constants, a feature of Binary Ninja with the same
 //! name.
 //!

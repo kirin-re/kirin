@@ -1,3 +1,5 @@
+//! Popover with a search field above a list of rows.
+//!
 //! The search popover shows a search field above a list of rows. Each row has a name and an
 //! optional detail line.
 //!

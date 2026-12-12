@@ -1,3 +1,5 @@
+//! Type input field.
+//!
 //! The type input is a text field for a type that offers type names under it.
 
 use kirin_core::data::DataLayout;

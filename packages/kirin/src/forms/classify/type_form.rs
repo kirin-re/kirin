@@ -1,3 +1,5 @@
+//! Change type… form.
+//!
 //! The Change type… form defines data with a type.
 //!
 //! This is the only classification edit that needs input. The form has a field for the type. The

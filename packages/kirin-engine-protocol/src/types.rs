@@ -1,4 +1,4 @@
-//! Converts the types of a [`TypeTable`] into the form that the engine installs.
+//! Conversion of a type table into the form that the engine installs.
 //!
 //! The engine reads enumerations and forward declarations as C text. It reads each structure
 //! and union as an exact layout, because C text cannot place every field at the offset that

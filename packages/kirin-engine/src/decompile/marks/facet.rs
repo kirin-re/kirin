@@ -1,4 +1,4 @@
-//! Forces a union field at a data-flow edge (Ghidra's "Force Union Field").
+//! Forced union fields at data-flow edges (Ghidra's "Force Union Field").
 //!
 //! Where code reads or writes a union, the cast pass picks one of its fields for each data-flow
 //! edge (an op and one of its slots). The printer shows that field. A facet is the field to

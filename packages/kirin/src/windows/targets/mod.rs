@@ -1,3 +1,5 @@
+//! Follow target window.
+//!
 //! The Follow target window lists the targets of an address that leads to several.
 //!
 //! Each program view has at most one such window. The window does not block the rest of the app. It

@@ -1,4 +1,4 @@
-//! The gutter draws the branch arrows over the rows on screen.
+//! Gutter that draws branch arrows over the rows on screen.
 //!
 //! The gutter draws on three canvases, one per arrow colour, so that the theme can set each colour
 //! in CSS.

@@ -1,3 +1,5 @@
+//! Numbers and labels in the Types window.
+//!
 //! The Types window parses the numbers that the user types here and builds the labels that it shows
 //! for types and fields.
 

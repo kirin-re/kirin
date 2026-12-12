@@ -1,3 +1,5 @@
+//! Strings in the mapped bytes of a program.
+//!
 //! The engine lists the strings in the mapped bytes of a program here, the same way `kuna strings
 //! --encoding all --no-xrefs` does.
 

@@ -1,3 +1,5 @@
+//! Decompiler annotation tests.
+//!
 //! These tests check project annotations from end to end. Each annotation is stored in a project,
 //! passed to the engine with the decompile request, and shown in the displayed output.
 

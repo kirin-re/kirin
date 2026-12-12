@@ -1,3 +1,5 @@
+//! Linear presentation of a program view.
+//!
 //! The linear presentation of a program view is built on its listing.
 //!
 //! The listing has one row per heading, instruction, data line, or field. It stores runs of rows as

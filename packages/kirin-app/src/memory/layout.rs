@@ -1,3 +1,5 @@
+//! Memory layout edits.
+//!
 //! The user can edit the memory layout of a program.
 //!
 //! A layout is a list of blocks, one for each region. Each block has its permissions and a source

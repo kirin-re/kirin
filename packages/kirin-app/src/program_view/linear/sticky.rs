@@ -1,3 +1,5 @@
+//! Sticky section headings.
+//!
 //! The linear listing pins section headings to the top while the rows of their section scroll past,
 //! the same way as CSS `position: sticky`.
 //!

@@ -1,3 +1,5 @@
+//! Code context menu.
+//!
 //! The code has a context menu.
 //!
 //! The menu starts with the actions for the clicked token, which may be a name, a local, a

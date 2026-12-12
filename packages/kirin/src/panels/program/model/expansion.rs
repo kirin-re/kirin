@@ -1,3 +1,5 @@
+//! Expanding and collapsing folds over padding, arrays, and typed items.
+//!
 //! The user can expand and collapse folds, which cover padding, arrays, and items with a type that
 //! the user set.
 //!

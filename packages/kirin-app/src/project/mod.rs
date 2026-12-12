@@ -1,4 +1,4 @@
-//! Kirin creates, opens, and saves projects.
+//! Creating, opening, and saving projects.
 //!
 //! A project is a single `.kirin` file per analysis. It contains the user knowledge and the bytes
 //! of every file behind program memory.
@@ -262,8 +262,8 @@ fn raws_of(
 // Returns the other files that `program` needs and their bytes:
 //
 // - Files that the regions of a raw import read, as chosen in the import wizard.
-// - Separate debug files from which the debug info was read (a PDB, or a split DWARF file and its
-//   dwz supplementary file, for example).
+// - Separate debug files from which the debug info was read (e.g. a PDB, or a split DWARF file
+//   and its dwz supplementary file).
 // - The SVD file in the analysis options.
 fn other_files(
     program: &Program,
@@ -645,7 +645,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
         let raws = raws_of(&snapshot.extensions)?;
         let analyses = analyses_of(&snapshot.extensions)?;
 
-        // Files with the same name (`a.o` and `sub/a.o` in a thin archive, for example) are told
+        // Files with the same name (e.g. `a.o` and `sub/a.o` in a thin archive) are told
         // apart by their folders.
         let files: Vec<_> = snapshot
             .images

@@ -1,5 +1,4 @@
-//! Kirin starts by parsing the command line, restoring the windows of the saved session, and
-//! opening main windows.
+//! Command-line parsing, session restore, and the first main windows at startup.
 
 use crate::theme::ThemeRootProps;
 use std::ffi::OsString;

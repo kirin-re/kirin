@@ -1,3 +1,5 @@
+//! Layout table selection.
+//!
 //! The selection of the layout table consists of the rows that are marked in addition to the row of
 //! the cursor.
 

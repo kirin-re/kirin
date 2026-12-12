@@ -1,3 +1,5 @@
+//! Project knowledge edits.
+//!
 //! Kirin opens projects and edits their knowledge here.
 //!
 //! Projects are stored in `app.hub.projects`, where code for any image of a project reads them.
@@ -144,8 +146,8 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
 
 /// Adopts a project opened from `file` as the project of main window `window`.
 ///
-/// `file` is `None` for an untitled project (the members of a static library imported into one
-/// project, for example). Each entry of `programs` contains an image and the path to its source.
+/// `file` is `None` for an untitled project (e.g. the members of a static library imported into one
+/// project). Each entry of `programs` contains an image and the path to its source.
 pub fn install(
     programs: Vec<ProjectProgram>,
     name: String,
@@ -255,7 +257,7 @@ impl<T> Edited for (Arc<Knowledge>, T) {
 /// Edits the knowledge of the project that contains `image` on a worker.
 ///
 /// Marks the project busy while `work` runs and then installs the knowledge that it returns. The
-/// edit finishes even if the caller stops awaiting it (when its window closes, for example).
+/// edit finishes even if the caller stops awaiting it (e.g. when its window closes).
 ///
 /// # Errors
 ///

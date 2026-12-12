@@ -1,4 +1,4 @@
-//! Stores the user's knowledge about a program in `.kirin` project files.
+//! Storage of user knowledge about a program in `.kirin` project files.
 //!
 //! A `.kirin` project is an SQLite database that [`Store`] reads and writes. It has the
 //! application ID `KIRN` and schema version [`PROJECT_VERSION`].

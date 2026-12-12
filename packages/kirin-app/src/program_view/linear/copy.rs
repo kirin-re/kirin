@@ -1,3 +1,5 @@
+//! Copying from the program.
+//!
 //! The user can copy a selection of the program as raw bytes or as listing text.
 
 use crate::program_view::linear::{Listing, Row};

@@ -1,4 +1,4 @@
-//! The user can comment on the local variables of decompiled functions.
+//! Comments on local variables.
 //!
 //! As with local names in [`super::locals`], a comment is bound to its variable by evidence from
 //! the unannotated baseline.

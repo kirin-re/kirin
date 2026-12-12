@@ -1,3 +1,5 @@
+//! Memory allowance of background decoding.
+//!
 //! Background decoding pauses before the machine runs short of memory. The user sets the limit as
 //! an [`Allowance`].
 

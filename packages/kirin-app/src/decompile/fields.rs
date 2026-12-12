@@ -1,3 +1,5 @@
+//! Editable fields of decompiler output.
+//!
 //! Kirin finds the editable local-variable spans of decompiler output here. It also finds the
 //! places where a comment can be written. Strings, comments, struct fields, and globals are not
 //! editable.

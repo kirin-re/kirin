@@ -1,4 +1,4 @@
-//! The linear listing shows every row of a program in address order.
+//! Linear listing of every row of a program in address order.
 //!
 //! Only the rows on screen are built, which keeps the listing fast for programs with millions of
 //! rows.

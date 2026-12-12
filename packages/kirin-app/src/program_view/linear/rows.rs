@@ -1,6 +1,8 @@
+//! Rows of a program listing and the spans they are built from.
+//!
 //! A program listing consists of rows that it builds from spans.
 //!
-//! A span is a run of rows (the instructions of a function or the lines of an array, for example),
+//! A span is a run of rows (e.g. the instructions of a function or the lines of an array),
 //! so the listing has no row for each byte. Rows are built from a span only when they are shown.
 
 use kirin_core::data::{DataLayout, DataType, Scalar};
@@ -34,7 +36,7 @@ pub enum Row {
         /// Address that the instruction refers to, or `None` if there is none.
         target: Option<u64>,
     },
-    /// Data item shown on one line (a scalar or a pointer, for example).
+    /// Data item shown on one line (e.g. a scalar or a pointer).
     Data {
         /// Address of the first byte of the item.
         address: u64,
@@ -85,7 +87,7 @@ pub enum Row {
     /// Filler shown as one row until it is expanded.
     ///
     /// Filler is either whole 16-byte lines of one byte in an unclassified run, or a run of filler
-    /// instructions outside any function (`nop` or `int3`, for example).
+    /// instructions outside any function (e.g. `nop` or `int3`).
     Padding {
         /// First address of the filler.
         start: u64,
@@ -212,7 +214,7 @@ pub enum Fill {
 impl Row {
     /// Returns the number of bytes in the row.
     ///
-    /// Heading rows (functions and regions, for example) have no bytes.
+    /// Heading rows (e.g. functions and regions) have no bytes.
     pub fn byte_len(&self) -> u64 {
         match self {
             Self::Instruction { length, .. }

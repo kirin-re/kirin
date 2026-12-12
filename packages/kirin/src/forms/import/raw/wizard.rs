@@ -1,3 +1,5 @@
+//! Raw-import wizard state.
+//!
 //! The raw-import wizard asks for the processor and memory map.
 
 use std::path::PathBuf;

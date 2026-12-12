@@ -1,4 +1,4 @@
-//! The engine writes its frames to the original stdout.
+//! Frame stream on the original stdout of the engine.
 //!
 //! Kuna prints notes from deep inside loads and passes. Anything printed on stdout would corrupt
 //! the frames, so [`take`] moves the process stdout to stderr and returns the original stdout for

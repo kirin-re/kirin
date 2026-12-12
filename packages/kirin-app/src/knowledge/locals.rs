@@ -1,4 +1,4 @@
-//! The user can name the local variables of decompiled functions.
+//! Names of local variables.
 //!
 //! Each name is bound to its variable by evidence from the unannotated decompiler output. A record
 //! that no longer resolves stays in the project, and Kirin never moves it to another variable by
@@ -188,8 +188,8 @@ impl Knowledge {
     /// Renames `variable` to `name`, or removes its saved name if `name` is empty.
     ///
     /// `baseline` must be the unannotated output used to resolve the edited token, never a renamed
-    /// output. `selector` can differ from the spelling in the variable list (`a0` instead of
-    /// `param_1`, for example).
+    /// output. `selector` can differ from the spelling in the variable list (e.g. `a0` instead of
+    /// `param_1`).
     ///
     /// # Errors
     ///

@@ -1,3 +1,5 @@
+//! Identifiers in decompiler output.
+//!
 //! Kirin resolves the identifiers in each decompiler output to the functions, globals,
 //! declarations, and variables that they stand for.
 //!

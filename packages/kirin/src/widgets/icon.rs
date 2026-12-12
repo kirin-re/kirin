@@ -1,3 +1,5 @@
+//! Lucide icons in the color of the surrounding text.
+//!
 //! Kirin draws Lucide icons in the color of the surrounding text. The icons are under the ISC
 //! license, whose text is in `icons/LICENSE`.
 

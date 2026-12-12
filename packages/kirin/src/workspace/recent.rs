@@ -1,3 +1,5 @@
+//! List of recently opened projects.
+//!
 //! Kirin keeps a list of recently opened projects. The welcome screen of every window lists them,
 //! and Kirin saves the list to `recent-files.json` next to the session file.
 

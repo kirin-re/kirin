@@ -1,3 +1,5 @@
+//! Directives for decompile requests.
+//!
 //! Kirin builds the directives about a function that a decompile request passes to the engine.
 //!
 //! The directives contain the saved comments, types, splits, union fields, and display formats of
@@ -373,7 +375,7 @@ fn type_annotations(
 
             // Only byte strings get a type. The engine prints wide text only with its own
             // `wchar_t`. The width of that type comes from its compiler spec. That width can
-            // differ from the width in the program (2 bytes where the program uses 4, for example),
+            // differ from the width in the program (e.g. 2 bytes where the program uses 4),
             // and `DataLayout` does not contain it. An integer array would stop the engine from
             // printing the literal that it finds itself.
             if !matches!(
@@ -610,8 +612,8 @@ fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u6
 // directives and any types that they refer to.
 //
 // `taken` reports the addresses that the user already typed, and `label` gives the saved name of an
-// address. A signature or global that uses a type missing from `table` (a type that the user
-// deleted, for example) is skipped.
+// address. A signature or global that uses a type missing from `table` (e.g. a type that the user
+// deleted) is skipped.
 fn debug_directives(
     program: &Program,
     table: &kirin_core::types::TypeTable,
@@ -735,7 +737,7 @@ fn debug_directives(
         }
         let (name, ty) = &debug.globals[&address];
 
-        // Zero-length arrays are skipped (an extern `t[]` whose storage is elsewhere, for example).
+        // Zero-length arrays are skipped (e.g. an extern `t[]` whose storage is elsewhere).
         if !complete(ty) || matches!(table.resolve(ty), TypeExpr::Array(_, 0)) {
             continue;
         }

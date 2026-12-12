@@ -1,3 +1,5 @@
+//! Code for signature requests.
+//!
 //! The engine reads the code for signature requests here, from the object file of the loaded
 //! program or from the regions of its memory map.
 //!

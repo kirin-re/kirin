@@ -1,4 +1,6 @@
-//! Kirin guesses the load address of a raw image from the absolute addresses in the image.
+//! Load address guesses for raw images.
+//!
+//! A guess is based on the absolute addresses in the image.
 //!
 //! Code and data contain absolute addresses that make sense only at the right base. Pointers to
 //! strings and calls to functions are examples. For each candidate base, Kirin counts the addresses

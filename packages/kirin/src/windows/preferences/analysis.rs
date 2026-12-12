@@ -1,3 +1,5 @@
+//! Analysis page of Preferences.
+//!
 //! On the Analysis page of Preferences, the user sets the library signatures, the engine processes
 //! and their memory limits, and how much memory background analysis may use.
 

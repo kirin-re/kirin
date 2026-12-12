@@ -1,5 +1,7 @@
-//! The program view handles some keys itself (cursor movement, zoom, copy, Ctrl+Enter, and Escape,
-//! for example).
+//! Program view keys.
+//!
+//! The program view handles some keys itself (e.g. cursor movement, zoom, copy, Ctrl+Enter, and
+//! Escape).
 //!
 //! These keys are not commands, so users cannot rebind them. A key bound to a command runs that
 //! command instead. Any other key that the view does not handle goes on to the key bindings of the

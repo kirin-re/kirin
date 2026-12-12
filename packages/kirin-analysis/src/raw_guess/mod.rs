@@ -1,3 +1,5 @@
+//! Raw import guesses.
+//!
 //! Kirin guesses the settings of a raw image import from the file itself.
 //!
 //! The import wizard offers these guesses as defaults. They are the load address of the image and

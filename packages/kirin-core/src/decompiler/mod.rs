@@ -1,3 +1,5 @@
+//! Decompiled text of one function and its mappings to the program.
+//!
 //! [`DecompilerOutput`] is the result of decompiling one function. It contains the text with engine
 //! mappings from parts of the text to instructions, variables, and types.
 //!

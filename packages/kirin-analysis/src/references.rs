@@ -1,5 +1,6 @@
-//! Kirin finds the references of a program's instructions with a reference walk on a reference
-//! server.
+//! References of program instructions.
+//!
+//! They are found with a reference walk on a reference server.
 //!
 //! The engine walks every function reachable from the program's entries with Kuna's reference walk,
 //! the same walk that `kuna xrefs` runs. The engine sends the references, instructions, and jump
@@ -98,8 +99,8 @@ impl WalkedCode {
             }
         }
         // The answer that ends the walk contains every reference of the program. That includes the
-        // references that the walk settles only at its end (addresses that code forms in registers,
-        // for example). The sources whose references changed therefore count as added.
+        // references that the walk settles only at its end (e.g. addresses that code forms in
+        // registers). The sources whose references changed therefore count as added.
         let provisional = if walked.complete {
             Some(std::mem::take(&mut self.references))
         } else {
@@ -210,7 +211,7 @@ impl WalkedCode {
 /// The roots are sorted in ascending order. They are the functions in `declared`, the seeds of
 /// `program`, and any raw-image entry set in the analysis options. A raw image has no
 /// entries of its own. `declared` contains the functions that the walk cannot find by itself
-/// (functions that the user created, for example).
+/// (e.g. functions that the user created).
 ///
 /// Functions that the walk finds, such as call targets, are never roots, so finding them does not
 /// start the walk again.

@@ -1,3 +1,5 @@
+//! Suggested types from the engine.
+//!
 //! Kirin offers the records that the engine recovers (`struct_N`) as types for the user to adopt.
 //!
 //! The engine numbers these records anew in every run. A name such as `struct_0` is therefore

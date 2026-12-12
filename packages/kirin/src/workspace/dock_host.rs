@@ -1,4 +1,4 @@
-//! The dock host connects the [`zdock`] dock of a window to Kirin's panels.
+//! Connection between the zdock dock of a window and the panels of Kirin.
 //!
 //! zdock identifies panels only by their IDs. This host supplies the title, tooltip, and menu of
 //! each tab, mounts the view of each panel, and sets what happens when a panel is closed, focused,

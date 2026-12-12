@@ -1,3 +1,5 @@
+//! Peripheral registers from CMSIS-SVD files.
+//!
 //! The analysis options can include a CMSIS-SVD file with the peripheral registers of a device.
 //!
 //! The engine names the accesses to those registers in the listing. Kirin also types the registers

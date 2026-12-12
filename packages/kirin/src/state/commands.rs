@@ -1,3 +1,5 @@
+//! Command handler registry.
+//!
 //! Kirin keeps a registry of command handlers.
 //!
 //! Each entry pairs a command from `kirin_app::commands` with the handler that runs it. Menus, the
@@ -30,7 +32,7 @@ pub struct CommandState {
     /// Availability of the command. If it cannot run, the `Err` is the reason, which menus show
     /// beside the greyed-out item.
     pub enabled: Result<(), String>,
-    /// Whether a toggle command (Graph view or Fullscreen, for example) is on. It is `None` for
+    /// Whether a toggle command (e.g. Graph view or Fullscreen) is on. It is `None` for
     /// commands that are not toggles.
     pub checked: Option<bool>,
 }

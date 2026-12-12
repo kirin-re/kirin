@@ -1,3 +1,5 @@
+//! Decompile targets and refresh.
+//!
 //! The decompiler decides what to decompile as the bound program view moves, and keeps the shown
 //! text current.
 

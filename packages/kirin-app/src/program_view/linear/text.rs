@@ -1,3 +1,5 @@
+//! Row text of the linear listing.
+//!
 //! Kirin builds the row text of the linear listing and estimates its width.
 //!
 //! Width estimates are computed from program items and listing runs instead of rows, so sparse
@@ -229,7 +231,7 @@ pub fn row_comment<'a>(
 /// Returns the line of a composite field row. The name, type, and value are in aligned columns.
 ///
 /// The name is the last part of the field path, indented by the nesting level. A pointer value is
-/// followed by its destination. A field with an empty path (a gap, for example) has no name.
+/// followed by its destination. A field with an empty path (e.g. a gap) has no name.
 ///
 /// # Panics
 ///

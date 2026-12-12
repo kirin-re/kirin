@@ -1,4 +1,4 @@
-//! Kirin starts, cancels, and applies analysis after import.
+//! Starting, cancelling, and applying analysis after import.
 //!
 //! Importing only loads a program. The Analysis options dialog in
 //! [`crate::forms::import::analysis`] asks how to analyze it and then calls [`start`] or [`apply`].

@@ -1,3 +1,5 @@
+//! Desktop file integration.
+//!
 //! Kirin opens files and folders with the default applications of the desktop and shows files in
 //! the file manager.
 

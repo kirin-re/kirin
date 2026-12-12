@@ -1,3 +1,5 @@
+//! Call signature tests.
+//!
 //! These tests cover call signatures, which Ghidra calls "Override Signature". A call signature is
 //! the prototype that one call is decompiled with. The test gives a variadic call its prototype so
 //! that its format argument gets a type.

@@ -1,3 +1,5 @@
+//! Classification of byte ranges.
+//!
 //! The user can classify byte ranges as code, data, or undefined.
 //!
 //! Classifications are layered over automatic analysis. Each range is stored as two assertions

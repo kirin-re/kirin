@@ -1,3 +1,5 @@
+//! Tracking of the save of a form.
+//!
 //! A [`Submission`] tracks the save of a form. The Cancel and Save buttons act on it.
 //!
 //! A form saves through [`Submission::run`], which disables the form while the save runs and shows

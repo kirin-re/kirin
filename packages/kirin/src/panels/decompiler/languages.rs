@@ -1,3 +1,5 @@
+//! Tree-sitter syntax highlighting for the code editor.
+//!
 //! The code editor highlights syntax with the tree-sitter grammars that `kirin_app::decompile`
 //! parses the output with. This module registers them under the language IDs of the engine.
 

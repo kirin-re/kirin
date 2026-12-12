@@ -1,3 +1,5 @@
+//! Cursor movement and selection widening in the listing.
+//!
 //! The listing cursor is an address. Kirin moves it through the listing and widens selections to
 //! whole items.
 //!

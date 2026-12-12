@@ -1,3 +1,5 @@
+//! Modal dialogs over a window.
+//!
 //! A command, a task, or a listener can open a modal dialog over a window.
 //!
 //! A window that can show modal dialogs mounts one [`ModalHost`] inside its `ThemeRoot`.

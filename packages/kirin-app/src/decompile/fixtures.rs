@@ -1,3 +1,5 @@
+//! Decompiler output fixtures for tests.
+//!
 //! The tests of this crate build their decompiler outputs with these functions.
 
 use super::DecompilerOutput;

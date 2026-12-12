@@ -1,3 +1,5 @@
+//! Raw-import wizard dialog.
+//!
 //! The wizard dialog shows a description of the file, the list of steps, the current step, and the
 //! dialog buttons.
 

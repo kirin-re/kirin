@@ -1,3 +1,5 @@
+//! User types in the project store.
+//!
 //! The user's types are stored as one assertion per type.
 //!
 //! Each type is stored in the `kirin.types` address space of its image under its type ID. A rename

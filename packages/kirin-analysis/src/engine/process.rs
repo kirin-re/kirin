@@ -1,5 +1,6 @@
-//! Kirin runs one-off engine queries under a time limit, an output limit, a memory cap, and
-//! cancellation.
+//! One-off engine queries.
+//!
+//! They run under a time limit, an output limit, a memory cap, and cancellation.
 //!
 //! A query is one frame on the engine's standard input. The engine answers with its [`Hello`] and
 //! one reply frame, then exits. Every function here blocks until the engine exits, so callers run

@@ -1,4 +1,4 @@
-//! The decompiler follows Ctrl+clicks in the decompiled code.
+//! Following Ctrl+clicks in the decompiled code.
 //!
 //! A click first uses the links from the token map of the engine (callees and globals, for
 //! example). Then come the names defined in the program, and last the numeric addresses. A token
@@ -59,8 +59,8 @@ impl Decompiler {
         }
         let knowledge = crate::project::knowledge::snapshot(&context.program.image);
         let mut followable = references::resolve(&result, &context.program);
-        // Tokens that the evidence of the result did not link are looked up by name (a function
-        // found after decompiling, for example) and by numeric address.
+        // Tokens that the evidence of the result did not link are looked up by name (e.g. a
+        // function found after decompiling) and by numeric address.
         let (found, unfollowable): (Vec<_>, Vec<_>) =
             lookup::tokens(&result, &context.program, knowledge.as_deref(), &followable)
                 .into_iter()

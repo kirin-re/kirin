@@ -1,3 +1,5 @@
+//! Import of single members from static libraries (`ar` archives).
+//!
 //! A static library is an `ar` archive of object files. Kirin lists its members with the engine and
 //! imports one member at a time.
 //!

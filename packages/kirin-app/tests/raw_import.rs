@@ -1,3 +1,5 @@
+//! Raw import tests.
+//!
 //! These tests check the provenance of a raw import in the project after cache loss and memory
 //! edits.
 //!

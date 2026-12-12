@@ -1,3 +1,5 @@
+//! Layout table context menu.
+//!
 //! The layout table has a context menu whose actions apply to the selected rows.
 
 use zgui::prelude::*;

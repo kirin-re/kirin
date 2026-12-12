@@ -1,3 +1,5 @@
+//! Listing and graph zoom.
+//!
 //! The user can zoom the listing or the graph. The listing zooms between 60 % and 300 % and holds
 //! one point in place while it does.
 //!

@@ -1,3 +1,5 @@
+//! Window links from the Inventory.
+//!
 //! The Inventory links to the Memory regions and Types windows, and these functions open them.
 
 use crate::state::App;

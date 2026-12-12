@@ -1,6 +1,8 @@
+//! Context of dependent panels.
+//!
 //! Kirin tracks which program and selection each dependent panel shows.
 //!
-//! Dependent panels (the decompiler and References, for example) show information about the
+//! Dependent panels (e.g. the decompiler and References) show information about the
 //! selection in a program panel. Each one has a `Binding` that picks the program panel to follow.
 //! The panel stores the last context that it showed.
 

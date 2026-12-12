@@ -1,3 +1,5 @@
+//! Memory map step of the raw-import wizard.
+//!
 //! On the second step of the raw-import wizard, the user sets where each part of the file is
 //! loaded. The step also offers the guessed load address.
 

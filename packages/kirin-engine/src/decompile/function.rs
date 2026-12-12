@@ -1,4 +1,4 @@
-//! The engine converts its rendering of a decompiled function to protocol types here.
+//! Decompiled functions as protocol types.
 
 use super::{Marks, TokenMarks};
 use kirin_core::decompiler::{

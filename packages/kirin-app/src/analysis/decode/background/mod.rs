@@ -1,3 +1,5 @@
+//! Background analysis worker.
+//!
 //! The background analysis worker decodes a program incrementally in batches.
 //!
 //! Each batch starts from the published baseline and decodes queued functions. It then merges the
@@ -448,8 +450,8 @@ impl BackgroundAnalysis {
         let session = session.as_ref().expect("the session was opened above");
         session.verify(baseline).map_err(|e| e.to_string())?;
 
-        // The walk restarts when its roots change (when the user creates or removes a function, or
-        // when discovery finds functions through code pointers in data, for example). The walk
+        // The walk restarts when its roots change (e.g. when the user creates or removes a
+        // function, or when discovery finds functions through code pointers in data). The walk
         // starts before decoding, because decoding waits for it.
         let functions = created | &self.queue.lock().unwrap().pointed;
         self.references

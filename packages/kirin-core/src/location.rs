@@ -1,3 +1,5 @@
+//! Locations in programs.
+//!
 //! A [`Location`] is an address in one program image and one address space.
 //!
 //! A [`Selection`] is the cursor or the byte ranges that the user has selected. Every selection

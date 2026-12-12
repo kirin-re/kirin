@@ -1,7 +1,9 @@
+//! Debug info type tests.
+//!
 //! These tests check the types read from debug info. The DWARF is written out as C declarations.
-//! The type parser reads them back with the layouts of the compiler. The tests cover an
-//! executable, a relocatable object, and a member of a static library. The DWARF of a relocatable
-//! object needs its relocations applied.
+//! The type parser reads them back with the layouts of the compiler. The tests cover an executable,
+//! a relocatable object, and a member of a static library. The DWARF of a relocatable object needs
+//! its relocations applied.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::debug_info::dwarf;

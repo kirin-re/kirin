@@ -1,4 +1,4 @@
-//! The engine marks integer constants on the token map here.
+//! Marks for integer constants on the token map.
 //!
 //! A caller can name a constant with an equate or a format.
 

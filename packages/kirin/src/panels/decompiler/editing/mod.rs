@@ -1,4 +1,4 @@
-//! The user can edit directly in the decompiled code.
+//! Editing directly in the decompiled code.
 //!
 //! Typing on a name, a comment, or a declaration opens a draft for it. Enter saves the draft as a
 //! single undo step, and Escape cancels it.

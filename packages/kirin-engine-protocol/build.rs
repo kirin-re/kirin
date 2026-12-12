@@ -1,3 +1,5 @@
+//! Pinned Kuna tag.
+//!
 //! Writes `$OUT_DIR/engine`, the tag of the Kuna fork that the engine pins.
 //!
 //! The engine manifest is the only place the tag is written, so Kirin reads it from there.

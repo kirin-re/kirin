@@ -1,3 +1,5 @@
+//! Static library import tests.
+//!
 //! These tests import the members of a static library into one project. They save and reopen that
 //! project with isolated project and cache directories.
 

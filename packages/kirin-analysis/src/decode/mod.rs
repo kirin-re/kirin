@@ -1,5 +1,6 @@
-//! Kirin decodes instructions with the engine and keeps the code that the engine's reference walk
-//! reaches.
+//! Instruction decoding with the engine.
+//!
+//! Only the code that the reference walk of the engine reaches is kept.
 //!
 //! - `window` lifts ranges on a decode server, one window at a time.
 //! - `pcode` reads the raw p-code of the instructions that a lift returns.
@@ -9,7 +10,7 @@
 //!   jump tables that the walk found.
 //! - `flow` builds basic blocks from the control flow of decoded instructions.
 //! - `session` runs the engine for background decoding jobs.
-//! - `isa` chooses the instruction-set mode (ARM or Thumb, for example) of the code to decode.
+//! - `isa` chooses the instruction-set mode (e.g. ARM or Thumb) of the code to decode.
 
 pub mod isa;
 

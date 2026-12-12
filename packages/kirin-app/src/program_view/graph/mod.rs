@@ -1,3 +1,5 @@
+//! Control-flow graph layout.
+//!
 //! Kirin lays out the control-flow graph of one function and answers geometry queries about it.
 //!
 //! `Graph::layout` makes a `Node` for each block, including its instruction rows. It then places
@@ -490,7 +492,7 @@ impl Graph {
 //
 // Places the sized `nodes` and routes the edges of the function with triskel.
 //
-// triskel lays out each single-entry, single-exit region (an `if` or a loop body, for example) as a
+// triskel lays out each single-entry, single-exit region (e.g. an `if` or a loop body) as a
 // unit, so nesting in the code shows as nesting in the graph. Its edges are orthogonal. Returns the
 // edges and the drawing size.
 fn place(

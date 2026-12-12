@@ -1,4 +1,4 @@
-//! Every field in which the user types a type completes type names.
+//! Type name completion in every field where the user types a type.
 //!
 //! `TypeInput` is the field. Suggestions appear under it while the user types. The list scrolls and
 //! follows the pointer. A click inserts a suggestion. The keys are:
@@ -11,7 +11,7 @@
 //! name is left as it is.
 //!
 //! [`offer`] and [`accept`] provide the same logic without a field for editors with their own
-//! completion menu (declaration drafts in the decompiler, for example).
+//! completion menu (e.g. declaration drafts in the decompiler).
 
 mod input;
 mod rows;

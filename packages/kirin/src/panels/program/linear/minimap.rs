@@ -1,4 +1,4 @@
-//! The minimap is an overview of functions, code, and data that replaces the vertical scrollbar.
+//! Minimap of functions, code, and data in place of the vertical scrollbar.
 //!
 //! Memory with no bytes is drawn blank. Larger regions are labelled when there is room for their
 //! names. The thumb marks the rows on screen, and a line marks the selection. A click or a drag

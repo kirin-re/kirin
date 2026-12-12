@@ -1,3 +1,5 @@
+//! Fixed-size overview of a function graph.
+//!
 //! The graph view draws a fixed-size overview of the graph. Kirin scales the block rectangles of
 //! the graph into it.
 

@@ -1,3 +1,5 @@
+//! Hover cards that preview operand targets and references.
+//!
 //! The listing shows hover cards that preview the target of an operand or the references behind an
 //! Xrefs count.
 //!

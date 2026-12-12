@@ -1,4 +1,4 @@
-//! Kirin decodes known functions and seeds off the UI thread.
+//! Decoding of known functions and seeds off the UI thread.
 //!
 //! This module contains the coverage checks and whole-program passes that the background worker
 //! (`background`) uses. The prepared inputs are in `inputs`. The reference walk that decoding
@@ -19,7 +19,7 @@ pub fn undecoded_function(program: &Program, address: u64) -> Option<u64> {
 /// Returns `true` if `function` is decoded, either through its blocks or through its extent.
 ///
 /// A function has blocks only when all of its instructions have control flow. Checking blocks
-/// instead of the extent leaves embedded data (literal pools, for example) undecoded.
+/// instead of the extent leaves embedded data (e.g. literal pools) undecoded.
 ///
 /// Each seed or inner entry inside the extent must be decoded too.
 fn function_complete(program: &Program, function: &kirin_core::program::Function) -> bool {
@@ -200,7 +200,7 @@ fn walk_entries(
 ///
 /// The listing reads an instruction differently when it decodes the instruction with another length
 /// or lacks a reference that the walk found from it. Code that was decoded before the walk reached
-/// it (the startup decode, for example) lacks those references.
+/// it (e.g. the startup decode) lacks those references.
 fn unlisted(
     program: &Program,
     code: &kirin_analysis::references::WalkedCode,
@@ -280,7 +280,7 @@ fn add_functions(
     let raw = program.raw_image.is_some();
 
     for (target, isa) in starts {
-        // Code in a raw image may be in its first page (in firmware based at zero, for example). In
+        // Code in a raw image may be in its first page (e.g. in firmware based at zero). In
         // other programs, a call there targets an unresolved null.
         if (target < 0x1000 && !raw)
             || !program

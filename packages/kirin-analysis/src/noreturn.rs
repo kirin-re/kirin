@@ -1,4 +1,6 @@
-//! Kirin infers which functions never return from their blocks and calls.
+//! Functions that never return.
+//!
+//! Kirin infers them from their blocks and calls.
 
 use kirin_core::program::{Function, Program, ReferenceKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,8 +65,8 @@ struct BlockExit {
     // Target of a jump out of the function at the end of the block.
     tail: Option<u64>,
 
-    // If true, control leaves the function at the end of the block in another way (by returning,
-    // for example).
+    // If true, control leaves the function at the end of the block in another way (e.g. by
+    // returning).
     leaves: bool,
     successors: Vec<u64>,
 }

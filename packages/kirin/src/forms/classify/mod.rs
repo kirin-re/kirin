@@ -1,5 +1,4 @@
-//! The user can make classification edits (disassembling, defining data, and undefining, for
-//! example).
+//! Disassembling, defining data, and undefining byte ranges.
 //!
 //! The edits act on the selection of the program view, or on the item under the cursor when nothing
 //! is selected. Each edit is made against a specific program and project revision, and it can be

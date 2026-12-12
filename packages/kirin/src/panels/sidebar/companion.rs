@@ -1,3 +1,5 @@
+//! Shared sidebar panel model.
+//!
 //! The Inventory, Context, and References panels share one model.
 //!
 //! The three panels have one panel type and differ only in their role. Each is bound to a program

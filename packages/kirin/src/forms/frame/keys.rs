@@ -1,4 +1,4 @@
-//! Forms in windows and in popovers handle the same keys.
+//! Keys that forms handle in windows and in popovers.
 //!
 //! Escape closes a form, and Enter in a field submits the form. Application-wide commands such as
 //! Preferences and Quit run in a form as they do in a main window.

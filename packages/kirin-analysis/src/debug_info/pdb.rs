@@ -1,4 +1,4 @@
-//! Kirin reads types from the PDB of a PE program.
+//! Types from the PDB of a PE program.
 //!
 //! The program database is translated into the same entry graph that the DWARF reader builds
 //! ([`super::dwarf`]). The shared writer spells both as C. The debug-info layer, the decompiler

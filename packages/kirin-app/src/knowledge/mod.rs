@@ -1,8 +1,10 @@
+//! User knowledge in the project store.
+//!
 //! Kirin reads user knowledge from the project store and commits edits to it.
 //!
 //! [`Knowledge`] is an immutable snapshot of a project file. Each edit commits a transaction to the
 //! store and returns a new snapshot. Each submodule adds the edits and queries for one kind of
-//! knowledge (types, locals, or classifications, for example).
+//! knowledge (e.g. types, locals, or classifications).
 
 pub mod call_signatures;
 pub mod constant_display;

@@ -1,3 +1,5 @@
+//! Panel placement and hub events.
+//!
 //! Kirin adds, places, and shows panels in main windows here and handles the hub events that
 //! concern a window.
 

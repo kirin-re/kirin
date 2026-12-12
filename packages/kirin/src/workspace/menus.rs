@@ -1,3 +1,5 @@
+//! Menubar in the title bar.
+//!
 //! The menubar in the title bar is built from `kirin_app::commands::MENUS`.
 //!
 //! When the title bar is too narrow for all the menus, they collapse into a single ☰ button at the

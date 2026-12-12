@@ -1,3 +1,5 @@
+//! Program view model.
+//!
 //! Each program view keeps its state in a model.
 //!
 //! The state is stored in signals so that it is preserved when the dock mounts a new view of the

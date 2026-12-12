@@ -1,4 +1,4 @@
-//! Kirin manages the keyboard shortcuts of commands.
+//! Keyboard shortcuts of commands.
 //!
 //! This module contains the built-in shortcuts of commands, user overrides of those shortcuts, and
 //! the effective binding table. The keymap, the menus, the command palette, and the shortcut sheet
@@ -7,7 +7,7 @@
 //! Overrides are saved in `keybindings.json`, beside `preferences.json`. A command without an
 //! override uses its defaults.
 //!
-//! Keys are written as chords (`ctrl-shift-p`, `alt-left`, or `*`, for example). Normalization
+//! Keys are written as chords (e.g. `ctrl-shift-p`, `alt-left`, or `*`). Normalization
 //! gives each key a single spelling. `secondary` stands for the platform command key, which is Cmd
 //! on macOS and Ctrl elsewhere. The defaults use `secondary` wherever macOS uses Cmd, and
 //! normalization replaces it with the platform key.

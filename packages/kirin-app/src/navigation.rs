@@ -1,3 +1,5 @@
+//! Navigation history of program panels and the bindings of dependent panels.
+//!
 //! Kirin keeps a navigation history for each program panel. The bindings here make dependent panels
 //! follow a program view.
 
@@ -185,7 +187,7 @@ pub type PanelId = u64;
 /// Persisted ID of a workspace window.
 pub type WindowId = u64;
 
-/// Choice of the program view that a dependent panel (the decompiler, for example) shows.
+/// Choice of the program view that a dependent panel (e.g. the decompiler) shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Binding {
     /// Follows the program panel that was last active in the panel's window.

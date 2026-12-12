@@ -1,3 +1,5 @@
+//! Shared byte buffers.
+//!
 //! [`Bytes`] is an immutable byte buffer that can be shared between threads.
 //!
 //! The bytes are either an owned buffer or a range of a larger backing. A memory-mapped source file

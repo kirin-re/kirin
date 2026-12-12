@@ -1,4 +1,4 @@
-//! Kirin searches program names, data values, annotations, and addresses.
+//! Search over names, data values, annotations, and addresses of a program.
 
 use kirin_core::{Location, program::Program};
 
@@ -33,7 +33,7 @@ pub enum MatchKind {
     /// Loader symbol that is neither a function name nor a data name.
     Label,
 
-    /// User annotation (a comment on an address or a function, for example).
+    /// User annotation (e.g. a comment on an address or a function).
     Annotation,
 }
 

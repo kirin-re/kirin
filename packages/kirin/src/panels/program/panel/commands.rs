@@ -1,3 +1,5 @@
+//! Program view commands.
+//!
 //! These commands act on a program view.
 //!
 //! They are the navigation jumps, Back and Forward, Follow target, the graph toggle, and opening

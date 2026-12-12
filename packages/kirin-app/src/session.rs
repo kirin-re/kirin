@@ -1,3 +1,5 @@
+//! Atomic state files.
+//!
 //! Kirin writes its state files (the session, recent files, preferences, and keyboard shortcuts)
 //! atomically, so readers never see a partial file.
 

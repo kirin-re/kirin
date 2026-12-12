@@ -1,8 +1,8 @@
-//! The root of a window handles the keys that reach it.
+//! Keys that reach the root of a window.
 //!
 //! Each key press is turned into chords, which are looked up in the binding table with the scopes
-//! that apply where the press happened. Panels handle their fixed keys (cursor movement, zoom, and
-//! copy, for example) before a key reaches the root.
+//! that apply where the press happened. Panels handle their fixed keys (e.g. cursor movement, zoom,
+//! and copy) before a key reaches the root.
 
 use crate::state::App;
 use crate::state::keys::{Scopes, chords};

@@ -1,4 +1,4 @@
-//! The engine matches functions against signature files here and writes new signature files.
+//! Matching of functions against signature files and export of new ones.
 //!
 //! Identification names the library functions at known starts from FLIRT and function-ID databases.
 //! Export fingerprints named functions and writes them as signature files.

@@ -1,3 +1,5 @@
+//! Function heading prototypes.
+//!
 //! Kirin formats the saved prototypes that function headings show.
 //!
 //! Each view formats them again on a worker whenever its program or the knowledge of its image

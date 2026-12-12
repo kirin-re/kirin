@@ -1,3 +1,5 @@
+//! Analysis options dialog.
+//!
 //! The Analysis options dialog asks the user how to analyze a program.
 //!
 //! Importing only loads a program. The dialog then asks which debug information, signature files,

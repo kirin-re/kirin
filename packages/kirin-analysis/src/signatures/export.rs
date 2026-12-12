@@ -1,3 +1,5 @@
+//! Signature file export.
+//!
 //! Kirin writes signature files from the named functions of a program.
 //!
 //! This is the reverse of [`crate::signatures`]. A decompile server fingerprints each function with

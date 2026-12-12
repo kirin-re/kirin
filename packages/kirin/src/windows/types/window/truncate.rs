@@ -1,3 +1,5 @@
+//! Record truncation prompt.
+//!
 //! Kirin asks the user to confirm when shrinking a record would remove some of its fields. Ghidra
 //! shows the same confirmation.
 

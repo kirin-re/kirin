@@ -1,3 +1,5 @@
+//! Sorted instruction list of a program.
+//!
 //! [`Instructions`] is the sorted list of a program's instructions.
 //!
 //! Program snapshots share one list. The list is copied before the first change, so that the other

@@ -1,3 +1,5 @@
+//! Reference walk of background decoding.
+//!
 //! Background decoding follows the engine's reference walk.
 //!
 //! A thread waits for the answers of the walk and adds the code of each answer to the code that
@@ -70,8 +72,8 @@ struct State {
     /// references.
     publish: bool,
 
-    /// If true, the next merge drops the references that the program had before this walk (those of
-    /// an earlier walk, for example).
+    /// If true, the next merge drops the references that the program had before this walk (e.g.
+    /// those of an earlier walk).
     reset: bool,
 }
 
@@ -209,7 +211,7 @@ impl References {
     /// previous call.
     ///
     /// Callers use these addresses to find functions that were decoded before the walk reached all
-    /// of their code (code behind a jump table that the walk read later, for example).
+    /// of their code (e.g. code behind a jump table that the walk read later).
     pub(super) fn grown(&self) -> Vec<u64> {
         std::mem::take(&mut self.state.lock().unwrap().grown)
     }

@@ -1,3 +1,5 @@
+//! Signature export form.
+//!
 //! The user can export FLIRT signatures and Function ID databases from File ▸ Export.
 //!
 //! The named functions of the active program are written to a signature file. By default, the file

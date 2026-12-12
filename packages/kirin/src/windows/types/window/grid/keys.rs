@@ -1,3 +1,5 @@
+//! Layout table keys.
+//!
 //! The layout table handles key presses both while the cursor moves and while a cell is edited.
 
 use zgui::prelude::*;

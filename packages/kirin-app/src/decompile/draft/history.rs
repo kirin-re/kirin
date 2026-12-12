@@ -1,3 +1,5 @@
+//! Undo history of draft fields.
+//!
 //! Kirin records the undo and redo steps of a draft field separately from the UI text buffer.
 //!
 //! Consecutive single-character typing within a short pause is grouped into one change.

@@ -1,3 +1,5 @@
+//! Peripheral registers from the CMSIS-SVD file of a program.
+//!
 //! Peripheral registers come from the CMSIS-SVD device file that the user chose for a program.
 //!
 //! [`Program::peripheral_register`](super::Program::peripheral_register) finds the register at an

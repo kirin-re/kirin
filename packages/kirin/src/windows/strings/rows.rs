@@ -1,3 +1,5 @@
+//! Strings table rows.
+//!
 //! The Strings table shows a row only when it matches every word of the filter. The rows are
 //! sorted.
 //!

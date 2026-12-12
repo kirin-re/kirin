@@ -1,15 +1,15 @@
-//! The user can select text across rows of the listing and graph.
+//! Text selection across rows of the listing and graph.
 //!
 //! zgui selects text only in editable fields, so the rows implement selection themselves. A
 //! selection consists of two carets. Each caret is a byte offset into a run of text. The *order* of
-//! the run is its position in the document (a part of a listing row or the index of a graph
-//! instruction, for example).
+//! the run is its position in the document (e.g. a part of a listing row or the index of a graph
+//! instruction).
 //!
 //! The selection stores no geometry, so scrolling, long jumps, and runs leaving the screen do not
 //! affect it. Copying rebuilds the runs that are not mounted from their orders.
 //!
-//! The click that starts a selection also picks the token under the pointer (a register, a name, or
-//! a constant, for example). Every other whole occurrence of that token in view is highlighted.
+//! The click that starts a selection also picks the token under the pointer (e.g. a register, a
+//! name, or a constant). Every other whole occurrence of that token in view is highlighted.
 //!
 //! Each run is drawn with `SelectableText`, which uses monospace text. The column under the pointer
 //! is therefore the width of the run divided by its number of characters.

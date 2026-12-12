@@ -1,3 +1,5 @@
+//! Rows and headers that act on press.
+//!
 //! Rows and headers act on press instead of on release, as in desktop lists.
 //!
 //! The click that ends a press does nothing more. A keyboard click from Enter or Space on a focused

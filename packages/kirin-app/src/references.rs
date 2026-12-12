@@ -1,3 +1,5 @@
+//! Cross-reference index built from instructions, the reference walk, and typed data.
+//!
 //! Kirin indexes the cross-references of a program from three sources: decoded instructions, the
 //! engine's reference walk, and pointers in typed data.
 

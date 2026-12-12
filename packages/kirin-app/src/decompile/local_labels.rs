@@ -1,4 +1,4 @@
-//! Kirin applies the saved local-variable names to decompiler output.
+//! Local variable names in decompiler output.
 //!
 //! A saved name is matched to its variable by evidence, not by its printed spelling. The name
 //! therefore stays with the variable when comments move its lines or a retype changes its type.

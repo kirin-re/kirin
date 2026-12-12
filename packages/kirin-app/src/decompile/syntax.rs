@@ -1,3 +1,5 @@
+//! Syntax trees of decompiler output.
+//!
 //! Kirin parses decompiler output in C, Rust, or Go with tree-sitter and finds the function and
 //! identifier nodes in the parsed tree.
 
@@ -67,7 +69,7 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
 
     // Groups the names by their first `PREFIX` bytes, or by the whole name when it is shorter. Each
     // position then compares only the names that can start there. A large program has about 100k
-    // names, and most of them are not identifiers (Go's `net/http.(*conn).serve`, for example).
+    // names, and most of them are not identifiers (e.g. Go's `net/http.(*conn).serve`).
     // Comparing every name at every position of a long function would take seconds.
     const PREFIX: usize = 8;
     let mut by_prefix: std::collections::HashMap<&[u8], Vec<&str>> =

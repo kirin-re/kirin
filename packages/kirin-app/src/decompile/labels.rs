@@ -1,3 +1,5 @@
+//! Project labels in decompiler output.
+//!
 //! Kirin shows the user's project labels in decompiler output in place of the engine's names.
 
 use crate::knowledge::{Knowledge, Property};

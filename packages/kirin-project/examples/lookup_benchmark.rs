@@ -1,3 +1,5 @@
+//! Assertion lookup benchmark.
+//!
 //! Times `Project::assertion` lookups on a snapshot of the project file given as the first
 //! argument.
 

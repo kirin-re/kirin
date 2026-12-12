@@ -1,3 +1,5 @@
+//! Inventory panel view.
+//!
 //! The Inventory panel shows the filter and then either the groups or a message that explains why
 //! there are none.
 

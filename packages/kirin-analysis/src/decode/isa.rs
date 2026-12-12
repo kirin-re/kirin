@@ -1,4 +1,6 @@
-//! On some targets, code can switch between several instruction sets (ARM and Thumb, for example).
+//! Instruction set modes.
+//!
+//! On some targets, code can switch between several instruction sets (e.g. ARM and Thumb).
 //! On these targets, Kirin decodes each function in its own instruction-set mode.
 //!
 //! A 32-bit ARM raw image has one default mode for the whole image. Analysis therefore records the

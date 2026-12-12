@@ -1,3 +1,5 @@
+//! Layout table cursor and cell edits.
+//!
 //! The layout table moves its cursor and starts, commits, and cancels cell edits.
 
 use kirin_app::knowledge::types::TypeEdit;

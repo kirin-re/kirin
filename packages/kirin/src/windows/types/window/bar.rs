@@ -1,4 +1,4 @@
-//! The layout bar draws the fields of a record to scale, like the memory map.
+//! Bar that draws the fields of a record to scale.
 //!
 //! Each field is painted as a span. Bytes that no field covers are left blank, and selected fields
 //! are outlined. The line below the bar describes the field under the pointer, or the field at the

@@ -1,4 +1,4 @@
-//! Kirin sets up logging and writes crash reports.
+//! Logging and crash reports.
 //!
 //! Kirin and zgui log through the `log` crate, and `flexi_logger` writes each event as one line to
 //! `$XDG_STATE_HOME/kirin/logs/kirin.log`.
@@ -42,7 +42,7 @@ pub fn crashes_directory() -> Option<PathBuf> {
 static LOGGER: OnceLock<LoggerHandle> = OnceLock::new();
 
 // Returns the log specification. Info messages from Kirin's crates are logged, and other crates
-// (zgui, for example) log only warnings and errors.
+// (e.g. zgui) log only warnings and errors.
 fn specification() -> LogSpecification {
     LogSpecification::builder()
         .default(log::LevelFilter::Warn)

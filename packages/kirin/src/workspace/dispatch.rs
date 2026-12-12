@@ -1,3 +1,5 @@
+//! Running commands for keys, menus, the palette, and buttons.
+//!
 //! Kirin runs commands for keys, menus, the palette, and buttons here. Every command goes through
 //! this module, so all commands follow the same rules about when they may run.
 

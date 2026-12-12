@@ -1,3 +1,5 @@
+//! Rows of the References table.
+//!
 //! The References table lists the references to and from the selected address.
 //!
 //! Each row shows the exact address of its reference. A reference into the middle of an item is
@@ -19,7 +21,7 @@ pub struct Row {
     /// Display label of the reference kind. It has an offcut suffix for an offcut reference.
     pub kind: String,
 
-    /// Kind of the reference. The table uses it for presentation (the color, for example).
+    /// Kind of the reference. The table uses it for presentation (e.g. the color).
     pub reference: kirin_core::program::ReferenceKind,
 
     /// Name of `address`. An address without a name inside a function is spelled `function+0xN`.
@@ -111,7 +113,7 @@ pub fn rows(
             };
             let mut kind = reference.label(program);
             if incoming && reference.target != selected {
-                // The reference points inside the item (at `table[2]` or a field, for example).
+                // The reference points inside the item (e.g. at `table[2]` or a field).
                 kind = format!("{kind} (offcut +0x{:x})", reference.target - selected);
             }
             Row {

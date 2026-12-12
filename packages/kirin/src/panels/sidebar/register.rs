@@ -1,3 +1,5 @@
+//! Sidebar panel registration.
+//!
 //! Kirin registers the sidebar panel kinds and their commands here, and shows references for other
 //! panels.
 

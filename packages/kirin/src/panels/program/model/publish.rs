@@ -1,3 +1,5 @@
+//! Published view state.
+//!
 //! A program view publishes its state to the rest of the workspace and follows newer baselines of
 //! its program.
 //!

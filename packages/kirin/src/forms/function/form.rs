@@ -1,3 +1,5 @@
+//! Edit function… form.
+//!
 //! The Edit function… form edits the name, signature, end, and does-not-return flag of a function.
 //!
 //! For a raw image with an instruction set, the form also chooses ARM or Thumb. The name field and

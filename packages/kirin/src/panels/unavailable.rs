@@ -1,4 +1,4 @@
-//! A placeholder panel stands in for a saved panel of a kind that this build cannot open.
+//! Placeholder for a saved panel of a kind that this build cannot open.
 //!
 //! The placeholder writes the saved state back unchanged so that a later build that supports the
 //! kind can restore the panel.

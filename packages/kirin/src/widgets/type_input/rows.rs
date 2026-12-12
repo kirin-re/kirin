@@ -1,3 +1,5 @@
+//! Suggestion list under a type input.
+//!
 //! A `TypeInput` shows a list of suggestions under its field.
 
 use zgui::prelude::*;

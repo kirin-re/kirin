@@ -1,3 +1,5 @@
+//! References of decompiler tokens.
+//!
 //! Kirin maps decompiler tokens to the native addresses and declarations that they stand for.
 
 use kirin_core::{

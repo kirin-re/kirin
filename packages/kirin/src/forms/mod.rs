@@ -1,4 +1,4 @@
-//! The user edits names, comments, types, functions, signatures, and fields in forms.
+//! Forms for editing names, comments, types, functions, signatures, and fields.
 //!
 //! A form is either a popover over the item it edits or a window of its own, and both are built on
 //! [`frame`]. [`register`] registers the commands that open the forms. Context menus call the forms

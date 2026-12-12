@@ -1,4 +1,4 @@
-//! Kirin opens or imports the files that the user drops on a main window.
+//! Opening or importing files dropped on a main window.
 //!
 //! When a drop contains a project, the first project opens in this window if the window is free,
 //! and in a new window otherwise. Each further project opens in a new window. Binaries in that drop

@@ -1,3 +1,5 @@
+//! Type definitions with explicit byte layouts and the type table of a project.
+//!
 //! A [`TypeDef`] is the definition of one structure, union, enumeration, alias, function signature,
 //! or opaque declaration. Each type has an explicit byte layout. A [`TypeTable`] contains the types
 //! of a project.

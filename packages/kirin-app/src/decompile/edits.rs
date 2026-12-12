@@ -1,4 +1,4 @@
-//! Kirin applies the edits that the user makes in the decompiler.
+//! Edits that the user makes in the decompiler.
 //!
 //! Each edit is saved to the project as one undo step. The function is then decompiled again in
 //! the language of the result being edited. Every edit method returns the saved knowledge with a

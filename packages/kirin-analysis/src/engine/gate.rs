@@ -1,4 +1,4 @@
-//! Kirin limits how many engine runs can start at once.
+//! Limit on concurrent engine runs.
 //!
 //! At most two foreground engines run at once. Background engines run only while no foreground
 //! engine runs or waits. The user setting and the available memory limit the number of background

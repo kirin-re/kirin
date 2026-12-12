@@ -1,3 +1,5 @@
+//! References panel for the selection of the followed program view.
+//!
 //! The References panel lists the references to and from the selection of the followed program
 //! view.
 //!

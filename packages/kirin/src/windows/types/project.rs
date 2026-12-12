@@ -1,3 +1,5 @@
+//! Type edits of the Types window.
+//!
 //! The Types window finds the program over which type edits apply and commits type edits through
 //! `crate::project::knowledge`.
 

@@ -1,4 +1,4 @@
-//! Kirin saves and restores the session.
+//! Saving and restoring the session.
 //!
 //! Kirin saves the size and layout of every main window and of its detached windows to
 //! `workspace.json` in the state directory. It saves shortly after a change, and once more when

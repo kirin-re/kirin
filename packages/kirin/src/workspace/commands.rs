@@ -1,5 +1,4 @@
-//! Kirin registers the handlers of the commands that act on windows, projects, imports, layout,
-//! tabs, and the palette here.
+//! Commands that act on windows, projects, imports, layout, tabs, and the palette.
 //!
 //! Panels register their own commands.
 

@@ -1,3 +1,5 @@
+//! Code reached by the reference walk.
+//!
 //! A decoding job keeps the code that the engine's reference walk decoded in its range.
 //!
 //! The walk follows control flow and reads jump tables across the whole program. A job lifts the
@@ -47,7 +49,7 @@ struct Walk {
     taken: BTreeSet<u64>,
     // Start and end of the data that the walked code of the segment reads (a literal pool, for
     // example). The end is that of the longest read from the start. Addresses that code only forms
-    // are left out, because they may be code (the base of a computed jump, for example).
+    // are left out, because they may be code (e.g. the base of a computed jump).
     data: BTreeMap<u64, u64>,
 }
 

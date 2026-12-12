@@ -1,3 +1,5 @@
+//! Address index of graph blocks.
+//!
 //! Kirin builds an index from addresses to graph blocks once, so that rendering does not scan block
 //! extents.
 

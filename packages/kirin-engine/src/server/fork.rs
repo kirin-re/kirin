@@ -1,3 +1,5 @@
+//! Forked request execution.
+//!
 //! On Unix, the server runs every request in a forked child. The child writes its answer frame to a
 //! pipe.
 //!

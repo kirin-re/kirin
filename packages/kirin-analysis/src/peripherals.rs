@@ -1,3 +1,5 @@
+//! Peripheral registers from SVD files.
+//!
 //! Kirin reads the peripheral registers of a program from the SVD file in its analysis options.
 //!
 //! The engine parses the file, so a decompile server that loads the same file uses the same

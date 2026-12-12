@@ -1,3 +1,5 @@
+//! Accepted editor text.
+//!
 //! The decompiler panel tracks the editor text that it last accepted so that only real edits start
 //! a draft.
 

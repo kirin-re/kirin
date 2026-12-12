@@ -1,3 +1,5 @@
+//! Settings that control automatic analysis of a program.
+//!
 //! [`AnalysisOptions`] are the settings that control automatic analysis of a program.
 //!
 //! Importing a binary loads only its bytes and headers. The user then picks these options in the

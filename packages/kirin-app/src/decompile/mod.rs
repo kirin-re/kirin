@@ -1,8 +1,8 @@
-//! Kirin runs cancellable decompiler requests and layers user knowledge onto their output.
+//! Cancellable decompile requests with user knowledge layered onto their output.
 //!
 //! Callers ignore results that arrive for a selection that they have since replaced. The submodules
-//! handle the parts of a result that users can follow or edit (declarations, labels, and
-//! references, for example).
+//! handle the parts of a result that users can follow or edit (e.g. declarations, labels, and
+//! references).
 
 pub mod declarations;
 pub mod draft;

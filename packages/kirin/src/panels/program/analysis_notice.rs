@@ -1,4 +1,4 @@
-//! A notice above the listing reports on the analysis of the program.
+//! Notice above the listing about the analysis of the program.
 //!
 //! The notice is shown while analysis runs, after it fails, and while the program has not been
 //! analyzed. The last notice goes away once the user dismisses the offer for this program.

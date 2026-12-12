@@ -1,3 +1,5 @@
+//! Live engine tests.
+//!
 //! These tests run the `kirin-engine` executable on binaries built by a local C toolchain.
 //!
 //! The file compiles only on Linux x86-64, and every test in it is ignored by default because it

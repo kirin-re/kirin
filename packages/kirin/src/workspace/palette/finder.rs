@@ -1,4 +1,4 @@
-//! The finder goes to and finds things in a program.
+//! Finder that goes to and finds things in a program.
 //!
 //! Each keystroke is resolved as a Go to expression. The query can be an address, a symbol,
 //! `name+10`, `+20` relative to the cursor, or `0x50+0x10`. Once typing pauses for 100 ms, a

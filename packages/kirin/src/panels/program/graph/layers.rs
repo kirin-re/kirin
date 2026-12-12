@@ -1,4 +1,4 @@
-//! The graph paints its marks in layers.
+//! Layers in which the graph paints its marks.
 //!
 //! Each [`Layer`] has its own custom element, which draws the marks of the layer in the CSS `color`
 //! of the element. The elements are stacked over the area for which the scene was built.

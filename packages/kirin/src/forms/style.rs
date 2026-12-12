@@ -1,3 +1,5 @@
+//! Form styles and parts.
+//!
 //! This module installs the stylesheet of the forms and provides the parts that every form uses: a
 //! labelled field, a labelled row, and a hint.
 

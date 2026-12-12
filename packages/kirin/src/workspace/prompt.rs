@@ -1,4 +1,6 @@
-//! A window can ask the user a question in a dialog (whether to save changes, for example).
+//! Questions that a window asks the user in a dialog.
+//!
+//! A window can ask the user a question in a dialog (e.g. whether to save changes).
 //!
 //! A window shows one question at a time. Questions are added with
 //! [`Frame::ask`](crate::workspace::frame::Frame::ask).

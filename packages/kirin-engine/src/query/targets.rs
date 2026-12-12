@@ -1,3 +1,5 @@
+//! Raw import targets.
+//!
 //! The engine lists the targets for which a raw image can be imported. They are the byte-addressed
 //! SLEIGH languages of the embedded specs that load as a raw image.
 
@@ -118,7 +120,7 @@ fn byte_addressed(target: &Target, file: &std::path::Path) -> bool {
         }],
     });
     input.isa = target.instruction_sets.first().cloned();
-    // A language that does not load (one without a compiled specification, for example) is left out
+    // A language that does not load (e.g. one without a compiled specification) is left out
     // with the word-addressed ones.
     crate::server::guarded(|| {
         let program = crate::input::load(&input)?.program(kuna_cli::kirin::Purpose::Functions)?;

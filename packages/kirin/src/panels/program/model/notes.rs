@@ -1,4 +1,6 @@
-//! Each view has analysis notes (coverage and diagnostics, for example). Each note appears once, in
+//! Analysis notes of a program view.
+//!
+//! Each view has analysis notes (e.g. coverage and diagnostics). Each note appears once, in
 //! the order in which it arrived.
 
 use std::collections::HashSet;

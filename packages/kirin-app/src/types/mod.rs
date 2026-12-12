@@ -1,3 +1,5 @@
+//! User type workflows.
+//!
 //! These modules implement the workflows on user types that the domain model in `kirin_core` does
 //! not cover.
 //!

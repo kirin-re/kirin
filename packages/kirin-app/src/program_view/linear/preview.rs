@@ -1,3 +1,5 @@
+//! Hover previews of the linear listing.
+//!
 //! The linear listing shows a hover preview for operands and items.
 //!
 //! A preview shows either the lines at the target of an operand or the sources that refer to an

@@ -1,4 +1,4 @@
-//! Kirin loads and applies the user preferences for display, fonts, and analysis resources.
+//! User preferences for display, fonts, and analysis resources.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -169,7 +169,7 @@ pub fn engine_ceiling() -> usize {
     kirin_analysis::engine_ceiling()
 }
 
-/// Applies the preferences that take effect outside the GUI (engine limits, for example).
+/// Applies the preferences that take effect outside the GUI (e.g. engine limits).
 pub fn apply(preferences: &Preferences) {
     kirin_analysis::set_engine_path(preferences.engine_path.clone());
     kirin_analysis::set_memory_policy(preferences.engine_memory.policy());

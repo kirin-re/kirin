@@ -1,3 +1,5 @@
+//! Graph host requests and context.
+//!
 //! The graph sends requests to its host, and its blocks and rows read a reactive context while a
 //! `GraphView` is mounted.
 

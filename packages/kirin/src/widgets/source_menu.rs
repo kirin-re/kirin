@@ -1,6 +1,8 @@
-//! Panels that track a program view (the Inventory, Context, and Decompiler, for example) have
-//! Follow and Unfollow controls. The toggle goes in the panel header. The items go in the ⋯
-//! menu of the panel.
+//! Follow and Unfollow controls.
+//!
+//! Panels that track a program view (e.g. the Inventory, Context, and Decompiler) have
+//! Follow and Unfollow controls. The toggle goes in the panel header. The items go in the ⋯ menu of
+//! the panel.
 //!
 //! A following panel is bound with `Binding::FollowActive` to the active program view of the
 //! window. Unfollowing pins a snapshot of the selection and revision of the view as

@@ -1,4 +1,4 @@
-//! Kirin runs background decoding jobs in a decode session on one verified source file.
+//! Decode sessions that run background decoding jobs on one verified source file.
 
 use super::{Decoded, Decoding, LARGEST_FUNCTION, free_seeds};
 use crate::{Cancellation, Engine, Error, Result, engine::process, references::WalkedCode};

@@ -1,3 +1,5 @@
+//! Decompiler panel view.
+//!
 //! The view of the decompiler panel is built from the model of the panel.
 //!
 //! The dock mounts a new view each time the panel moves, so the view has no state of its own.

@@ -1,3 +1,5 @@
+//! Raw-import wizard steps.
+//!
 //! The raw-import wizard shows the step that the user is on (Processor or Memory map).
 
 use zgui::prelude::*;

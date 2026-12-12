@@ -1,3 +1,5 @@
+//! Decoding scheduler inputs.
+//!
 //! Kirin prepares the inputs of the decoding scheduler on a worker.
 //!
 //! Each image has its own `Cache`. Inputs are matched by the identity of their baseline and

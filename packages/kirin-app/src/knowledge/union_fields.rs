@@ -1,3 +1,5 @@
+//! Forced union fields.
+//!
 //! The user can force the field through which a function reads a union.
 //!
 //! This is the Ghidra Force Union Field feature. Each entry is a

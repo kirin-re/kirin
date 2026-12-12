@@ -1,4 +1,4 @@
-//! These constants set how far one wheel notch scrolls a listing and zooms a view.
+//! Scroll and zoom distances of one wheel notch.
 
 use zgui::vocab::ScrollDelta;
 

@@ -1,3 +1,5 @@
+//! Menubar titles that open on press.
+//!
 //! A menubar title opens on press, as in desktop menubars.
 //!
 //! Pressing a title opens its menu, and pressing the title of the open menu closes it. While a menu

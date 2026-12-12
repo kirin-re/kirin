@@ -1,3 +1,5 @@
+//! Editable declarations in decompiled C.
+//!
 //! The user can edit the declarations in decompiled C as draft regions.
 //!
 //! The function prototype and each local declaration can be edited as text in the decompiler. One
@@ -184,7 +186,7 @@ fn names_in(
         "Write a declaration, such as struct Node *list"
     };
 
-    // A function label need not be a C identifier (`read_line.part.0`, for example).
+    // A function label need not be a C identifier (e.g. `read_line.part.0`).
     let source = format!("{};", super::syntax::project_c_names(text, [function]));
     let mut parser = tree_sitter::Parser::new();
     parser
