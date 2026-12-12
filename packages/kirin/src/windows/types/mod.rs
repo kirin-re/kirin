@@ -22,7 +22,7 @@ use kirin_core::types::TypeId;
 use zgui::prelude::*;
 
 pub use project::{commit, program_untracked};
-pub use window::{create, open};
+pub use window::{create, open, open_field};
 
 /// Kind of type that New creates.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

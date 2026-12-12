@@ -496,23 +496,24 @@ pub fn ListingMenu(
         items.push(separator());
         for (label, part) in [
             (tr!("listing-rename-field"), Part::Name),
+            (tr!("listing-field-type"), Part::Type),
             (tr!("listing-field-comment"), Part::Comment),
         ] {
-            let target = target.clone();
+            let (owner, index) = (target.owner, target.index);
             items.push(
                 view! {
                     ActionItem(label = label, disabled = !ready, action = action(move || {
-                        crate::forms::field::edit(model.context(), target.clone(), part)
+                        crate::forms::field::edit(model.context(), owner, index, part)
                     }))
                 }
                 .boxed(),
             );
         }
-        let owner = target.owner;
+        let (owner, index) = (target.owner, target.index);
         items.push(
             view! {
                 ActionItem(label = tr!("listing-edit-type"), action = action(move || {
-                    crate::windows::types::open(model.context(), Some(owner))
+                    crate::windows::types::open_field(model.context(), owner, index)
                 }))
             }
             .boxed(),

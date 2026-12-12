@@ -17,6 +17,7 @@ form-annotation-comment-hint = Only your project changes. Clear the field to rem
 # Renaming and commenting a field of a structure or union. $owner is the name of the type, and
 # $field is the name of the field.
 form-field-rename-title = Rename field { $owner }.{ $field }
+form-field-type-title = Change type of { $owner }.{ $field }
 form-field-comment-title = Comment on { $owner }.{ $field }
 form-field-name = Field name
 form-field-hint = This changes the type itself, so every item and function that uses it changes too.

@@ -10,6 +10,7 @@ use kirin_core::decompiler::{DisplayAs, OutputLanguage};
 use zgui::prelude::*;
 use zgui_editor::{Clipboard, Command};
 
+use crate::forms::field::Part;
 use crate::panels::decompiler::menu::Entry;
 use crate::panels::decompiler::model::Decompiler;
 
@@ -66,12 +67,45 @@ impl Decompiler {
                 ),
             });
         }
+        let member = self.member_at(offset);
+        if let Some(member) = &member
+            && let Some(context) = self.context.get_untracked()
+            && let Some(field) = self.result.with_untracked(|r| {
+                r.as_ref()?
+                    .code
+                    .get(member.range.clone())
+                    .map(str::to_owned)
+            })
+        {
+            for (label, part) in [
+                (
+                    tr!("decompiler-field-type", field = field.as_str()),
+                    Part::Type,
+                ),
+                (
+                    tr!("decompiler-field-comment", field = field.as_str()),
+                    Part::Comment,
+                ),
+            ] {
+                let (context, owner, index) = (context.clone(), member.owner, member.index);
+                entries.push(Entry::item(label, move || {
+                    crate::forms::field::edit(context.clone(), owner, index, part)
+                }));
+            }
+        }
         if let Some((id, name)) = self.type_at(offset)
             && let Some(context) = self.context.get_untracked()
         {
+            // On a field name, the Types window opens at the field.
+            let field = member
+                .filter(|member| member.owner == id)
+                .map(|member| member.index);
             entries.push(Entry::item(
                 tr!("decompiler-edit-type", name = name),
-                move || crate::windows::types::open(context.clone(), Some(id)),
+                move || match field {
+                    Some(index) => crate::windows::types::open_field(context.clone(), id, index),
+                    None => crate::windows::types::open(context.clone(), Some(id)),
+                },
             ));
         }
         if self.split_at(offset).is_some() {

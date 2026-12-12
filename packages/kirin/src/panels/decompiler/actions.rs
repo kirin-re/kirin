@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
+use kirin_app::decompile::members::Member;
 use kirin_app::decompile::{
     self, ConstantDisplayEdit, DecompileRequest, LocalSplit, UnionFieldEdit,
     references::{Reference, Target},
@@ -195,6 +196,16 @@ impl Decompiler {
             })
     }
 
+    /// Returns the field of a user type whose name the code shows at `offset`.
+    pub(crate) fn member_at(self, offset: usize) -> Option<Member> {
+        let context = self.context.get_untracked()?;
+        let result = self.result.get_untracked()?;
+        let document = knowledge::snapshot(&context.program.image)?;
+        decompile::members::members(&result, &document.types(&context.program))
+            .into_iter()
+            .find(|member| member.range.contains(&offset))
+    }
+
     /// Returns the type in the type table that the token at `offset` is about, with its name.
     ///
     /// The type is one of these:
@@ -205,13 +216,9 @@ impl Decompiler {
     /// - the type of a local behind any pointers and arrays
     pub(crate) fn type_at(self, offset: usize) -> Option<(TypeId, String)> {
         let context = self.context.get_untracked()?;
-        let result = self.result.get_untracked()?;
         let document = knowledge::snapshot(&context.program.image)?;
         let table = document.types(&context.program);
-        let member = decompile::members::members(&result, &table)
-            .into_iter()
-            .find(|member| member.range.contains(&offset))
-            .map(|member| member.owner);
+        let member = self.member_at(offset).map(|member| member.owner);
         let named = || {
             self.token_at(offset, |token, code| {
                 (token.kind == TokenKind::Type)

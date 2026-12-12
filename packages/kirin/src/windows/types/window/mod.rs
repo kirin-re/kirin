@@ -26,7 +26,9 @@ use kirin_core::types::TypeId;
 use zgui::prelude::*;
 
 use self::frame::TypesFrameProps;
+use self::grid::Key;
 pub(crate) use self::model::Model;
+use self::model::View;
 use crate::widgets::type_input::TypeSource;
 use crate::windows::types::NewKind;
 
@@ -34,6 +36,8 @@ use crate::windows::types::NewKind;
 #[derive(Clone, Copy)]
 enum Request {
     Select(TypeId),
+    /// Selects the type and puts the cursor on its member at the given position.
+    Field(TypeId, usize),
     Create(NewKind),
 }
 
@@ -58,6 +62,13 @@ fn key(image: &str) -> String {
 /// Opens or raises the Types window of the program of `context`, and selects `select` if given.
 pub fn open(context: ProgramContext, select: Option<TypeId>) {
     request(context, select.map(Request::Select));
+}
+
+/// Opens or raises the Types window of the program of `context` at a field.
+///
+/// The window selects `owner` and shows its layout with the cursor on the member at `index`.
+pub fn open_field(context: ProgramContext, owner: TypeId, index: usize) {
+    request(context, Some(Request::Field(owner, index)));
 }
 
 /// Opens the Types window of the program and creates a type of `kind` in it.
@@ -111,6 +122,11 @@ fn request(context: ProgramContext, request: Option<Request>) {
 fn apply(model: Model, request: Request) {
     match request {
         Request::Select(id) => model.select(Some(id)),
+        Request::Field(id, index) => {
+            model.select(Some(id));
+            model.show(View::Layout);
+            model.select_cell(Key::Item(index), None, false, false);
+        }
         Request::Create(kind) => model.create(kind),
     }
 }
@@ -118,7 +134,7 @@ fn apply(model: Model, request: Request) {
 /// Creates the content of the Types window.
 ///
 /// Builds the model and applies the requests that arrived before it. The window selects the last
-/// requested type, or the first type in the list if no type was requested. The model is forgotten
+/// requested type or field, or the first type in the list if nothing was requested. The model is forgotten
 /// when the window closes.
 #[component]
 fn TypesWindow(image: String) -> impl IntoView {
@@ -137,16 +153,19 @@ fn TypesWindow(image: String) -> impl IntoView {
             entry.model = Some(model);
         }
     });
-    let first = pending.iter().rev().find_map(|r| match r {
-        Request::Select(id) => Some(*id),
-        Request::Create(_) => None,
-    });
-    let first = first.or_else(|| {
-        model
-            .sorted
-            .with_untracked(|s| s.first().map(|(id, _)| *id))
-    });
-    model.select(first);
+    let last = pending
+        .iter()
+        .rev()
+        .find(|r| !matches!(r, Request::Create(_)))
+        .copied();
+    match last {
+        Some(request) => apply(model, request),
+        None => model.select(
+            model
+                .sorted
+                .with_untracked(|s| s.first().map(|(id, _)| *id)),
+        ),
+    }
     for request in pending {
         if let Request::Create(kind) = request {
             apply(model, Request::Create(kind));

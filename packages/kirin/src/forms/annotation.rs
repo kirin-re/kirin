@@ -51,7 +51,7 @@ pub fn edit(context: ProgramContext, property: Property) {
         } else {
             Part::Comment
         };
-        field::edit(context, target, part);
+        field::edit(context, target.owner, target.index, part);
         return;
     }
     let title = title(&context, &document, property);
