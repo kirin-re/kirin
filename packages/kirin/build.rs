@@ -1,6 +1,6 @@
-//! Embeds the bundled themes (`themes/*.css`) and icons (`icons/*.svg`) into the binary. Adding a
-//! file to either folder bundles it without further changes. On Windows, the build script also
-//! gives the executable Kirin's icon and version information.
+//! The build script embeds the bundled themes (`themes/*.css`) and icons (`icons/*.svg`) into the
+//! binary. Adding a file to either folder bundles it without further changes. On Windows, the build
+//! script also gives the executable Kirin's icon and version information.
 
 use std::{env, fs, path::Path};
 
@@ -30,7 +30,7 @@ fn windows_resources() {
         .expect("the Windows resource compiler embeds the icon and version information");
 }
 
-/// Returns the files with `extension` in the crate directory `name`. The files are sorted by path.
+/// Returns the files with `extension` in the crate directory `name` sorted by path.
 ///
 /// The directory and each returned file are registered with `rerun-if-changed`, so adding,
 /// removing, or editing one of them reruns the build script.

@@ -1,6 +1,5 @@
-//! Formats numbers, sizes, paths, and times for the interface.
-//!
-//! Parses hexadecimal numbers as people type them.
+//! Kirin formats numbers, sizes, paths, and times for the interface, and parses hexadecimal numbers
+//! as people type them.
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -24,9 +23,10 @@ pub fn byte_size(bytes: u64) -> String {
     }
 }
 
-/// Formats a byte count exactly, using whole KiB or MiB when it is a multiple of one.
+/// Formats a byte count exactly. A multiple of a KiB or MiB is written in whole KiB or MiB.
 ///
-/// A single byte is shown as `1 byte`. Other counts also show their exact value in hexadecimal.
+/// A single byte is shown as `1 byte`. For other counts, the exact value in hexadecimal is shown as
+/// well.
 pub fn exact_size(bytes: u64) -> String {
     match bytes {
         1 => "1 byte".into(),
@@ -40,7 +40,7 @@ pub fn exact_size(bytes: u64) -> String {
     }
 }
 
-/// Returns the first twelve characters of a content hash, without its `sha256:` prefix.
+/// Strips the `sha256:` prefix from a content hash and returns the first twelve characters.
 pub fn short_id(id: &str) -> &str {
     let hash = id.strip_prefix("sha256:").unwrap_or(id);
     &hash[..hash.len().min(12)]
@@ -64,14 +64,14 @@ pub fn tilde(path: &Path) -> String {
     }
 }
 
-/// Formats `n` things, using `one` for a single thing and `many` otherwise.
+/// Formats a count of `n` things. The noun is `one` for a single thing and `many` otherwise.
 pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Describes how long ago `time` was, such as "2 hours ago".
+/// Returns how long ago `time` was (for example, "2 hours ago").
 ///
-/// A time less than a minute ago, or a time in the future, reads as "just now".
+/// A time less than a minute ago, or a time in the future, is shown as "just now".
 pub fn ago(time: SystemTime) -> String {
     let seconds = SystemTime::now()
         .duration_since(time)

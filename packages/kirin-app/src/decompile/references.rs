@@ -1,4 +1,4 @@
-//! Maps decompiler tokens to the native addresses and declarations they stand for.
+//! Kirin maps decompiler tokens to the native addresses and declarations that they stand for.
 
 use kirin_core::{
     decompiler::{DecompilerOutput, TokenKind},
@@ -150,8 +150,8 @@ fn in_function(result: &DecompilerOutput, program: &Program, address: u64) -> bo
     }
 }
 
-// Returns the address encoded in a name that the engine generated, such as `dat_<hex>` for
-// unnamed data, `s_<hex>` for a string or `sub_<hex>` for a function used as a value.
+// Returns the address encoded in a name that the engine generated. Examples are `dat_<hex>` for
+// unnamed data, `s_<hex>` for a string, and `sub_<hex>` for a function used as a value.
 fn generated_address(name: &str) -> Option<u64> {
     let suffix = ["dat_", "s_", "sub_"]
         .iter()
@@ -192,7 +192,7 @@ mod tests {
 
     use super::super::fixtures::word_tokens as tokens;
 
-    // Returns the program with instruction 0x1009 reading `address`.
+    // Returns the program in which the instruction at 0x1009 reads `address`.
     fn reading(address: u64) -> Program {
         let mut program = kirin_core::program::sample();
         program
@@ -338,7 +338,7 @@ mod tests {
             assert_eq!(result.code[declaration], result.code[reference.range]);
         }
 
-        // Two variables of the same name stay unlinked.
+        // Two variables of the same name are not linked.
         result.variables.push(result.variables[1].clone());
         let result = super::super::fixtures::c_tokens(result);
         assert_eq!(linked(&result, &program).len(), 1);
@@ -360,7 +360,7 @@ mod tests {
         .concat();
         result.tokens.sort_by_key(|token| token.range.start);
 
-        // label_1003 is not an instruction start; label_1040 is another function.
+        // label_1003 is not an instruction start, and label_1040 is in another function.
         assert_eq!(
             linked(&result, &program)
                 .into_iter()

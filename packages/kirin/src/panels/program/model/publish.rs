@@ -1,8 +1,8 @@
-//! Publishes the view's state to the rest of the workspace and follows newer baselines of its
-//! program.
+//! A program view publishes its state to the rest of the workspace and follows newer baselines of
+//! its program.
 //!
-//! The published state is the view's context for companion panels, the window the view is in, and
-//! whether the view is the active one.
+//! The published state is the context of the view for companion panels, the window that contains
+//! the view, and whether the view is the active one.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -14,17 +14,17 @@ use zgui::reactive::RenderEffect;
 use super::ProgramModel;
 
 impl ProgramModel {
-    /// Publishes the view's context.
+    /// Publishes the context of the view.
     ///
-    /// When `active` is true, the view also becomes the active program view of its window and takes
+    /// If `active` is true, the view also becomes the active program view of its window and takes
     /// ownership of the shared selection.
     pub fn publish(self, active: bool) {
         self.publish_context(active, active);
     }
 
-    /// Publishes the view's context to the hub.
+    /// Publishes the context of the view to the hub.
     ///
-    /// When `active` is true, the view also becomes the active program view of its window. When
+    /// If `active` is true, the view also becomes the active program view of its window. If
     /// `claim_selection` is true, the view also becomes the owner of the shared selection.
     pub(crate) fn publish_context(self, active: bool, claim_selection: bool) {
         // Nothing is published until the dock has placed the view in a window.
@@ -69,11 +69,11 @@ impl ProgramModel {
     }
 }
 
-/// Keeps the view's published context current and follows newer baselines of its program.
+/// Keeps the published context of the view current and follows newer baselines of its program.
 ///
-/// The effects end when the panel's reactive owner is disposed. Disposing it closes the view.
+/// The effects end when the reactive owner of the panel is disposed, which closes the view.
 pub(super) fn start(model: ProgramModel) {
-    // The context follows the program, its references and the selection.
+    // The context follows the program, its references, and the selection.
     let context = RenderEffect::new(move |_| {
         model.window.track();
         model.program.track();
@@ -81,7 +81,7 @@ pub(super) fn start(model: ProgramModel) {
         model.selection.track();
         model.publish_context(false, false);
     });
-    // Once the view is placed, its program is handed to the project and to background decoding.
+    // Once the view is placed, its program is passed to the project and to background decoding.
     let placed = RenderEffect::new(move |done: Option<bool>| {
         if done == Some(true) {
             return true;
@@ -122,8 +122,9 @@ pub(super) fn start(model: ProgramModel) {
             });
         });
     }
-    // A newer program from background decoding or a classification replaces the view's program.
-    // Projections run one at a time, and a newer result is projected once the running one lands.
+    // A newer program from background decoding or a classification replaces the program of the
+    // view. Projections run one at a time, and a newer result is projected once the running one
+    // finishes.
     let projecting = StoredValue::new_local(false);
     let landed = RwSignal::new_local(0u64);
     let follow = {
@@ -154,7 +155,7 @@ pub(super) fn start(model: ProgramModel) {
                     crate::analysis::classification::project(previous, prepared, still_current)
                         .await;
                 if projecting.try_set_value(false).is_some() {
-                    // The view closed meanwhile.
+                    // The view closed in the meantime.
                     crate::state::retire::one(view);
                     return;
                 }
@@ -169,7 +170,7 @@ pub(super) fn start(model: ProgramModel) {
             });
         })
     };
-    // Runs when the view closes, which removes it from the workspace.
+    // This runs when the view closes and removes the view from the workspace.
     let (hub, id) = (App::get().hub, model.id);
     on_cleanup_local(move || {
         hub.sources.update(|sources| sources.close(id));

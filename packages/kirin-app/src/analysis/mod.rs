@@ -1,4 +1,4 @@
-//! Derives facts about a program, which Kirin can rebuild at any time.
+//! Analysis facts are derived from the program, so Kirin can rebuild them at any time.
 //!
 //! - `open` opens programs and manages the analysis cache.
 //! - `decode` decodes known functions in the background.

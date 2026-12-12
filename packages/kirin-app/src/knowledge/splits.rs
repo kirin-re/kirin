@@ -1,11 +1,12 @@
-//! Stores the values that the user split out of merged decompiler variables.
+//! The user can split a value out of a merged decompiler variable. This is Ghidra's Split Out As
+//! New Variable feature.
 //!
-//! This is Ghidra's Split Out As New Variable feature. A split is one value, stored as a
-//! `kirin_core::decompiler::Split` with the engine data-flow hash of that value and the
-//! address that the hash is anchored at. The project stores the splits of each
-//! function, and every decompile of that function receives them, including the unannotated
-//! baseline. A split-out variable is then an ordinary local. Local names, types, and comments
-//! are matched to it by evidence in the baseline, the same way as for any other local.
+//! A split is one value. It is stored as a `kirin_core::decompiler::Split`, which contains the
+//! engine data-flow hash of the value and the address where the hash is anchored. The project
+//! stores the splits of each function, and Kirin sends them with every decompile of that function,
+//! including the unannotated baseline. A split-out variable is then an ordinary local. Local names,
+//! types, and comments are matched to it by evidence in the baseline, the same way as for any other
+//! local.
 
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Split, Variable};
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "annotation.local-split.";
 
-/// Property prefixes of the local records that a split may move to other variables.
+/// Property prefixes of the local records that may need to move to other variables after a split.
 const LOCAL_RECORDS: [&str; 3] = [
     "annotation.local-name.",
     "annotation.local-type.",
@@ -45,22 +46,23 @@ impl Knowledge {
         splits
     }
 
-    /// Saves `split` for the function of `before` and carries its local records over to `after`.
+    /// Saves `split` for the function of `before` and moves the local records of the function over
+    /// to `after`.
     ///
-    /// `before` is the baseline the split was found in, and `after` is the baseline with the split
-    /// applied. Because a split can renumber other locals, the local names, types, and comments of
-    /// the function are carried over to `after`. `at` is the address where the split token appears.
-    /// Records without an identity match in `after` are carried to the part of their variable that
-    /// does not use `at`. The whole edit is a single undo step.
+    /// `before` is the baseline where the split was found, and `after` is the baseline with the
+    /// split applied. Because a split can renumber other locals, the local names, types, and
+    /// comments of the function are moved over to `after`. `at` is the address where the split
+    /// token appears. Records without an identity match in `after` are moved to the part of their
+    /// variable that does not use `at`. The whole edit is a single undo step.
     ///
     /// # Errors
     ///
-    /// Returns a message if:
+    /// Returns a message in these cases:
     ///
-    /// - the baselines belong to a stale or different function;
-    /// - the value is already split;
-    /// - the revision is stale;
-    /// - the commit fails.
+    /// - The baselines belong to a stale or different function.
+    /// - The value is already split.
+    /// - The revision is stale.
+    /// - The commit fails.
     pub fn split_local(
         &self,
         expected_revision: u64,
@@ -106,16 +108,18 @@ impl Knowledge {
         self.commit_changes(expected_revision, "Split variable".into(), changes)
     }
 
-    // Returns the changes that rebind the local records of the function from `before` to
-    // `after`.
+    // Returns the changes that move the local records of the function from `before` to `after`.
     //
-    // This function leaves a record in place when its engine version differs, when its
-    // evidence already matches exactly one variable in `after`, or when its evidence matched
-    // no single variable in `before`. Otherwise it moves the record to the variable of `after`
-    // with the same identity, apart from the printed name. If no variable has that identity,
-    // it moves the record to the part of its variable that does not use `at` and shares the
-    // most instructions with it. It also leaves in place each record with no single target and
-    // each record whose new key clashes with another.
+    // A record is left in place in these cases:
+    //
+    // - Its engine version differs.
+    // - Its evidence already matches exactly one variable in `after`.
+    // - Its evidence matched no single variable in `before`.
+    // - It has no single target, or its new key clashes with another key.
+    //
+    // Otherwise the record is moved to the variable of `after` that has the same identity apart
+    // from the printed name. If no variable has that identity, the record is moved to the part of
+    // its variable that does not use `at` and shares the most instructions with it.
     fn carry_locals(
         &self,
         before: &DecompilerOutput,
@@ -156,10 +160,10 @@ impl Knowledge {
                 return Some(index);
             }
 
-            // Picks the other part of the split variable. That part has the same kind and
-            // size as `old`, does not use `at`, and shares the most instructions with `old`.
-            // The merge pass may join that part with the values of a neighbour, so its
-            // instructions need not be a subset of `old`'s.
+            // Picks the other part of the split variable. That part has the same kind and size as
+            // `old`, does not use `at`, and shares the most instructions with `old`. The merge pass
+            // may join that part with the values of a neighbour, so its instructions need not be a
+            // subset of the instructions of `old`.
             let shared = |i: usize| {
                 let v = &after.variables[i];
                 if v.kind != old.kind || v.size != old.size || v.addresses.contains(&at) {

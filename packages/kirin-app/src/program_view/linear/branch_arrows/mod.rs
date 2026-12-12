@@ -1,7 +1,7 @@
-//! Branch arrows beside the linear listing.
+//! The linear listing draws branch arrows beside its rows.
 //!
-//! `Index` finds the branches that cross a range of addresses, and `layout` places them in
-//! lanes so that each arrow can be drawn beside the rows it crosses.
+//! `Index` finds the branches that cross a range of addresses, and `layout` places them in lanes so
+//! that each arrow can be drawn beside the rows it crosses.
 
 mod index;
 
@@ -19,7 +19,7 @@ pub struct Branch {
     /// Target address.
     pub to: u64,
 
-    /// Whether the branch is conditional.
+    /// If true, the branch is conditional.
     pub conditional: bool,
 }
 
@@ -34,16 +34,16 @@ impl Branch {
         self.from.max(self.to)
     }
 
-    /// Returns `true` if the target is at or before the branch, such as in a loop.
+    /// Returns `true` if the target is at or before the branch (in a loop, for example).
     pub fn backward(&self) -> bool {
         self.to <= self.from
     }
 }
 
-/// A branch together with the lane that draws it.
+/// Branch and the lane in which it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Arrow {
-    /// The branch this arrow draws.
+    /// Branch that is drawn as this arrow.
     pub branch: Branch,
 
     /// Lane index, where lane 0 is nearest the listing text.
@@ -126,13 +126,13 @@ pub fn layout(
 
 /// Removes arrows that cross the whole window and repeat another arrow that is kept.
 ///
-/// Two arrows repeat each other when they share a lane, a kind (conditional or not), a
-/// direction (backward or forward), and whether they touch `cursor`.
+/// Two arrows repeat each other when they have the same lane, kind (conditional or not), and
+/// direction (backward or forward), and both or neither touch `cursor`.
 ///
-/// - `low..=high` must cover every byte of every visible row. Expanded data can contain its
-///   child rows, so the bounds come from every row, not only the last one.
+/// - `low..=high` must cover every byte of every visible row. Expanded data can contain its child
+///   rows, so the bounds come from every row, not only the last one.
 /// - Arrows with an endpoint in the window are never removed.
-/// - Runs after lane assignment, with the `cursor` used to paint these rows.
+/// - Call this after lane assignment with the `cursor` that is used to paint these rows.
 pub fn compact_through(arrows: &mut Vec<Arrow>, low: u64, high: u64, cursor: u64) {
     let mut seen = HashSet::new();
     arrows.retain(|arrow| {
@@ -165,11 +165,12 @@ pub enum Segment {
     Through,
 }
 
-/// Returns the segment of `branch` in the row at `address..end`, if the arrow touches it.
+/// Returns the segment of `branch` in the row at `address..end`, or `None` if the arrow does not
+/// touch the row.
 ///
-/// If `heading` is true, the row is a function heading. A heading has the address of the
-/// function entry but is drawn above it. An arrow therefore crosses the heading only when it
-/// starts at a lower address and reaches the entry or beyond.
+/// If `heading` is true, the row is a function heading. A heading has the address of the function
+/// entry but is drawn above it. An arrow therefore crosses the heading only when it starts at a
+/// lower address and reaches the entry or beyond.
 pub fn segment(branch: &Branch, address: u64, end: u64, heading: bool) -> Option<Segment> {
     let (low, high) = (branch.low(), branch.high());
     if heading {
@@ -221,14 +222,14 @@ mod tests {
         assert_eq!(lane(50), 0);
         assert_eq!(lane(0), 1);
 
-        // Overflow shares the outermost lane.
+        // Branches that do not fit share the outermost lane.
         let crowded = layout((0..5).map(|i| branch(i, 100 - i)), 0, 100, 2);
         assert!(crowded.iter().all(|a| a.lane < 2));
     }
 
     #[test]
     fn indexed_lanes_match_exhaustive_assignment() {
-        // Include shared endpoints, duplicates, backwards jumps, and overflow.
+        // The branches include shared endpoints, duplicates, backward jumps, and overflow.
         let mut branches = Vec::new();
         let mut seed = 17_u64;
 
@@ -306,8 +307,8 @@ mod tests {
 
             for address in 40_000..=40_050 {
                 for heading in [false, true] {
-                    // Match the renderer's per-row Through deduplication and
-                    // compare drawing order as well as all navigable endpoints.
+                    // This matches the per-row deduplication of `Through` segments in the renderer.
+                    // The comparison checks the drawing order and all navigable endpoints.
                     let painted = |arrows: &[Arrow]| {
                         let mut seen = HashSet::new();
                         arrows

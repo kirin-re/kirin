@@ -1,10 +1,13 @@
-//! Workflows on user types that go beyond the domain model in `kirin_core`.
+//! These modules implement the workflows on user types that the domain model in `kirin_core` does
+//! not cover.
 //!
-//! The submodules parse and print C declarations (`c`), complete type names as the user types
-//! them (`complete`), import the types of DWARF and PDB debug info read by
-//! `kirin_analysis::debug_info` (`debug`), offer the records that the engine recovers
-//! (`suggest`), and recover record layouts from how a function uses a pointer (`uses`). The
-//! functions in this module find the typed field at an address or path.
+//! - `c` parses and prints C declarations.
+//! - `complete` completes type names as the user types them.
+//! - `debug` imports the types of DWARF and PDB debug info that `kirin_analysis::debug_info` reads.
+//! - `suggest` offers the records that the engine recovers.
+//! - `uses` recovers record layouts from how a function uses a pointer.
+//!
+//! The functions in this module find the typed field at an address or path.
 
 pub mod c;
 pub mod complete;
@@ -18,7 +21,7 @@ use kirin_core::{
     types::{TypeExpr, TypeId, TypeTable},
 };
 
-/// A field of a user type, found by its address or by its listing path.
+/// Field of a user type found by its address or by its listing path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldTarget {
     /// Structure or union that declares the field.
@@ -27,11 +30,11 @@ pub struct FieldTarget {
     /// Position of the field among the members of `owner`.
     pub index: usize,
 
-    /// Listing path of the field, such as `header.flags`.
+    /// Listing path of the field (for example, `header.flags`).
     pub path: String,
 }
 
-// Returns the typed data item containing `address`, with its type as an expression.
+// Returns the typed data item that contains `address` and its type as an expression.
 fn item_at(
     program: &Program,
     address: u64,
@@ -51,8 +54,8 @@ fn item_at(
 
 /// Returns the innermost named field that starts at `address` inside a typed item.
 ///
-/// Returns `None` at the start of the item, because that address belongs to the item as a whole.
-/// For arrays, the offset is taken within the element that contains `address`.
+/// Returns `None` at the start of the item, because that address is the address of the item as a
+/// whole. For arrays, the offset is taken within the element that contains `address`.
 pub fn field_at(program: &Program, table: &TypeTable, address: u64) -> Option<FieldTarget> {
     let (item, _) = item_at(program, address)?;
     if address == item.address {

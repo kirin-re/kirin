@@ -1,4 +1,4 @@
-//! Builds the text of a listing row from the program.
+//! Kirin builds the text of a listing row from the program.
 //!
 //! This code uses no interface types, so rows can be built and tested without a view.
 
@@ -12,14 +12,14 @@ use kirin_app::program_view::linear::{Fold, Listing, Row};
 use kirin_app::references::Index as References;
 use kirin_core::program::Program;
 
-/// Number of bytes a code or data row's byte column previews.
+/// Number of bytes that the byte column of a code or data row previews.
 pub const BYTE_PREVIEW: u64 = 6;
 /// Width of the byte column in CSS pixels at 100 % zoom.
 pub const BYTE_PREVIEW_WIDTH: f32 = 140.0;
 
-/// Everything that rows are built from.
+/// Inputs from which rows are built.
 ///
-/// The listing creates a new `Source` when any of these change. That rebuilds the rows.
+/// The listing creates a new `Source` when any of these inputs change, which rebuilds the rows.
 pub struct Source {
     pub program: Arc<Program>,
     pub listing: Arc<Listing>,
@@ -29,30 +29,29 @@ pub struct Source {
     pub comments: bool,
 }
 
-/// A run of a row's text with one syntax kind and at most one link.
+/// Run of the text of a row with one syntax kind and at most one link.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     pub text: String,
     pub kind: Option<Kind>,
-    /// The address that following the span navigates to, if the span is a reference.
+    /// Address to which following the span navigates, or `None` if the span is not a reference.
     pub link: Option<u64>,
-    /// If true, the span names an import's stub or slot.
+    /// If true, the span is the stub or slot of an import.
     pub import: bool,
 }
 
-/// The kind of a listing row, which sets its look and what a press on it does.
+/// Kind of a listing row, which sets its look and the effect of a press on it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     Function,
-    /// Heads an array or a user-typed item, whose elements or fields follow unless it is
+    /// Heading of an array or a user-typed item. Its elements or fields follow unless it is
     /// collapsed.
     Item {
         collapsed: bool,
     },
-    /// Heads the instruction at its address, which is a branch target or has a loader label.
+    /// Heading of the instruction at its address, which is a branch target or has a loader label.
     ///
-    /// `automatic` is true for a generated `loc_` name. Neither the user nor the loader gave
-    /// that name.
+    /// `automatic` is true for a generated `loc_` name, which neither the user nor the loader gave.
     Label {
         automatic: bool,
     },
@@ -61,9 +60,9 @@ pub enum Shape {
     Field {
         path: Option<String>,
     },
-    /// One line of elements of a scalar array.
+    /// Line of elements of a scalar array.
     Elements,
-    /// Unclassified bytes, `start..end` within one 16-byte line.
+    /// Unclassified bytes `start..end` within one 16-byte line.
     Raw {
         start: u64,
         end: u64,
@@ -73,12 +72,12 @@ pub enum Shape {
         start: u64,
         end: u64,
     },
-    /// Heads a long unclassified run, which has no bytes.
+    /// Heading of a long unclassified run, which has no bytes.
     Gap {
         start: u64,
         end: u64,
     },
-    /// Heads a memory region, which has no bytes.
+    /// Heading of a memory region, which has no bytes.
     Region {
         start: u64,
         end: u64,
@@ -88,45 +87,45 @@ pub enum Shape {
     Blank,
 }
 
-/// The data that one listing row is drawn from.
+/// Data from which one listing row is drawn.
 #[derive(Clone, Debug)]
 pub struct RowData {
     pub index: u64,
     pub address: u64,
     pub byte_count: u64,
     pub shape: Shape,
-    /// Text of the byte column. It is a hex preview of the row's bytes, a heading's tag such as
-    /// `FUNCTION` or `ARRAY`, or the text of a run.
+    /// Text of the byte column. It is a hex preview of the bytes of the row, the tag of a heading
+    /// (for example, `FUNCTION` or `ARRAY`), or the text of a run.
     pub bytes: String,
-    /// The label at this address, from the loader or the user. Only the first row at an address
-    /// draws it.
+    /// Label at this address from the loader or the user. Only the first row at an address draws
+    /// it.
     pub label: Option<Line>,
-    /// The row's text, syntax-coloured.
+    /// Syntax-coloured text of the row.
     pub body: Option<Line>,
-    /// Parts of the body that lead somewhere, with the address each one leads to.
+    /// Parts of the body that are links, each with the address to which it leads.
     pub links: Vec<(Range<usize>, u64)>,
-    /// Parts of the body naming an import's stub or slot.
+    /// Parts of the body that are the stub or slot of an import.
     pub imported: Vec<Range<usize>>,
     /// Details that a heading shows.
     ///
-    /// For a function, these are its size, whether it does not return, its linkage, and its
-    /// library match. `ListingRow` puts the prototype in front once it is known. For an item, they
-    /// are its type and size. For a label, they are the addresses that reach it.
+    /// For a function, these are its size, whether it does not return, its linkage, and its library
+    /// match. `ListingRow` puts the prototype in front once it is known. For an item, they are its
+    /// type and size. For a label, they are the addresses that reach it.
     pub facts: Option<String>,
     /// Number of references to the row, shown on its Xrefs button. Zero hides the button.
     pub xrefs: usize,
     pub comment: Option<String>,
-    /// The fold that the row opens and closes, shown as a chevron before the address.
+    /// Fold that the row opens and closes, shown as a chevron before the address.
     pub fold: Option<Fold>,
-    /// The bytes that a press on the row selects as a whole, for items, fields, element lines,
-    /// padding, gaps, and regions.
+    /// Bytes that a press on the row selects as a whole. It is set for items, fields, element
+    /// lines, padding, gaps, and regions.
     pub click_range: Option<Range<u64>>,
-    /// Set on the last row of a function, item, or headed run. That row then draws a closing
-    /// border.
+    /// Closing marker set on the last row of a function, item, or headed run. That row then draws a
+    /// closing border.
     ///
-    /// The value is `Some(true)` if the row lies inside a function, and `Some(false)` otherwise.
+    /// The value is `Some(true)` if the row is inside a function, and `Some(false)` otherwise.
     pub closes: Option<bool>,
-    /// The row can be selected by a press on it.
+    /// If true, a press on the row can select it.
     pub selectable: bool,
     /// If true, the row is drawn muted. Unclassified and unmapped bytes, gaps, padding, and field
     /// bytes that no field covers are muted.
@@ -134,7 +133,7 @@ pub struct RowData {
 }
 
 impl RowData {
-    /// Returns the range of a padding, gap, or region row, whose text sits in the byte column.
+    /// Returns the range of a padding, gap, or region row, whose text is in the byte column.
     pub fn span(&self) -> Option<Range<u64>> {
         match self.shape {
             Shape::Padding { start, end }
@@ -144,7 +143,7 @@ impl RowData {
         }
     }
 
-    /// Returns true if the row heads a function or an item.
+    /// Returns `true` if the row heads a function or an item.
     pub fn heading(&self) -> bool {
         matches!(self.shape, Shape::Function | Shape::Item { .. })
     }
@@ -153,25 +152,25 @@ impl RowData {
         matches!(self.shape, Shape::Raw { .. })
     }
 
-    /// Returns true if the row heads a gap or region, which has no bytes.
+    /// Returns `true` if the row heads a gap or region, which has no bytes.
     pub fn gap(&self) -> bool {
         matches!(self.shape, Shape::Gap { .. } | Shape::Region { .. })
     }
 
-    /// Returns true if the row draws its text in the byte column.
+    /// Returns `true` if the row draws its text in the byte column.
     ///
     /// Raw bytes, padding, gaps, and regions do.
     pub fn wide_bytes(&self) -> bool {
         self.raw() || self.span().is_some()
     }
 
-    /// Returns true if the row draws the selection fill for `selection`.
+    /// Returns `true` if the row draws the selection fill for `selection`.
     ///
-    /// Padding counts as selected if any of its bytes is.
+    /// Padding counts as selected if any of its bytes is selected.
     ///
     /// An expanded item is not drawn selected, because its first element is. Functions and labels
-    /// are not either, because their entry instruction and the instruction below them are.
-    /// Rows of raw bytes mark their selected cells themselves.
+    /// are not drawn selected either, because their entry instruction and the instruction below
+    /// them are. Rows of raw bytes mark their selected cells themselves.
     pub fn selected(&self, selection: &kirin_core::Selection) -> bool {
         let shown = match self.shape {
             Shape::Item { collapsed } => collapsed,
@@ -225,7 +224,7 @@ fn spans(line: &Line, links: &[(Range<usize>, u64)], imported: &[Range<usize>]) 
         .collect()
 }
 
-/// Returns `line` as spans, without links.
+/// Returns `line` as spans without links.
 pub fn line_spans(line: &Line) -> Vec<Span> {
     spans(line, &[], &[])
 }
@@ -238,15 +237,15 @@ pub fn plain(text: String) -> Line {
     }
 }
 
-/// A row's body: its line, its links, and the ranges that name an import.
+/// Body of a row: its line, its links, and the ranges that are imports.
 type Body = (Line, Vec<(Range<usize>, u64)>, Vec<Range<usize>>);
 
 /// Returns the label that row `index` draws, or `None` if it draws none.
 ///
 /// A label is drawn once per address.
 ///
-/// A raw byte row skips the label when a region or gap heading sits just above it. A label on a
-/// byte row would sit beyond the text column, often out of sight.
+/// A raw byte row skips the label when a region or gap heading is just above it. A label on a byte
+/// row would be placed beyond the text column, often out of sight.
 fn inline_label(source: &Source, row: &Row, index: u64, labelled: bool) -> Option<String> {
     let address = row.address();
     let label = kirin_app::symbols::label(&source.program, source.knowledge.as_deref(), address)
@@ -269,7 +268,7 @@ fn inline_label(source: &Source, row: &Row, index: u64, labelled: bool) -> Optio
     once.then(|| label.to_owned())
 }
 
-/// Returns the facts of the function starting at `address`: its size, whether it does not
+/// Returns the facts of the function that starts at `address`: its size, whether it does not
 /// return, its linkage, and its library match.
 ///
 /// Returns `None` if no function starts at `address`.
@@ -291,11 +290,11 @@ fn function_facts(source: &Source, address: u64) -> Option<String> {
     Some(facts)
 }
 
-/// Returns true if `row` at `index` is the last row of a function, item, or headed run.
+/// Returns `true` if `row` at `index` is the last row of a function, item, or headed run.
 ///
-/// Heading rows never close a section. A row above a heading does not either, because the
-/// heading's top border already separates them. Otherwise, the row closes its section when the
-/// next row starts at or past the section's end, or when there is no next row.
+/// Heading rows never close a section. A row above a heading does not either, because the top
+/// border of the heading already separates them. Otherwise, the row closes its section when the
+/// next row starts at or past the end of the section, or when there is no next row.
 fn closes_section(source: &Source, row: &Row, index: u64) -> bool {
     let starts = |row: &Row| {
         matches!(
@@ -314,7 +313,7 @@ fn closes_section(source: &Source, row: &Row, index: u64) -> bool {
         .is_some_and(|(_, end)| next.as_ref().is_none_or(|next| next.address() >= end))
 }
 
-/// Returns the syntax-coloured text of a row, with its links.
+/// Returns the syntax-coloured text of a row with its links.
 fn body(source: &Source, row: &Row) -> Option<Body> {
     let program = &source.program;
     let knowledge = source.knowledge.as_deref();
@@ -378,7 +377,8 @@ fn body(source: &Source, row: &Row) -> Option<Body> {
             })
             .unwrap_or_default(),
     };
-    // Operands naming an import's stub or slot, coloured as the Inventory's imports.
+    // Operands that are the stub or slot of an import are coloured like the imports of the
+    // Inventory.
     let imported: Vec<_> = links
         .iter()
         .filter(|(_, target)| {
@@ -513,7 +513,7 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
     };
     let region = matches!(row, Row::Region { .. });
     // The heading above shows the count for its address, so the row below it shows no count. A
-    // region heading shows no count either, because it bounds memory rather than naming it.
+    // region heading shows no count either, because it bounds memory instead of naming it.
     let headed = index > 0
         && listing.row(index - 1).is_some_and(|above| {
             above.address() == address

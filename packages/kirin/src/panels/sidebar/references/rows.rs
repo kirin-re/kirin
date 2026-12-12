@@ -1,21 +1,22 @@
-//! The rows of the references table, ordered by the filter and sort that the table applies.
-//! The selection is a row's index in `rows`, which does not change when the order does. The
+//! The references table orders its rows by the filter and sort that it applies.
+//!
+//! The selection is the index of a row in `rows`, which does not change when the order does. The
 //! selection therefore stays on the same reference when the order changes.
 
 use kirin_app::reference_listing::Row;
 
 use crate::widgets::table::Sort;
 
-/// The rows of a references table and the order in which they are shown.
+/// Rows of a references table and the order in which they are shown.
 #[derive(Default)]
 pub struct Rows {
-    /// Every reference of the table's address.
+    /// Every reference of the address of the table.
     pub rows: Vec<Row>,
-    /// The text that each row is matched against when filtering.
+    /// Text against which each row is matched when filtering.
     search: Vec<String>,
-    /// Row indices in the order shown.
+    /// Row indices in the order in which they are shown.
     pub visible: Vec<usize>,
-    /// The column and direction to sort by, or `None` to show the rows in their index order.
+    /// Column and direction to sort by, or `None` to show the rows in their index order.
     pub sort: Option<(usize, Sort)>,
     /// Row index of the selected reference.
     pub selected: Option<usize>,
@@ -100,7 +101,7 @@ impl Rows {
     /// Returns the footer text.
     ///
     /// When every row is visible, the footer counts the incoming and outgoing references.
-    /// Otherwise it counts the matching references. `note` is appended to either form.
+    /// Otherwise, it counts the matching references. `note` is appended to either form.
     pub fn footer(&self, note: &str) -> String {
         let incoming = self.rows.iter().filter(|row| row.incoming).count();
         let total = self.rows.len();

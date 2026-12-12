@@ -1,8 +1,8 @@
-//! Reads user knowledge from the project store and commits edits to it.
+//! Kirin reads user knowledge from the project store and commits edits to it.
 //!
-//! [`Knowledge`] is an immutable snapshot of a project file. Each edit commits a
-//! transaction to the store and returns a new snapshot. Each submodule adds the edits and
-//! queries for one kind of knowledge, such as types, locals, or classifications.
+//! [`Knowledge`] is an immutable snapshot of a project file. Each edit commits a transaction to the
+//! store and returns a new snapshot. Each submodule adds the edits and queries for one kind of
+//! knowledge (types, locals, or classifications, for example).
 
 pub mod call_signatures;
 pub mod constant_display;
@@ -40,11 +40,11 @@ use std::{
 /// Kind of free-text annotation stored at an address.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Property {
-    /// The name of the address, which symbol lookup and `goto` use.
+    /// Name of the address. Symbol lookup and `goto` use it.
     Name,
-    /// A comment on the address.
+    /// Comment on the address.
     Comment,
-    /// A comment on the function that starts at the address.
+    /// Comment on the function that starts at the address.
     FunctionComment,
 }
 
@@ -57,7 +57,7 @@ impl Property {
         }
     }
 
-    /// Returns the lowercase display name of the property, such as `function comment`.
+    /// Returns the lowercase display name of the property (for example, `function comment`).
     pub fn label(self) -> &'static str {
         match self {
             Self::Name => "name",
@@ -67,9 +67,9 @@ impl Property {
     }
 }
 
-/// Returns a single-line preview of an annotation, cut to 120 characters.
+/// Returns a single-line preview of an annotation that is cut to 120 characters.
 ///
-/// Each whitespace character becomes a space, and an ellipsis marks a cut. Result rows use
+/// Each whitespace character is replaced by a space, and an ellipsis marks a cut. Result rows use
 /// the short form to stay compact. The Context panel and the editor show the complete annotation.
 pub fn annotation_preview(value: &str) -> String {
     let mut chars = value
@@ -84,13 +84,13 @@ pub fn annotation_preview(value: &str) -> String {
 
 /// Snapshot of the user knowledge in a project file.
 ///
-/// Edits commit to the database at the path of the snapshot.
+/// Edits are committed to the database at the path of the snapshot.
 #[derive(Clone)]
 pub struct Knowledge {
     project: Project,
     path: PathBuf,
 
-    /// Facts parsed from `project`, shared by every clone of this snapshot.
+    /// Facts parsed from `project`. Every clone of this snapshot shares them.
     index: Arc<Index>,
 }
 
@@ -102,8 +102,8 @@ type Facts<T> = HashMap<Scope, Result<T, String>>;
 
 /// Typed knowledge parsed from a single snapshot.
 ///
-/// Each kind is parsed for every program of the project in one scan, on its first query.
-/// A snapshot never changes, so the parsed facts stay valid as long as it lives.
+/// Each kind is parsed for every program of the project in one scan on its first query. A snapshot
+/// never changes, so the parsed facts stay valid as long as it lives.
 #[derive(Default)]
 struct Index {
     classifications: OnceLock<Facts<Vec<ClassifiedRange>>>,
@@ -111,16 +111,16 @@ struct Index {
     seeds: OnceLock<Facts<BTreeMap<u64, Option<String>>>>,
     layouts: OnceLock<Facts<Layout>>,
 
-    /// Named addresses, before they are filtered to the regions of a program.
+    /// Named addresses before they are filtered to the regions of a program.
     names: OnceLock<HashMap<Scope, Vec<u64>>>,
 
-    /// User type overrides, keyed by image. A `None` value deletes a debug-info type.
+    /// User type overrides keyed by image. A `None` value deletes a debug-info type.
     types: OnceLock<HashMap<String, BTreeMap<TypeId, Option<TypeDef>>>>,
 
-    /// Type table last composed, with the debug layer it was composed over.
+    /// Type table that was last composed and the debug layer it was composed over.
     ///
-    /// The layer is matched by pointer. The `Arc` keeps the layer alive, so no other
-    /// layer can reuse that address while this cache holds it.
+    /// The layer is matched by pointer. Because the cache contains an `Arc` of the layer, no other
+    /// layer can be allocated at that address while the entry exists.
     composed: Mutex<Option<(Arc<DebugInfo>, Arc<TypeTable>)>>,
 }
 
@@ -128,7 +128,7 @@ fn scope(program: &Program) -> Scope {
     (program.image.clone(), program.address_space.clone())
 }
 
-// Returns the facts of `program`, or `None` if the project holds none for it.
+// Returns the facts of `program`, or `None` if the project has no facts for it.
 fn scoped<'a, T>(facts: &'a Facts<T>, program: &Program) -> Result<Option<&'a T>, String> {
     match facts.get(&scope(program)) {
         None => Ok(None),
@@ -147,7 +147,7 @@ impl Knowledge {
     ///
     /// # Errors
     ///
-    /// Returns a message if the database cannot be opened or describes no program.
+    /// Returns a message if the database cannot be opened or does not describe a program.
     pub fn open_working(path: &Path) -> Result<Self, String> {
         let project = Store::open(path)
             .and_then(|store| store.snapshot())
@@ -167,20 +167,21 @@ impl Knowledge {
         &self.project.sources
     }
 
-    /// Returns the programs of the project, in the order they were added.
+    /// Returns the programs of the project in the order in which they were added.
     pub fn images(&self) -> &[kirin_project::ImageIdentity] {
         &self.project.images
     }
 
-    /// Opens the database at `path` for `program`, creating it without sources if absent.
+    /// Opens the database at `path` for `program`. If it does not exist, it is created without
+    /// sources.
     ///
-    /// Tests and tools use this function. The application opens projects through
-    /// [`crate::project`] instead.
+    /// Tests and tools use this function. The application opens projects through [`crate::project`]
+    /// instead.
     ///
     /// # Errors
     ///
-    /// Returns a message if the database cannot be opened or created, or if it does not
-    /// describe the image of `program`.
+    /// Returns a message if the database cannot be opened or created, or if it does not describe
+    /// the image of `program`.
     pub fn load_at(
         program: &Program,
         source: Option<&Path>,
@@ -295,7 +296,7 @@ impl Knowledge {
         groups
     }
 
-    /// Returns the project revision, which increases with every committed edit.
+    /// Returns the project revision. It increases with every committed edit.
     pub fn revision(&self) -> u64 {
         self.project.revision
     }
@@ -322,18 +323,17 @@ impl Knowledge {
 
     /// Sets the annotation of kind `property` at `location`, or clears it if `value` is blank.
     ///
-    /// Names are trimmed. Returns an unchanged snapshot if the annotation already holds
-    /// `value`.
+    /// Names are trimmed. Returns an unchanged snapshot if the annotation is already `value`.
     ///
     /// # Errors
     ///
     /// Returns a message for the user in these cases:
     ///
-    /// - `expected_revision` is not the current revision;
-    /// - `location` is not mapped in `program`;
-    /// - a name is longer than 128 characters or contains control characters;
-    /// - the value is larger than 64 KiB;
-    /// - the commit fails.
+    /// - `expected_revision` is not the current revision.
+    /// - `location` is not mapped in `program`.
+    /// - A name is longer than 128 characters or contains control characters.
+    /// - The value is larger than 64 KiB.
+    /// - The commit fails.
     pub fn edit(
         &self,
         expected_revision: u64,
@@ -355,8 +355,8 @@ impl Knowledge {
         }
     }
 
-    // Returns the change that sets a single annotation, or `None` if the annotation
-    // already holds `value`.
+    // Returns the change that sets a single annotation, or `None` if the annotation is already
+    // `value`.
     fn annotation_change(
         &self,
         program: &Program,
@@ -432,8 +432,7 @@ impl Knowledge {
     ///
     /// # Errors
     ///
-    /// Returns a message if the revision is stale, there is nothing to undo, or the store
-    /// fails.
+    /// Returns a message if the revision is stale, there is nothing to undo, or the store fails.
     pub fn undo(&self, expected_revision: u64) -> Result<Self, String> {
         let mut store = Store::open(&self.path).map_err(|e| e.to_string())?;
         store.undo(expected_revision).map_err(|e| e.to_string())?;
@@ -448,8 +447,7 @@ impl Knowledge {
     ///
     /// # Errors
     ///
-    /// Returns a message if the revision is stale, there is nothing to redo, or the store
-    /// fails.
+    /// Returns a message if the revision is stale, there is nothing to redo, or the store fails.
     pub fn redo(&self, expected_revision: u64) -> Result<Self, String> {
         let mut store = Store::open(&self.path).map_err(|e| e.to_string())?;
         store.redo(expected_revision).map_err(|e| e.to_string())?;

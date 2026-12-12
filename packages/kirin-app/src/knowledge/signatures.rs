@@ -1,8 +1,8 @@
-//! Stores function signatures and local variable types.
+//! The user can save function signatures and local variable types.
 //!
-//! The decompiler applies both as `prototype` and `type` directives. Local types are matched
-//! to variables by evidence in the unannotated output, as local names are. A type is never
-//! rebound to another variable by spelling alone.
+//! The decompiler applies both as `prototype` and `type` directives. Local types are matched to
+//! variables by evidence in the unannotated output, as local names are. A type is never moved to
+//! another variable by spelling alone.
 
 use super::locals::evidence;
 use super::*;
@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 const LOCAL_PREFIX: &str = "annotation.local-type.";
 const SIGNATURE: &str = "annotation.signature";
 
-/// Cancellable request for the C declarations of the saved signatures, used in listing headings.
+/// Cancellable request for the C declarations of the saved signatures. The listing shows them in
+/// function headings.
 #[derive(Clone, Default)]
 pub struct DeclarationRequest {
     cancellation: kirin_analysis::Cancellation,
@@ -27,7 +28,7 @@ impl DeclarationRequest {
         self.cancellation.cancel();
     }
 
-    /// Returns the C declaration of every function with a saved signature, keyed by start address.
+    /// Returns the C declaration of every function with a saved signature keyed by start address.
     ///
     /// Callers run this on a worker thread, since it declares every saved signature in turn.
     ///
@@ -49,30 +50,29 @@ pub struct LocalType {
     version: u32,
     engine: String,
 
-    /// Name that the baseline prints for the variable, such as `a0`. The record key is built
-    /// from it.
+    /// Name of the variable in the baseline (for example, `a0`). The record key is built from it.
     pub selector: String,
 
     /// Type given to the variable.
     pub ty: TypeExpr,
 
-    /// The variable as the baseline reports it, normalized by `locals::evidence`.
+    /// Evidence of the variable from the baseline. `locals::evidence` normalizes it.
     pub evidence: Variable,
 }
 
-/// Parts of a declaration edited in the decompiler, for [`Knowledge::edit_declaration`].
+/// Parts of a declaration edited in the decompiler. [`Knowledge::edit_declaration`] saves them.
 #[derive(Default)]
 pub struct DeclarationParts<'a> {
-    /// New name of the function, if the edit renames it.
+    /// New name of the function. It is `None` unless the edit renames the function.
     pub function_name: Option<&'a str>,
 
-    /// New signature of the function, if the edit changes it.
+    /// New signature of the function. It is `None` unless the edit changes the signature.
     pub signature: Option<&'a Signature>,
 
-    /// Variable, selector and new type of a retyped local.
+    /// Variable, selector, and new type of a retyped local.
     pub retype: Option<(&'a Variable, &'a str, &'a TypeExpr)>,
 
-    /// Variable, selector and new name of each renamed local.
+    /// Variable, selector, and new name of each renamed local.
     pub renames: Vec<(&'a Variable, &'a str, &'a str)>,
 }
 
@@ -118,7 +118,7 @@ impl Knowledge {
         serde_json::from_str(&self.project.assertion(&key)?.value).ok()
     }
 
-    /// Returns each saved signature of `program`, with the start address of its function.
+    /// Returns each saved signature of `program` and the start address of its function.
     pub fn signatures(&self, program: &Program) -> Vec<(u64, Signature)> {
         self.project
             .assertions()
@@ -136,7 +136,7 @@ impl Knowledge {
             .collect()
     }
 
-    // Returns the change that sets or clears the signature, after validating it.
+    // Validates the signature and returns the change that sets or clears it.
     pub(super) fn signature_change(
         &self,
         program: &Program,
@@ -289,18 +289,18 @@ impl Knowledge {
 
     /// Sets the type of a local variable, or clears it with `None`.
     ///
-    /// `baseline` must be the unannotated output that printed `selector` for `variable`.
+    /// `baseline` must be the unannotated output in which `variable` is printed as `selector`.
     ///
     /// # Errors
     ///
-    /// Returns a message if:
+    /// Returns a message in these cases:
     ///
-    /// - `baseline` belongs to a different function;
-    /// - the selector is invalid;
-    /// - the type refers to a missing type;
-    /// - the variable is absent or ambiguous;
-    /// - the revision is stale;
-    /// - the commit fails.
+    /// - `baseline` belongs to a different function.
+    /// - The selector is invalid.
+    /// - The type refers to a missing type.
+    /// - The variable is absent or ambiguous.
+    /// - The revision is stale.
+    /// - The commit fails.
     pub fn edit_local_type(
         &self,
         expected_revision: u64,
@@ -358,7 +358,7 @@ impl Knowledge {
             return Err("Local variable is absent or ambiguous in this result".into());
         }
 
-        // Keeps the key of an existing record for this variable.
+        // An existing record for this variable keeps its key.
         let selector = self
             .local_types(&baseline.function)
             .into_iter()
@@ -392,18 +392,18 @@ impl Knowledge {
 
     /// Adds `def` as type `id` and gives each listed local of `baseline` its type.
     ///
-    /// Both happen in a single undo step. The undo label starts with "Use type" if `id` already
-    /// holds `def`, and with "Adopt type" otherwise.
+    /// Both happen in a single undo step. The undo label starts with "Use type" if `id` already has
+    /// the definition `def`, and with "Adopt type" otherwise.
     ///
     /// # Errors
     ///
-    /// Returns a message if:
+    /// Returns a message in these cases:
     ///
-    /// - the revision is stale;
-    /// - the type is invalid;
-    /// - a local refers to a missing type;
-    /// - a local cannot be resolved;
-    /// - the commit fails.
+    /// - The revision is stale.
+    /// - The type is invalid.
+    /// - A local refers to a missing type.
+    /// - A local cannot be resolved.
+    /// - The commit fails.
     pub fn adopt_type(
         &self,
         expected_revision: u64,

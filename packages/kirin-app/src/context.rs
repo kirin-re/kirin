@@ -1,8 +1,8 @@
-//! Tracks which program and selection each dependent panel shows.
+//! Kirin tracks which program and selection each dependent panel shows.
 //!
-//! Dependent panels, such as the decompiler and references, show information about the
-//! selection in a program panel. Each one has a `Binding` that picks the program panel to
-//! follow, and the panel stores the last context it showed.
+//! Dependent panels (the decompiler and References, for example) show information about the
+//! selection in a program panel. Each one has a `Binding` that picks the program panel to follow,
+//! and the panel stores the last context that it showed.
 
 use crate::navigation::{Binding, PanelId, Sources, WindowId};
 use kirin_core::{Selection, program::Program};
@@ -31,9 +31,9 @@ impl ProgramContext {
     }
 }
 
-/// Context that a dependent panel shows, together with the binding that chooses it.
+/// Context that a dependent panel shows and the binding that chooses it.
 pub struct BoundContext {
-    /// Chooses the program panel that the dependent panel follows.
+    /// Binding that chooses the program panel to follow.
     pub binding: Binding,
 
     /// Context that the panel shows. It is kept after its source panel closes.
@@ -56,14 +56,13 @@ impl Default for BoundContext {
 impl BoundContext {
     /// Updates `retained` and `source_closed` from the current program panels.
     ///
-    /// Runs when program panels open, close, activate, or change selection, not on focus
-    /// changes in ordinary controls.
+    /// This runs when program panels open, close, activate, or change selection. Focus changes in
+    /// ordinary controls do not trigger it.
     ///
-    /// - A pinned binding restores its selection from a context with the same image,
-    ///   address space, and revision.
-    ///   Without such a context, the panel's current content is kept.
-    /// - Other bindings take the context of the panel they resolve to.
-    ///   If that panel is gone, the previous context is kept and `source_closed` is set.
+    /// - A pinned binding restores its selection from a context with the same image, address space,
+    ///   and revision. Without such a context, the panel keeps its current content.
+    /// - Other bindings take the context of the panel that they resolve to. If that panel is gone,
+    ///   the previous context is kept and `source_closed` is set.
     pub fn refresh(
         &mut self,
         sources: &Sources,

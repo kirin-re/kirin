@@ -1,8 +1,8 @@
-//! Completes type names wherever the user types a type.
+//! Kirin completes type names wherever the user types a type.
 //!
-//! This covers field types, typedef targets, retyped locals, prototypes, and data
-//! definitions. The identifier at the cursor is completed only where a type name can
-//! stand. Candidates come from the project types and the built-in names that the parser accepts.
+//! This covers field types, typedef targets, retyped locals, prototypes, and data definitions. The
+//! identifier at the cursor is completed only where a type name is allowed. Candidates come from
+//! the project types and the built-in names that the parser accepts.
 
 use kirin_core::{
     data::DataLayout,
@@ -19,29 +19,29 @@ pub struct Candidate {
     /// Kind label: `struct`, `union`, `enum`, `typedef`, `opaque`, `function`, or `built-in`.
     pub kind: &'static str,
 
-    /// Size text such as `0x18 bytes`, with a note after it for built-ins.
+    /// Size text such as `0x18 bytes`. A built-in also has a note after the size.
     ///
-    /// Empty when the size of a project type cannot be computed.
+    /// It is empty when the size of a project type cannot be computed.
     pub detail: String,
 
     /// If true, the candidate is a project type rather than a built-in name.
     pub user: bool,
 }
 
-/// The word being typed and the type names that can replace it.
+/// Word being typed and the type names that can replace it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Completion {
-    /// Byte range of the word in the text, which a chosen candidate replaces.
+    /// Byte range of the word in the text. A chosen candidate replaces it.
     pub range: Range<usize>,
 
     /// Text of the word at `range`.
     pub word: String,
 
-    /// Candidates ordered best match first.
+    /// Candidates. The best match comes first.
     pub items: Vec<Candidate>,
 }
 
-// Built-in C names with their sizes in bytes and a note. Kirin's short spellings come first.
+// Built-in C names, their sizes in bytes, and a note for each. Kirin's short spellings come first.
 // A size of 0 means pointer-sized, except for `void`.
 const BUILT_INS: &[(&str, u64, &str)] = &[
     ("u8", 1, "unsigned"),
@@ -69,8 +69,8 @@ const BUILT_INS: &[(&str, u64, &str)] = &[
     ("double", 8, "float"),
 ];
 
-// Built-in names that a data definition accepts, with their sizes in bytes and a note.
-// A size of 0 means pointer-sized for `ptr` and variable-length for strings.
+// Built-in names that a data definition accepts, their sizes in bytes, and a note for each. A size
+// of 0 means pointer-sized for `ptr` and variable-length for strings.
 const DATA_BUILT_INS: &[(&str, u64, &str)] = &[
     ("u8", 1, "unsigned"),
     ("u16", 2, "unsigned"),
@@ -92,15 +92,15 @@ const DATA_BUILT_INS: &[(&str, u64, &str)] = &[
 /// Grammar of the text being completed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Vocabulary {
-    /// C type or declaration, such as `struct Node *` or `long walk(u32 n)`.
+    /// C type or declaration (for example, `struct Node *` or `long walk(u32 n)`).
     #[default]
     C,
 
-    /// A data definition is a built-in or project type, optionally followed by `[N]`.
+    /// Data definition. It is a built-in or project type, optionally followed by `[N]`.
     Data,
 }
 
-// C qualifiers that can precede a type name, such as `const` in `const Node`.
+// C qualifiers that can precede a type name (for example, `const` in `const Node`).
 const QUALIFIERS: &[&str] = &["const", "volatile", "unsigned", "signed"];
 
 /// Returns C type-name candidates for the word at byte offset `cursor` in `text`.
@@ -109,7 +109,8 @@ const QUALIFIERS: &[&str] = &["const", "volatile", "unsigned", "signed"];
 ///
 /// Returns `None` in these cases:
 ///
-/// - No type name can stand at `cursor`, such as at a parameter name, after `*`, or at a number.
+/// - No type name is allowed at `cursor` (at a parameter name, after `*`, or at a number, for
+///   example).
 /// - No candidate matches the word.
 pub fn complete(
     text: &str,
@@ -120,7 +121,7 @@ pub fn complete(
     complete_in(Vocabulary::C, text, cursor, table, layout)
 }
 
-/// Returns type-name candidates like [`complete`], using the grammar of `vocabulary`.
+/// Returns type-name candidates as [`complete`] does, but with the grammar of `vocabulary`.
 pub fn complete_in(
     vocabulary: Vocabulary,
     text: &str,
@@ -149,7 +150,7 @@ pub fn complete_in(
         return None;
     }
 
-    // Whether a type name can stand here depends on the text before the word.
+    // Whether a type name is allowed here depends on the text before the word.
     let before = text[..start].trim_end();
     let previous_word = before
         .rsplit(|c: char| !word_char(c))
@@ -354,7 +355,7 @@ mod tests {
         assert_eq!(names(complete("struct N", 8, &table, LP64)), ["Node"]);
         assert!(names(complete("enum ", 5, &table, LP64)) == ["node_kind"]);
 
-        // A pointer's name, a parameter name and a number are not types.
+        // A pointer's name, a parameter name, and a number are not types.
         assert!(complete("Node *n", 7, &table, LP64).is_none());
         assert!(complete("long walk(Node *list, u32 c", 27, &table, LP64).is_none());
         assert!(complete("u8[4", 4, &table, LP64).is_none());
@@ -375,7 +376,7 @@ mod tests {
             ["string"]
         );
 
-        // C-only spellings are not data types; project types are.
+        // C-only spellings are not data types, but project types are.
         assert!(names(complete_in(Vocabulary::Data, "", 0, &table, LP64)).contains(&"Node".into()));
         assert!(!names(complete_in(Vocabulary::Data, "", 0, &table, LP64)).contains(&"int".into()));
 

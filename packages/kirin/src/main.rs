@@ -1,10 +1,10 @@
-//! Kirin's desktop application.
+//! This is Kirin's desktop application.
 //!
 //! `main` sets up logging and fonts and registers every panel kind and command. It then passes the
 //! command line to `workspace::startup`, which restores the saved windows or opens a new one.
 //!
-//! The screens live in `workspace`, `panels`, `windows`, and `forms`. The state that they share
-//! lives in `state`, `analysis` and `project`.
+//! The screens are in `workspace`, `panels`, `windows`, and `forms`. Their shared state is in
+//! `state`, `analysis`, and `project`.
 
 // A release build on Windows is a GUI program, so starting it opens no console window. Development
 // builds keep the console for their log output.
@@ -30,19 +30,19 @@ use crate::state::App;
 use crate::theme::Fonts;
 use zgui::prelude::*;
 
-/// The application ID that names Kirin to the desktop.
+/// Application ID by which the desktop identifies Kirin.
 ///
-/// The same value is the Flatpak ID, the name of the Linux `.desktop` file, and the Wayland app
-/// ID. The desktop matches them to find Kirin's icon, so they must agree. The packaging files under
+/// The same value is the Flatpak ID, the name of the Linux `.desktop` file, and the Wayland app ID.
+/// The desktop matches them to find Kirin's icon, so they must agree. The packaging files under
 /// `packaging/` repeat the value.
 pub const APP_ID: &str = "re.kirin.Kirin";
 
 // Kirin uses mimalloc as the global allocator, except in `dynamic_linking` builds.
 //
-// Programs are built, cloned and freed on background threads while the interface draws, and the
-// arena locks of glibc make the interface wait on them. A `dynamic_linking` build keeps the
-// system allocator, because zgui and the standard library it shares are built for it. Memory
-// freed by the other allocator crashes.
+// Programs are built, cloned, and freed on background threads while the interface draws, and the
+// arena locks of glibc make the interface wait on them. A `dynamic_linking` build keeps the system
+// allocator, because zgui and the standard library that it shares are built for it. Memory freed by
+// the other allocator crashes.
 #[cfg(not(feature = "dynamic_linking"))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -92,7 +92,7 @@ fn main() -> Result<(), zgui::Error> {
 
 /// Registers the panel kinds and commands of every screen module.
 ///
-/// The workspace registers last, adding fallbacks for shared commands that no module handles.
+/// The workspace registers last and adds fallbacks for shared commands that no module handles.
 fn register() {
     analysis::register();
     panels::unavailable::register();
@@ -108,7 +108,7 @@ fn register() {
     workspace::commands::register();
 }
 
-/// Erases a view's type, for code that picks one of several views.
+/// Erases the type of a view for code that picks one of several views.
 trait Boxed {
     fn boxed(self) -> zgui::view::AnyView;
 }

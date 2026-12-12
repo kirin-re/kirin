@@ -1,8 +1,8 @@
-//! Stores the decompiler output language that the user chose for a function.
+//! The user can choose the decompiler output language of a single function.
 //!
-//! An image has at most one language (`Program::language`), so a C++ function in an image that
-//! is mostly Rust prints as Rust. The user can choose a language for a single function. That
-//! choice overrides the image language for that function.
+//! An image has at most one language (`Program::language`), so a C++ function in an image that is
+//! mostly Rust is printed as Rust. The language that the user chooses for a function overrides the
+//! image language for that function.
 
 use super::*;
 use kirin_core::decompiler::OutputLanguage;
@@ -10,7 +10,7 @@ use kirin_core::decompiler::OutputLanguage;
 const LANGUAGE: &str = "annotation.decompiler-language";
 
 impl Knowledge {
-    /// Returns the output language the user chose for `function`.
+    /// Returns the output language that the user chose for `function`.
     pub fn decompiler_language(&self, function: &Location) -> Option<OutputLanguage> {
         let key = AssertionKey {
             location: function.clone(),

@@ -1,11 +1,11 @@
-//! Actions on tokens in the code.
+//! The user can act on tokens in the decompiled code.
 //!
-//! The context menu offers these actions, and Ctrl+click follows a token's link. The edits that
-//! act on a single token are Split out as new variable, Force union field, Display as, Change type,
-//! Edit function, Override call signature, and Rename.
+//! The context menu offers these actions, and Ctrl+click follows the link of a token. The edits
+//! that act on a single token are Split out as new variable, Force union field, Display as, Change
+//! type, Edit function, Override call signature, and Rename.
 //!
-//! Each action takes the generation it was offered in and does nothing once the shown function has
-//! changed.
+//! Each action takes the generation in which it was offered and does nothing once the shown
+//! function has changed.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -26,7 +26,7 @@ use crate::panels::decompiler::model::Decompiler;
 use crate::project::knowledge;
 
 impl Decompiler {
-    /// Returns the local that the baseline output prints at `offset`, with its selector.
+    /// Returns the local that the baseline output prints at `offset` and its selector.
     pub(crate) fn local_at(self, offset: usize) -> Option<(Variable, String)> {
         if !self.editable_untracked()
             || self.saving.get_untracked()
@@ -45,7 +45,7 @@ impl Decompiler {
         .ok()
     }
 
-    /// Returns true if the shown result can take a knowledge edit now.
+    /// Returns `true` if the shown result can take a knowledge edit now.
     ///
     /// That needs an editable result with no save or draft in progress, a followed program view
     /// that is still open, and a binding that is not pinned.
@@ -57,7 +57,8 @@ impl Decompiler {
             && !self.pinned()
     }
 
-    /// Returns the value that `read` produces for the token at `offset`, if any.
+    /// Returns the value that `read` produces for the token at `offset`, or `None` if there is
+    /// none.
     fn token_at<T>(
         self,
         offset: usize,
@@ -73,7 +74,7 @@ impl Decompiler {
         })
     }
 
-    /// Returns the split for the variable token at `offset` and the instruction it stands for.
+    /// Returns the split for the variable token at `offset` and the instruction that it represents.
     ///
     /// Only a variable that merges values which could be kept apart can be split.
     pub(crate) fn split_at(self, offset: usize) -> Option<(Split, u64)> {
@@ -99,7 +100,7 @@ impl Decompiler {
         crate::project::knowledge::snapshot(&image)
     }
 
-    /// Returns the union edge of the field token at `offset`, and the field forced there, if any.
+    /// Returns the union edge of the field token at `offset` and the field forced there, if any.
     pub(crate) fn union_edge_at(self, offset: usize) -> Option<(UnionEdge, Option<UnionField>)> {
         if !self.can_edit_knowledge() || self.baseline.with_untracked(Option::is_none) {
             return None;
@@ -116,7 +117,7 @@ impl Decompiler {
         Some((edge, forced))
     }
 
-    /// Returns the constant the token at `offset` prints, and its chosen display if it has one.
+    /// Returns the constant that the token at `offset` prints and its chosen display, if any.
     pub(crate) fn constant_at(self, offset: usize) -> Option<(Constant, Option<DisplayAs>)> {
         if !self.can_edit_knowledge() || self.baseline.with_untracked(Option::is_none) {
             return None;
@@ -134,7 +135,7 @@ impl Decompiler {
         Some((constant, display))
     }
 
-    /// Returns the call whose expression holds the token at `offset`.
+    /// Returns the call whose expression contains the token at `offset`.
     pub(crate) fn call_at(self, offset: usize) -> Option<CallSite> {
         self.token_at(offset, |token, _| token.call.clone())
     }
@@ -146,7 +147,7 @@ impl Decompiler {
         })
     }
 
-    /// Returns the entry address of the callee named at `offset`, unless it is the shown function.
+    /// Returns the entry address of the callee at `offset`, unless it is the shown function.
     pub(crate) fn callee_at(self, offset: usize) -> Option<u64> {
         let function = self
             .result
@@ -155,9 +156,9 @@ impl Decompiler {
             .filter(|callee| Some(*callee) != function)
     }
 
-    /// Returns the range of the name at `offset`, if Rename can draft it.
+    /// Returns the range of the name at `offset`, or `None` if Rename cannot draft it.
     ///
-    /// The names are locals, the function, globals, and members.
+    /// Rename can draft locals, the function, globals, and members.
     pub(crate) fn identifier_at(self, offset: usize) -> Option<Range<usize>> {
         if !self.editable_untracked()
             || self.saving.get_untracked()
@@ -212,7 +213,8 @@ impl Decompiler {
         })
     }
 
-    /// Opens a draft on the name at `offset`, selected, for the Rename menu item.
+    /// Opens a draft on the name at `offset` with the name selected. The Rename menu item uses
+    /// this.
     pub(crate) fn rename_identifier(self, generation: u64, offset: usize) {
         if generation != self.generation.get_untracked() {
             return;
@@ -229,7 +231,7 @@ impl Decompiler {
         let previous = self.selection.get_untracked();
         self.selection.set((range.clone(), false));
         // Opening a draft does not change the text. It goes through the same path as typing, with
-        // the same resolver, the captured knowledge revision, and the save and cancel path.
+        // the same resolver, the captured knowledge revision, and the same save and cancel path.
         if !self.accept_edit(&text) {
             self.selection.set(previous);
             return;
@@ -286,7 +288,7 @@ impl Decompiler {
         crate::forms::function::edit(context, source, prototype, here);
     }
 
-    /// Opens Override call signature… for the call holding the token at `offset`.
+    /// Opens Override call signature… for the call that contains the token at `offset`.
     pub(crate) fn override_call_signature(self, generation: u64, offset: usize) {
         if generation != self.generation.get_untracked() || !self.can_edit_knowledge() {
             return;
@@ -319,7 +321,8 @@ impl Decompiler {
         self.follow(link.target, source, references);
     }
 
-    /// Follows `target`, revealing an address in the program view or a local's declaration here.
+    /// Follows `target` by revealing an address in the program view or the declaration of a local
+    /// here.
     pub(crate) fn follow(
         self,
         target: Target,
@@ -337,16 +340,16 @@ impl Decompiler {
                     .emit(&crate::state::hub::Reveal { source, address });
             }
             Target::Declaration(range) => {
-                // Reveal the far end too, so a parameter near the right edge is fully visible
-                // after following a short use below it.
+                // The far end is also revealed so that a parameter near the right edge is fully
+                // visible after following a short use below it.
                 self.select_text(range, true, true);
             }
         }
     }
 
-    /// Runs a knowledge edit on a worker, showing `activity` while it runs.
+    /// Runs a knowledge edit on a worker and shows `activity` while it runs.
     ///
-    /// When `work` fails, no knowledge is installed, and a toast shows `failure` with the error.
+    /// If `work` fails, no knowledge is installed, and a toast shows `failure` with the error.
     fn run_edit(
         self,
         activity: &'static str,
@@ -423,7 +426,7 @@ impl Decompiler {
         );
     }
 
-    /// Forces the union field of the token at `offset`, or Automatic for `None`.
+    /// Forces the union field of the token at `offset`, or sets Automatic if `field` is `None`.
     pub(crate) fn force_union_field(self, generation: u64, offset: usize, field: Option<usize>) {
         if generation != self.generation.get_untracked() {
             return;
@@ -453,7 +456,7 @@ impl Decompiler {
         );
     }
 
-    /// Sets how the constant at `offset` displays, or Default for `None`.
+    /// Sets how the constant at `offset` is displayed, or sets Default if the display is `None`.
     pub(crate) fn display_constant(
         self,
         generation: u64,

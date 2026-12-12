@@ -1,21 +1,22 @@
-//! Opens files and folders with the desktop's default applications and shows files in the file
-//! manager.
+//! Kirin opens files and folders with the default applications of the desktop and shows files in
+//! the file manager.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use zgui::reactive::blocking;
 
-/// Explains why a folder could not be created or opened.
+/// Reason why a folder could not be created or opened.
 pub enum Failure {
-    /// The folder could not be created, with the error message.
+    /// The folder could not be created. The field is the error message.
     Create(String),
-    /// The file manager could not be started, with the error message.
+    /// The file manager could not be started. The field is the error message.
     Open(String),
 }
 
 impl Failure {
-    /// Describes the failure as a sentence about `what` (such as "signature folder") at `folder`.
+    /// Describes the failure as a sentence about `what` (for example, "signature folder") at
+    /// `folder`.
     pub fn describe(&self, what: &str, folder: &Path) -> String {
         let (verb, cause) = match self {
             Self::Create(cause) => ("create", cause),
@@ -25,8 +26,8 @@ impl Failure {
     }
 }
 
-/// Opens `path` in the application the desktop chooses for it, such as a folder in the file
-/// manager.
+/// Opens `path` in the application that the desktop chooses for it (for example, a folder in the
+/// file manager).
 ///
 /// Logs a failure to start the application.
 pub fn open(path: &Path) {
@@ -35,14 +36,16 @@ pub fn open(path: &Path) {
     }
 }
 
-/// Opens `folder` in the file manager, creating it first so that the user can fill it.
+/// Opens `folder` in the file manager and creates it first so that the user can fill it.
 ///
 /// Runs on a worker thread.
 ///
 /// # Errors
 ///
-/// Returns `Failure::Create` if the folder cannot be created, and `Failure::Open` if the file
-/// manager cannot start.
+/// Returns an error in these cases:
+///
+/// - Returns `Failure::Create` if the folder cannot be created.
+/// - Returns `Failure::Open` if the file manager cannot start.
 pub async fn open_folder(folder: PathBuf) -> Result<(), Failure> {
     blocking(move || {
         std::fs::create_dir_all(&folder).map_err(|error| Failure::Create(error.to_string()))?;
@@ -53,7 +56,7 @@ pub async fn open_folder(folder: PathBuf) -> Result<(), Failure> {
 
 /// Shows `path` selected in the file manager.
 ///
-/// Opens the folder that holds it when the file manager cannot select it. Runs on a worker
+/// Opens the containing folder when the file manager cannot select the path. Runs on a worker
 /// thread.
 pub fn reveal(path: &Path) {
     let path = path.to_owned();
@@ -69,7 +72,7 @@ pub fn reveal(path: &Path) {
     });
 }
 
-/// Starts the desktop's opener for `path` without waiting for it.
+/// Starts the opener of the desktop for `path` without waiting for it.
 fn launch(path: &Path) -> Result<(), String> {
     let program = if cfg!(target_os = "macos") {
         "open"
@@ -85,17 +88,17 @@ fn launch(path: &Path) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| error.to_string())?;
-    // The opener may outlive this call. A thread of its own waits for it, so the process does
-    // not stay a zombie.
+    // The opener may outlive this call. A separate thread waits for it so that the process does not
+    // remain a zombie.
     std::thread::spawn(move || {
         let _ = child.wait();
     });
     Ok(())
 }
 
-/// Returns true if the file manager shows `path` selected.
+/// Returns `true` if the file manager shows `path` selected.
 ///
-/// On Linux, the check sends a request to the file manager's FileManager1 D-Bus service.
+/// On Linux, the check sends a request to the FileManager1 D-Bus service of the file manager.
 fn reveal_selected(path: &Path) -> bool {
     let run = |program: &str, args: &[String]| {
         Command::new(program)

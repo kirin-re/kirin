@@ -1,4 +1,4 @@
-//! Copies a selection of the program as raw bytes or as listing text.
+//! The user can copy a selection of the program as raw bytes or as listing text.
 
 use crate::program_view::linear::{Listing, Row};
 use crate::{
@@ -14,8 +14,11 @@ use kirin_core::{Selection, program::Program};
 ///
 /// # Returns
 ///
-/// Returns `None` if the selection belongs to another image or address space, is empty,
-/// exceeds 64 KiB, or includes a byte with unknown contents.
+/// Returns `None` in these cases:
+///
+/// - The selection is in another image or address space.
+/// - The selection is empty or larger than 64 KiB.
+/// - The selection includes a byte with unknown contents.
 pub fn selected_bytes(program: &Program, selection: &Selection) -> Option<Vec<u8>> {
     let location = selection.location();
     if location.image != program.image || location.address_space != program.address_space {
@@ -36,13 +39,16 @@ pub fn selected_bytes(program: &Program, selection: &Selection) -> Option<Vec<u8
 /// Returns the listing rows in `selection` as plain text for copying. Each row is copied as one
 /// line.
 ///
-/// Each line contains the row's address, its text, and its comment, if any.
+/// Each line contains the address, text, and comment (if any) of the row.
 ///
 /// # Returns
 ///
-/// Returns `None` if the selection belongs to another image or address space, is empty,
-/// or exceeds 4096 rows or 1 MiB of text. An oversized copy is refused rather than
-/// silently truncated.
+/// Returns `None` in these cases:
+///
+/// - The selection is in another image or address space.
+/// - The selection is empty.
+/// - The copy would exceed 4096 rows or 1 MiB of text. An oversized copy is refused rather than
+///   silently truncated.
 pub fn selected_rows(
     program: &Program,
     listing: &Listing,

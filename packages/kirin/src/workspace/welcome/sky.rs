@@ -1,6 +1,6 @@
-//! The animated backdrop of the welcome screen. The shader draws a black hole as a grid of 5x7
-//! glyphs, one per cell. The pointer and the pressed ripples warp the view. [`SkyHandle`] feeds it
-//! the pointer and press input.
+//! The welcome screen has an animated backdrop. The shader draws a black hole as a grid of 5x7
+//! glyphs, one per cell. The pointer and the press ripples warp the view, and [`SkyHandle`] passes
+//! the pointer and press input to the shader.
 
 use zgui::canvas::zgui_color::{Color, ColorSpace};
 use zgui::geom::{Css, CssPx, DevicePx, Point, Rect};
@@ -13,11 +13,11 @@ const CALM_FRAME: f32 = 1.0 / 30.0;
 
 /// Seconds that a ripple lasts before it is finished.
 const RIPPLE_LIFE: f32 = 2.5;
-/// Number of ripple slots, one for each ripple the sky can show at once.
+/// Number of ripple slots, one for each ripple that the sky can show at once.
 const RIPPLES: usize = 8;
 
-/// Names of the theme's syntax colors that the accretion disk is drawn in, from its cool outer
-/// edge to its hot inner edge. `layout` looks them up in the stylesheet.
+/// Names of the syntax colors of the theme in which the accretion disk is drawn, from its cool
+/// outer edge to its hot inner edge. `layout` looks them up in the stylesheet.
 const DISK_COLORS: [&str; 3] = [
     "kirin-syntax-type",
     "kirin-syntax-keyword",
@@ -30,9 +30,9 @@ const RIPPLE_OVER: u32 = 511;
 #[repr(C)]
 #[derive(Clone, Copy, Default, ShaderParams)]
 struct Params {
-    /// The first half of the ripple slots, packed by [`Ripple::packed`].
+    /// First half of the ripple slots, packed by [`Ripple::packed`].
     ripples_a: [u32; 4],
-    /// The second half of the ripple slots, packed by [`Ripple::packed`].
+    /// Second half of the ripple slots, packed by [`Ripple::packed`].
     ripples_b: [u32; 4],
     /// Disk colors from cool to hot, each packed by [`rgba8`].
     palette: [u32; 3],
@@ -42,7 +42,7 @@ struct Params {
     pointer: u32,
     /// Pointer influence and speed in `0..=1`, packed by [`Pointer::packed_motion`].
     motion: u32,
-    /// The text color, packed by [`rgba8`].
+    /// Text color, packed by [`rgba8`].
     base_color: u32,
     /// Height of the welcome content. The shader places the center of the hole below it.
     content_height: f32,
@@ -65,11 +65,11 @@ static SKY: ShaderEffect<Params> = shader! {
             content_height: f32,
         }
 
-        // Offset added to a packed pointer position, so the position stays positive while the
+        // Offset added to a packed pointer position so that the position remains positive while the
         // spring overshoots.
         const POINTER_BIAS: f32 = 16384.0;
 
-        // Color at `t` along the disk palette, from cool at 0 to hot at 1.
+        // Returns the color at `t` along the disk palette, from cool at 0 to hot at 1.
         fn disk_color(palette: vec3<u32>, t: f32) -> vec3<f32> {
             let cool = unpack4x8unorm(palette.x).rgb;
             let warm = unpack4x8unorm(palette.y).rgb;
@@ -96,7 +96,7 @@ static SKY: ShaderEffect<Params> = shader! {
             return f32(h >> 8u) / 16777216.0;
         }
 
-        // Value noise periodic along x every `wrap` cells.
+        // Returns value noise that is periodic along x every `wrap` cells.
         fn noise(at: vec2<f32>, wrap: i32, seed: u32) -> f32 {
             let base = floor(at);
             let cell = vec2<i32>(base);
@@ -111,8 +111,8 @@ static SKY: ShaderEffect<Params> = shader! {
             return mix(mix(a, b, ease.x), mix(c, d, ease.x), ease.y);
         }
 
-        // Cross-fade two half-period-offset layers so differential rotation
-        // doesn't wind the gas streaks indefinitely.
+        // Two layers offset by half a period are cross-faded so that differential rotation does not
+        // wind the gas streaks indefinitely.
         fn gas(turn: f32, radius: f32, time: f32) -> f32 {
             let period = 24.0;
             let speed = 0.05 / pow(max(radius, 0.5), 1.5);
@@ -131,7 +131,7 @@ static SKY: ShaderEffect<Params> = shader! {
             return smoothstep(0.35, 0.8, sum);
         }
 
-        // 5x7 glyph bitmap, 5 bits per row from the top (the first 4 rows are in `x`).
+        // Returns the 5x7 glyph bitmap, 5 bits per row from the top. The first 4 rows are in `x`.
         fn bitmap(glyph: u32) -> vec2<u32> {
             switch glyph {
                 case 1u { return vec2<u32>(0u, 6336u); }          // .
@@ -148,7 +148,7 @@ static SKY: ShaderEffect<Params> = shader! {
         }
 
         fn shade(in: ShaderInput, params: Params) -> vec4<f32> {
-            // Snap bitmap pixels to integer device pixels.
+            // Bitmap pixels are snapped to integer device pixels.
             let pixel = max(1.0, floor(in.scale + 0.5));
             let cell = vec2<f32>(6.0, 10.0) * pixel;
             let index = floor(in.local / cell);
@@ -163,7 +163,7 @@ static SKY: ShaderEffect<Params> = shader! {
             let css = in.scale;
             let time = params.time;
 
-            // Warp sample coordinates around the pointer and active ripples.
+            // Sample coordinates are warped around the pointer and active ripples.
             let pointer = vec2<f32>(
                 f32(params.pointer & 0xFFFFu),
                 f32(params.pointer >> 16u),
@@ -219,7 +219,8 @@ static SKY: ShaderEffect<Params> = shader! {
             let p = (at - hole) / horizon;
             let r = max(length(p), 0.001);
 
-            // Tilted accretion disk; approaching side is brighter (relativistic beaming).
+            // The accretion disk is tilted, and the approaching side is brighter (relativistic
+            // beaming).
             let lean = -0.3;
             let q = vec2<f32>(
                 p.x * cos(lean) + p.y * sin(lean),
@@ -231,13 +232,13 @@ static SKY: ShaderEffect<Params> = shader! {
             let beaming = 1.0 - 0.45 * on_disk.x / orbit;
             let streak = gas(atan2(on_disk.y, on_disk.x) / TAU, orbit, time);
             var disk = body * beaming * (0.22 + streak);
-            // Occlude the far half behind the event horizon.
+            // The far half is occluded behind the event horizon.
             let outside = smoothstep(0.98, 1.08, r);
             if q.y < 0.0 {
                 disk *= outside;
             }
 
-            // Lensed light from the far side of the disk.
+            // This is lensed light from the far side of the disk.
             let above = -q.y / r;
             let arc = r - 1.32;
             let halo = exp(-arc * arc / 0.025) * (0.5 + 0.5 * above) * (1.0 - 0.35 * p.x / r) * (0.45 + 0.75 * gas(atan2(p.y, p.x) / TAU, r * 2.0 + 7.0, time)) * outside;
@@ -263,14 +264,14 @@ static SKY: ShaderEffect<Params> = shader! {
                 star = (0.3 + 0.7 * size * size) * twinkle * outside * (1.0 + near + 2.0 * wave);
             }
 
-            // Dust is only visible when lit by the pointer or a ripple.
+            // Dust is visible only when the pointer or a ripple lights it.
             let dust_cell = vec2<i32>(floor((at - 0.4 * drift) / cell));
             let dust = smoothstep(0.5, 1.0, hash(dust_cell, 23u)) * outside * (0.55 * near + 0.9 * wave);
 
             var glyph = u32(lit * 9.99);
             var alpha = 0.14 + 0.46 * lit;
             let base_color = unpack4x8unorm(params.base_color);
-            // The streak value shifts the hue along the palette, so the disk mixes its colors.
+            // The streak value shifts the hue along the palette so that the disk mixes its colors.
             var color = disk_color(params.palette, saturate(heat + 0.5 * (streak - 0.5)));
             if glyph == 0u {
                 let faint = max(star, dust);
@@ -302,17 +303,17 @@ static SKY: ShaderEffect<Params> = shader! {
     "#,
 };
 
-/// Pointer state that the sky reacts to. A damped spring moves the position toward the pointer.
+/// Pointer state to which the sky reacts. A damped spring moves the position toward the pointer.
 struct Pointer {
     /// Pointer position in window CSS pixels, or `None` while the pointer is outside the window.
     target: Option<Point<CssPx, Css>>,
-    /// Position of the spring, in CSS pixels.
+    /// Position of the spring in CSS pixels.
     at: [f32; 2],
-    /// Velocity of the spring, in CSS pixels per second.
+    /// Velocity of the spring in CSS pixels per second.
     velocity: [f32; 2],
-    /// How strongly the pointer affects the sky, from 0 outside the window to 1 inside it.
+    /// Strength of the pointer's effect on the sky, from 0 outside the window to 1 inside it.
     presence: f32,
-    /// How fast the pointer moves, from 0 at rest to 1 at 1200 CSS pixels per second and above.
+    /// Speed of the pointer, from 0 at rest to 1 at 1200 CSS pixels per second and above.
     stir: f32,
 }
 
@@ -329,7 +330,8 @@ impl Pointer {
         };
         let target = [target.x.0, target.y.0];
         if self.presence < 0.01 {
-            // Snap to cursor when re-entering instead of flying in from the last exit point.
+            // The position snaps to the cursor on re-entry instead of flying in from the last exit
+            // point.
             self.at = target;
             self.velocity = [0.0; 2];
         }
@@ -347,10 +349,9 @@ impl Pointer {
 
     /// Packs `at`, in element-local device pixels, into two 16-bit halves.
     ///
-    /// Each half is offset by 16384 before packing. The shader subtracts the same value, named
-    /// `POINTER_BIAS` there. With that offset, positions left of or above the element can still be
-    /// represented.
-    /// Positions beyond the 16-bit range are clamped.
+    /// Each half is offset by 16384 before packing, and the shader subtracts the same value
+    /// (`POINTER_BIAS` there). With that offset, positions left of or above the element can still
+    /// be represented. Positions beyond the 16-bit range are clamped.
     fn packed_position(at: [f32; 2]) -> u32 {
         let biased = |value: f32| (value + 16384.0).round().clamp(0.0, 65535.0) as u32;
         biased(at[0]) | biased(at[1]) << 16
@@ -372,17 +373,17 @@ impl Pointer {
     }
 }
 
-/// A ring that spreads out from a press.
+/// Ring that spreads out from a press.
 #[derive(Clone, Copy)]
 struct Ripple {
-    /// Window position of the press, in CSS pixels.
+    /// Window position of the press in CSS pixels.
     origin: [f32; 2],
     /// Seconds since the press, capped at [`RIPPLE_LIFE`].
     age: f32,
 }
 
 impl Ripple {
-    /// A finished ripple, the starting value of every slot until the first press.
+    /// Finished ripple. Every slot starts with this value until the first press.
     const OVER: Self = Self {
         origin: [0.0; 2],
         age: RIPPLE_LIFE,
@@ -391,7 +392,7 @@ impl Ripple {
     /// Packs the age and `origin` into 32 bits. `origin` is in device pixels relative to the sky.
     ///
     /// The fields run from the high bits down as `[age: 9][y/2: 11][x/2: 12]`. Each coordinate is
-    /// stored halved. The shader doubles it again.
+    /// stored halved, and the shader doubles it again.
     fn packed(self, origin: [f32; 2]) -> u32 {
         let steps = |length: f32, most: f32| (length / 2.0).round().clamp(0.0, most) as u32;
         let age = ((self.age / RIPPLE_LIFE).min(1.0) * RIPPLE_OVER as f32) as u32;
@@ -399,7 +400,7 @@ impl Ripple {
     }
 }
 
-/// Packs `color` as sRGB bytes, with red in the lowest byte.
+/// Packs `color` as sRGB bytes with red in the lowest byte.
 ///
 /// The shader reads the bytes with `unpack4x8unorm`.
 fn rgba8(color: Color) -> u32 {
@@ -410,12 +411,12 @@ fn rgba8(color: Color) -> u32 {
     )
 }
 
-/// The state of a sky element. The element advances once per frame and paints through [`SKY`].
+/// State of a sky element. The element advances once per frame and paints through [`SKY`].
 struct Sky {
-    /// The registered [`SKY`] shader that this element paints with.
+    /// Registered [`SKY`] shader with which this element paints.
     effect: ShaderHandle<Params>,
-    /// Disk palette from the theme, from cool to hot. It is `None` when the theme does not define
-    /// the syntax colors.
+    /// Disk palette from the theme, from cool to hot. It is `None` if the theme does not define the
+    /// syntax colors.
     palette: Option<[Color; 3]>,
     pointer: Pointer,
     ripples: [Ripple; RIPPLES],
@@ -429,8 +430,8 @@ struct Sky {
 impl Sky {
     /// Advances the simulation by `elapsed` seconds and returns whether a repaint is needed.
     fn advance(&mut self, elapsed: f32) -> bool {
-        // Caps a large frame delta, such as the one after a window is hidden. A large step would
-        // make the pointer spring overshoot.
+        // A large frame delta (the one after a window is hidden, for example) is capped, because a
+        // large step would make the pointer spring overshoot.
         let elapsed = elapsed.min(0.05);
         self.clock += f64::from(elapsed);
         self.unpainted += elapsed;
@@ -455,7 +456,7 @@ impl CustomElement for Sky {
             .map(|name| syntax(name))
             .collect::<Option<Vec<_>>>()
             .map(|colors| colors.try_into().expect("one color per name"));
-        // Size is driven by the stylesheet.
+        // The stylesheet sets the size.
         CustomMeasured {
             width: cx.known_width.unwrap_or(0.0),
             height: cx.known_height.unwrap_or(0.0),
@@ -465,7 +466,7 @@ impl CustomElement for Sky {
 
     fn paint(&mut self, painter: &mut ScenePainter<'_>) {
         let base_color = painter.current_color();
-        // Convert window CSS pixels to element-local device pixels.
+        // Window CSS pixels are converted to element-local device pixels.
         let (scale, origin) = (painter.scale(), painter.origin());
         let local = |[x, y]: [f32; 2]| [x * scale - origin.x.0, y * scale - origin.y.0];
         let ripples = self
@@ -492,15 +493,15 @@ impl CustomElement for Sky {
     }
 }
 
-/// Feeds pointer movement, presses, and content height into a [`sky`].
+/// Handle that passes pointer movement, presses, and content height to a [`sky`].
 ///
-/// The sky sits behind the content and gets no input events of its own. The welcome screen
+/// The sky is behind the content and gets no input events of its own, so the welcome screen
 /// forwards them through this handle.
 #[derive(Clone)]
 pub struct SkyHandle(CustomHandle<Sky>);
 
 impl SkyHandle {
-    /// Sets the pointer position that the disk follows, in window CSS pixels.
+    /// Sets the pointer position that the disk follows in window CSS pixels.
     pub fn moved(&self, to: Point<CssPx, Css>) {
         self.0.update(|sky| sky.pointer.target = Some(to));
     }
@@ -510,7 +511,7 @@ impl SkyHandle {
         self.0.update(|sky| sky.pointer.target = None);
     }
 
-    /// Starts a ripple at `at`, in window CSS pixels, in place of the ripple furthest along.
+    /// Starts a ripple at `at` in window CSS pixels in place of the ripple that is furthest along.
     pub fn pressed(&self, at: Point<CssPx, Css>) {
         self.0.update(|sky| {
             let oldest = sky
@@ -560,7 +561,7 @@ pub fn sky() -> (AnyView, SkyHandle) {
     )
 }
 
-/// Requests a frame that advances `sky`, then requests the frame after it.
+/// Requests a frame that advances `sky` and then requests the frame after it.
 ///
 /// `before` is the timestamp of the previous frame, or `None` for the first one.
 fn animate(

@@ -1,9 +1,9 @@
-//! Builds the context menu for a listing row. The graph's rows use the same menu.
+//! Kirin builds the context menu for a listing row here. The rows of the graph use the same menu.
 //!
-//! The menu only offers actions that apply to the clicked address. An action that applies but
-//! cannot run right now is disabled. Its label shows the reason. Items that run commands show the
-//! command's key. Opening the menu selects the clicked address unless the selection already
-//! contains it, so that the commands act there.
+//! The menu offers only actions that apply to the clicked address. An action that applies but
+//! cannot run right now is disabled, and its label shows the reason. Items that run commands show
+//! the key of the command. Opening the menu selects the clicked address unless the selection
+//! already contains it so that the commands act there.
 
 use crate::state::App;
 use crate::state::commands::Invocation;
@@ -25,25 +25,26 @@ use kirin_app::types::FieldTarget;
 ///
 /// The menu reads them to decide what it offers.
 struct Facts {
-    /// The padding fold at the address, as its range and whether it is expanded.
+    /// Padding fold at the address as its range and whether it is expanded.
     padding: Option<(std::ops::Range<u64>, bool)>,
-    /// The array or typed item under the menu, as whether it is expanded and the lowercase tag
-    /// that names its kind.
+    /// Array or typed item under the menu as whether it is expanded and the lowercase tag of its
+    /// kind.
     item: Option<(bool, String)>,
-    /// The targets of the references at the address.
+    /// Targets of the references at the address.
     targets: Vec<u64>,
-    /// The start of the function that contains the address.
+    /// Start of the function that contains the address.
     function_start: Option<u64>,
     incoming: usize,
     outgoing: usize,
-    /// The label and the text of the copy rows item. The item is disabled when the text is `None`.
+    /// Label and text of the copy rows item. The item is disabled if the text is `None`.
     copy_rows: Option<(String, Option<String>)>,
-    /// The label and the text of the copy bytes item. The item is disabled when the text is `None`.
+    /// Label and text of the copy bytes item. The item is disabled if the text is `None`.
     copy_bytes: Option<(&'static str, Option<String>)>,
     range: bool,
-    /// If true, a defined instruction or data item overlaps the ranges a classification applies to.
+    /// If true, a defined instruction or data item overlaps the ranges to which a classification
+    /// applies.
     defined: bool,
-    /// If true, a user classification overlaps the ranges a classification applies to.
+    /// If true, a user classification overlaps the ranges to which a classification applies.
     overridden: bool,
     /// If true, the item at the address starts its function.
     starts_here: bool,
@@ -55,7 +56,7 @@ struct Facts {
     source: bool,
     /// If true, the function at the address can be decoded again.
     retry: bool,
-    /// The field of a typed item the menu was asked on.
+    /// Field of a typed item on which the menu was requested.
     field: Option<FieldTarget>,
 }
 
@@ -155,7 +156,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
     } else {
         text.map(|text| ("Copy data".to_owned(), Some(text)))
     };
-    // The item's kind comes from its heading row, as the listing resolves it.
+    // The kind of the item comes from its heading row, as the listing resolves it.
     let item = listing.item_at(address).and_then(|(range, expanded)| {
         match listing.row(listing.row_for_address(range.start)?)? {
             Row::Item { kind, .. } => Some((
@@ -165,7 +166,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
             _ => None,
         }
     });
-    // Classification acts on the selection, or the item under the cursor.
+    // Classification acts on the selection, or on the item under the cursor.
     let targets_ranges = classification_ranges(&context);
     let defined = targets_ranges.iter().any(|range| {
         let overlaps = |start: u64, length: usize| {
@@ -191,8 +192,8 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
             })
         })
     });
-    // The clicked row's own field is found by its path. A record's first field shares its address
-    // with the record, and nested fields can share addresses with each other.
+    // The field of the clicked row is found by its path. The first field of a record has the same
+    // address as the record, and nested fields can have the same addresses as each other.
     let field = field.zip(knowledge.as_ref()).and_then(|(path, knowledge)| {
         kirin_app::types::field_by_path(program, &knowledge.types(program), address, path)
     });
@@ -221,7 +222,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
     }
 }
 
-/// Returns the ranges a classification applies to: the selection, or the item at the cursor.
+/// Returns the ranges to which a classification applies: the selection, or the item at the cursor.
 fn classification_ranges(
     context: &kirin_app::context::ProgramContext,
 ) -> Vec<std::ops::Range<u64>> {
@@ -237,7 +238,7 @@ fn classification_ranges(
     }
 }
 
-/// Creates a menu item running command `id` on the view's window, showing its key.
+/// Creates a menu item that runs command `id` on the window of the view and shows its key.
 #[component]
 fn CommandItem(
     model: ProgramModel,
@@ -259,7 +260,7 @@ fn CommandItem(
     }
 }
 
-/// Runs command `id` for the view, in the window `here` it was asked in.
+/// Runs command `id` for the view in the window `here` in which it was requested.
 pub fn run(model: ProgramModel, id: &str, here: Option<WindowHandle>) {
     let Some(window) = model.window.get_untracked() else {
         return;
@@ -271,7 +272,7 @@ pub fn run(model: ProgramModel, id: &str, here: Option<WindowHandle>) {
     }
 }
 
-/// Creates a menu item doing `action`.
+/// Creates a menu item that runs `action`.
 #[component]
 fn ActionItem(
     #[prop(into)] label: String,
@@ -287,8 +288,8 @@ fn action(f: impl Fn() + 'static) -> UnsyncCallback<()> {
 
 /// Creates the context menu for the listing row at `address`.
 ///
-/// For an address outside every memory region, the menu offers only a disabled notice
-/// and a copy item.
+/// For an address outside every memory region, the menu offers only a disabled notice and a copy
+/// item.
 #[component]
 pub fn ListingMenu(
     model: ProgramModel,
@@ -341,7 +342,7 @@ pub fn ListingMenu(
         items.push(view! { ActionItem(label = label, action = action(move || model.toggle_fold(FoldKind::Item, address))) }.boxed());
         items.push(separator());
     }
-    // Navigation items for what the address refers to.
+    // These are navigation items for the references of the address.
     let mut leads = false;
     let mapped_target = |target: u64| {
         model
@@ -397,7 +398,7 @@ pub fn ListingMenu(
         leads = true;
     }
     if facts.function_start.is_some() {
-        // The decompiler shows the cursor's function, which the menu selected.
+        // The decompiler shows the function at the cursor, which the menu selected.
         items.push(
             view! { CommandItem(model = model, id = &commands::SHOW_DECOMPILER.id, label = "Decompile") }
                 .boxed(),
@@ -561,7 +562,8 @@ fn defines(model: ProgramModel, ready: bool, here: Option<WindowHandle>) -> Vec<
     items
 }
 
-/// Returns the Function submenu for the function at the cursor, including decoding it again.
+/// Returns the Function submenu for the function at the cursor. The submenu includes decoding it
+/// again.
 fn function_items(
     model: ProgramModel,
     address: u64,

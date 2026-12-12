@@ -1,10 +1,10 @@
-//! The Analysis options dialog, which asks how to analyze a program.
+//! The Analysis options dialog asks the user how to analyze a program.
 //!
 //! Importing only loads a program. The dialog then asks which debug information, signature files,
 //! and discovery lanes to use. For a raw image, it also asks where analysis starts.
 //!
-//! [`crate::analysis::runs`] carries out the choice in the background, through `start` or `apply`.
-//! That module also opens the dialog, through `prompt` and `after_import`.
+//! [`crate::analysis::runs`] carries out the choice in the background through `start` or `apply`.
+//! That module also opens the dialog through `prompt` and `after_import`.
 
 mod form;
 mod view;
@@ -24,8 +24,8 @@ pub fn ask(window: Option<WindowId>, targets: Vec<Target>) {
     if targets.is_empty() {
         return;
     }
-    // An analyzed program starts from its own options. Signature files inside the signature folder
-    // are left out, because the dialog reads that folder itself.
+    // An analyzed program starts from its own options. Signature files in the signature folder are
+    // left out, because the dialog reads that folder itself.
     let current = match targets.as_slice() {
         [one] => crate::analysis::runs::baseline(&one.image)
             .and_then(|program| program.analysis.clone())

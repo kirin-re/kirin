@@ -1,7 +1,7 @@
-//! The Memory regions window, which edits how a program's bytes are mapped into memory.
+//! The Memory regions window edits how the bytes of a program are mapped into memory.
 //!
-//! The loader's regions never change. The user's edits are saved in the project and applied on top
-//! of them. Each image has at most one window. Opening it again raises the window and reveals
+//! The regions of the loader never change. The user's edits are saved in the project and applied on
+//! top of them. Each image has at most one window. Opening it again raises the window and reveals
 //! the requested region.
 
 use std::cell::RefCell;
@@ -34,11 +34,11 @@ fn key(image: &str) -> String {
     format!("kirin.memory:{image}")
 }
 
-/// Opens the Memory regions window, or raises it if it is already open, at the region holding the
-/// context's address.
+/// Opens the Memory regions window, or raises it if it is already open, at the region that contains
+/// the address of the context.
 ///
-/// When `edit` is true, it also opens the edit page for that region. `source` is the original
-/// binary, which a saved layout is checked against.
+/// If `edit` is true, also opens the edit page for that region. `source` is the original binary,
+/// against which a saved layout is checked.
 pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool) {
     let app = App::get();
     let image = context.program.image.clone();
@@ -55,8 +55,8 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool) {
     let options = crate::widgets::window::options(title.clone())
         .with_size(980.0, 620.0)
         .with_min_size(640.0, 420.0);
-    // The window is built later, when the caller's scope (a palette row, say) may already be gone.
-    // The closure therefore moves in plain clones rather than stored values.
+    // The window is built later, when the scope of the caller (a palette row, for example) may
+    // already be gone. The closure therefore moves in plain clones instead of stored values.
     let opened = app.dialogs.open(key(&image), options, move || {
         let manager = Manager::new(context.clone(), source.clone(), edit);
         view! { MemoryWindow(manager, title = title.clone()) }
@@ -73,11 +73,11 @@ struct Manager {
     context: StoredValue<ProgramContext, LocalStorage>,
     editor: RegionEditor,
     busy: RwSignal<bool, LocalStorage>,
-    /// The project revision the editor shows.
+    /// Project revision that the editor shows.
     revision: StoredValue<u64, LocalStorage>,
 }
 
-/// Returns the files that regions can read from. The program's own file comes first, followed by
+/// Returns the files from which regions can read. The file of the program comes first, followed by
 /// the other files that the project embeds.
 fn files(document: &Knowledge, program: &Program) -> Vec<FileChoice> {
     let primary = program.source_identity();
@@ -157,7 +157,7 @@ impl Manager {
         crate::project::knowledge::snapshot(&self.image())
     }
 
-    /// Returns true if a view of the program is open.
+    /// Returns `true` if a view of the program is open.
     fn source_open(self) -> bool {
         let image = self.image();
         App::get()
@@ -174,9 +174,9 @@ impl Manager {
             .with_untracked(|c| c.values().any(|context| context.program.image == image))
     }
 
-    /// Returns the program's baseline as analysis last published it.
+    /// Returns the baseline of the program as analysis last published it.
     ///
-    /// If analysis has not published one, returns the program a view shows.
+    /// If analysis has not published one, returns the program that a view shows.
     fn baseline(self) -> Option<Arc<Program>> {
         let image = self.image();
         App::get()
@@ -208,14 +208,14 @@ impl Manager {
             })
     }
 
-    /// Returns true if the project can accept an edit now.
+    /// Returns `true` if the project can accept an edit now.
     fn ready(self) -> bool {
         self.source_open()
             && crate::project::knowledge::ready(&self.image())
             && self.baseline().is_some()
     }
 
-    /// Shows the project's current layout after another window or undo changed it.
+    /// Shows the current layout of the project after another window or undo changed it.
     fn refresh(self) {
         if self.busy.get_untracked() || self.editor.editing_untracked() {
             return;
@@ -240,7 +240,7 @@ impl Manager {
         }
     }
 
-    /// Saves a layout to the project, or `None` to restore the loader's.
+    /// Saves a layout to the project, or restores the layout of the loader if `layout` is `None`.
     fn commit(self, layout: Option<Layout>) {
         if self.busy.get_untracked() {
             return;
@@ -335,7 +335,7 @@ impl Manager {
         });
     }
 
-    /// Undoes the project's last edit.
+    /// Undoes the last edit of the project.
     fn undo(self) {
         self.context.with_value(crate::project::knowledge::undo);
     }
@@ -359,7 +359,7 @@ fn MemoryWindow(manager: Manager, title: String) -> impl IntoView {
     let state = RenderEffect::new(move |_| {
         editor.set_state(ready.get(), manager.busy.get());
     });
-    // Reloads the page when another window or an undo changes the layout.
+    // The page is reloaded when another window or an undo changes the layout.
     let follow = RenderEffect::new(move |_| {
         app.hub.projects.track();
         app.hub.baselines.track();
@@ -377,7 +377,7 @@ fn MemoryWindow(manager: Manager, title: String) -> impl IntoView {
     };
     let undo_label = move || document().and_then(|d| d.undo_label().map(str::to_owned));
     let locked = move || !ready.get() || manager.busy.get() || editor.editing();
-    // Focus starts in the window, so Escape reaches it.
+    // Focus starts in the window so that Escape reaches it.
     let root = NodeRef::new();
     let focus = RenderEffect::new(move |_| {
         if root.get().is_some() {

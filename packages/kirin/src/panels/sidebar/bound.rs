@@ -1,4 +1,4 @@
-//! Tracks which program view a sidebar panel follows, and the context it shows.
+//! A sidebar panel follows a program view and shows its context.
 
 use std::sync::Arc;
 
@@ -12,23 +12,23 @@ use kirin_core::program::Program;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
-/// Resolves the binding of a sidebar panel to the program context it shows.
+/// Resolves the binding of a sidebar panel to the program context that it shows.
 ///
 /// A linked panel follows the active program view of its window. An unlinked panel keeps the
-/// selection and program revision it had when it was unlinked.
+/// selection and program revision that it had when it was unlinked.
 #[derive(Copy, Clone)]
 pub struct Bound {
     pub binding: RwSignal<Binding, LocalStorage>,
-    /// Main window that the panel is in, as the workspace reports it.
+    /// Main window that contains the panel, as the workspace reports it.
     pub window: RwSignal<Option<WindowKey>, LocalStorage>,
-    /// The context the panel shows. It is the followed view's, or the last one
+    /// Context that the panel shows. It is the context of the followed view, or the last context
     /// kept after that view closed.
     pub retained: RwSignal<Option<ProgramContext>, LocalStorage>,
     /// If true, the program view of the retained context has closed.
     pub source_closed: RwSignal<bool, LocalStorage>,
-    /// The retained context's program, compared by identity.
+    /// Program of the retained context, compared by identity.
     pub program: Memo<Option<Shared<Program>>>,
-    /// The retained context's address.
+    /// Address of the retained context.
     pub address: Memo<u64>,
 }
 
@@ -86,7 +86,7 @@ impl Bound {
         }
     }
 
-    /// Returns true if the panel no longer follows the active program view.
+    /// Returns `true` if the panel no longer follows the active program view.
     pub fn pinned(self) -> bool {
         self.binding.with(|b| matches!(b, Binding::Pinned { .. }))
     }
@@ -126,7 +126,7 @@ impl Bound {
     }
 }
 
-/// Returns true if two contexts have the same source and selection, and point to the same program
+/// Returns `true` if two contexts have the same source and selection, and point to the same program
 /// and references.
 fn same(a: &ProgramContext, b: &ProgramContext) -> bool {
     a.source == b.source

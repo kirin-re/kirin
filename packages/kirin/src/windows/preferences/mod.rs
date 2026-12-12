@@ -1,6 +1,6 @@
-//! The Preferences window.
+//! The Preferences window has pages for appearance, the listing of the program view, analysis, and
+//! keyboard shortcuts.
 //!
-//! It has pages for appearance, the program view's listing, analysis, and keyboard shortcuts.
 //! Every change applies to all windows straight away. Preference changes go through
 //! `crate::state::prefs::Prefs`, and shortcuts are saved to `keybindings.json`.
 
@@ -24,12 +24,13 @@ const KEY: &str = "preferences";
 const SHORTCUTS: &str = "shortcuts";
 
 thread_local! {
-    /// The page last shown. It is kept while the window is closed, so the window reopens on it.
+    /// Page that was shown last. It is kept while the window is closed so that the window reopens
+    /// on it.
     static PAGE: RefCell<String> = RefCell::new("appearance".to_owned());
-    /// The page signal of the open window.
+    /// Page signal of the open window.
     ///
-    /// The signal is disposed when the window that created it closes, so the page name is also
-    /// kept in [`PAGE`].
+    /// The signal is disposed when the window that created it closes, so the page name is also kept
+    /// in [`PAGE`].
     static SHOWN: Cell<Option<RwSignal<String, LocalStorage>>> = const { Cell::new(None) };
 }
 
@@ -42,7 +43,7 @@ pub fn open_shortcuts() {
     open();
 }
 
-/// Opens Preferences, or raises it.
+/// Opens Preferences, or raises it if it is already open.
 pub fn open() {
     let app = App::get();
     let options = crate::widgets::window::options("Preferences")
@@ -62,8 +63,8 @@ fn PreferencesWindow() -> impl IntoView {
     crate::forms::style::install();
     install_stylesheet("kirin-preferences", include_str!("preferences.css"));
     let app = App::get();
-    // When a popover closes, such as a Select's list, nothing is left focused and Escape reaches
-    // nothing. The window's content takes the focus back.
+    // When a popover such as the list of a Select closes, nothing is left focused, and Escape
+    // reaches nothing. The content of the window takes the focus back.
     let keeper = NodeRef::new();
     let host = zgui::view::current_host();
     let focused = zgui::view::focused_node();

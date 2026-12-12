@@ -1,7 +1,7 @@
-//! The Types window, one for each program.
+//! Each program has its own Types window.
 //!
-//! Code outside the window changes types with `commit` and `delete`. Other code copies them as C
-//! with `copy_as_c`.
+//! Code outside the window changes types with `commit` and `delete`, and copies them as C with
+//! `copy_as_c`.
 
 // `view!` needs a closure for each `if` and `for` condition, and it refuses a name bound to one.
 // A named condition is therefore written `move || name()`, which the lint reports as redundant.
@@ -23,7 +23,7 @@ use zgui::prelude::*;
 pub use project::{commit, program_untracked};
 pub use window::{create, open};
 
-/// The kind of type that New creates.
+/// Kind of type that New creates.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NewKind {
     Struct,
@@ -33,7 +33,7 @@ pub enum NewKind {
 }
 
 impl NewKind {
-    /// Each kind with its menu label.
+    /// Each kind and its menu label.
     pub const ALL: [(NewKind, &'static str); 4] = [
         (NewKind::Struct, "Structure"),
         (NewKind::Union, "Union"),
@@ -45,8 +45,8 @@ impl NewKind {
 /// Registers the handler of the Types command. The binary calls it once at startup.
 pub fn register() {
     let app = App::get();
-    // The dispatcher checks the `Knowledge` requirement. The handler therefore runs only with a
-    // program open and its project ready.
+    // The dispatcher checks the `Knowledge` requirement, so the handler runs only with a program
+    // open and its project ready.
     app.commands.register(&commands::TYPES, move |invocation| {
         if let Some(context) = app.hub.active_context(invocation.window) {
             open(context, None);
@@ -54,7 +54,7 @@ pub fn register() {
     });
 }
 
-/// Copies type `id` of `program`'s project as C to the clipboard.
+/// Copies type `id` of the project of `program` as C to the clipboard.
 pub fn copy_as_c(program: &Program, id: TypeId) {
     let Some(document) = crate::project::knowledge::snapshot(&program.image) else {
         return;
@@ -71,8 +71,8 @@ pub fn copy_as_c(program: &Program, id: TypeId) {
 
 /// Deletes type `id` and untypes the data that uses it.
 ///
-/// A type that another type uses is refused. The refusal appears as a toast in
-/// `window`, the window that sent the request.
+/// A type that another type uses is refused. The refusal appears as a toast in `window`, the window
+/// that sent the request.
 pub fn delete(context: ProgramContext, id: TypeId, window: Option<WindowId>) {
     let app = App::get();
     let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {

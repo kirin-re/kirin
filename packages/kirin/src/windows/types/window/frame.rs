@@ -1,8 +1,8 @@
-//! The frame of the Types window.
+//! The frame of the Types window draws the title bar of the window with an Undo button and places
+//! the type list beside the selected type.
 //!
-//! Draws the window's title bar (with an Undo button) and places the type list beside the
-//! selected type. Escape clears a multiple selection first, then leaves the import page, and
-//! then closes the window.
+//! Escape clears a multiple selection first, then leaves the import page, and then closes the
+//! window.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
@@ -20,15 +20,15 @@ use crate::widgets::window::{WindowBarProps, WindowFrameProps};
 pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
     install_stylesheet("kirin-types", include_str!("types.css"));
     let root = NodeRef::new();
-    // The window's shortcuts receive key presses while no field in the window has focus.
+    // The shortcuts of the window receive key presses while no field in the window has focus.
     let shortcut = RenderEffect::new(move |previous: Option<Option<WindowShortcut>>| {
         drop(previous);
         root.get();
         root.window_shortcut()
     });
     on_cleanup_local(move || drop(shortcut));
-    // Reloads the model when the program's knowledge changes, such as after an undo or an edit in
-    // another window. The reload does not run while a save is in progress.
+    // The model is reloaded when the knowledge of the program changes (after an undo or an edit in
+    // another window, for example). The reload does not run while a save is in progress.
     let reload = RenderEffect::new(move |_| {
         let image = model.image();
         let revision = App::get().hub.knowledge(&image).map_or(0, |d| d.revision());
@@ -39,7 +39,7 @@ pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
     });
     on_cleanup_local(move || drop(reload));
     let focus = focused_node();
-    // Moves focus to the name field while `name_focus` is set, then clears the flag.
+    // Focus moves to the name field while `name_focus` is set, and then the flag is cleared.
     let name = RenderEffect::new(move |_| {
         let node = focus.get();
         if !model.name_focus.get() {
@@ -108,9 +108,10 @@ pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
     }
 }
 
-/// Registers this window's toast queue, so toasts sent to the window show in its Toaster.
+/// Registers the toast queue of this window so that toasts sent to the window appear in its
+/// Toaster.
 ///
-/// Such a toast can report, for example, that a type cannot be deleted.
+/// Such a toast can report that a type cannot be deleted, for example.
 #[component]
 fn RegisterToasts() -> impl IntoView {
     crate::state::App::get().toasts.register();

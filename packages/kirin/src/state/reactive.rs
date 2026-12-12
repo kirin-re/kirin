@@ -1,5 +1,5 @@
-//! Small reactive helpers for snapshots compared by identity, event channels, and memos for values
-//! that are not `Send`.
+//! These are small reactive helpers: snapshots compared by identity, event channels, and memos for
+//! values that are not `Send`.
 
 use std::cell::{Cell, RefCell};
 use std::ops::Deref;
@@ -9,10 +9,10 @@ use std::sync::Arc;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
-/// An `Arc` that compares equal only when both point to the same allocation.
+/// `Arc` that compares equal only when both values point to the same allocation.
 ///
-/// Programs, knowledge and listings are replaced rather than changed, so comparing them by pointer
-/// is cheap. A memo then stops propagating when it still holds the same snapshot.
+/// Programs, knowledge, and listings are replaced instead of changed, so comparing them by pointer
+/// is cheap. A memo then stops propagating when its value is still the same snapshot.
 #[derive(Debug)]
 pub struct Shared<T: ?Sized>(pub Arc<T>);
 
@@ -43,9 +43,10 @@ impl<T: ?Sized> Deref for Shared<T> {
 
 type Listener<T> = Rc<dyn Fn(&T)>;
 
-/// An event stream, such as reveal requests or views closing. Unlike state, an event is not kept.
+/// Stream of events (reveal requests or views closing, for example). Unlike state, an event is not
+/// kept.
 ///
-/// Subscribers are called on the UI thread in subscription order when an event is emitted.
+/// When an event is emitted, subscribers are called on the UI thread in subscription order.
 pub struct Channel<T: 'static> {
     listeners: StoredValue<Vec<(u64, Listener<T>)>, LocalStorage>,
     next: StoredValue<Cell<u64>, LocalStorage>,
@@ -72,7 +73,7 @@ impl<T: 'static> Channel<T> {
         }
     }
 
-    /// Calls every listener with `event`. A listener may subscribe or emit again meanwhile.
+    /// Calls every listener with `event`. A listener may subscribe or emit again in the meantime.
     pub fn emit(self, event: &T) {
         let listeners = self
             .listeners
@@ -99,14 +100,15 @@ impl<T: 'static> Channel<T> {
     }
 }
 
-/// Creates a memo of a value that is not `Send`, for as long as the current owner lives.
+/// Creates a memo of a value that is not `Send` for as long as the current owner lives.
 ///
-/// `compute` runs again whenever a signal it reads changes. The signal is written only when the
-/// result differs, so readers wake only for a new value.
+/// `compute` runs again whenever a signal that it reads changes. The signal is written only when
+/// the result differs, so readers wake only for a new value.
 pub fn local_memo<T: PartialEq + 'static>(
     compute: impl Fn() -> T + 'static,
 ) -> ReadSignal<T, LocalStorage> {
-    // An effect's first run is synchronous: it hands its value over before the signal exists.
+    // The first run of an effect is synchronous, so it passes its value over before the signal
+    // exists.
     let first: Rc<RefCell<Option<T>>> = Rc::new(RefCell::new(None));
     let target: Rc<Cell<Option<RwSignal<T, LocalStorage>>>> = Rc::new(Cell::new(None));
     let effect = {

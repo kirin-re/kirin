@@ -1,5 +1,5 @@
-//! Lists the targets that a raw image can be imported for. They are the byte-addressed SLEIGH
-//! languages of the embedded specs that load as a raw image.
+//! The engine lists the targets for which a raw image can be imported. They are the byte-addressed
+//! SLEIGH languages of the embedded specs that load as a raw image.
 
 use kirin_core::raw_image::Target;
 use kirin_engine_protocol::{Backing, Input, MemoryMap, Region};
@@ -41,7 +41,7 @@ pub fn run() -> Result<Vec<Target>, String> {
         .map(target)
         .collect();
 
-    // Kuna sizes the automatic analysis mode from the file's size, even when a memory map
+    // Kuna sizes the automatic analysis mode from the size of the file, even when a memory map
     // replaces the file. The probes therefore use the engine executable as their file, because it
     // always exists.
     let file = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -118,8 +118,8 @@ fn byte_addressed(target: &Target, file: &std::path::Path) -> bool {
         }],
     });
     input.isa = target.instruction_sets.first().cloned();
-    // A language that does not load, such as one without a compiled specification, is left
-    // out with the word-addressed ones.
+    // A language that does not load (one without a compiled specification, for example) is left out
+    // with the word-addressed ones.
     crate::server::guarded(|| {
         let program = crate::input::load(&input)?.program(kuna_cli::kirin::Purpose::Functions)?;
         let spaces = program.arch().manage();

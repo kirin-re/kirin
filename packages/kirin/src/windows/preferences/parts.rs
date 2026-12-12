@@ -1,11 +1,11 @@
-//! Controls shared by the Preferences pages. They cover a page heading, a select over choices that
-//! can change, and a number field.
+//! The Preferences pages share these controls: a page heading, a select over choices that can
+//! change, and a number field.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-/// Shows a pane's title and what its settings apply to, above a divider.
+/// Shows the title of a pane and what its settings apply to above a divider.
 ///
 /// `children` are actions for the whole pane. They are shown at the end of the heading.
 #[component]
@@ -32,7 +32,7 @@ pub fn Choice(
     choices: Signal<Vec<(String, String)>, LocalStorage>,
     /// Value the select shows.
     value: Signal<String, LocalStorage>,
-    /// Called with a value the user chose.
+    /// Callback called with a value that the user chose.
     on_choose: UnsyncCallback<String>,
 ) -> impl IntoView {
     view! {
@@ -59,7 +59,7 @@ pub fn Number(
     /// If true, only whole numbers are accepted.
     #[prop(default = false)]
     whole: bool,
-    /// Called with every valid value typed.
+    /// Callback called with every valid value typed.
     on_change: UnsyncCallback<f64>,
 ) -> impl IntoView {
     let text = RwSignal::new_local(format_number(initial, whole));
@@ -88,7 +88,7 @@ fn format_number(value: f64, whole: bool) -> String {
     }
 }
 
-/// Returns the number written in `text`, if it is finite and within `min..=max`.
+/// Returns the number written in `text` if it is finite and within `min..=max`.
 ///
 /// If `whole` is true, the number must also have no fraction.
 pub(super) fn parse(text: &str, min: f64, max: f64, whole: bool) -> Option<f64> {

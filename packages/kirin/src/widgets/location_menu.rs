@@ -1,9 +1,9 @@
-//! The context menu for a row in the Inventory, Context, Strings, or References.
+//! Rows in the Inventory, Context, Strings, and References have a context menu.
 //!
-//! It offers the same items as the listing does for the row's address. Those items show the
-//! address in the program view and its references, copy the address or name, rename and comment on
-//! it, and edit a function or data item. Place [`LocationMenuItems`] inside the caller's
-//! `ContextMenuContent`.
+//! The menu offers the same items as the listing does for the address of the row. These items show
+//! the address in the program view and its references, copy the address or name, rename and comment
+//! the address, and edit a function or data item. Place [`LocationMenuItems`] inside the
+//! `ContextMenuContent` of the caller.
 
 use std::rc::Rc;
 
@@ -94,7 +94,7 @@ pub fn LocationMenuItems(
             }
         })
     };
-    // The mark sits at the top-left corner of the menu, and the menu opens at the pointer. Forms
+    // The mark is at the top-left corner of the menu, and the menu opens at the pointer. Forms
     // opened from the menu are anchored there.
     let mark = NodeRef::new();
     let anchor = {
@@ -174,7 +174,7 @@ pub fn LocationMenuItems(
                     })
                 ) { "Edit comment…" }
             };
-            // A function's or data item's own edits, as in the listing.
+            // The edits of a function or data item itself, as in the listing.
             let own = if is_function {
                 let edit = {
                     let (context, here, file) = (context.clone(), here.clone(), file.clone());

@@ -1,4 +1,4 @@
-//! Shows which step of the wizard the user is on, Processor or Memory map.
+//! The raw-import wizard shows the step that the user is on (Processor or Memory map).
 
 use zgui::prelude::*;
 

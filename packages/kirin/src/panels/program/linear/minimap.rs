@@ -1,4 +1,4 @@
-//! The minimap, an overview of functions, code, and data that replaces the vertical scrollbar.
+//! The minimap is an overview of functions, code, and data that replaces the vertical scrollbar.
 //!
 //! Memory with no bytes is drawn blank. Larger regions are labelled when there is room for their
 //! names. The thumb marks the rows on screen, and a line marks the selection. A click or a drag
@@ -20,10 +20,10 @@ use crate::panels::program::model::ProgramModel;
 /// Width of the minimap in CSS pixels.
 pub const WIDTH: f32 = 64.0;
 
-/// Returns whether a bin holds a mark that one layer draws.
+/// Function that returns `true` if a bin contains a mark that one layer draws.
 type Mark = fn(&Bin) -> bool;
 
-/// Draws the bins that `mark` selects as one canvas, at horizontal position `x` with `width`.
+/// Draws the bins that `mark` selects as one canvas at horizontal position `x` with `width`.
 fn layer(
     overview: Memo<Shared<Overview>>,
     mark: Mark,
@@ -40,8 +40,8 @@ fn layer(
             if height <= 0.0 || overview.bins.is_empty() {
                 return;
             }
-            // Bins thinner than two pixels are merged before painting. This avoids alpha
-            // stacking and striping.
+            // Bins thinner than two pixels are merged before painting. This avoids alpha stacking
+            // and striping.
             let count = overview
                 .bins
                 .len()

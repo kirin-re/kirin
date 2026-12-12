@@ -1,8 +1,8 @@
-//! State of the windows that have a dock, main and detached.
+//! Kirin keeps the state of the windows that have a dock, both main and detached.
 //!
 //! Besides the dock, a main window keeps its banners, any running import, and the layout from
-//! before the last reset. That state belongs to the window's own reactive owner (see
-//! [`Workspaces::own`]) so that zgui can rebuild the window's view without losing it.
+//! before the last reset. That state belongs to the reactive owner of the window (see
+//! [`Workspaces::own`]) so that zgui can rebuild the view of the window without losing it.
 //!
 //! [`Workspaces::own`]: crate::workspace::workspaces::Workspaces::own
 
@@ -29,18 +29,18 @@ use crate::workspace::session::Layout;
 /// State shared by every window with a dock, main or detached.
 #[derive(Copy, Clone)]
 pub struct Frame {
-    /// The window's own key.
+    /// Key of the window itself.
     pub own: WindowKey,
-    /// Key of the main window this window belongs to. For a main window, this is its own key.
+    /// Key of the main window to which this window belongs. For a main window, this is its own key.
     pub main: WindowKey,
     pub dock: Dock,
-    /// The zgui window, set once the window has opened.
+    /// zgui window. It is set once the window has opened.
     pub handle: StoredValue<Option<WindowHandle>, LocalStorage>,
-    /// The command palette or finder open in this window.
+    /// Command palette or finder open in this window.
     pub palette: RwSignal<Option<Request>, LocalStorage>,
-    /// The decision the window needs from the user, shown as a modal dialog over it.
+    /// Decision that the window needs from the user, shown as a modal dialog over it.
     pub prompt: RwSignal<Option<Prompt>, LocalStorage>,
-    /// The window's size in CSS pixels, as it last reported it.
+    /// Size of the window in CSS pixels as it last reported it.
     pub size: RwSignal<(f32, f32), LocalStorage>,
     /// If true, files are being dragged over the window.
     pub dragging: RwSignal<bool, LocalStorage>,
@@ -60,7 +60,7 @@ impl Frame {
         }
     }
 
-    /// Returns the zgui window, once it is open.
+    /// Returns the zgui window once it is open.
     pub fn handle(self) -> Option<WindowHandle> {
         self.handle.try_get_value().flatten()
     }
@@ -74,50 +74,51 @@ impl Frame {
         App::get().toasts.show(self.window_id(), tone, message);
     }
 
-    /// Returns true if this is a detached window.
+    /// Returns `true` if this is a detached window.
     pub fn is_detached(self) -> bool {
         self.own != self.main
     }
 
-    /// Returns true if the window is waiting for the user.
+    /// Returns `true` if the window waits for the user.
     ///
-    /// That covers a prompt, the palette, and a modal dialog such as the import wizards, Analysis
-    /// options, or recovery.
+    /// That covers a prompt, the palette, and a modal dialog (the import wizards, Analysis options,
+    /// or recovery, for example).
     pub fn asking(self) -> bool {
         self.prompt.with_untracked(Option::is_some)
             || self.palette.with_untracked(Option::is_some)
             || crate::widgets::dialogs::modal_open(self.window_id())
     }
 
-    /// Shows `prompt` over this window, replacing any prompt already shown.
+    /// Shows `prompt` over this window and replaces any prompt already shown.
     pub fn ask(self, prompt: Prompt) {
         self.prompt.set(Some(prompt));
     }
 }
 
-/// A workspace problem shown as a strip until it is resolved or dismissed.
+/// Workspace problem shown as a strip until it is resolved or dismissed.
 ///
-/// There is one banner per `key`, so a repeated failure replaces the last rather than stacking.
+/// There is one banner per `key`, so a repeated failure replaces the last banner instead of
+/// stacking.
 #[derive(Clone)]
 pub struct Banner {
     pub key: &'static str,
     pub tone: Tone,
     pub title: Option<String>,
     pub message: String,
-    /// An import that can be tried again from the banner.
+    /// Import that the user can try again from the banner.
     pub retry: Option<(PathBuf, Option<RawImage>)>,
 }
 
-/// The import or project open this window is running.
+/// Import or project open that this window runs.
 #[derive(Copy, Clone)]
 pub struct Opening {
-    /// The name shown as "Importing {name}…", while one runs.
+    /// Name shown as "Importing {name}…" while an import runs.
     pub name: RwSignal<Option<String>, LocalStorage>,
-    /// The request of the running import. Starting another import or cancelling ends the request.
+    /// Request of the running import. Starting another import or cancelling ends the request.
     pub request: StoredValue<Option<OpenRequest>, LocalStorage>,
-    /// Incremented by every new import or cancel. Results from an older import are dropped.
+    /// Counter incremented by every new import or cancel. Results from an older import are dropped.
     pub generation: StoredValue<u64, LocalStorage>,
-    /// The project that the running import adds to, or `None` for a new project.
+    /// Project to which the running import adds, or `None` for a new project.
     pub into: StoredValue<Option<String>, LocalStorage>,
 }
 
@@ -131,7 +132,7 @@ impl Opening {
         }
     }
 
-    /// Starts a new import or open, cancelling the one already running.
+    /// Starts a new import or open and cancels the one already running.
     ///
     /// Returns the request and generation of the new one.
     pub fn begin(self, name: String) -> (OpenRequest, u64) {
@@ -144,9 +145,9 @@ impl Opening {
         (request, generation)
     }
 
-    /// Clears the running state and returns true if `generation` is still the current one.
+    /// Clears the running state and returns `true` if `generation` is still the current one.
     ///
-    /// Returns false for the result of an import that was replaced or cancelled.
+    /// Returns `false` for the result of an import that was replaced or cancelled.
     pub fn finish(self, generation: u64) -> bool {
         if self.generation.try_get_value() != Some(generation) {
             return false;
@@ -156,7 +157,7 @@ impl Opening {
         true
     }
 
-    /// Cancels the running import or open. Returns true if one was running.
+    /// Cancels the running import or open. Returns `true` if one was running.
     pub fn cancel(self) -> bool {
         let running = self.cancel_request();
         if running {
@@ -176,7 +177,7 @@ impl Opening {
         }
     }
 
-    /// Returns true if an import or open is running.
+    /// Returns `true` if an import or open is running.
     pub fn running(self) -> bool {
         self.name.with(Option::is_some)
     }
@@ -184,14 +185,14 @@ impl Opening {
 
 /// State of a main window.
 ///
-/// Its getters are tracked, so the window's chrome updates when views or projects change.
+/// Its getters are tracked, so the chrome of the window updates when views or projects change.
 #[derive(Copy, Clone)]
 pub struct Workspace {
     pub key: WindowKey,
     pub frame: Frame,
     pub banners: RwSignal<Vec<Banner>, LocalStorage>,
     pub opening: Opening,
-    /// The layout before the last Reset layout. Restore previous layout applies it.
+    /// Layout before the last Reset layout. Restore previous layout applies it.
     pub previous: RwSignal<Option<Layout>, LocalStorage>,
     /// If true, the Move panel dialog is open.
     pub moving: RwSignal<bool, LocalStorage>,
@@ -213,7 +214,7 @@ impl Workspace {
         self.frame.dock
     }
 
-    /// Shows a banner, replacing the one with the same key. Errors and warnings are logged.
+    /// Shows a banner and replaces the banner with the same key. Errors and warnings are logged.
     pub fn show_banner(self, banner: Banner) {
         let title = banner.title.as_deref().unwrap_or_default();
         match banner.tone {
@@ -246,7 +247,7 @@ impl Workspace {
         }
     }
 
-    /// Returns this window's active program view.
+    /// Returns the active program view of this window.
     pub fn active_view(self) -> Option<PanelId> {
         let app = App::get();
         app.hub.sources.with(|s| {
@@ -257,13 +258,13 @@ impl Workspace {
         })
     }
 
-    /// Returns the context of this window's active program view.
+    /// Returns the context of the active program view of this window.
     pub fn active_context(self) -> Option<ProgramContext> {
         let id = self.active_view()?;
         App::get().hub.contexts.with(|c| c.get(&id).cloned())
     }
 
-    /// Returns the image of this window's active program.
+    /// Returns the image of the active program of this window.
     pub fn active_image(self) -> Option<String> {
         let id = self.active_view()?;
         App::get().hub.image_of(id)
@@ -287,16 +288,16 @@ impl Workspace {
             .collect()
     }
 
-    /// Returns true if this window shows any program view.
+    /// Returns `true` if this window shows any program view.
     pub fn has_views(self) -> bool {
-        // Reads the program panels tracked, so a caller reruns when they change.
+        // The program panels are read with tracking so that a caller runs again when they change.
         let _ = App::get()
             .panels
             .of_kind(crate::workspace::panel_kinds::PROGRAM);
         !self.views().is_empty()
     }
 
-    /// Returns the first image of this window's project.
+    /// Returns the first image of the project of this window.
     pub fn project(self) -> Option<String> {
         App::get()
             .hub
@@ -304,7 +305,7 @@ impl Workspace {
             .with(|p| p.of_window(self.key).map(|(image, _)| image.clone()))
     }
 
-    /// Returns true if this window has a project or is busy making one.
+    /// Returns `true` if this window has a project or is busy creating one.
     ///
     /// A project that is opened while this window is occupied goes to a new window.
     pub fn occupied(self) -> bool {
@@ -313,7 +314,7 @@ impl Workspace {
 
     /// Returns the invocation of a command for this window.
     ///
-    /// The command runs from `here` when it is given, and otherwise from the window itself.
+    /// The command runs from `here` if it is given, and otherwise from the window itself.
     pub fn invocation(self, here: Option<WindowHandle>) -> crate::state::commands::Invocation {
         crate::state::commands::Invocation {
             window: self.key,

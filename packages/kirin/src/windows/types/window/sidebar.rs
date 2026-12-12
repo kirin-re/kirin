@@ -1,6 +1,5 @@
-//! The list of every type of the program, shown beside the selected type. The list is sorted by
-//! name. A bar above the list has a New menu. In a wide window, the bar also has an Import C…
-//! button.
+//! Beside the selected type, the Types window lists every type of the program sorted by name. A bar
+//! above the list has a New menu. In a wide window, the bar also has an Import C… button.
 
 use crate::widgets::{IconProps, icons};
 use kirin_core::types::TypeId;
@@ -19,7 +18,7 @@ const ROW: f32 = 24.0;
 pub(crate) fn Sidebar(model: Model) -> impl IntoView {
     let ready = Signal::derive_local(move || model.ready());
     let count = Signal::derive_local(move || model.sorted.with(|s| s.len()));
-    // In a narrow window the bar drops the Import C… button. The New menu still offers it.
+    // In a narrow window, the bar has no Import C… button. The New menu still offers it.
     let window = use_window();
     let wide = move || window.size().get().width.0 * 0.28 >= 220.0;
     let menu_type = RwSignal::new_local(None::<TypeId>);

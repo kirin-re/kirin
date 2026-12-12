@@ -1,7 +1,7 @@
-//! Checks the types read from debug info. The DWARF is written out as C declarations, and
-//! type parser reads them back with the compiler's layouts. The test covers an
-//! executable, a relocatable object, and a member of a static library. A relocatable
-//! object's DWARF needs its relocations applied.
+//! These tests check the types read from debug info. The DWARF is written out as C declarations,
+//! and the type parser reads them back with the layouts of the compiler. The tests cover an
+//! executable, a relocatable object, and a member of a static library. The DWARF of a relocatable
+//! object needs its relocations applied.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::debug_info::dwarf;
@@ -115,7 +115,7 @@ fn debug_info_types_import_with_their_layouts() {
             panic!("wire is not a structure");
         };
         assert_eq!((size, fields[1].offset), (5, 1));
-        // The typedef gives the anonymous structure its name, point_t.
+        // The anonymous structure gets its name, point_t, from the typedef.
         assert!(matches!(
             def("point_t").kind,
             TypeKind::Struct { size: 4, .. }

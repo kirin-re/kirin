@@ -1,11 +1,11 @@
-//! How far one wheel notch scrolls a listing and zooms a view.
+//! These constants set how far one wheel notch scrolls a listing and zooms a view.
 
 use zgui::vocab::ScrollDelta;
 
-/// Rows that one wheel notch scrolls a listing.
+/// Number of rows that one wheel notch scrolls a listing.
 pub const ROWS_PER_LINE: f32 = 3.0;
 
-/// Natural logarithm of the zoom factor for one wheel notch, about 15 %.
+/// Natural logarithm of the zoom factor for one wheel notch (about 15 %).
 const ZOOM_PER_NOTCH: f32 = 0.14;
 
 /// Touchpad movement in CSS pixels that zooms by the same amount as one wheel notch.

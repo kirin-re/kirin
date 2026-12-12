@@ -1,5 +1,5 @@
-//! Runs async work that is not tied to a window, such as timers and tasks that must outlive the
-//! component that started them.
+//! Kirin runs async work that is not tied to a window here (timers, and tasks that must outlive the
+//! component that started them).
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -14,7 +14,7 @@ use futures_channel::oneshot;
 
 type Wake = (Reverse<Instant>, u64, oneshot::Sender<()>);
 
-/// A pending wake-up, ordered by its deadline and then by its sequence number.
+/// Pending wake-up, ordered by its deadline and then by its sequence number.
 struct Entry(Wake);
 impl PartialEq for Entry {
     fn eq(&self, other: &Self) -> bool {
@@ -33,10 +33,10 @@ impl Ord for Entry {
     }
 }
 
-/// The queue to the timer thread, started by the first [`sleep`].
+/// Queue to the timer thread. The first [`sleep`] starts the thread.
 static TIMER: OnceLock<mpsc::Sender<(Instant, oneshot::Sender<()>)>> = OnceLock::new();
 
-/// Resolves after `duration`, on whatever thread awaits it.
+/// Resolves after `duration` on whatever thread awaits it.
 ///
 /// Services live above every window, so they cannot use window timers. A single timer thread wakes
 /// every sleeper.
@@ -80,10 +80,10 @@ pub async fn sleep(duration: Duration) {
     }
 }
 
-/// Resolves once `condition` returns true.
+/// Resolves once `condition` returns `true`.
 ///
-/// The condition runs at once, and again whenever a signal it reads changes. Anything that can make
-/// it true must therefore be read through a tracked read.
+/// The condition runs at once, and again whenever a signal that it reads changes. Anything that can
+/// make it true must therefore be read through a tracked read.
 pub async fn until(condition: impl Fn() -> bool + 'static) {
     let (met, done) = oneshot::channel();
     let mut met = Some(met);
@@ -97,16 +97,16 @@ pub async fn until(condition: impl Fn() -> bool + 'static) {
 
 /// Runs `future` on the UI thread to completion, even if the component that started it unmounts.
 ///
-/// Service bookkeeping, such as clearing a busy flag or publishing a result, must not be lost when
-/// the form that asked for it closes. Once the shared state is gone, which happens as Kirin quits,
-/// the future is dropped at its next poll.
+/// Service bookkeeping (clearing a busy flag or publishing a result, for example) must not be lost
+/// when the form that asked for it closes. Once the shared state is gone, which happens as Kirin
+/// quits, the future is dropped at its next poll.
 pub fn run(future: impl Future<Output = ()> + 'static) {
     zgui::reactive::spawn_detached(WhileAlive {
         future: Box::pin(future),
     });
 }
 
-/// A future that stops, unfinished, once the application's shared state is disposed.
+/// Future that stops unfinished once the shared state of the application is disposed.
 struct WhileAlive<F> {
     future: Pin<Box<F>>,
 }
@@ -122,7 +122,7 @@ impl<F: Future<Output = ()>> Future for WhileAlive<F> {
     }
 }
 
-/// Returns true while the shared state that services publish into still exists.
+/// Returns `true` while the shared state into which services publish still exists.
 fn alive() -> bool {
     use zgui::prelude::*;
     App::current().is_some_and(|core| core.hub.sources.try_with_untracked(|_| ()).is_some())
@@ -149,7 +149,7 @@ mod tests {
     fn sleepers_wake_in_deadline_order() {
         let started = Instant::now();
         let (send, receive) = mpsc::channel();
-        // The deadlines are far apart, so a slow CI runner that starts or wakes a thread late
+        // The deadlines are far apart so that a slow CI runner that starts or wakes a thread late
         // cannot reorder them.
         for (n, duration) in [(2, Duration::from_secs(60)), (1, Duration::from_millis(20))] {
             let send = send.clone();
@@ -180,7 +180,7 @@ mod tests {
         });
     }
 
-    // A minimal executor for the test that parks until it is woken.
+    // Minimal executor for the test that parks until it is woken.
     fn futures_executor_block_on<F: Future>(future: F) -> F::Output {
         use std::sync::Arc;
         use std::task::{Context, Poll, Wake, Waker};

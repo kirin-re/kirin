@@ -1,8 +1,9 @@
-//! Tracks the editor text that the panel last accepted, so that only real edits start a draft.
+//! The decompiler panel tracks the editor text that it last accepted so that only real edits start
+//! a draft.
 
 use ropey::Rope;
 
-/// The last accepted editor text.
+/// Last accepted editor text.
 ///
 /// The text is compared by instance, not by contents, so an edit that keeps the length of the text
 /// still counts as an edit.
@@ -12,7 +13,7 @@ pub(crate) struct Accepted {
 }
 
 impl Accepted {
-    /// Returns true if `text` is the accepted text, or if no text has been accepted yet.
+    /// Returns `true` if `text` is the accepted text, or if no text has been accepted yet.
     pub fn matches(&self, text: &Rope) -> bool {
         self.text
             .as_ref()

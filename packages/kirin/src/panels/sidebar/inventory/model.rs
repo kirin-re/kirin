@@ -1,4 +1,4 @@
-//! State of the Inventory panel.
+//! The Inventory panel keeps its state in a model.
 //!
 //! The state consists of the filter, the collapsed groups, and the groups that are opening or
 //! closing. It also includes the rows built for the current program and knowledge. A worker
@@ -29,11 +29,11 @@ pub const GAP: f32 = 4.;
 /// Duration of the animation that opens or closes a group.
 pub const MOTION: std::time::Duration = std::time::Duration::from_millis(160);
 
-/// The inputs of a row build. They are the program's image and revision, the knowledge
-/// revision, and the filter.
+/// Inputs of a row build: the image and revision of the program, the knowledge revision, and the
+/// filter.
 type Key = (String, u64, Option<u64>, String);
 
-/// A rebuild waiting for the worker.
+/// Rebuild that waits for the worker.
 struct Wanted {
     generation: u64,
     program: Arc<Program>,
@@ -41,14 +41,14 @@ struct Wanted {
     query: String,
 }
 
-/// An entry being renamed in place.
+/// Entry being renamed in place.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Renaming {
     pub category: Category,
     pub address: u64,
-    /// The name the entry had before the rename. Leaving the field with this name saves nothing.
+    /// Name of the entry before the rename. Leaving the field with this name saves nothing.
     pub original: String,
-    /// True while the rename is being saved. The field is read-only until the save finishes.
+    /// If true, the rename is being saved. The field is read-only until the save finishes.
     pub busy: bool,
     /// If true, leaving the field saves the typed name.
     ///
@@ -57,43 +57,43 @@ pub struct Renaming {
     pub focused: bool,
 }
 
-/// The model of an Inventory panel, shared by its view and its rebuild worker.
+/// Model of an Inventory panel. Its view and its rebuild worker use it.
 #[derive(Copy, Clone)]
 pub struct Inventory {
     pub query: RwSignal<String, LocalStorage>,
     /// Groups that are collapsed when no filter is applied. They are saved with the panel.
     pub collapsed: RwSignal<BTreeSet<Category>, LocalStorage>,
-    /// Groups collapsed while filtering, cleared when the filter changes.
+    /// Groups collapsed while filtering. They are cleared when the filter changes.
     pub filtered_collapsed: RwSignal<BTreeSet<Category>, LocalStorage>,
     pub rows: RwSignal<Shared<Vec<Row>>, LocalStorage>,
     pub grouped: RwSignal<Shared<Grouped>, LocalStorage>,
-    /// A rebuild is running or waiting.
+    /// If true, a rebuild is running or waiting.
     pub loading: RwSignal<bool, LocalStorage>,
     /// Groups that are opening or closing, with the start time of each and whether it opens.
     pub motion: RwSignal<BTreeMap<Category, (Instant, bool)>, LocalStorage>,
-    /// Advanced every frame while a group moves, so the layout follows.
+    /// Counter advanced every frame while a group moves so that the layout follows.
     pub tick: RwSignal<u64, LocalStorage>,
     /// Height in CSS pixels that the groups shared at the last layout.
     pub available: RwSignal<f32, LocalStorage>,
-    /// The scroll container of each top-level group. The containers follow the order of [`GROUPS`].
+    /// Scroll container of each top-level group. The containers follow the order of [`GROUPS`].
     pub ports: [NodeRef; 4],
     pub renaming: RwSignal<Option<Renaming>, LocalStorage>,
-    /// The name typed while renaming.
+    /// Name typed while renaming.
     pub draft: RwSignal<String, LocalStorage>,
     key: StoredValue<Option<Key>, LocalStorage>,
     generation: StoredValue<u64, LocalStorage>,
     wanted: StoredValue<Option<Wanted>, LocalStorage>,
     running: StoredValue<bool, LocalStorage>,
-    /// The image and filter of the rows last published. A change to either one scrolls the lists
-    /// back to the top.
+    /// Image and filter of the rows last published. A change to either one scrolls the lists back
+    /// to the top.
     published: StoredValue<Option<(String, String)>, LocalStorage>,
 }
 
 impl Inventory {
     /// Creates the Inventory of panel `id`.
     ///
-    /// Its rows are rebuilt when the program of `bound`, its knowledge, or the filter changes.
-    /// The rebuilds run for as long as the current owner lives.
+    /// Its rows are rebuilt when the program of `bound`, its knowledge, or the filter changes. The
+    /// rebuilds run as long as the current owner lives.
     pub fn new(id: PanelId, bound: Bound) -> Self {
         let app = App::get();
         let this = Self {
@@ -167,7 +167,7 @@ impl Inventory {
         this
     }
 
-    /// Builds what is wanted on a worker, one rebuild at a time, publishing only the latest.
+    /// Builds the requested rows on a worker one rebuild at a time and publishes only the latest.
     async fn drain(self, id: PanelId) {
         let app = App::get();
         while let Some(wanted) = self.wanted.try_update_value(Option::take).flatten() {
@@ -189,8 +189,8 @@ impl Inventory {
             })
             .await;
             if self.generation.try_get_value() != Some(generation) {
-                // Rejected rows can number in the hundreds of thousands, so `retire` frees them
-                // off the UI thread.
+                // Rejected rows can number in the hundreds of thousands, so `retire` frees them off
+                // the UI thread.
                 retire([rows as _, grouped as _]);
                 continue;
             }
@@ -217,7 +217,7 @@ impl Inventory {
         let _ = self.running.try_set_value(false);
     }
 
-    /// Returns true if a filter is applied.
+    /// Returns `true` if a filter is applied.
     pub fn filtering(self) -> bool {
         self.query.with(|q| !q.trim().is_empty())
     }
@@ -233,7 +233,7 @@ impl Inventory {
         }
     }
 
-    /// Returns the same set as `active_collapsed` without tracking, for listeners.
+    /// Returns the same set as `active_collapsed` without tracking. Listeners use it.
     pub fn active_collapsed_untracked(self) -> RwSignal<BTreeSet<Category>, LocalStorage> {
         if self.query.with_untracked(|q| !q.trim().is_empty()) {
             self.filtered_collapsed
@@ -242,7 +242,7 @@ impl Inventory {
         }
     }
 
-    /// Opens or closes `category`, animating it.
+    /// Opens or closes `category` with an animation.
     pub fn toggle(self, category: Category) {
         let groups = self.active_collapsed_untracked();
         let opening = groups.with_untracked(|g| g.contains(&category));
@@ -258,7 +258,7 @@ impl Inventory {
         });
     }
 
-    /// Opens (`open`) or closes every group and subgroup.
+    /// Opens every group and subgroup if `open` is true, and closes them otherwise.
     pub fn toggle_all(self, open: bool) {
         for group in GROUPS.iter().chain(SYMBOLS.iter()).map(|(group, _)| *group) {
             if self
@@ -273,8 +273,8 @@ impl Inventory {
 
     /// Returns whether `category` is collapsed.
     ///
-    /// While the group animates, the second value is `Some` with the openness of the group.
-    /// The openness is a value from 0 to 1 that changes every frame.
+    /// While the group animates, the second value is `Some` with the openness of the group. The
+    /// openness is a value from 0 to 1 that changes every frame.
     pub fn state(self, category: Category) -> (bool, Option<f32>) {
         let closed = self.active_collapsed().with(|c| c.contains(&category));
         let openness = self.motion.with(|m| {
@@ -288,7 +288,7 @@ impl Inventory {
         (closed, openness)
     }
 
-    /// Drops the motions that have finished. Returns true if any motion is still running.
+    /// Removes the motions that have finished. Returns `true` if any motion is still running.
     pub fn settle(self) -> bool {
         let finished = self
             .motion
@@ -300,7 +300,7 @@ impl Inventory {
         self.motion.with_untracked(|m| !m.is_empty())
     }
 
-    /// Scrolls Symbols' list so `category`'s header is at its top.
+    /// Scrolls the list of Symbols so that the header of `category` is at its top.
     pub fn reveal_subgroup(self, category: Category) {
         let collapsed = self.active_collapsed_untracked().get_untracked();
         let grouped = self.grouped.get_untracked();
@@ -318,8 +318,8 @@ impl Inventory {
         let Some(position) = position else {
             return;
         };
-        // The offset depends on the list's new length. A list too long for its container maps its
-        // scroll range onto the rows, so the window computes the offset.
+        // The offset depends on the new length of the list. A list too long for its container maps
+        // its scroll range onto the rows, so the window computes the offset.
         let port = self.ports[0];
         let scale = port.scale();
         let scale = if scale > 0. { scale } else { 1. };

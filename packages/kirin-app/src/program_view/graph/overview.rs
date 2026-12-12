@@ -1,4 +1,5 @@
-//! Scales the block rectangles of a graph into the fixed-size overview that the graph view draws.
+//! The graph view draws a fixed-size overview of the graph. Kirin scales the block rectangles of
+//! the graph into it.
 
 use super::Node;
 

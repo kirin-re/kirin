@@ -1,4 +1,5 @@
-//! Key bindings, and the conversion from key presses to the spelling the bindings use.
+//! Kirin keeps the key bindings here and converts key presses to the spelling that the bindings
+//! use.
 
 mod chord;
 mod keymap;

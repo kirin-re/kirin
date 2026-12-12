@@ -13,19 +13,19 @@ use std::sync::Arc;
 ///
 /// # Errors
 ///
-/// Returns the parser's message for an option Kuna refuses, or the reason a memory map
-/// region cannot be read.
+/// Returns the message of the parser for an option that Kuna refuses, or the reason why a memory
+/// map region cannot be read.
 pub fn load(input: &Input) -> Result<Load, String> {
     parse(input, arguments(input))
 }
 
-/// Returns the load of `input` from `argv`, the flags of [`arguments`] plus any flags the
-/// calling command adds.
+/// Returns the load of `input` from `argv`, which is the flags of [`arguments`] plus any flags that
+/// the calling command adds.
 ///
 /// # Errors
 ///
-/// Returns the parser's message for a flag Kuna refuses, or the reason a memory map region
-/// cannot be read.
+/// Returns the message of the parser for a flag that Kuna refuses, or the reason why a memory map
+/// region cannot be read.
 pub fn parse(input: &Input, argv: Vec<String>) -> Result<Load, String> {
     let load = Load::parse(&argv)?;
     match &input.memory_map {
@@ -78,8 +78,9 @@ fn memory_map(
         };
         load = load.region(loaded.writable(region.write).executable(region.execute));
     }
-    // Kuna needs an entry to load a map. Without declared functions, the first executable
-    // region supplies that entry, and the load drops it again so that nothing is discovered.
+    // Kuna needs an entry to load a map. Without declared functions, the start of the first
+    // executable region is used as that entry, and the load drops it again so that nothing is
+    // discovered.
     let view = functions.is_empty();
     let entries: Vec<u64> = if view {
         let code = map.regions.iter().find(|region| region.execute);

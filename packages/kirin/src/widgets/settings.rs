@@ -1,15 +1,15 @@
-//! A titled group of settings drawn as a bordered card, shared by Preferences and the Analysis
-//! options form.
+//! A settings card is a titled group of settings drawn as a bordered card. Preferences and the
+//! Analysis options form use it.
 //!
-//! The title sits above the card in muted text, and the settings rows sit inside it without
+//! The title is above the card in muted text, and the settings rows are inside the card without
 //! dividers. A note can follow the card.
 
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// Shows `children`, usually `SettingsItem` rows, in a bordered card with `title` above it.
+/// Shows `children` (usually `SettingsItem` rows) in a bordered card with `title` above it.
 ///
-/// `footer` is a note shown under the card while it holds text.
+/// `footer` is a note shown under the card while it is not empty.
 #[component]
 pub fn SettingsCard(
     #[prop(into)] title: String,

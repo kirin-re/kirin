@@ -1,8 +1,8 @@
-//! Handlers for the commands that edit knowledge and for those that open Preferences, the shortcut
-//! editor, and About.
+//! Kirin registers the handlers of the commands that edit knowledge and of the commands that open
+//! Preferences, the shortcut editor, and About.
 //!
-//! Each command acts on the active program view of the window it ran in. A command that cannot run
-//! is greyed out and states its reason.
+//! Each command acts on the active program view of the window in which it ran. A command that
+//! cannot run is greyed out and states its reason.
 
 use crate::state::App;
 use crate::state::commands::{CommandState, Invocation};
@@ -27,13 +27,13 @@ fn on_context(
     }
 }
 
-/// Registers `command`, which runs `run` on the context of the active program view.
+/// Registers `command` to run `run` on the context of the active program view.
 fn knowledge_command(command: &Command, run: impl Fn(ProgramContext, Option<WindowId>) + 'static) {
     let app = App::get();
     app.commands.register(command, on_context(run));
 }
 
-/// Applies `kind` to the active view's selection.
+/// Applies `kind` to the selection of the active view.
 fn classify(context: ProgramContext, kind: Option<Classification>, at: Option<WindowId>) {
     let source = knowledge::source(&context);
     classify::apply_to_selection(context, kind, source, at);

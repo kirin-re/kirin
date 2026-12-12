@@ -1,8 +1,8 @@
-//! The frame stream on stdout.
+//! The engine writes its frames to the original stdout.
 //!
-//! Kuna prints notes from deep inside loads and passes. Anything printed on stdout would
-//! corrupt the frames, so [`take`] moves the process stdout to stderr and returns the original
-//! stdout for frames only.
+//! Kuna prints notes from deep inside loads and passes. Anything printed on stdout would corrupt
+//! the frames, so [`take`] moves the process stdout to stderr and returns the original stdout for
+//! frames only.
 
 use std::fs::File;
 use std::io::Write;

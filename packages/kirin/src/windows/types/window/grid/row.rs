@@ -1,4 +1,4 @@
-//! Draws one row of the layout table and its cells, including the cell being edited.
+//! Each row of the layout table is drawn with its cells, including the cell being edited.
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
@@ -9,7 +9,7 @@ use super::view::{Shape, column_key};
 use super::{Column, Cursor, Key, Move};
 use crate::widgets::type_input::TypeInputProps;
 
-/// Draws the row at `index` of the shape, with a cell for each of its columns.
+/// Draws the row at `index` of the shape with a cell for each of its columns.
 #[component]
 pub(crate) fn GridRow(
     model: Model,
@@ -47,8 +47,8 @@ pub(crate) fn GridRow(
     }
 }
 
-/// Draws one cell of a row, which shows its text, a placeholder, or the editor while the cell is
-/// edited.
+/// Draws one cell of a row. The cell shows its text or a placeholder, or the editor while the cell
+/// is edited.
 #[component]
 fn GridCell(
     model: Model,
@@ -165,11 +165,11 @@ fn GridCell(
     }
 }
 
-/// Creates the field that edits a cell. The Type column offers type names as the user types.
+/// Creates the field that edits a cell. In the Type column, it offers type names as the user types.
 #[component]
 fn CellEditor(model: Model, column: Column) -> impl IntoView {
     let field = model.grid.field;
-    // Focus once the field exists, with the caret after what it holds.
+    // The field is focused once it exists, with the caret after its text.
     let focus = RenderEffect::new(move |done: Option<bool>| {
         if done == Some(true) || field.get().is_none() {
             return done.unwrap_or(false);
@@ -186,7 +186,7 @@ fn CellEditor(model: Model, column: Column) -> impl IntoView {
             ev.stop_propagation();
         }
     };
-    // Leaving the cell commits its text. A click elsewhere then keeps what was typed.
+    // Leaving the cell commits its text, so a click elsewhere keeps what was typed.
     let on_blur = move |_: &mut EventCx<'_, events::FocusOut>| model.commit_edit(Move::Stay);
     if column == Column::Type {
         let types = model.type_source();

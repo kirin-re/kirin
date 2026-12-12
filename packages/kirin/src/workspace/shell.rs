@@ -1,5 +1,5 @@
-//! Adds, places, and shows panels in main windows and handles the hub events that concern a
-//! window.
+//! Kirin adds, places, and shows panels in main windows here and handles the hub events that
+//! concern a window.
 
 use crate::state::App;
 use crate::state::hub::{Reveal, ViewsClosed, WindowKey};
@@ -13,12 +13,12 @@ use crate::workspace::workspaces::Workspaces;
 
 /// Returns the panels of `kind` in main window `window`, including its detached windows.
 ///
-/// The panels of the main window come first, most recently active first. The panels of its
-/// detached windows follow. Show decompiler picks the first decompiler in this order.
+/// The panels of the main window come first, most recently active first. The panels of its detached
+/// windows follow. Show decompiler picks the first decompiler in this order.
 pub fn panels_of(window: WindowKey, kind: PanelKind) -> Vec<PanelId> {
     let app = App::get();
     let workspaces = Workspaces::get();
-    // Reading the store's membership of `kind` makes reactive callers update when a panel of
+    // Reading the panels of `kind` from the store makes reactive callers update when a panel of
     // that kind is added or removed.
     let _ = app.panels.of_kind(kind);
     let of_kind = |dock: Dock| {
@@ -41,7 +41,7 @@ pub fn panels_of(window: WindowKey, kind: PanelKind) -> Vec<PanelId> {
     found
 }
 
-/// Returns the zgui handle of main window `window`, if the window is open.
+/// Returns the zgui handle of main window `window`, or `None` if the window is not open.
 pub fn handle(window: WindowKey) -> Option<WindowHandle> {
     Workspaces::get()
         .workspace_untracked(window)
@@ -50,15 +50,15 @@ pub fn handle(window: WindowKey) -> Option<WindowHandle> {
 
 /// Runs application command `id` in the main window that was focused last.
 ///
-/// Dialog windows have no workspace of their own. Their application commands run in the last
+/// Dialog windows have no workspace of their own, so their application commands run in the last
 /// focused main window, as any other command does.
 ///
 /// # Returns
 ///
-/// Returns true if `id` targets the application. The command does not run when no main window
+/// Returns `true` if `id` targets the application. The command does not run when no main window
 /// exists.
 ///
-/// Returns false if `id` targets something else, and nothing runs.
+/// Returns `false` if `id` targets something else. In that case, nothing runs.
 pub fn run_app_command(id: &str) -> bool {
     let application = App::get()
         .commands
@@ -82,7 +82,7 @@ pub fn install() {
 
 /// Adds panel `id`, whose model already exists, to main window `window` and shows it.
 ///
-/// The panel goes where [`place_for`] chooses, and its kind's `placed` hook then runs.
+/// The panel goes where [`place_for`] chooses, and the `placed` hook of its kind then runs.
 pub fn add_panel(window: WindowKey, id: PanelId) {
     let Some(workspace) = Workspaces::get().workspace_untracked(window) else {
         return;
@@ -93,15 +93,15 @@ pub fn add_panel(window: WindowKey, id: PanelId) {
     dock.activate(id);
 }
 
-/// Returns where panel `id` goes when it is added to `dock`.
+/// Returns the place where panel `id` goes when it is added to `dock`.
 ///
-/// The panel joins the tab group of the most recently active panel of its kind. If none of that
+/// The panel joins the tab group of the most recently active panel of its kind. If no panel of that
 /// kind has been active, it joins the first one in layout order. Without such a panel, the panel
 /// joins the focused group. The welcome panel counts as a program view here.
 pub fn place_for(dock: Dock, id: PanelId) -> Place {
     let app = App::get();
     let family = |panel: PanelId| match app.panels.kind(panel) {
-        // The welcome panel stands in for program views until the first one opens.
+        // The welcome panel replaces program views until the first one opens.
         Some(WELCOME) => Some(PROGRAM),
         kind => kind,
     };
@@ -113,7 +113,7 @@ pub fn place_for(dock: Dock, id: PanelId) -> Place {
         .map_or(Place::Focused, Place::Group)
 }
 
-/// Tells panel `id`'s kind that it is now in main window `window`.
+/// Notifies the kind of panel `id` that the panel is now in main window `window`.
 pub fn placed(id: PanelId, window: WindowKey) {
     let app = App::get();
     // A program view restored from the session opens its project before the view has a window.
@@ -141,7 +141,7 @@ pub fn placed(id: PanelId, window: WindowKey) {
     }
 }
 
-/// Shows panel `id` wherever it is, by activating its tab and focusing its window.
+/// Shows panel `id` wherever it is by activating its tab and focusing its window.
 pub fn show_panel(id: PanelId) {
     let Some(frame) = Workspaces::get().frame_of(id) else {
         return;
@@ -152,10 +152,10 @@ pub fn show_panel(id: PanelId) {
     }
 }
 
-/// Shows the address that `event` names, in the window holding its program view.
+/// Shows the address of `event` in the window that contains its program view.
 ///
-/// The view's window is not raised, so that a companion in a detached window keeps the focus and
-/// its list stays usable.
+/// The window of the view is not raised so that a companion in a detached window keeps the focus
+/// and its list remains usable.
 fn reveal(event: &Reveal) {
     if let Some(frame) = Workspaces::get().frame_of(event.source) {
         frame.dock.activate(event.source);

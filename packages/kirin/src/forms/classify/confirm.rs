@@ -1,6 +1,6 @@
-//! Shows the question "Replace code with data?" before data is defined over decoded instructions.
+//! Kirin asks "Replace code with data?" before data is defined over decoded instructions.
 //!
-//! The question appears as a modal dialog over the window the edit came from. Escape cancels.
+//! The question appears as a modal dialog over the window from which the edit came. Escape cancels.
 
 use crate::widgets::dialogs::show_modal;
 use zgui::prelude::*;
@@ -8,7 +8,7 @@ use zgui_ui::prelude::*;
 
 const TITLE: &str = "Replace code with data?";
 
-/// Returns the question's text for `count` instructions.
+/// Returns the text of the question for `count` instructions.
 fn description(count: usize) -> String {
     format!(
         "The selection covers {count} instruction{}. Defining data removes them; you can undo this.",
@@ -16,7 +16,7 @@ fn description(count: usize) -> String {
     )
 }
 
-/// Shows the question over window `at`, asking whether to define data over `count` instructions.
+/// Shows the question over window `at` and asks whether to define data over `count` instructions.
 ///
 /// `confirmed` runs once, when the user chooses Define data.
 pub(super) fn replace_code(at: Option<WindowId>, count: usize, confirmed: impl FnOnce() + 'static) {

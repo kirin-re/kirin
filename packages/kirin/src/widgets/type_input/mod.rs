@@ -1,17 +1,17 @@
-//! Type name completion for any field where the user types a type.
+//! Every field in which the user types a type completes type names.
 //!
-//! `TypeInput` is the field. Suggestions appear under it while the user types, and the list
-//! scrolls and follows the pointer. A click inserts a suggestion. The keys are:
+//! `TypeInput` is the field. Suggestions appear under it while the user types, and the list scrolls
+//! and follows the pointer. A click inserts a suggestion. The keys are:
 //!
 //! - Down opens the list, and Up and Down choose a suggestion.
 //! - Enter inserts the chosen suggestion, or submits the text when none is chosen.
 //! - Escape closes the list.
 //!
-//! Only the word at the caret is completed. Any pointer, array or parameter list around the type
-//! name stays as it is.
+//! Only the word at the caret is completed. Any pointer, array, or parameter list around the type
+//! name is left as it is.
 //!
-//! [`offer`] and [`accept`] provide the same logic without a field, for editors with their own
-//! completion menu, such as declaration drafts in the decompiler.
+//! [`offer`] and [`accept`] provide the same logic without a field for editors with their own
+//! completion menu (declaration drafts in the decompiler, for example).
 
 mod input;
 mod rows;
@@ -25,9 +25,9 @@ pub use kirin_app::types::complete::{Candidate, Completion, Vocabulary};
 use kirin_core::{data::DataLayout, types::TypeTable};
 use zgui::prelude::*;
 
-/// Supplies the types that a field offers.
+/// Function that supplies the types that a field offers.
 ///
-/// A field calls it when the user types, so edits made in the meantime are offered.
+/// A field calls it when the user types so that edits made in the meantime are offered.
 pub type TypeSource = Rc<dyn Fn() -> Arc<TypeTable>>;
 
 /// Returns the completions to offer for the word at byte `caret` of `text`.
@@ -46,9 +46,10 @@ pub fn offer(
     (!only_itself && !found.items.is_empty()).then_some(found)
 }
 
-/// Returns `text` with `candidate` in place of the completed word, and the caret byte after it.
+/// Returns `text` with `candidate` in place of the completed word and the caret byte after it.
 ///
-/// Returns `None` if the completed word is no longer at its range in `text`, so the rows are stale.
+/// Returns `None` if the completed word is no longer at its range in `text`, which means that the
+/// rows are stale.
 pub fn accept(
     text: &str,
     completion: &Completion,
@@ -58,8 +59,7 @@ pub fn accept(
         .then(|| engine::apply(text, completion, candidate))
 }
 
-/// Tracks the suggestions that a type field offers across
-/// edits.
+/// Tracks the suggestions that a type field offers across edits.
 ///
 /// A caller that needs to know whether suggestions are showing creates one and passes it to
 /// `TypeInput`. A table cell does this, because otherwise Up and Down move between table rows.
@@ -80,9 +80,9 @@ impl TypeCompletion {
         }
     }
 
-    /// Returns true while suggestions are showing.
+    /// Returns `true` while suggestions are showing.
     ///
-    /// While they are, Up, Down, Enter, and Escape act on the list.
+    /// While they are showing, Up, Down, Enter, and Escape act on the list.
     pub fn showing(self) -> bool {
         !self.closed.get()
             && self
@@ -90,7 +90,7 @@ impl TypeCompletion {
                 .with(|f| f.as_ref().is_some_and(|c| !c.items.is_empty()))
     }
 
-    /// Returns the same result as [`showing`](Self::showing) without tracking, for listeners.
+    /// Returns the same result as [`showing`](Self::showing) without tracking. Listeners use it.
     pub fn showing_untracked(self) -> bool {
         !self.closed.get_untracked()
             && self
@@ -104,14 +104,14 @@ impl TypeCompletion {
         self.chosen.set(None);
     }
 
-    /// Offers the completions in `found`, with no row chosen.
+    /// Offers the completions in `found` with no row chosen.
     fn show(self, found: Option<Completion>) {
         self.found.set(found.map(Rc::new));
         self.chosen.set(None);
         self.closed.set(false);
     }
 
-    /// Moves the chosen row by `step`, wrapping at either end.
+    /// Moves the chosen row by `step` and wraps at either end.
     fn step(self, step: isize) {
         let count = self
             .found

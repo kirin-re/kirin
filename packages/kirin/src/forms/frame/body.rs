@@ -1,9 +1,8 @@
-//! Provides the two parts of a form below its title bar: the scrolling body and the footer of
-//! buttons.
+//! Below its title bar, a form has a scrolling body and a footer of buttons.
 
 use zgui::prelude::*;
 
-/// Shows the form's fields, scrolling when the window is too small for them.
+/// Shows the fields of the form. The body scrolls when the window is too small for them.
 #[component]
 pub fn FormBody(children: Children) -> impl IntoView {
     view! {
@@ -15,7 +14,7 @@ pub fn FormBody(children: Children) -> impl IntoView {
     }
 }
 
-/// Shows the buttons along the bottom of a form, at the end of the row.
+/// Shows the buttons along the bottom of a form at the end of the row.
 ///
 /// The optional `start` content appears at the start of the row, before the buttons.
 #[component]

@@ -1,5 +1,5 @@
-//! A top-level group of the Inventory. It shows a header and, while the group is open, a list.
-//! The layout assigns both heights.
+//! Each top-level group of the Inventory has a header and, while the group is open, a list. The
+//! layout assigns both heights.
 
 use crate::widgets::{IconProps, icons};
 use kirin_app::inventory::Category;
@@ -30,7 +30,7 @@ pub fn Group(context: Context, index: usize) -> impl IntoView {
     }
 }
 
-/// Creates a group's header. It toggles the group and shows its title and count.
+/// Creates the header of a group. The header toggles the group and shows its title and count.
 ///
 /// The Regions and Types headers also have an Edit button. Every header has a context menu.
 #[component]
@@ -68,7 +68,8 @@ fn Header(context: Context, index: usize) -> impl IntoView {
                     a11y:role = Role::Button,
                     a11y:label = toggle_label,
                     a11y:expanded = move || !closed(),
-                    // The press toggles the group. A click toggles it only from the keyboard.
+                    // A press toggles the group. A click toggles it only when it comes from the
+                    // keyboard.
                     on:pointer_down = move |ev| {
                         if crate::widgets::press::primary_press(ev) {
                             inventory.toggle(category);
@@ -109,7 +110,7 @@ fn Header(context: Context, index: usize) -> impl IntoView {
 
 /// Creates the context menu of a group header.
 ///
-/// The group's own actions come first, then the expand and collapse items.
+/// The actions of the group come first, and then the expand and collapse items.
 #[component]
 fn HeaderMenu(context: Context, index: usize) -> impl IntoView {
     let (category, _) = GROUPS[index];

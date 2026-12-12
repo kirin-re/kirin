@@ -1,9 +1,9 @@
-//! Loads and applies the user preferences for display, fonts, and analysis resources.
+//! Kirin loads and applies the user preferences for display, fonts, and analysis resources.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// User preferences, stored as `preferences.json` in the config folder.
+/// User preferences. They are stored as `preferences.json` in the config folder.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -30,7 +30,7 @@ pub struct Preferences {
     pub engine_path: Option<PathBuf>,
     /// Memory cap for each analysis engine process.
     pub engine_memory: EngineMemory,
-    /// How many analysis engines decode in the background.
+    /// Number of analysis engines that decode in the background.
     pub background_engines: BackgroundEngines,
     /// Memory limit for background decoding.
     pub analysis_memory: AnalysisMemory,
@@ -41,7 +41,7 @@ pub struct Preferences {
     pub analysis: kirin_core::analysis::AnalysisOptions,
 }
 
-/// Selects the font for a text style.
+/// Font choice for a text style.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "source", content = "family")]
 pub enum FontChoice {
@@ -54,7 +54,7 @@ pub enum FontChoice {
     Family(String),
 }
 
-/// Memory that Kirin analysis may hold before background decoding pauses.
+/// Memory that Kirin's analysis may use before background decoding pauses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "gib")]
 pub enum AnalysisMemory {
@@ -87,11 +87,11 @@ impl AnalysisMemory {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "mode", content = "count")]
 pub enum BackgroundEngines {
-    /// Uses every core but one, with fewer engines when memory is short.
+    /// Uses every core but one. Fewer engines run when memory is short.
     #[default]
     Automatic,
 
-    /// Runs at most this many engines, as memory allows.
+    /// Runs at most this many engines. Fewer run if memory is short.
     Fixed(usize),
 }
 
@@ -169,7 +169,7 @@ pub fn engine_ceiling() -> usize {
     kirin_analysis::engine_ceiling()
 }
 
-/// Applies the preferences that take effect outside the GUI, such as engine limits.
+/// Applies the preferences that take effect outside the GUI (engine limits, for example).
 pub fn apply(preferences: &Preferences) {
     kirin_analysis::set_engine_path(preferences.engine_path.clone());
     kirin_analysis::set_memory_policy(preferences.engine_memory.policy());
@@ -208,8 +208,8 @@ pub fn signature_folder() -> PathBuf {
 
 /// Returns the sorted signature files in `folder` and up to four levels of subfolders.
 ///
-/// A missing or unreadable folder yields no files. The call reads the file system, so
-/// run it on a worker thread.
+/// Returns no files for a missing or unreadable folder. The call reads the file system, so run it
+/// on a worker thread.
 pub fn signature_files(folder: &std::path::Path) -> Vec<PathBuf> {
     fn walk(folder: &std::path::Path, depth: usize, found: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(folder) else {

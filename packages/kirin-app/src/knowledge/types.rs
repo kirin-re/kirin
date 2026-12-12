@@ -1,9 +1,9 @@
-//! Stores user types as one assertion per type.
+//! The user's types are stored as one assertion per type.
 //!
-//! Each type is stored in the `kirin.types` address space of its image, keyed by type ID.
-//! A rename therefore keeps the ID, and every reference to the type stays valid. An edit that
-//! changes the size of a type also resizes the data typed with it, in the same transaction.
-//! Removing a type returns the data typed with it to automatic analysis.
+//! Each type is stored in the `kirin.types` address space of its image under its type ID. A rename
+//! therefore keeps the ID, and every reference to the type stays valid. An edit that changes the
+//! size of a type also resizes the data typed with it, in the same transaction. Removing a type
+//! returns the data typed with it to automatic analysis.
 
 use super::classification::diff;
 use super::*;
@@ -13,7 +13,7 @@ use kirin_core::{
 };
 use std::ops::Range;
 
-/// Address space of type assertions, which is never the address space of a program.
+/// Address space of type assertions. No program uses it as its own address space.
 pub const SPACE: &str = "kirin.types";
 const PROPERTY: &str = "type.definition";
 
@@ -26,7 +26,7 @@ pub enum TypeEdit {
     /// Creates or replaces a type.
     Set(TypeId, TypeDef),
 
-    /// Removes a type. Types that still name it must be changed or removed in the same batch.
+    /// Removes a type. Types that still refer to it must be changed or removed in the same batch.
     Remove(TypeId),
 
     /// Types the data in `range` as items of `kind`.
@@ -38,7 +38,7 @@ pub enum TypeEdit {
 /// Places where other types and data use a type.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Uses {
-    /// IDs of the types whose definitions name the type.
+    /// IDs of the types whose definitions refer to the type.
     pub types: Vec<TypeId>,
     /// Address ranges of the data typed with the type.
     pub data: Vec<Range<u64>>,
@@ -53,11 +53,10 @@ fn location(program: &Program, id: TypeId) -> Location {
 }
 
 impl Knowledge {
-    /// Returns the type table of `program`, with user types layered over debug-info types.
+    /// Returns the type table of `program`. User types are layered over debug-info types.
     ///
-    /// The debug-info types come from `Program::debug`. User types replace or delete them
-    /// by ID. The composed table is cached and reused while `Program::debug` is the same
-    /// allocation.
+    /// The debug-info types come from `Program::debug`. User types replace or delete them by ID.
+    /// The composed table is cached and reused while `Program::debug` is the same allocation.
     pub fn types(&self, program: &Program) -> Arc<TypeTable> {
         let mut composed = self
             .index
@@ -87,10 +86,10 @@ impl Knowledge {
         table
     }
 
-    /// Returns the types the user defined for `program`, by ID.
+    /// Returns the types that the user defined for `program` keyed by ID.
     ///
-    /// `None` deletes a debug-info type. Records that do not parse are skipped, so one bad
-    /// record does not make the whole project unreadable.
+    /// `None` deletes a debug-info type. Records that do not parse are skipped, so one bad record
+    /// does not make the whole project unreadable.
     pub fn user_types(&self, program: &Program) -> &BTreeMap<TypeId, Option<TypeDef>> {
         static NONE: BTreeMap<TypeId, Option<TypeDef>> = BTreeMap::new();
         let types = self.index.types.get_or_init(|| {
@@ -116,7 +115,7 @@ impl Knowledge {
         types.get(&program.image).unwrap_or(&NONE)
     }
 
-    /// Returns the types that name `id` and the data ranges typed with it.
+    /// Returns the types that refer to `id` and the data ranges typed with it.
     ///
     /// # Errors
     ///
@@ -144,12 +143,12 @@ impl Knowledge {
     ///
     /// # Errors
     ///
-    /// Returns a message for the user if:
+    /// Returns a message for the user in these cases:
     ///
     /// - The revision is stale.
     /// - An edit changes debug-info types that the decompiler reads itself.
     /// - A set type is invalid in the resulting table.
-    /// - A remaining type still names a removed type.
+    /// - A remaining type still refers to a removed type.
     /// - Resized or applied data would overlap other data or leave mapped memory.
     /// - The commit fails.
     pub fn edit_types(
@@ -166,7 +165,7 @@ impl Knowledge {
         self.commit_changes(expected_revision, label.into(), changes)
     }
 
-    /// Returns the assertion changes for `edits`, validated the same way as [`Self::edit_types`].
+    /// Validates `edits` the same way as [`Self::edit_types`] and returns their assertion changes.
     pub(super) fn type_changes(
         &self,
         program: &Program,
@@ -281,7 +280,7 @@ impl Knowledge {
             }
         }
 
-        // Resizes typed data along with its type and releases data of removed types.
+        // Typed data is resized along with its type, and the data of removed types is released.
         let mut typed = program.clone();
         typed.types = std::sync::Arc::new(after.clone());
         let previous = self.classifications(program)?;
@@ -477,7 +476,7 @@ mod tests {
             [0x2000..0x2018]
         );
 
-        // Removing Header is refused while Wrapper names it.
+        // Removing Header is refused while Wrapper refers to it.
         let user = TypeDef {
             name: "Wrapper".into(),
             kind: TypeKind::Typedef(TypeExpr::Named(id)),

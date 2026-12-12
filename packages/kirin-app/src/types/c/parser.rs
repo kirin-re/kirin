@@ -1,7 +1,8 @@
-//! Recursive-descent parser that turns the tokens of a C text into type definitions.
+//! The C parser is a recursive-descent parser that turns the tokens of a C text into type
+//! definitions.
 //!
 //! The lexer supplies the tokens and the comments. This module also evaluates the constant
-//! expressions of array lengths, bit field widths and enum values.
+//! expressions of array lengths, bit field widths, and enum values.
 
 use super::lexer::{Comment, Kind, Token, lex, number};
 use super::{ParseError, Parsed, Scope};
@@ -21,19 +22,19 @@ pub(super) struct Parser<'a> {
     table: &'a TypeTable,
     layout: DataLayout,
     provenance: Provenance,
-    // Type names that the text can use, which are those of the scope and those that the text
-    // defines. The map is borrowed from the scope until the first new name copies it.
+    // Type names that the text can use. These are the names of the scope and the names that the
+    // text defines. The map is borrowed from the scope until the first new name copies it.
     names: Cow<'a, HashMap<String, TypeId>>,
     defs: BTreeMap<TypeId, TypeDef>,
-    // Tags used without a definition so far. A tag that no definition follows becomes an
-    // opaque type in `finish`.
+    // Tags used without a definition so far. A tag that no definition follows becomes an opaque
+    // type in `finish`.
     created: BTreeMap<String, TypeId>,
     next: u32,
     constants: Cow<'a, HashMap<String, i64>>,
     pack: Vec<Option<u64>>,
     warnings: Vec<String>,
     anonymous: usize,
-    // The type defined by the last declaration, which gets that declaration's leading comment.
+    // Type defined by the last declaration. It gets the leading comment of that declaration.
     last: Option<TypeId>,
 }
 
@@ -67,7 +68,7 @@ impl<'a> Parser<'a> {
     ///
     /// # Errors
     ///
-    /// Returns a message if tokens follow the declaration or it uses an unknown type.
+    /// Returns a message if tokens follow the declaration or the declaration uses an unknown type.
     pub(super) fn single_declaration(&mut self) -> Result<(String, TypeExpr), String> {
         let base = self.specifiers(None).map_err(|e| e.message)?;
         let (name, ty) = self.declarator(base).map_err(|e| e.message)?;
@@ -166,8 +167,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    // Skips attributes, `__declspec(…)`, storage classes, qualifiers and calling
-    // conventions. Returns true if one of the attributes is `packed`.
+    // Skips attributes, `__declspec(…)`, storage classes, qualifiers, and calling conventions.
+    // Returns `true` if one of the attributes is `packed`.
     fn attributes(&mut self) -> bool {
         let mut packed = false;
 
@@ -272,8 +273,8 @@ impl<'a> Parser<'a> {
         result
     }
 
-    // Returns the comment lines directly above the next token, excluding a comment that
-    // trails the previous token.
+    // Returns the comment lines directly above the next token. A comment after the previous token
+    // is not included.
     fn leading_comment(&self) -> String {
         let previous = self.pos.checked_sub(1).map(|i| self.tokens[i].line);
         let mut lines: Vec<&Comment> = self
@@ -281,7 +282,7 @@ impl<'a> Parser<'a> {
             .iter()
             .filter(|c| c.after == self.pos && Some(c.line) != previous)
             .collect();
-        // Only the block touching the declaration counts. A blank line ends it.
+        // Only the block of lines next to the declaration counts. A blank line ends it.
         let mut next = self.tokens.get(self.pos).map(|t| t.line);
         let mut kept = Vec::new();
 
@@ -339,7 +340,7 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
 
-        // In `typedef struct {…} X;` the anonymous record takes the name.
+        // In `typedef struct {…} X;`, the anonymous record gets the name.
         if let TypeExpr::Named(id) = &ty
             && let Some(def) = self.defs.get(id)
             && def.name.starts_with("__anon_")
@@ -418,7 +419,7 @@ impl<'a> Parser<'a> {
         id
     }
 
-    // Returns the table with the definitions parsed so far, for computing sizes.
+    // Returns the table with the definitions parsed so far. Sizes are computed from it.
     fn table_so_far(&self) -> TypeTable {
         let mut table = self.table.clone();
 
@@ -508,8 +509,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // Resolves a single-word type name to a user type, a Kirin short name, or a stdint
-    // or Windows name.
+    // Resolves a single-word type name to a user type, a Kirin short name, or a stdint or Windows
+    // name.
     fn named(&mut self, word: &str) -> PResult<TypeExpr> {
         if let Some(id) = self.names.get(word) {
             return Ok(TypeExpr::Named(*id));
@@ -555,7 +556,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    // Parses a declarator over `base`. Returns its name, empty when abstract, and its type.
+    // Parses a declarator over `base`. Returns its name and its type. The name is empty for an
+    // abstract declarator.
     fn declarator(&mut self, base: TypeExpr) -> PResult<(String, TypeExpr)> {
         // Leading pointers bind to the base before suffixes and inner declarators apply.
         let mut pointers = 0;
@@ -569,7 +571,7 @@ impl<'a> Parser<'a> {
             }
         }
 
-        // A parenthesized inner declarator such as `(*name)`, not a parameter list.
+        // Parenthesized inner declarator such as `(*name)`, not a parameter list.
         let inner = if self.at("(")
             && matches!(
                 self.tokens.get(self.pos + 1).map(|t| &t.kind),
@@ -652,8 +654,8 @@ impl<'a> Parser<'a> {
         Ok((name, ty))
     }
 
-    // Returns true if the `(` at the cursor opens a parameter list rather than a
-    // declarator, because a type name, `void` or `)` follows.
+    // Returns `true` if the `(` at the cursor starts a parameter list and not a declarator. This is
+    // the case when a type name, `void`, or `)` follows.
     fn parameter_list_ahead(&self) -> bool {
         match self.tokens.get(self.pos + 1).map(|t| &t.kind) {
             Some(Kind::Punct(")")) => true,
@@ -756,8 +758,8 @@ impl<'a> Parser<'a> {
     //
     // MARK: Records
     //
-    // Parses the rest of a `struct`, `union` or `enum` specifier, which is either a reference
-    // or a definition.
+    // Parses the rest of a `struct`, `union`, or `enum` specifier, which is either a reference or a
+    // definition.
     fn record(&mut self, keyword: &str, parent: Option<&str>) -> PResult<TypeExpr> {
         let mut packed = self.attributes();
         let tag = self.ident();
@@ -888,7 +890,7 @@ impl<'a> Parser<'a> {
         }
         packed |= self.attributes();
 
-        // Members with a stated offset keep it. The others follow C placement rules.
+        // Members with a stated offset keep it. The others are placed by C rules.
         let max_align = if packed {
             Some(1)
         } else {
@@ -937,8 +939,8 @@ impl<'a> Parser<'a> {
             fields = natural.1;
         }
 
-        // Tail space after a stated size is kept. The size never ends before a field does, so
-        // a member added in C can grow the record.
+        // Tail space after a stated size is kept. The size never ends before a field does, so a
+        // member added in C can grow the record.
         let end = fields
             .iter()
             .map(|f| f.offset + table.size_of(&f.ty, self.layout).unwrap_or(1))
@@ -1171,7 +1173,7 @@ fn capped(align: u64, max: Option<u64>) -> u64 {
     max.map_or(align, |max| align.min(max.max(1)))
 }
 
-// Places fields by C rules with alignment capped by packing. Returns the size and fields.
+// Places fields by C rules with alignment capped by packing. Returns the size and the fields.
 fn pack_capped(
     table: &TypeTable,
     fields: &mut [Field],

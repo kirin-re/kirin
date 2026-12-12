@@ -1,5 +1,5 @@
-//! Lays out the main area of the Types window: the import page, or the selected type's header,
-//! its notices, and either its layout or its C text.
+//! The main area of the Types window shows either the import page or the header of the selected
+//! type, its notices, and its layout or C text.
 
 use crate::widgets::alerts::{AlertStripProps, Density, Tone};
 use crate::widgets::icons;
@@ -15,7 +15,7 @@ use super::numbers::count;
 use super::{c_view::CViewProps, header::HeaderProps, import::ImportPageProps};
 use crate::widgets::type_input::TypeInputProps;
 
-/// Shows the import page while an import is open, and otherwise the selected type.
+/// Shows the import page while an import is open, and the selected type otherwise.
 #[component]
 pub(crate) fn Main(model: Model) -> impl IntoView {
     let importing = move || model.import.with(Option::is_some);
@@ -41,9 +41,9 @@ pub(crate) fn Main(model: Model) -> impl IntoView {
     }
 }
 
-/// Shows the last error, then a placeholder for the empty window.
+/// Shows the last error and then a placeholder for the empty window.
 ///
-/// The placeholder invites the user to create a type when the table has none. Otherwise it shows
+/// The placeholder invites the user to create a type when the table has none. Otherwise, it shows
 /// that no type is selected.
 #[component]
 fn Nothing(model: Model) -> impl IntoView {
@@ -69,9 +69,10 @@ fn Nothing(model: Model) -> impl IntoView {
     }
 }
 
-/// Shows the error of the last edit, or else the first problem of the selected type.
+/// Shows the error of the last edit, or the first problem of the selected type if there is no
+/// error.
 ///
-/// The notice counts the type's other problems in parentheses.
+/// The notice counts the other problems of the type in parentheses.
 #[component]
 fn Notices(model: Model) -> impl IntoView {
     let notice = Memo::new(move |_| {
@@ -111,7 +112,7 @@ fn Notices(model: Model) -> impl IntoView {
     }
 }
 
-/// The body that the Layout view shows for a type, by its kind.
+/// Body that the Layout view shows for a type of each kind.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     Table,
@@ -151,7 +152,7 @@ fn LayoutBody(model: Model) -> impl IntoView {
     }
 }
 
-/// Shows the editing hint, the provenance of the type, and its count of fields or members.
+/// Shows the editing hint, the provenance of the type, and its number of fields or members.
 #[component]
 fn Footer(model: Model) -> impl IntoView {
     let facts = move || {
@@ -178,7 +179,7 @@ fn Footer(model: Model) -> impl IntoView {
     }
 }
 
-/// Shows the target of a typedef as a type field, which offers type names as the user types.
+/// Shows the target of a typedef in a type field. The field offers type names as the user types.
 #[component]
 fn Target(model: Model) -> impl IntoView {
     let disabled = Signal::derive_local(move || !model.ready());

@@ -1,5 +1,4 @@
-//! Stores the call signature overrides, which are the prototypes used to decompile individual
-//! calls.
+//! A call signature override is the prototype that Kirin uses to decompile one call.
 //!
 //! Ghidra calls this Override Signature, and Binary Ninja calls it Override Call Type. Indirect
 //! calls and variadic calls need overrides, because their arguments can differ from call to call.
@@ -19,7 +18,8 @@ struct Record {
 }
 
 impl Knowledge {
-    /// Returns the call signature overrides in `function`, keyed by call instruction address.
+    /// Returns the call signature overrides in `function` with the address of each call
+    /// instruction.
     pub fn call_signatures(&self, function: &Location) -> Vec<(u64, Signature)> {
         let mut types: Vec<(u64, Signature)> = self
             .project

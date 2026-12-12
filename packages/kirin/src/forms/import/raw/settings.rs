@@ -1,12 +1,12 @@
-//! Turns the wizard's choices of processor, instruction set, and memory map into the settings of a
-//! raw image.
+//! Kirin turns the choices of processor, instruction set, and memory map in the wizard into the
+//! settings of a raw image.
 
 use std::path::Path;
 
 use kirin_app::memory::layout::{Backing, Block, Layout};
 use kirin_core::raw_image::{RawImage, RawRegion, Target};
 
-/// Returns the memory map a raw import starts with.
+/// Returns the memory map with which a raw import starts.
 ///
 /// The map covers the whole file as one readable and executable region at address zero.
 pub fn initial_layout(length: u64) -> Layout {
@@ -29,7 +29,7 @@ pub fn initial_layout(length: u64) -> Layout {
     }
 }
 
-/// Returns the regions a layout describes, as a raw image stores them.
+/// Returns the regions of a layout in the form in which a raw image stores them.
 pub fn regions(layout: &Layout) -> Vec<RawRegion> {
     layout
         .blocks
@@ -65,10 +65,10 @@ pub fn regions(layout: &Layout) -> Vec<RawRegion> {
         .collect()
 }
 
-/// Returns the raw image the choices describe, validated.
+/// Returns the validated raw image that the choices describe.
 ///
-/// `mode` is 0 for Automatic, or 1 plus an index into the instruction sets of `target`.
-/// `others` returns the length of another file that a region reads, given that file's identity.
+/// `mode` is 0 for Automatic, or 1 plus an index into the instruction sets of `target`. `others`
+/// returns the length of another file that a region reads, given the identity of that file.
 pub fn settings(
     path: &Path,
     length: u64,
@@ -91,7 +91,7 @@ pub fn settings(
     Ok(raw)
 }
 
-/// Returns true if the map still places the whole file at zero, as it did when the wizard opened.
+/// Returns `true` if the map still places the whole file at zero, as it did when the wizard opened.
 pub fn untouched(layout: &Layout) -> bool {
     matches!(
         layout.blocks.as_slice(),
@@ -107,7 +107,7 @@ pub fn untouched(layout: &Layout) -> bool {
     )
 }
 
-/// Returns true if loading the file at `address` would put every region where the layout has it.
+/// Returns `true` if loading the file at `address` would put every region where the layout has it.
 pub fn placed_at(layout: &Layout, address: u64) -> bool {
     layout.blocks.iter().all(|block| match block.backing {
         Backing::File {
@@ -121,7 +121,7 @@ pub fn placed_at(layout: &Layout, address: u64) -> bool {
 
 /// Returns `layout` loaded at `address`.
 ///
-/// Moves each region of the imported file to `address` plus the region's offset.
+/// Each region of the imported file is moved to `address` plus the offset of the region.
 pub fn placed(layout: &Layout, address: u64) -> Layout {
     let mut layout = layout.clone();
     for block in &mut layout.blocks {

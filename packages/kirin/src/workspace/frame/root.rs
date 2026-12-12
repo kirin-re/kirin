@@ -1,7 +1,5 @@
-//! The view of a main window.
-//!
-//! It stacks the title bar, the banners, the dock or welcome screen, and the status bar, with
-//! overlays floating above them.
+//! The view of a main window stacks the title bar, the banners, the dock or welcome screen, and the
+//! status bar. Overlays float above them.
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
@@ -30,7 +28,7 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     let attached = crate::workspace::chrome::attach_window(frame, &window);
     on_cleanup_local(move || drop(attached));
 
-    // Closing from the desktop runs the same close_window path as the title bar's × button.
+    // Closing from the desktop runs the same `close_window` path as the × button of the title bar.
     let guard = on_close_request(move || {
         crate::workspace::projects::close_window(workspace);
         CloseResponse::Veto
@@ -56,8 +54,8 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     let focus_kept = crate::workspace::keys::keep_focus(root);
     on_cleanup_local(move || drop(focus_kept));
     let showing_dock = move || workspace.has_views();
-    // In full screen on macOS, the menus sit in the system menubar and the window buttons are gone,
-    // so the title bar would hold only the wordmark.
+    // In full screen on macOS, the menus are in the system menubar and the window buttons are gone,
+    // so the title bar would show only the wordmark.
     let should_show_titlebar = move || !(NATIVE_FRAME && window.fullscreen().get().is_some());
 
     view! {
@@ -91,8 +89,8 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
                             Welcome(workspace = workspace)
                         }
                     }
-                    // Everything the status bar shows belongs to a program view, so the welcome
-                    // screen goes without it.
+                    // Everything that the status bar shows belongs to a program view, so the
+                    // welcome screen has no status bar.
                     if move || showing_dock() {
                         StatusBar(workspace = workspace)
                     }

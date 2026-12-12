@@ -1,4 +1,4 @@
-//! Deletes working copies off the UI thread and tracks whether Kirin is quitting.
+//! Kirin deletes working copies off the UI thread and tracks whether it is quitting.
 
 use std::sync::Arc;
 
@@ -6,13 +6,13 @@ use crate::state::App;
 use kirin_app::knowledge::Knowledge;
 use zgui::prelude::*;
 
-/// Tracks the working-copy discards that are still running and whether Kirin is quitting.
+/// State of the working-copy discards that are still running and of a quit in progress.
 #[derive(Copy, Clone)]
 pub struct Cleanup {
-    /// The number of discards that have not finished.
+    /// Number of discards that have not finished.
     pending: RwSignal<usize, LocalStorage>,
-    /// Set once a quit has begun. Knowledge edits are refused from then on, and a second quit
-    /// does nothing.
+    /// If true, a quit has begun. Knowledge edits are refused from then on, and a second quit does
+    /// nothing.
     pub quitting: RwSignal<bool, LocalStorage>,
 }
 
@@ -25,7 +25,7 @@ impl Cleanup {
     }
 }
 
-/// Deletes `document`'s working copy on a worker.
+/// Deletes the working copy of `document` on a worker.
 pub fn discard(document: Arc<Knowledge>) {
     let cleanup = App::get().cleanup;
     cleanup.pending.update(|n| *n += 1);
@@ -35,14 +35,14 @@ pub fn discard(document: Arc<Knowledge>) {
     });
 }
 
-/// Returns true once Kirin has started quitting.
+/// Returns `true` once Kirin has started quitting.
 pub fn quitting() -> bool {
     App::current().is_some_and(|core| core.cleanup.quitting.get())
 }
 
-/// Starts quitting, after which knowledge edits are refused.
+/// Starts quitting. After this, knowledge edits are refused.
 ///
-/// Returns false if a quit has already begun, so that a second Quit flow does nothing.
+/// Returns `false` if a quit has already begun so that a second Quit flow does nothing.
 pub fn begin_quit() -> bool {
     let cleanup = App::get().cleanup;
     if cleanup.quitting.get_untracked() {
@@ -54,8 +54,8 @@ pub fn begin_quit() -> bool {
 
 /// Runs `then`, which exits, once every pending discard has finished.
 ///
-/// The event loop keeps running meanwhile, because a large working copy can take a long time to
-/// delete. Exiting earlier would end those deletions before they finish.
+/// The event loop keeps running in the meantime, because a large working copy can take a long time
+/// to delete. Exiting earlier would end those deletions before they finish.
 pub fn quit_when_idle(then: impl FnOnce() + 'static) {
     let cleanup = App::get().cleanup;
     crate::state::tasks::run(async move {

@@ -1,5 +1,5 @@
-//! Windows that exist at most once, such as the Types and Strings windows. Opening one that is
-//! already open raises it.
+//! Some windows exist at most once (the Types and Strings windows, for example). Opening one that
+//! is already open raises it.
 
 use std::collections::HashMap;
 
@@ -8,12 +8,12 @@ use zgui::prelude::*;
 use crate::theme::ThemeRootProps;
 use crate::widgets::dialogs::FormHostProps;
 
-/// Registry of the single-instance windows of the application, each found by its key.
+/// Registry of the single-instance windows of the application. Each window is found by its key.
 #[derive(Copy, Clone)]
 pub struct DialogWindows {
-    /// The window registry, set when the first window root attaches it.
+    /// Window registry. The first window root to attach sets it.
     windows: StoredValue<Option<Windows>, LocalStorage>,
-    /// The open windows by key. [`Self::get`] forgets the ones that have closed.
+    /// Open windows keyed by their key. [`Self::get`] forgets the ones that have closed.
     open: StoredValue<HashMap<String, WindowHandle>, LocalStorage>,
 }
 
@@ -25,7 +25,7 @@ impl DialogWindows {
         }
     }
 
-    /// Stores the application's window registry. The first window root calls this.
+    /// Stores the window registry of the application. The first window root calls this.
     pub fn attach(self, windows: Windows) {
         if self.windows.with_value(Option::is_none) {
             self.windows.set_value(Some(windows));
@@ -37,10 +37,10 @@ impl DialogWindows {
         self.windows.get_value()
     }
 
-    /// Opens the window `key` with `view` inside Kirin's theme, or raises it when it is open.
+    /// Opens the window `key` with `view` inside Kirin's theme, or raises it if it is open.
     ///
-    /// The window is a child of the main window focused last, so it stays above that window.
-    /// Tiling desktops (Hyprland, Sway) float it rather than tiling it beside that window.
+    /// The window is a child of the main window that was focused last, so it stays above that
+    /// window. Tiling desktops (Hyprland, Sway) float it instead of tiling it beside that window.
     ///
     /// # Returns
     ///
@@ -91,7 +91,7 @@ impl DialogWindows {
         Some(handle)
     }
 
-    /// Returns the window opened under `key`, if it is still open.
+    /// Returns the window opened under `key`, or `None` if it is no longer open.
     pub fn get(self, key: &str) -> Option<WindowHandle> {
         self.open.update_value(|o| o.retain(|_, h| h.is_open()));
         self.open.with_value(|o| o.get(key).cloned())
@@ -100,8 +100,8 @@ impl DialogWindows {
 
 /// Runs application commands such as Quit and Preferences from the keys of a dialog window.
 ///
-/// The commands run for the main window focused last, through the same path as in a workspace.
-/// A dialog handles its own keys first, so those keys never reach this function.
+/// The commands run for the main window that was focused last, through the same path as in a
+/// workspace. A dialog handles its own keys first, so those keys never reach this function.
 fn global_keys(_here: Option<WindowHandle>, event: &EventCx<'_, events::KeyDown>) {
     let chords = crate::state::keys::chords(event);
     let Some(id) = crate::state::App::get()

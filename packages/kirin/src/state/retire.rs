@@ -1,7 +1,7 @@
-//! Frees large shared values on a background thread.
+//! Kirin frees large shared values on a background thread.
 //!
 //! Dropping a large program snapshot on the UI thread can stall the interface, so this module
-//! hands such values to a worker instead.
+//! passes such values to a worker instead.
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock, mpsc},
@@ -11,19 +11,19 @@ use std::{
 type Shared = Arc<dyn std::any::Any + Send + Sync>;
 type Pending = HashMap<usize, Shared>;
 
-/// The queue to the retirement worker, started by the first retirement.
+/// Queue to the retirement worker. The first retirement starts the worker.
 static RETIRED: OnceLock<mpsc::Sender<Vec<Shared>>> = OnceLock::new();
 
-/// Retires `value`, which the worker frees once no other reference to it remains.
+/// Retires `value`. The worker frees it once no other reference to it remains.
 pub fn one<T: Send + Sync + 'static>(value: T) {
     retire([Arc::new(value) as Shared]);
 }
 
-/// Frees shared values on a background thread once nothing else holds them.
+/// Frees shared values on a background thread once nothing else refers to them.
 ///
-/// Retirement has no deadline, since a snapshot that a stale element still holds can stay alive
-/// indefinitely. The worker holds one reference per allocation until its last reader drops it.
-/// Queueing never waits for a sweep of older snapshots.
+/// Retirement has no deadline, since a snapshot to which a stale element still refers can stay
+/// alive indefinitely. The worker keeps one reference per allocation until its last reader drops
+/// it. Queueing never waits for a sweep of older snapshots.
 pub fn retire(values: impl IntoIterator<Item = Shared>) {
     let values: Vec<_> = values.into_iter().collect();
     if values.is_empty() {
@@ -44,7 +44,8 @@ pub fn retire(values: impl IntoIterator<Item = Shared>) {
 
 fn retain(pending: &mut Pending, values: Vec<Shared>) {
     for value in values {
-        // A duplicate reference replaces the entry already pending, so the worker releases it here.
+        // A duplicate reference replaces the entry that is already pending, so the worker releases
+        // that entry here.
         pending.insert(Arc::as_ptr(&value).cast::<()>() as usize, value);
     }
 }
@@ -68,7 +69,7 @@ fn sweep(receiver: mpsc::Receiver<Vec<Shared>>) {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
-        // Bound each drain so producers cannot postpone collection forever.
+        // Each drain is bounded so that producers cannot postpone collection forever.
         for values in receiver.try_iter().take(256) {
             retain(&mut pending, values);
         }
@@ -76,7 +77,7 @@ fn sweep(receiver: mpsc::Receiver<Vec<Shared>>) {
     }
 }
 
-/// Returns the shared parts of `view`, so that each one can be retired.
+/// Returns the shared parts of `view` so that each one can be retired.
 pub fn parts(view: kirin_app::program_view::ProgramView) -> [Shared; 4] {
     [view.program, view.references, view.listing, view.overview]
 }
@@ -118,7 +119,7 @@ mod tests {
         let parent: Shared = Arc::new(child.clone());
         let mut pending = Pending::new();
         retain(&mut pending, vec![child, parent]);
-        // Hash iteration may encounter the child before its owning parent.
+        // Hash iteration may reach the child before its owning parent.
         collect(&mut pending);
         collect(&mut pending);
         assert!(pending.is_empty());

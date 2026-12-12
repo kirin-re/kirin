@@ -1,7 +1,7 @@
-//! Minimize, maximize, and close buttons, laid out in the order the desktop specifies. Maximize
-//! turns into restore while the window is maximized.
+//! The window buttons (minimize, maximize, and close) are laid out in the order that the desktop
+//! specifies. Maximize turns into restore while the window is maximized.
 //!
-//! On macOS the desktop draws its own buttons, and the title bar only leaves room for them.
+//! On macOS, the desktop draws its own buttons, and the title bar only leaves room for them.
 
 use crate::state::App;
 use crate::state::button_layout::TitleButton;
@@ -20,13 +20,13 @@ pub enum Side {
     End,
 }
 
-/// Shows the window buttons the desktop puts at `side` of the title bar.
+/// Shows the window buttons that the desktop puts at `side` of the title bar.
 ///
 /// Shows nothing where the platform offers no window buttons, or where the layout puts none at
-/// `side`. Closing goes through `on_close`, which may first prompt about unsaved changes.
+/// `side`. Closing goes through `on_close`, which may first ask about unsaved changes.
 ///
-/// On macOS it shows only the room that the desktop buttons take at the start of the bar. In full
-/// screen the desktop moves its buttons to the menu bar, so no room is kept.
+/// On macOS, only the room that the desktop buttons take at the start of the bar is shown. In full
+/// screen, the desktop moves its buttons to the menu bar, so no room is kept.
 #[component]
 pub fn WindowControls(
     side: Side,

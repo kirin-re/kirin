@@ -1,6 +1,6 @@
-//! The view of the decompiler panel, built from the panel's model.
+//! The view of the decompiler panel is built from the model of the panel.
 //!
-//! The dock mounts a new view each time the panel moves, so the view keeps no state of its own.
+//! The dock mounts a new view each time the panel moves, so the view has no state of its own.
 
 pub(crate) mod code;
 mod completion;
@@ -81,7 +81,7 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
                     create_key()
                 )))
             }
-            // Keeps the retained text on screen while the code refreshes and after a failed
+            // The retained text stays on screen while the code refreshes and after a failed
             // refresh.
             if move || !editing() && has_result() && model.pending.get() {
                 Notice(text = "Refreshing…".to_owned(), busy = true)
@@ -121,7 +121,7 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
     .into_any_view()
 }
 
-/// Returns the items of the panel's ⋯ menu, which choose what the panel follows.
+/// Returns the items of the ⋯ menu of the panel. The items choose what the panel follows.
 ///
 /// While an edit is open, the menu shows one disabled item that tells the user to save or cancel
 /// the edit.

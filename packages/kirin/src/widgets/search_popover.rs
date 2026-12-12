@@ -1,9 +1,9 @@
-//! A popover with a search field above a list of rows. Each row has a name and an optional detail
-//! line.
+//! The search popover shows a search field above a list of rows. Each row has a name and an
+//! optional detail line.
 //!
 //! Typing filters the rows by their label and detail. The arrow keys move through the rows, and
-//! Enter picks one. Escape closes the popover. The current row is checked. The status bar's file
-//! picker uses this widget.
+//! Enter picks one. Escape closes the popover. The current row is checked. The file picker of the
+//! status bar uses this widget.
 
 use std::rc::Rc;
 
@@ -11,15 +11,16 @@ use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// One row of the list.
+/// Row of the list.
 #[derive(Clone)]
 pub struct Entry {
-    /// Stable key for the row. Rows that keep their key keep their widget while the entries change.
+    /// Stable key for the row. zgui keeps the widget of a row whose key does not change while the
+    /// entries change.
     pub key: u64,
     pub label: String,
     pub detail: Option<String>,
     pub checked: bool,
-    /// Runs when the user picks the row, after the popover closes.
+    /// Callback that runs when the user picks the row, after the popover closes.
     pub pick: Rc<dyn Fn()>,
 }
 
@@ -44,19 +45,19 @@ impl Entry {
     }
 }
 
-/// The popover's texts.
+/// Texts of the popover.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
-    /// The placeholder text of the search field.
+    /// Placeholder text of the search field.
     pub placeholder: &'static str,
-    /// The text shown when no row matches.
+    /// Text shown when no row matches.
     pub empty: &'static str,
 }
 
-/// Shows a trigger button holding `children` that opens a search over `entries`.
+/// Shows a trigger button that contains `children` and opens a search over `entries`.
 ///
-/// `label` is the accessible name of the trigger. The search field receives focus when the
-/// popover opens. Each opening starts a fresh search.
+/// `label` is the accessible name of the trigger. The search field gets focus when the popover
+/// opens. Each opening starts a new search.
 #[component]
 pub fn SearchPopover(
     options: Options,
@@ -74,7 +75,7 @@ pub fn SearchPopover(
                 {children.into_view_once()}
             }
             PopoverContent(class = "kirin-search-popover") {
-                // Each opening starts a fresh search, and the input takes typing at once.
+                // Each opening starts a new search, and the input takes typing at once.
                 Command {
                     CommandInput(placeholder = placeholder.to_owned())
                     CommandList(class = "kirin-search-popover-list") {
@@ -92,7 +93,7 @@ pub fn SearchPopover(
 #[component]
 fn SearchRow(entry: Entry, open: RwSignal<bool, LocalStorage>) -> impl IntoView {
     let pick = entry.pick.clone();
-    // Searched by its label and its detail.
+    // Rows are searched by their label and their detail.
     let text = match &entry.detail {
         Some(detail) => format!("{} {detail}", entry.label),
         None => entry.label.clone(),

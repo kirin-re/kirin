@@ -1,7 +1,8 @@
-//! Classification edits, such as disassembling, defining data and undefining.
+//! The user can make classification edits (disassembling, defining data, and undefining, for
+//! example).
 //!
-//! They act on the program view's selection, or on the item under the cursor when nothing is
-//! selected. Each edit is made against a specific program and project revision, and it can be
+//! The edits act on the selection of the program view, or on the item under the cursor when nothing
+//! is selected. Each edit is made against a specific program and project revision, and it can be
 //! undone.
 
 mod confirm;
@@ -20,10 +21,10 @@ use kirin_app::knowledge::{Classification, Knowledge};
 use kirin_core::program::Program;
 use zgui::prelude::*;
 
-/// Returns the ranges that an edit applies to, which are the selection or the item at the cursor.
+/// Returns the ranges to which an edit applies, which are the selection or the item at the cursor.
 ///
-/// Without a selection, the range covers the item at the cursor. Typed data spans the size of
-/// its type, and a string runs to its terminator.
+/// Without a selection, the range covers the item at the cursor. Typed data spans the size of its
+/// type, and a string extends to its terminator.
 pub fn target_ranges(
     context: &ProgramContext,
     kind: Option<Classification>,
@@ -44,7 +45,7 @@ pub fn target_ranges(
     }
 }
 
-/// Returns true if any of `ranges` overlaps a manual classification.
+/// Returns `true` if any of `ranges` overlaps a manual classification.
 ///
 /// Restoring automatic analysis there would change those bytes.
 pub fn has_override(context: &ProgramContext, ranges: &[Range<u64>]) -> bool {
@@ -61,7 +62,8 @@ pub fn has_override(context: &ProgramContext, ranges: &[Range<u64>]) -> bool {
     })
 }
 
-/// Returns how many decoded instructions overlap `ranges`. Defining data over them removes them.
+/// Returns the number of decoded instructions that overlap `ranges`. Defining data over them
+/// removes them.
 fn instructions_in(program: &Program, ranges: &[Range<u64>]) -> usize {
     ranges
         .iter()
@@ -77,13 +79,13 @@ fn instructions_in(program: &Program, ranges: &[Range<u64>]) -> usize {
         .sum()
 }
 
-/// Applies `kind` to the target ranges, or restores automatic analysis when `kind` is `None`.
+/// Applies `kind` to the target ranges, or restores automatic analysis if `kind` is `None`.
 ///
 /// Disassembling at an unclassified cursor starts automatic analysis there, which decodes the code
 /// reachable from it. Defining data over decoded instructions waits for confirmation first.
 ///
-/// Problems are reported as toasts in `at`. A successful edit shows in the listing and can be
-/// undone. `source` is the file the engine reads. Disassembly needs it.
+/// Problems are reported as toasts in `at`. A successful edit is shown in the listing and can be
+/// undone. `source` is the file that the engine reads, which disassembly needs.
 pub fn apply_to_selection(
     context: ProgramContext,
     kind: Option<Classification>,
@@ -99,8 +101,8 @@ pub fn apply_to_selection(
         );
         return;
     };
-    // Disassembling at a cursor seeds automatic analysis there, which follows the flow from it.
-    // A selection is disassembled linearly instead.
+    // Disassembling at a cursor seeds automatic analysis there, which follows the flow from it. A
+    // selection is disassembled linearly instead.
     if kind == Some(Classification::Code)
         && !context.selection.is_range()
         && kirin_app::program_view::linear::cursor::item_at(&context.program, context.address())
@@ -141,10 +143,10 @@ pub fn apply_to_selection(
     }
 }
 
-/// Starts automatic analysis at the cursor, with the instruction set `isa` on ARM images.
+/// Starts automatic analysis at the cursor with the instruction set `isa` on ARM images.
 ///
-/// Analysis starts at the cursor as it would at an entry point. It follows the flow from there
-/// and adds a function for each call.
+/// Analysis starts at the cursor as it would at an entry point. It follows the flow from there and
+/// adds a function for each call.
 pub fn seed(
     context: ProgramContext,
     document: Arc<Knowledge>,
@@ -158,7 +160,7 @@ pub fn seed(
     });
 }
 
-/// A classification edit that may wait for a confirmation before it is committed.
+/// Classification edit that may wait for a confirmation before it is committed.
 #[derive(Clone)]
 struct Edit {
     document: Arc<Knowledge>,
@@ -184,7 +186,7 @@ impl Edit {
     }
 }
 
-/// Validates `ranges` for `kind` and classifies them, as one undo step.
+/// Validates `ranges` for `kind` and classifies them as one undo step.
 fn apply(
     document: &Knowledge,
     program: &Program,

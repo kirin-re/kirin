@@ -1,8 +1,7 @@
-//! The status bar.
+//! The status bar shows the active program, its architecture, and the cursor address on the left.
 //!
-//! On the left, it shows the active program, its architecture, and the cursor address. In a
-//! multi-file project, the program name is a menu for switching files. Running tasks appear on the
-//! right. The bar shows only ambient state, never errors. Empty slots use no space.
+//! In a multi-file project, the program name is a menu for switching files. Running tasks appear on
+//! the right. The bar shows only ambient state, never errors. Empty slots use no space.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
@@ -14,7 +13,7 @@ use super::activity::ActivityProps;
 use crate::widgets::search_popover::{Entry, Options, SearchPopoverProps};
 use crate::workspace::frame::Workspace;
 
-/// What the left segments of the status bar show for the active program view.
+/// Content of the left segments of the status bar for the active program view.
 #[derive(Clone, PartialEq)]
 struct Shown {
     view: PanelId,
@@ -54,7 +53,8 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
         })
     });
     let wide = move || workspace.frame.size.get().0 >= 900.0;
-    // A change to the project's files rebuilds the program segment, and with it the file picker.
+    // A change to the files of the project rebuilds the program segment and, with it, the file
+    // picker.
     let members = Memo::new(move |_| {
         let image = shown.with(|s| s.as_ref().map(|s| s.image.clone()))?;
         app.hub.projects.with(|p| p.get(&image).map(files))
@@ -76,7 +76,7 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
     }
 }
 
-// Returns the image and display name of each program of `project`, in the order the project
+// Returns the image and display name of each program of `project` in the order in which the project
 // lists them.
 fn files(project: &crate::state::hub::Project) -> Vec<(String, String)> {
     project
@@ -87,7 +87,7 @@ fn files(project: &crate::state::hub::Project) -> Vec<(String, String)> {
 }
 
 /// Shows the name of the active program. In a multi-file project, the name opens a menu of the
-/// project's files.
+/// files of the project.
 #[component]
 fn ProgramSegment(
     workspace: Workspace,

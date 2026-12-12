@@ -1,6 +1,6 @@
-//! The model shared by the Inventory, Context and References panels.
+//! The Inventory, Context, and References panels share one model.
 //!
-//! The three panels share one panel type and differ only in their role. Each is bound to a program
+//! The three panels have one panel type and differ only in their role. Each is bound to a program
 //! view, and the session saves each one.
 
 use std::collections::BTreeSet;
@@ -16,14 +16,14 @@ use crate::panels::sidebar::bound::Bound;
 use crate::panels::sidebar::inventory::Inventory;
 use crate::panels::sidebar::references::References;
 
-/// The kind of the Inventory panel, which the dock and the session use.
+/// Kind of the Inventory panel. The dock and the session use it.
 pub const INVENTORY: PanelKind = "inventory";
-/// The Context panel's kind.
+/// Kind of the Context panel.
 pub const CONTEXT: PanelKind = "context";
-/// The References panel's kind.
+/// Kind of the References panel.
 pub const REFERENCES: PanelKind = "references";
 
-/// The sidebar panel that a `Companion` is.
+/// Sidebar panel role of a `Companion`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
     Inventory,
@@ -49,16 +49,16 @@ impl Role {
     }
 }
 
-/// The model of a sidebar panel, with all of the panel's state.
+/// Model of a sidebar panel that contains all of the state of the panel.
 ///
 /// The dock rebuilds the view on every mount, so the state cannot live in the view.
 #[derive(Clone, Copy)]
 pub struct Companion {
     pub role: Role,
     pub bound: Bound,
-    /// The Inventory's state. Only the Inventory role has one.
+    /// State of the Inventory. Only the Inventory role has one.
     pub inventory: Option<Inventory>,
-    /// The References panel's state. Only the References role has one.
+    /// State of the References panel. Only the References role has one.
     pub references: Option<References>,
 }
 
@@ -77,13 +77,13 @@ impl Companion {
         })
     }
 
-    /// Returns panel `id`'s model, if it is a sidebar panel.
+    /// Returns the model of panel `id`, or `None` if it is not a sidebar panel.
     pub fn get(id: PanelId) -> Option<Self> {
         let app = App::get();
         app.panels.get::<Self>(id)
     }
 
-    /// Returns the panel's state as the session saves it.
+    /// Returns the state of the panel in the form in which the session saves it.
     pub fn save(self) -> serde_json::Value {
         let role = self.role.kind();
         let (query, collapsed) = self.inventory.map_or_else(Default::default, |inventory| {

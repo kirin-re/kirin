@@ -1,6 +1,6 @@
-//! A references table for one address that can be filtered and sorted.
+//! The references table lists the references of one address. It can be filtered and sorted.
 //!
-//! It is compact in the References panel and full width in the Follow target window.
+//! The table is compact in the References panel and full width in the Follow target window.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -17,30 +17,31 @@ use crate::widgets::assembly::AssemblyProps;
 use crate::widgets::filter::FilterProps;
 use crate::widgets::table::{Column, TableProps, TableState};
 
-/// The table's state, kept by the panel or window that shows it.
+/// State of the table. The panel or window that shows the table keeps it.
 #[derive(Copy, Clone)]
 pub struct ReferenceTable {
-    /// The program whose references the table shows, once one is shown.
+    /// Program whose references the table shows, or `None` before one is shown.
     pub context: RwSignal<Option<ProgramContext>, LocalStorage>,
-    /// The address whose references the table shows.
+    /// Address whose references the table shows.
     pub address: RwSignal<u64, LocalStorage>,
     pub query: RwSignal<String, LocalStorage>,
     /// If true, the table lists only outgoing references.
     targets_only: bool,
     /// Controls the narrow columns and the navigation on double-click or Enter.
     compact: bool,
-    /// The rows and their order, rebuilt by `show`.
+    /// Rows and their order. `show` rebuilds them.
     rows: StoredValue<Rows, LocalStorage>,
-    /// The inputs of the last build. They are the program and references pointers, the address,
-    /// and the knowledge revision. `show` skips a build whose inputs are unchanged.
+    /// Inputs of the last build: the program and references pointers, the address, and the
+    /// knowledge revision. `show` skips a build whose inputs are unchanged.
     built: StoredValue<Option<(usize, usize, u64, u64)>, LocalStorage>,
-    /// Bumped whenever the rows or their order change.
+    /// Counter incremented whenever the rows or their order change.
     pub generation: RwSignal<u64, LocalStorage>,
     pub table: TableState,
 }
 
 impl ReferenceTable {
-    /// Creates a table. If `compact`, it has narrow columns and navigates on double-click or Enter.
+    /// Creates a table. If `compact` is true, the table has narrow columns and navigates on
+    /// double-click or Enter.
     pub fn new(targets_only: bool, compact: bool) -> Self {
         let this = Self {
             context: RwSignal::new_local(None),
@@ -53,7 +54,7 @@ impl ReferenceTable {
             generation: RwSignal::new_local(0),
             table: TableState::new(&columns(compact)),
         };
-        // The filter narrows the rows and starts over at the top, without a selection.
+        // The filter narrows the rows and starts over at the top without a selection.
         let filtering = RenderEffect::new(move |_| {
             let query = this.query.get();
             this.rows.update_value(|rows| {
@@ -87,8 +88,8 @@ impl ReferenceTable {
 
     /// Shows the references at `address`.
     ///
-    /// The rows are rebuilt only when the program, its knowledge revision or the address changes.
-    /// Sorting and the filter persist.
+    /// The rows are rebuilt only when the program, its knowledge revision, or the address changes.
+    /// The sort and the filter are kept.
     pub fn show(self, context: ProgramContext, address: u64) {
         let revision =
             crate::project::knowledge::snapshot(&context.program.image).map_or(0, |k| k.revision());
@@ -123,12 +124,12 @@ impl ReferenceTable {
         self.generation.update(|g| *g += 1);
     }
 
-    /// Returns the address the table shows, without tracking.
+    /// Returns the address that the table shows without tracking.
     pub fn shown(self) -> u64 {
         self.address.get_untracked()
     }
 
-    /// Returns the mapped address of the row at `position`, where activating the row goes.
+    /// Returns the mapped address of the row at `position`, to which activating the row goes.
     fn target(self, position: usize) -> Option<u64> {
         self.rows.with_value(|rows| {
             rows.at(position)
@@ -146,7 +147,7 @@ impl ReferenceTable {
     }
 }
 
-/// Returns the columns, which are narrow when `compact`.
+/// Returns the columns, which are narrow if `compact` is true.
 fn columns(compact: bool) -> Vec<Column> {
     [
         ("Direction", 85., 84.),
@@ -169,11 +170,11 @@ fn columns(compact: bool) -> Vec<Column> {
     .collect()
 }
 
-/// Creates the address and filter bar, then the table and its footer.
+/// Creates the address and filter bar, followed by the table and its footer.
 #[component]
 pub fn ReferenceTableView(
     model: ReferenceTable,
-    /// Called with the mapped address of the row that was activated.
+    /// Callback called with the mapped address of the activated row.
     on_activate: UnsyncCallback<u64>,
     /// Text appended to the footer.
     #[prop(into, optional)]

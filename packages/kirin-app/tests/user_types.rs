@@ -1,7 +1,7 @@
-//! Tests that user types show up in the decompiler output.
+//! These tests check that user types appear in the decompiler output.
 //!
-//! Each test compiles a small C program, runs the engine on it, and checks the decompiled code.
-//! The tests are ignored by default because they need `kirin-engine` and a C toolchain.
+//! Each test compiles a small C program, runs the engine on it, and checks the decompiled code. The
+//! tests are ignored by default because they need `kirin-engine` and a C toolchain.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{
@@ -372,8 +372,8 @@ fn recovered_records_adopt_and_rename_fields() {
         typed.warnings
     );
 
-    // Once adopted, the suggestion for score's record is offered as already applied. `weigh`
-    // reads a subset of that record, so the same type is offered to `weigh`.
+    // After adoption, the suggestion for the record of `score` is offered as already applied.
+    // `weigh` reads a subset of that record, so the same type is offered for `weigh`.
     let table = knowledge.types(program);
     let offered = suggest::suggestions(&plain, &table, program.layout);
     assert_eq!(offered[0].existing, Some(id));
@@ -401,7 +401,8 @@ fn recovered_records_adopt_and_rename_fields() {
         .unwrap();
     assert_eq!(knowledge.undo_label(), Some("Use type score_rec0"));
 
-    // The second rename of `size` appears in both functions, since each reads `kind` and `size`.
+    // The second rename of `size` appears in both functions, since each function reads `kind` and
+    // `size`.
     let mut def = knowledge.types(program).get(id).unwrap().clone();
     if let kirin_core::types::TypeKind::Struct { fields, .. } = &mut def.kind {
         fields.iter_mut().find(|f| f.offset == 0x10).unwrap().name = "size".into();
@@ -428,9 +429,9 @@ fn recovered_records_adopt_and_rename_fields() {
 
 /// Adopts a recovered record from an installed binary and renames two of its fields.
 ///
-/// The binary is `KIRIN_INSTALLED_BINARY`, or `/usr/bin/ls` when that is unset. The test adopts
-/// a record with at least three fields that other functions also read. It then renames the first
-/// two fields that every user reads. It checks the output of each user for the new names.
+/// The binary is `KIRIN_INSTALLED_BINARY`, or `/usr/bin/ls` when that is unset. The test adopts a
+/// record with at least three fields that other functions also read. It then renames the first two
+/// fields that every user of the record reads and checks the output of each user for the new names.
 #[test]
 #[ignore = "requires kirin-engine and an installed binary; decompiles many functions"]
 fn installed_binary_records_share_adopted_names() {
@@ -492,7 +493,7 @@ fn installed_binary_records_share_adopted_names() {
         "no other function read the adopted record; users {users:x?}"
     );
 
-    // Rename the first two fields every user reads.
+    // The first two fields that every user reads are renamed.
     let mut def = knowledge.types(program).get(id).unwrap().clone();
     let renamed: Vec<(String, String)> = {
         let kirin_core::types::TypeKind::Struct { fields, .. } = &mut def.kind else {
@@ -548,11 +549,11 @@ fn installed_binary_records_share_adopted_names() {
     );
 }
 
-/// Builds a structure from a loop walker's uses, then auto-fills it from another function.
+/// Builds a structure from the uses in a loop walker and then auto-fills it from another function.
 ///
-/// The engine makes no record for a pointer that reaches a phi, as in a loop walker. The test
-/// therefore builds the structure from the uses. Auto fill then adds a field that only the other
-/// function reads.
+/// The engine makes no record for a pointer that reaches a phi, as in a loop walker, so the test
+/// builds the structure from the uses. Auto fill then adds a field that only the other function
+/// reads.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn structures_from_uses_and_auto_fill() {
@@ -632,7 +633,7 @@ fn structures_from_uses_and_auto_fill() {
         "{code}"
     );
 
-    // Once its argument is typed with the structure, auto fill from `extra` adds a field at 0x18.
+    // After its argument is typed with the structure, auto fill from `extra` adds a field at 0x18.
     let other = request.run(&binary, program, start("extra")).unwrap();
     let argument = other
         .variables
@@ -768,7 +769,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
     );
     assert_eq!(saved.undo_label(), Some("Edit prototype"));
 
-    // Renaming the member `val` in the body renames the structure's field.
+    // Renaming the member `val` in the body renames the field of the structure.
     let saved = {
         use kirin_app::decompile::{MemberRename, members};
         let table = saved.types(&program);
@@ -902,7 +903,8 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let code = &before.display.code;
     assert!(code.contains("->val") && code.contains("->next"), "{code}");
 
-    // Kirin finds the member through the engine's token map, so its owner is the debug-info type.
+    // Kirin finds the member through the token map of the engine, so its owner is the debug-info
+    // type.
     let members = kirin_app::decompile::members::members(&before.display, &table);
     assert!(
         members
@@ -911,8 +913,8 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         "{code}\n{members:?}"
     );
 
-    // Renaming a field of the debug-info type also changes the prototype the
-    // engine built from the same debug info.
+    // Renaming a field of the debug-info type also changes the prototype that the engine built from
+    // the same debug info.
     let mut def = table.get(node).unwrap().clone();
     let kirin_core::types::TypeKind::Struct { fields, .. } = &mut def.kind else {
         panic!("node is a structure");
@@ -1047,8 +1049,8 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
     std::fs::create_dir(&fixture.0).unwrap();
     let source = fixture.0.join("regs.c");
 
-    // Both unnamed records are 8 bytes with two members each, so their shapes match. The
-    // `y[1].d` checks that each record keeps its own fields.
+    // Both unnamed records are 8 bytes long with two members each, so their shapes match. `y[1].d`
+    // checks that each record keeps its own fields.
     std::fs::write(
         &source,
         "struct regs { struct { unsigned a; unsigned b; } x[2]; struct { unsigned c; unsigned d; } y[2]; };\n\
@@ -1103,11 +1105,10 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
     );
 }
 
-/// Renames a global that has a type and a name from debug info.
+/// Renames a global that has a type and a name from debug info and checks the new name in the
+/// output.
 ///
-/// The test then checks the new name in the output.
-///
-/// The new name also replaces the global in the field accesses that the code makes.
+/// The new name also replaces the global in the field accesses of the code.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn debug_info_globals_are_renamed_in_the_decompiler() {
@@ -1206,8 +1207,8 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
     );
 }
 
-/// Checks that a callee's saved signature sets the types of the arguments its callers pass
-/// and the results they receive.
+/// Checks that the saved signature of a callee sets the types of the arguments that its callers
+/// pass and the results that they receive.
 ///
 /// The test follows Ghidra, which propagates a prototype into its callers.
 #[test]

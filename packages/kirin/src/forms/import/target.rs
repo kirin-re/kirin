@@ -1,7 +1,7 @@
-//! Asks where an import should go.
+//! Kirin asks the user where an import should go.
 //!
-//! Each window has one project. When the user imports into a window that already has one, Kirin
-//! asks whether to add the file to that project or to open it in a new window as a separate
+//! Each window has one project. When the user imports into a window that already has a project,
+//! Kirin asks whether to add the file to that project or to open it in a new window as a separate
 //! project.
 
 use crate::widgets::dialogs::show_modal;
@@ -11,23 +11,24 @@ use kirin_app::project;
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// Where the user wants an import to go.
+/// Destination that the user chose for an import.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Destination {
-    /// Into the window's project.
+    /// Add the file to the project of the window.
     Add,
     /// Open the file in a new window as a separate project.
     NewWindow,
 }
 
-/// Toast text for an import whose program is already open, shown in the window that started it.
+/// Toast text for an import whose program is already open. It is shown in the window that started
+/// the import.
 pub const OPEN_ALREADY: &str = "That file is open already.";
 /// Toast text for an import that the project cannot accept right now.
 pub const BUSY: &str = "The project is busy. Import the file again in a moment.";
 
 /// Asks where the import of `file` goes.
 ///
-/// `title` is the name of the window's project. `then` is called with the choice. Cancel calls
+/// `title` is the name of the project of the window. `then` is called with the choice. Cancel calls
 /// nothing.
 pub fn ask(
     window: Option<WindowId>,
@@ -66,7 +67,7 @@ pub fn ask(
     });
 }
 
-/// Adds the imported programs to the project in `document`, embedding their files.
+/// Adds the imported programs to the project in `document` and embeds their files.
 ///
 /// Each program is added to the result of the one before it. The call writes the project, so it
 /// runs on a worker.

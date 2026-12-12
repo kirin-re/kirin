@@ -1,10 +1,10 @@
-//! Scroll positions and the window of rows that a virtualized listing lays out.
+//! A virtualized listing lays out only a window of rows around the scroll position.
 //!
-//! Row numbers are kept as exact `u64` values, since adjacent rows near the end of a 64-bit
+//! Row numbers are kept as exact `u64` values, because adjacent rows near the end of a 64-bit
 //! address space cannot be told apart as `f64` values. Only the offsets inside a [`Window`] are
 //! converted to pixels.
 
-/// A scroll position in a listing. It is the top row and the fraction of that row above the
+/// Scroll position in a listing. It consists of the top row and the fraction of that row above the
 /// viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Position {
@@ -28,7 +28,8 @@ impl Position {
         self.fraction
     }
 
-    /// Returns the position moved by `delta` rows, clamped to the first and last top row.
+    /// Returns the position moved by `delta` rows. The result is clamped to the first and last top
+    /// row.
     ///
     /// `rows` is the number of rows, including any trailing blank rows that the caller adds.
     pub fn advance(self, delta: f64, rows: u64) -> Self {
@@ -69,7 +70,7 @@ impl Position {
 
 /// Bounded segment of a listing, laid out in local coordinates.
 ///
-/// The segment covers the global rows from `origin` to `origin + len`.
+/// The segment contains the global rows from `origin` to `origin + len`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     origin: u64,
@@ -79,7 +80,7 @@ pub struct Window {
 impl Window {
     /// Maximum number of rows in a window.
     pub const CAPACITY: u64 = 8192;
-    /// Distance from a window edge, in rows, at which the window recenters.
+    /// Distance in rows from a window edge at which the window is recentered.
     const MARGIN: u64 = Self::CAPACITY / 4;
 
     /// Returns the global row of the first window row.
@@ -92,7 +93,7 @@ impl Window {
         self.len
     }
 
-    /// Returns `true` if the window holds no rows.
+    /// Returns `true` if the window contains no rows.
     pub fn is_empty(self) -> bool {
         self.len == 0
     }
@@ -128,12 +129,13 @@ impl Window {
         changed
     }
 
-    /// Returns the global row of the `local` window row, or `None` outside the window.
+    /// Returns the global row of the `local` window row, or `None` if `local` is outside the
+    /// window.
     pub fn global(self, local: usize) -> Option<u64> {
         (local < self.len).then(|| self.origin + local as u64)
     }
 
-    /// Returns the window row of the `global` row, or `None` outside the window.
+    /// Returns the window row of the `global` row, or `None` if `global` is outside the window.
     pub fn local(self, global: u64) -> Option<usize> {
         global
             .checked_sub(self.origin)

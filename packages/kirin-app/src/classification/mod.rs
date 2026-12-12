@@ -1,7 +1,7 @@
-//! Applies user knowledge on top of an automatic-analysis snapshot.
+//! Kirin applies user knowledge on top of an automatic-analysis snapshot.
 //!
-//! Composition runs on a worker thread because decoding classified code calls the engine, a
-//! separate process. The composed program is a new value, and the baseline is left unchanged.
+//! Composition runs on a worker thread because decoding classified code calls the engine, which is
+//! a separate process. The composed program is a new value, and the baseline is left unchanged.
 //! Undoing an edit therefore restores the analysis as it was found.
 
 mod publication;
@@ -17,12 +17,12 @@ use std::{ops::Range, path::Path};
 
 /// Checks that the engine can decode `range` in `program`.
 ///
-/// The decode runs on a copy of `program`. The forms call this before they record a range as
-/// code, so an undecodable range is refused.
+/// The decoding runs on a copy of `program`. The forms call this before they save a range as code,
+/// so that an undecodable range is refused.
 ///
 /// # Errors
 ///
-/// Returns the engine's message when the decode fails.
+/// Returns the engine's message when decoding fails.
 pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> Result<(), String> {
     kirin_analysis::Engine::discover()
         .decode_ranges(
@@ -37,9 +37,9 @@ pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> R
 
 /// Returns the integer type that the Define integer command gives the item at `address` next.
 ///
-/// The cycle runs through u8, u16, u32, and u64 and wraps around. When the item at `address`
-/// is not one of these integers, or there is no item there, the cycle starts at u8 going
-/// forward and at u64 going back.
+/// The cycle runs through u8, u16, u32, and u64 and wraps around. When the item at `address` is not
+/// one of these integers, or there is no item there, the cycle starts at u8 going forward and at
+/// u64 going back.
 pub fn cycled_integer(program: &Program, address: u64, forward: bool) -> DataType {
     use kirin_core::data::Scalar;
     const SIZES: [u8; 4] = [1, 2, 4, 8];
@@ -60,9 +60,9 @@ pub fn cycled_integer(program: &Program, address: u64, forward: bool) -> DataTyp
     DataType::Scalar(Scalar::Unsigned(SIZES[next]))
 }
 
-/// Returns the array type that Define array suggests at `address`, such as `u64[4]`.
+/// Returns the array type that Define array suggests at `address` (for example, `u64[4]`).
 ///
-/// The element is the scalar of the item at `address`, or the element of an array there. When there
+/// The element is the scalar of the item at `address` or the element of an array there. When there
 /// is no such item, the element is u8. The count is `length` divided by the element size, with a
 /// minimum of 1. Without a `length`, the array runs to the next instruction or data item, the end
 /// of the mapped region, or 4 KiB, whichever comes first.
@@ -95,15 +95,15 @@ pub fn suggested_array(program: &Program, address: u64, length: Option<u64>) -> 
     format!("{element}[{}]", (length / size).max(1))
 }
 
-/// Returns, for a disassemble command at the cursor, the code ranges reachable from `start`.
+/// Returns the code ranges reachable from `start` for a disassemble command at the cursor.
 ///
-/// The ranges come from `kirin_analysis::Engine::reachable_code`. If `into_code` is true, the
-/// walk continues through instructions that are already decoded.
+/// The ranges come from `kirin_analysis::Engine::reachable_code`. If `into_code` is true, the walk
+/// continues through instructions that are already decoded.
 ///
 /// # Errors
 ///
-/// Returns the engine's message when the walk fails, such as when `start` is not mapped or no
-/// instruction decodes there.
+/// Returns the engine's message when the walk fails (for example, when `start` is not mapped or no
+/// instruction decodes there).
 pub fn reachable_code(
     source: &Path,
     program: &Program,
@@ -124,30 +124,34 @@ pub fn reachable_code(
 //
 // MARK: Requests
 //
-/// A request to compose classified programs from a baseline and user knowledge.
+/// Request to compose classified programs from a baseline and user knowledge.
 ///
-/// Clones share one cancellation flag, so cancelling a clone stops composition running in any
-/// clone.
+/// Clones share one cancellation flag, so cancelling a clone stops composition in every clone.
 #[derive(Clone, Default)]
 pub struct ClassificationRequest {
     cancellation: kirin_analysis::Cancellation,
 }
 
 impl ClassificationRequest {
-    /// Cancels the composition that this request runs, including engine decoding in progress.
+    /// Cancels the composition that this request runs and any engine decoding in progress.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }
 
     /// Composes the program that `knowledge` describes over `baseline`.
     ///
-    /// Returns the composed program and its notes, such as saved items that were suspended and
-    /// the diagnostics of decoding. `source` is the original file. Decoding saved code requires it.
+    /// Returns the composed program and its notes (saved items that were suspended and the
+    /// diagnostics of decoding, for example). `source` is the original file, which decoding saved
+    /// code requires.
     ///
     /// # Errors
     ///
-    /// Returns an error when composition is cancelled, when the memory layout cannot be applied,
-    /// when decoding saved code fails, or when `source` is `None` and saved code must be decoded.
+    /// Returns an error in these cases:
+    ///
+    /// - Composition is cancelled.
+    /// - The memory layout cannot be applied.
+    /// - Decoding saved code fails.
+    /// - `source` is `None`, and saved code must be decoded.
     pub fn run(
         &self,
         source: Option<&Path>,
@@ -186,7 +190,7 @@ fn compose(
     program.types = knowledge.types(baseline);
     let mut notes = Vec::new();
 
-    // Clears every classified range before decoding. The order of the ranges then does not
+    // Every classified range is cleared before decoding, so that the order of the ranges does not
     // change the result of decoding.
     for entry in ranges {
         if cancelled() {
@@ -194,7 +198,7 @@ fn compose(
         }
         clear(&mut program, &entry.range)?;
 
-        // A function cannot begin on bytes the user declared to be something else.
+        // A function cannot begin on bytes that the user declared to be something else.
         if entry.classification != Classification::Code {
             program
                 .functions
@@ -202,8 +206,8 @@ fn compose(
         }
     }
 
-    // Function edits apply before decoding, so that saved code inside a user's function
-    // gets its blocks.
+    // Function edits are applied before decoding so that saved code inside a user's function gets
+    // its blocks.
     crate::knowledge::apply_function_edits(&mut program, knowledge.function_edits(baseline)?);
 
     // Saved code is decoded in one engine request. On Unix, each request runs in a forked
@@ -268,7 +272,7 @@ fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
     let layout = program.layout;
     let unit = kind.unit(layout, &program.types);
 
-    // Nothing is defined for a user type that lost its size, because it was deleted or is now
+    // Nothing is defined for a user type that lost its size because it was deleted or is now
     // opaque.
     if unit.is_none() && matches!(kind, DataType::Typed { .. }) {
         return;
@@ -311,8 +315,8 @@ fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
     }
 }
 
-// Returns the first non-empty loader symbol name at `address`. The symbols are searched by
-// address, so they must be sorted.
+// Returns the first non-empty loader symbol name at `address`. The symbols are searched by address,
+// so they must be sorted.
 fn symbol_name(program: &Program, address: u64) -> Option<&str> {
     let symbols = &program.evidence.symbols;
     let first = symbols.partition_point(|symbol| symbol.address < address);
@@ -325,13 +329,17 @@ fn symbol_name(program: &Program, address: u64) -> Option<&str> {
 
 /// Returns the range that a new item of `kind` would occupy at `address`.
 ///
-/// A string extends through its terminator. Without a terminator nearby, the caller must select
-/// the range.
+/// A string extends through its terminator. Without a terminator nearby, the caller must select the
+/// range.
 ///
 /// # Errors
 ///
-/// Returns an error when the address is not mapped, when a string has no text or terminator at
-/// the address, when the type has no size, or when the range would overflow the address space.
+/// Returns an error in these cases:
+///
+/// - The address is not mapped.
+/// - A string has no text or terminator at the address.
+/// - The type has no size.
+/// - The range would overflow the address space.
 pub fn item_range(program: &Program, address: u64, kind: DataType) -> Result<Range<u64>, String> {
     let end = match kind {
         DataType::String(encoding) => {
@@ -377,8 +385,8 @@ pub fn validate_clear(program: &Program, range: &Range<u64>) -> Result<(), Strin
         start < range.end && start.saturating_add(length as u64) > range.start
     };
 
-    // Composing reads the bytes of a range from the program's memory. Without memory blocks
-    // that cover an object, the change is refused until the binary is reopened.
+    // Composing reads the bytes of a range from the memory of the program. If no memory block
+    // contains an object, the change is refused until the binary is reopened.
     for (start, length) in program
         .instructions
         .iter()
@@ -784,7 +792,7 @@ mod tests {
         assert!(!composed.functions.iter().any(|f| f.start == first.start));
         assert_eq!(composed.instructions.len(), program.instructions.len());
 
-        // One undo per edit. The name and signature went with the first.
+        // There is one undo per edit. The name and signature were undone with the first.
         let back = deleted.undo(deleted.revision()).unwrap();
         assert!(without_engine(&program, &back).functions[0].noreturn);
         let initial = back.undo(back.revision()).unwrap();
@@ -1070,8 +1078,8 @@ mod tests {
         assert_eq!(serde_json::to_value(&baseline).unwrap(), before);
     }
 
-    /// Returns a fixture whose `.rodata` is fully backed: a string, a pointer to `0x1009`,
-    /// four u32 values and a UTF-16 string, followed by zero fill.
+    /// Returns a fixture whose `.rodata` is fully backed. It contains a string, a pointer to
+    /// `0x1009`, four u32 values, and a UTF-16 string, followed by zero fill.
     fn typed() -> (Program, Knowledge, Database) {
         let (mut program, knowledge, database) = fixture();
         let mut rodata = b"Hello, Kirin!\0\0\0".to_vec();
@@ -1155,7 +1163,7 @@ mod tests {
         assert_eq!(rows[0].kind, "Pointer");
         assert_eq!(rows[0].instruction, "dat_2010: ptr");
 
-        // Redefining inside a tiled range releases only the whole items it touches.
+        // Redefining inside a tiled range releases only the whole items that it touches.
         let changed = defined
             .classify(
                 3,
@@ -1281,7 +1289,7 @@ mod tests {
 
         assert_eq!(index, 1);
 
-        // 0x2_0000_0001 is not mapped, so it is a value rather than a reference.
+        // 0x2_0000_0001 is not mapped, so it is a value and not a reference.
         assert_eq!(target, Some(0x2_0000_0001));
         let index = crate::references::Index::new(&program);
         assert!(index.targets(&program, 0x2018).is_empty());

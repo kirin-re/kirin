@@ -1,7 +1,7 @@
-//! Opens program views for the programs that an import or a project brings in.
+//! Kirin opens program views for the programs that an import or a project brings in.
 //!
-//! A program view's model is stored with its panel in the panel store. This module chooses where
-//! the view goes, and it adds the project to the recent files.
+//! The model of a program view is stored with its panel in the panel store. This module chooses
+//! where the view goes and adds the project to the recent files.
 
 use std::path::PathBuf;
 
@@ -15,8 +15,8 @@ use crate::workspace::workspaces::Workspaces;
 
 /// Shows a prepared program in a new program view of `workspace` and focuses it.
 ///
-/// The view takes the place of the welcome panel when the window shows no program yet. `project`
-/// is the file that the program was opened from, if there is one.
+/// The view takes the place of the welcome panel when the window shows no program yet. `project` is
+/// the file from which the program was opened, if there is one.
 pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<PathBuf>) -> PanelId {
     // Untitled imports are not listed until they are saved to a file.
     if let Some(file) = &project {
@@ -28,8 +28,8 @@ pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<Pat
     }
     let first = !workspace.has_views();
     let id = create(prepared);
-    // The view is added before the welcome panel is removed, so that it takes over the welcome
-    // panel's tab group.
+    // The view is added before the welcome panel is removed so that it takes over the tab group of
+    // the welcome panel.
     crate::workspace::shell::add_panel(workspace.key, id);
     if first {
         crate::workspace::layout::remove_welcome(workspace);
@@ -43,7 +43,7 @@ fn create(prepared: PreparedProgram) -> PanelId {
     id
 }
 
-/// Shows the view of program `image`, in the window that holds it.
+/// Shows the view of program `image` in the window that contains it.
 ///
 /// If no view of the program is open, the program is loaded again in `workspace`.
 pub fn show_program(workspace: Workspace, image: &str) {

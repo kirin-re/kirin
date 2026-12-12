@@ -1,7 +1,7 @@
-//! Shows a notice above the listing about the program's analysis.
+//! A notice above the listing reports on the analysis of the program.
 //!
 //! The notice is shown while analysis runs, after it fails, and while the program has not been
-//! analyzed. The last state goes away once the user dismisses the offer for this program.
+//! analyzed. The last notice goes away once the user dismisses the offer for this program.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use crate::analysis::runs::{self, RunState, Target};
 
 /// Shows the analysis notice for `program`.
 ///
-/// `source` is the file that the engine reads the program from, when it is known. Without it, the
+/// `source` is the file from which the engine reads the program, if it is known. Without it, the
 /// notice has no button that starts analysis. The notice shows nothing when no state applies.
 #[component]
 pub fn AnalysisNotice(

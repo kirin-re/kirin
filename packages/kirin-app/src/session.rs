@@ -1,11 +1,9 @@
-//! Writes the application's state files, such as the session, recent files, preferences, and
-//! keyboard shortcuts.
-//!
-//! Every write replaces the file atomically, so readers never see a partial file.
+//! Kirin writes its state files (the session, recent files, preferences, and keyboard shortcuts)
+//! atomically, so readers never see a partial file.
 
 use std::{fs, io, path::Path};
 
-/// Saves `state` as pretty JSON, writing it atomically to `path`.
+/// Writes `state` to `path` atomically as pretty JSON.
 ///
 /// Creates the parent folder if it is missing.
 ///
@@ -25,11 +23,11 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     atomic_write_with(path, |file| file.write_all(bytes))
 }
 
-/// Replaces the file at `path` with the output of `write`, never exposing a partial file.
+/// Replaces the file at `path` with the output of `write`. Readers never see a partial file.
 ///
-/// The output goes to a temporary file beside `path`. The temporary file is renamed over
-/// `path` only after `write` succeeds and the data is synced to disk. On failure the
-/// temporary file is removed, and `path` still has its previous contents.
+/// The output goes to a temporary file beside `path`. The temporary file is renamed over `path`
+/// only after `write` succeeds and the data is synced to disk. On failure the temporary file is
+/// removed, and `path` still has its previous contents.
 pub(crate) fn atomic_write_with(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> io::Result<()>,
@@ -52,11 +50,11 @@ pub(crate) fn atomic_write_with(
     result
 }
 
-/// Writes the state file for save requests, skipping requests older than the latest one.
+/// Writer of one state file that skips save requests older than the latest one.
 ///
-/// Writes take a lock, so they run one at a time. A final save on shutdown can wait behind a
-/// write that is already in progress. An older request that is still waiting for the lock is
-/// then skipped, so it cannot overwrite the newer state.
+/// Writes take a lock, so they run one at a time. A final save on shutdown can wait behind a write
+/// that is already in progress. An older request that is still waiting for the lock is then
+/// skipped, so it cannot overwrite the newer state.
 pub struct Writer {
     path: std::path::PathBuf,
     generation: std::sync::atomic::AtomicU64,
@@ -83,7 +81,7 @@ impl Writer {
             + 1
     }
 
-    /// Returns true if no request has started since `generation`.
+    /// Returns `true` if no request has started since `generation`.
     pub fn is_latest(&self, generation: u64) -> bool {
         generation == self.generation.load(std::sync::atomic::Ordering::SeqCst)
     }

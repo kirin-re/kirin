@@ -1,8 +1,8 @@
-//! The Strings window, which lists every string the program defines.
+//! The Strings window lists every string that the program defines.
 //!
 //! There is one window per program view, and it does not block the rest of the app. The list can be
-//! filtered and sorted, and selecting a row navigates the view. The table rebuilds when analysis or
-//! knowledge changes. The rebuild keeps the sort, the filter, and the selected string.
+//! filtered and sorted, and selecting a row navigates the view. The table is rebuilt when analysis
+//! or knowledge changes. The rebuild keeps the sort, the filter, and the selected string.
 
 mod rows;
 
@@ -23,14 +23,14 @@ use crate::widgets::filter::FilterProps;
 use crate::widgets::table::{Column, TableProps, TableState};
 use crate::widgets::window::{WindowBarProps, WindowFrameProps};
 
-/// The open Strings window of a program view. `open` raises it or points it at a new context.
+/// Open Strings window of a program view. `open` raises it or points it at a new context.
 #[derive(Copy, Clone)]
 struct Window {
     context: RwSignal<ProgramContext, LocalStorage>,
 }
 
 thread_local! {
-    /// The open Strings windows, keyed by the program view each one shows.
+    /// Open Strings windows keyed by the program view that each one shows.
     static OPEN: RefCell<HashMap<PanelId, Window>> = RefCell::new(HashMap::new());
 }
 
@@ -38,7 +38,7 @@ fn dialog_key(source: PanelId) -> String {
     format!("strings:{source}")
 }
 
-/// Opens the Strings window of `context`'s program view, or raises it.
+/// Opens the Strings window of the program view of `context`, or raises it.
 pub fn open(context: ProgramContext) {
     let app = App::get();
     let source = context.source;
@@ -86,15 +86,16 @@ fn Strings(context: ProgramContext) -> impl IntoView {
     let rows = StoredValue::new_local(Rows::default());
     let generation = RwSignal::new_local(0_u64);
     let closed = RwSignal::new_local(false);
-    // The program and knowledge revision the rows were built from. A sync that finds the same
+    // Program and knowledge revision from which the rows were built. A sync that finds the same
     // pair skips the rebuild.
     let built = StoredValue::new_local(None::<(usize, u64)>);
     let building = StoredValue::new_local(0_u64);
 
-    // Builds run under the window's owner. Re-running this effect, such as on a selection move,
-    // must not cancel a build in flight.
+    // Builds run under the owner of the window. Running this effect again (on a selection move, for
+    // example) must not cancel a build in flight.
     let owner = zgui::reactive::Owner::current();
-    // The newest program of the program view. Analysis and knowledge changes replace it.
+    // The window follows the newest program of the program view. Analysis and knowledge changes
+    // replace it.
     let sync = RenderEffect::new(move |_| {
         let wanted = shown.with(|c| {
             (

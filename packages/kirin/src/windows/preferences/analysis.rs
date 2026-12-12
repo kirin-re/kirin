@@ -1,5 +1,5 @@
-//! The Analysis page of Preferences, with settings for library signatures, engine processes and
-//! their memory limits, and the memory that background analysis may use.
+//! On the Analysis page of Preferences, the user sets the library signatures, the engine processes
+//! and their memory limits, and the memory that background analysis may use.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
@@ -26,7 +26,7 @@ pub fn AnalysisPane() -> impl IntoView {
     }
 }
 
-/// Shows where library signature files go.
+/// Shows the folder for library signature files.
 #[component]
 fn SignaturesGroup() -> impl IntoView {
     let folder = preferences::signature_folder();
@@ -62,8 +62,8 @@ fn SignaturesGroup() -> impl IntoView {
     }
 }
 
-/// Shows the engine path, how many engines decode in the background at once, and the memory each
-/// engine process may use.
+/// Shows the engine path, the number of engines that decode in the background at once, and the
+/// memory that each engine process may use.
 #[component]
 fn EnginesGroup() -> impl IntoView {
     let app = App::get();
@@ -112,7 +112,7 @@ fn EnginesGroup() -> impl IntoView {
             }
         })
     });
-    // The field shows the path as typed. An empty path makes Kirin search for the engine.
+    // The field shows the path as typed. With an empty path, Kirin searches for the engine.
     let path = RwSignal::new_local(app.prefs.values.with_untracked(|v| {
         v.engine_path
             .as_ref()
@@ -205,7 +205,7 @@ fn EnginesGroup() -> impl IntoView {
     }
 }
 
-/// Shows how much memory Kirin's own analysis may hold before background decoding pauses.
+/// Shows how much memory Kirin's own analysis may use before background decoding pauses.
 #[component]
 fn AnalysisMemoryGroup() -> impl IntoView {
     let app = App::get();

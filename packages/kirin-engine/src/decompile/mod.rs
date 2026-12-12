@@ -1,8 +1,9 @@
-//! Decompiles one function per request of a program loaded with Kirin's types.
+//! The engine decompiles one function per request here, in a program loaded with the types of
+//! Kirin.
 //!
-//! - `types` installs Kirin's types while the program loads.
+//! - `types` installs the types of Kirin while the program loads.
 //! - `marks` applies the splits and union facets of a request and marks each token.
-//! - `function` converts the engine's result to the protocol.
+//! - `function` converts the result of the engine to the protocol.
 
 mod function;
 mod marks;
@@ -22,7 +23,8 @@ use marks::{Marks, TokenMarks};
 pub struct Session {
     load: Load,
     prog: ConsoleProgram,
-    // The print language that the program was loaded with. A request without a language uses it.
+    // Print language that the program was loaded with. It is used for requests that do not set a
+    // language.
     language: String,
     memory_map: bool,
 }
@@ -39,7 +41,7 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// Returns the loader's message, or the first directive that does not parse.
+    /// Returns the message of the loader, or the first directive that does not parse.
     pub fn open(
         input: &Input,
         types: &EngineTypes,
@@ -71,13 +73,16 @@ impl Session {
         Ok((session, refused))
     }
 
-    /// Decompiles the function at the request's address.
+    /// Decompiles the function at the address of the request.
     ///
     /// # Errors
     ///
-    /// Returns an error if no function starts there, a directive does not parse, a
-    /// program-scoped directive is not a `prototype` or `data` directive, or the language
-    /// is unknown.
+    /// Returns an error in these cases:
+    ///
+    /// - No function starts at the address.
+    /// - A directive does not parse.
+    /// - A program-scoped directive is not a `prototype` or `data` directive.
+    /// - The language is unknown.
     pub fn decompile(&mut self, request: &Decompile) -> Result<Decompiled, String> {
         let program = kuna_cli::kirin::parse_directives(&request.program)?;
         let function = kuna_cli::kirin::parse_directives(&request.function)?;

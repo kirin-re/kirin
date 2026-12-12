@@ -1,4 +1,5 @@
-//! Rectangle index that finds the nodes and edges of a graph inside a rectangle.
+//! Kirin indexes the nodes and edges of a graph by their rectangles, so that the graph view can
+//! find the ones inside a rectangle.
 //!
 //! `Graph::layout` builds both indexes off the GUI thread. A built index is never changed, and
 //! queries only read it.
@@ -20,7 +21,7 @@ impl Rect {
     }
 }
 
-// A tree node, with the bounds of everything below it.
+// Tree node and the bounds of everything below it.
 #[derive(Clone, Debug)]
 struct Branch {
     bounds: Rect,
@@ -34,15 +35,15 @@ enum Kind {
     Split(usize, usize),
 }
 
-/// Rectangle index that returns the ids of the items intersecting a query rectangle.
+/// Rectangle index of item ids. Queries return the items that intersect a rectangle.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Index {
-    /// Tree nodes in preorder, with the root at index 0.
+    /// Tree nodes in preorder. The root is at index 0.
     branches: Vec<Branch>,
 }
 
 impl Index {
-    /// Builds an index over `items`, each an id with its bounds.
+    /// Builds an index over `items`. Each item is an id and its bounds.
     pub fn new(mut items: Vec<(usize, Rect)>) -> Self {
         let mut index = Self::default();
         if !items.is_empty() {
@@ -64,8 +65,8 @@ impl Index {
         });
 
         if items.len() > 1 {
-            // Splits along the longer side of the bounds, at the median centre. Each half has
-            // the same number of items, so the tree is balanced.
+            // Splits at the median centre along the longer side of the bounds. Each half has the
+            // same number of items, so the tree is balanced.
             let axis = usize::from(bounds.1[1] - bounds.0[1] > bounds.1[0] - bounds.0[0]);
             let mid = items.len() / 2;
             items.select_nth_unstable_by(mid, |a, b| {
@@ -88,7 +89,7 @@ impl Index {
             self.visit(0, bounds, &mut found);
         }
 
-        // Preserve the original painting and hit-testing order.
+        // Sorting restores the painting and hit-testing order of the items.
         found.sort_unstable();
         found
     }

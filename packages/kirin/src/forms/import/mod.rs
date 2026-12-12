@@ -1,13 +1,14 @@
-//! Import wizards, the memory map editor and the Analysis options dialog.
+//! These are the import wizards, the memory map editor, and the Analysis options dialog.
 //!
-//! These flows show as modal dialogs over a window through `crate::widgets::dialogs::show_modal`.
-//! They take the window they concern, where `None` means the window whose modal host registered
-//! last. The user's decision is passed to a callback on the UI thread. Cancelling calls nothing.
+//! These flows are shown as modal dialogs over a window through
+//! `crate::widgets::dialogs::show_modal`. They take the window that they concern, where `None`
+//! means the window whose modal host registered last. The user's decision is passed to a callback
+//! on the UI thread. Cancelling calls nothing.
 //!
 //! - [`raw::open`] runs the raw-import wizard, which asks for the processor and then the memory
 //!   map. [`raw::choose`] picks the file to import.
 //! - [`archive::pick`] lets the user pick members of a static library to import into one project.
-//! - [`target::ask`] asks whether to add an import to the window's project or open it in a new
+//! - [`target::ask`] asks whether to add an import to the project of the window or open it in a new
 //!   window.
 //! - [`analysis::ask`] shows the Analysis options dialog.
 //! - [`recovery::check`] offers crash reports and unsaved working copies at startup.
@@ -29,9 +30,8 @@ use kirin_app::commands;
 use kirin_core::analysis::SignatureKind;
 use zgui::prelude::*;
 
-/// Registers the import commands, such as `kirin.import-raw` and `kirin.analyze`.
-///
-/// The others are `kirin.memory-blocks`, `kirin.export-flirt` and `kirin.export-fid`.
+/// Registers the import commands (`kirin.import-raw`, `kirin.analyze`, `kirin.memory-blocks`,
+/// `kirin.export-flirt`, and `kirin.export-fid`).
 ///
 /// Called once at startup.
 pub fn register() {

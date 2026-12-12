@@ -1,5 +1,5 @@
-//! The region editor as a whole, with the memory map above, and beside it the region list and
-//! either the open page or the detail of the selected region.
+//! The region editor shows the memory map at the top. Below it are the region list and either the
+//! open page or the detail of the selected region.
 
 use zgui::prelude::*;
 

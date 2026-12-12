@@ -1,4 +1,4 @@
-//! Shows an instruction in the same colors as the listing.
+//! This widget shows an instruction in the same colors as the listing.
 
 use kirin_app::assembly::{Kind, Line};
 use zgui::prelude::*;
@@ -41,7 +41,8 @@ fn runs(line: &Line) -> Vec<(String, Option<Kind>)> {
     runs
 }
 
-/// Shows `line` as inline runs in one box. The single box lets an ellipsis cut the whole line.
+/// Shows `line` as inline runs in one box. Because there is a single box, an ellipsis can cut the
+/// whole line.
 #[component]
 pub fn Assembly(line: Line, #[prop(into, optional)] class: Classes) -> impl IntoView {
     let parts: Vec<AnyView> = runs(&line)

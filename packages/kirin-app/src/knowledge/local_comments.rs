@@ -1,6 +1,6 @@
-//! Stores user comments on local variables of decompiled functions.
+//! The user can comment on the local variables of decompiled functions.
 //!
-//! Like local names in [`super::locals`], a comment is bound to its variable by evidence from
+//! As with local names in [`super::locals`], a comment is bound to its variable by evidence from
 //! the unannotated baseline.
 
 use super::*;
@@ -17,10 +17,10 @@ pub struct LocalComment {
 
     /// Name of the variable in the baseline output when the comment was saved.
     pub selector: String,
-    /// Text of the comment, which can span several lines.
+    /// Text of the comment. It can have several lines.
     pub text: String,
 
-    /// Variable as reported in the baseline, normalized by `locals::evidence`.
+    /// Evidence of the variable from the baseline. `locals::evidence` normalizes it.
     pub evidence: Variable,
 }
 
@@ -87,17 +87,17 @@ impl Knowledge {
 
     /// Sets the comment on `variable` in the function of `baseline`, or clears it if blank.
     ///
-    /// `baseline` must be the unannotated output in which `selector` names `variable`.
+    /// `baseline` must be the unannotated output in which `variable` is printed as `selector`.
     ///
     /// # Errors
     ///
     /// Returns a message for the user in these cases:
     ///
-    /// - `baseline` belongs to a stale or different function;
-    /// - the selector or text is invalid, or the record exceeds 64 KiB;
-    /// - the variable is absent or ambiguous in `baseline`;
-    /// - a saved comment for the variable needs reconciliation or uses another selector;
-    /// - the revision is stale or the commit fails.
+    /// - `baseline` belongs to a stale or different function.
+    /// - The selector or text is invalid, or the record exceeds 64 KiB.
+    /// - The variable is absent or ambiguous in `baseline`.
+    /// - A saved comment for the variable needs reconciliation or uses another selector.
+    /// - The revision is stale or the commit fails.
     pub fn edit_local_comment(
         &self,
         expected_revision: u64,

@@ -1,17 +1,17 @@
-//! Searches program names, data values, annotations, and addresses.
+//! Kirin searches program names, data values, annotations, and addresses.
 
 use kirin_core::{Location, program::Program};
 
-/// A search result, which navigates to `destination` when chosen.
+/// Search result. Choosing it navigates to `destination`.
 #[derive(Clone, Debug)]
 pub struct Match {
-    /// Name shown for the match, such as a function name or `Go to 0x…` for an address.
+    /// Name shown for the match (a function name, or `Go to 0x…` for an address).
     pub label: String,
 
-    /// Description of the match without its address, which is shown separately.
+    /// Description of the match. The address is not part of it, because it is shown separately.
     pub description: String,
 
-    /// What the match names.
+    /// Kind of item that the match refers to.
     pub kind: MatchKind,
 
     /// Location that the match navigates to.
@@ -21,23 +21,23 @@ pub struct Match {
 /// Category of a search match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatchKind {
-    /// A mapped address that the query names.
+    /// Mapped address in the query.
     Address,
 
-    /// A function, matched by its name.
+    /// Function whose name matches.
     Function,
 
-    /// A data item, matched by its name or its displayed value.
+    /// Data item whose name or displayed value matches.
     Data,
 
-    /// Loader symbol that names neither a function nor data.
+    /// Loader symbol that is neither a function name nor a data name.
     Label,
 
-    /// A user annotation, such as a comment on an address or a function.
+    /// User annotation (a comment on an address or a function, for example).
     Annotation,
 }
 
-/// The outcome of a search, with its ranked matches.
+/// Result of a search.
 #[derive(Default)]
 pub struct Results {
     /// Matches within the search limit. The best match comes first.
@@ -50,7 +50,7 @@ pub struct Results {
     pub diagnostic: Option<String>,
 }
 
-/// Searches `program` with no user knowledge applied, returning up to `limit` matches.
+/// Searches `program` without user knowledge and returns up to `limit` matches.
 ///
 /// See [`search_with_knowledge`] for the matching rules.
 pub fn search(program: &Program, query: &str, limit: usize) -> Results {
@@ -78,11 +78,11 @@ fn tier(text: &str, query: &str) -> Option<u8> {
     })
 }
 
-/// Returns up to `limit` matches for `query`, best first.
+/// Returns up to `limit` matches for `query`. The best match comes first.
 ///
-/// The search covers a mapped hexadecimal address, function and data names, data
-/// values, loader labels, and user annotations. A user-assigned name replaces the
-/// original name, and the original name is still searchable at a lower rank.
+/// The search covers a mapped hexadecimal address, function and data names, data values, loader
+/// labels, and user annotations. A user-assigned name replaces the original name, and the original
+/// name is still searchable at a lower rank.
 pub fn search_with_knowledge(
     program: &Program,
     knowledge: Option<&crate::knowledge::Knowledge>,

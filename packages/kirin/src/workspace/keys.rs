@@ -1,8 +1,8 @@
-//! Handles keys that reach a window's root.
+//! The root of a window handles the keys that reach it.
 //!
 //! Each key press is turned into chords, which are looked up in the binding table with the scopes
-//! that apply where the press happened. Panels handle their fixed keys, such as cursor movement,
-//! zoom, and copy, before a key reaches the root.
+//! that apply where the press happened. Panels handle their fixed keys (cursor movement, zoom, and
+//! copy, for example) before a key reaches the root.
 
 use crate::state::App;
 use crate::state::keys::{Scopes, chords};
@@ -31,9 +31,9 @@ pub fn keep_focus(root: NodeRef) -> zgui::reactive::RenderEffect<()> {
     })
 }
 
-/// Returns the key listener for `frame`'s window.
+/// Returns the key listener for the window of `frame`.
 ///
-/// The listener handles keys pressed inside `root`, the window's root element.
+/// The listener handles keys pressed inside `root`, the root element of the window.
 pub fn handler(
     frame: Frame,
     root: NodeRef,

@@ -1,7 +1,7 @@
-//! Tests the incoming references against the engine.
+//! These tests check the incoming references against the engine.
 //!
 //! Incoming references come from the reference walk, which background analysis runs beside
-//! decoding. The calls that the walk finds match the ones `kuna xrefs` reports.
+//! decoding. The calls that the walk finds must match the ones that `kuna xrefs` reports.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::analysis::decode::background::BackgroundAnalysis;
 use kirin_core::program::ReferenceKind;
@@ -124,8 +124,8 @@ fn the_walk_starts_again_from_functions_the_user_creates() {
     let source = fixture.0.join("fixture.c");
     let binary = fixture.0.join("fixture");
 
-    // The binary is stripped and has no unwind tables, so the walk does not reach `orphan` on
-    // its own. `orphan` sits in a section of its own, behind 13 bytes of padding.
+    // The binary is stripped and has no unwind tables, so the walk does not reach `orphan` on its
+    // own. `orphan` is in a section of its own, behind 13 bytes of padding.
     std::fs::write(
         &source,
         "__attribute__((noinline)) int helper(int x) { return x * 3 + 1; }\n\

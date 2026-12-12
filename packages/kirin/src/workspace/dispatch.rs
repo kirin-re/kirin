@@ -1,5 +1,5 @@
-//! Runs commands for keys, menus, the palette, and buttons. Every command goes through here, so all
-//! of them follow the same rules about when they may run.
+//! Kirin runs commands for keys, menus, the palette, and buttons here. Every command goes through
+//! this module, so all commands follow the same rules about when they may run.
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
@@ -15,8 +15,8 @@ use crate::workspace::workspaces::Workspaces;
 /// A command that cannot run now shows its reason in an Info toast in that window. When `frame` is
 /// a detached window and the command targets the main window, the main window runs it instead.
 pub fn run(frame: Frame, id: &str) {
-    // Reads in this zone are untracked, so the availability check and the run both
-    // use the current state.
+    // Reads in this zone are untracked, so the availability check and the run both use the current
+    // state.
     let _zone = zgui::reactive::enter_non_reactive_zone();
     let workspaces = Workspaces::get();
     if crate::project::cleanup::quitting() {

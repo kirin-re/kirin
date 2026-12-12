@@ -1,17 +1,18 @@
-//! Sets the memory allowance that pauses background decoding before the machine runs short.
+//! Background decoding pauses before the machine runs short of memory. The user sets the limit as
+//! an [`Allowance`].
 
 use super::BackgroundAnalysis;
 
 /// Memory limit for Kirin's own analysis.
 ///
-/// Background decoding pauses when Kirin holds more memory than this limit allows. Staying
-/// under the limit keeps a large binary from running the machine out of memory.
+/// Background decoding pauses when Kirin uses more memory than the limit. Staying under the limit
+/// keeps a large binary from running the machine out of memory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Allowance {
     /// Allows Kirin up to 60% of the machine memory.
     ///
-    /// The engines and other programs keep at least a tenth of the machine memory and at least
-    /// 1 GiB available.
+    /// At least a tenth of the machine memory, and at least 1 GiB, stays available for the engines
+    /// and other programs.
     #[default]
     Automatic,
 
@@ -35,7 +36,8 @@ fn allowance() -> Allowance {
     *ALLOWANCE.read().unwrap()
 }
 
-/// Returns the bytes that `Allowance::Automatic` allows on this machine, for display.
+/// Returns the number of bytes that `Allowance::Automatic` allows on this machine. The value is for
+/// display.
 ///
 /// # Returns
 ///
@@ -47,11 +49,11 @@ pub fn automatic_allowance() -> Option<u64> {
 }
 
 impl Allowance {
-    /// Returns `true` if analysis holding `memory` is past this allowance.
+    /// Returns `true` if analysis that uses `memory` exceeds this allowance.
     ///
-    /// When `resumed` is set, the user resumed past the allowance at that memory use. Analysis
-    /// may then go on for one more step beyond it. A step is a twentieth of the machine memory,
-    /// at least 1 GiB.
+    /// If `resumed` is set, the user resumed analysis past the allowance at that memory use.
+    /// Analysis may then continue for one more step beyond it. A step is a twentieth of the machine
+    /// memory and at least 1 GiB.
     fn exceeded(
         self,
         memory: kirin_analysis::Memory,
@@ -87,7 +89,7 @@ impl Allowance {
 }
 
 impl BackgroundAnalysis {
-    /// Pauses analysis and adds a note when Kirin holds more memory than the allowance permits.
+    /// Pauses analysis and adds a note when Kirin uses more memory than the allowance permits.
     pub(super) fn pause_over_allowance(&self, notes: &mut Vec<String>) {
         let memory = kirin_analysis::memory_now();
         let mut q = self.queue.lock().unwrap();
@@ -130,7 +132,8 @@ mod tests {
         assert!(Allowance::Limit(4 * GIB).exceeded(at(5, 16), None));
         assert!(!Allowance::Unlimited.exceeded(at(31, 0), None));
 
-        // Resuming goes on by a step (1.6 GiB here) from where it stood.
+        // After resuming, analysis may use one more step (1.6 GiB here) beyond its memory use at
+        // that point.
         let resumed = Some(at(20, 10));
         assert!(!Allowance::Automatic.exceeded(at(21, 9), resumed));
         assert!(Allowance::Automatic.exceeded(at(22, 8), resumed));

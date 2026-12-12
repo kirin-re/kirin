@@ -1,4 +1,5 @@
-//! A compact filter field with a search icon at its start, for toolbars and lists.
+//! The filter field is a compact text field with a search icon at its start. Toolbars and lists use
+//! it.
 
 use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;
@@ -10,10 +11,10 @@ pub fn Filter(
     value: RwSignal<String, LocalStorage>,
     #[prop(into)] placeholder: String,
     #[prop(optional)] node_ref: Option<NodeRef>,
-    /// Runs on every change, after `value` is updated.
+    /// Callback that runs on every change after `value` is updated.
     #[prop(optional)]
     on_change: Option<UnsyncCallback<String>>,
-    /// Attributes passed on to the input, such as key handlers and accessibility attributes.
+    /// Attributes passed on to the input (key handlers and accessibility attributes, for example).
     #[prop(attrs)]
     attrs: Attrs,
 ) -> impl IntoView {

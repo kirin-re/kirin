@@ -1,5 +1,5 @@
-//! Converts key presses into the spelling used by the binding table, such as `secondary-shift-p`,
-//! `alt-left` or `*`.
+//! Kirin converts key presses into the spelling of the binding table (for example,
+//! `secondary-shift-p`, `alt-left`, or `*`).
 
 use kirin_app::keybindings::normalize;
 use zgui::prelude::*;
@@ -66,10 +66,11 @@ fn base(key: &Key) -> Option<String> {
     }
 }
 
-/// Returns every spelling that `event` could be bound under, most specific first.
+/// Returns every spelling under which `event` could be bound. The most specific spelling comes
+/// first.
 ///
-/// - The key with every modifier held, such as `shift-8` or `shift-d`.
-/// - For a shifted symbol, the symbol itself without Shift, such as `*`.
+/// - The key with every modifier held (for example, `shift-8` or `shift-d`).
+/// - For a shifted symbol, the symbol itself without Shift (for example, `*`).
 ///
 /// Spellings are normalized, so `ctrl` becomes `secondary`.
 pub fn chords(event: &EventCx<'_, events::KeyDown>) -> Vec<String> {

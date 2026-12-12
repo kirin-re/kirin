@@ -1,11 +1,11 @@
-//! Edits declarations in decompiled C as draft regions.
+//! The user can edit the declarations in decompiled C as draft regions.
 //!
-//! The function prototype and each local declaration can be edited as text in the
-//! decompiler. One edit can change types and names together, and saving it makes one change.
+//! The function prototype and each local declaration can be edited as text in the decompiler. One
+//! edit can change types and names together, and saving it makes one change.
 //!
-//! The edited text is split with the output-language parser, which needs no type
-//! knowledge. Renaming a variable whose type exists only in the engine (`struct_2 *v1`)
-//! therefore still works. The type text is parsed as a Kirin type only when it changed.
+//! The edited text is split with the parser of the output language, which needs no type knowledge.
+//! A variable whose type exists only in the engine (`struct_2 *v1`) can therefore still be renamed.
+//! The type text is parsed as a Kirin type only if it changed.
 
 use super::fields::LocalField;
 use crate::types::c;
@@ -28,30 +28,29 @@ pub struct Region {
 
     /// Byte ranges of the names in the region. The ranges follow the order of the names.
     ///
-    /// A prototype lists the function name, then each parameter name. A local lists its
-    /// variable name. Unnamed parameters are `None`.
+    /// For a prototype, the names are the function name and then each parameter name. For a local,
+    /// the name is its variable name. Unnamed parameters are `None`.
     pub names: Vec<Option<Range<usize>>>,
 
-    /// Local variable for each entry of `names`, or `None` where the name is not a local.
+    /// Local variable of each entry of `names`. It is `None` where the name is not a local.
     pub fields: Vec<Option<LocalField>>,
 }
 
-/// Changes that saving an edited declaration region makes.
+/// Changes that are made when an edited declaration region is saved.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
-    /// New function name, if the prototype renames the function.
+    /// New function name. It is `None` unless the prototype renames the function.
     pub function_name: Option<String>,
 
-    /// New signature, if the prototype types changed.
+    /// New signature. It is `None` unless the types of the prototype changed.
     ///
-    /// Parameters that are locals have empty names, because their names are saved as
-    /// local names.
+    /// Parameters that are locals have empty names, because their names are saved as local names.
     pub signature: Option<Signature>,
 
-    /// New type of a local, if a local declaration changed its type.
+    /// Local and its new type. It is `None` unless a local declaration changed the type.
     pub retype: Option<(LocalField, TypeExpr)>,
 
-    /// Locals renamed by the edit, with their new names.
+    /// Locals that the edit renames and their new names.
     pub renames: Vec<(LocalField, String)>,
 }
 
@@ -64,9 +63,9 @@ impl Plan {
 
 /// Returns the editable declarations of a C result.
 ///
-/// The regions are ordered by position. They are the prototype and every local declared alone
-/// on a single line, such as `long v1;` but not `int a, b;` or `int a = 0;`. Other languages
-/// have no regions.
+/// The regions are sorted by position. They are the prototype and every local that is declared
+/// alone on a single line. `long v1;` has a region, but `int a, b;` and `int a = 0;` do not. Other
+/// languages have no regions.
 pub fn regions(result: &DecompilerOutput) -> Vec<Region> {
     if result.language != "c" {
         return Vec::new();
@@ -173,7 +172,7 @@ fn parameter_names(parameters: Node<'_>) -> Vec<Option<Node<'_>>> {
         .collect()
 }
 
-// Parses the names in edited region text, in the same layout as `Region::names`.
+// Parses the names in edited region text. The result has the same layout as `Region::names`.
 fn names_in(
     text: &str,
     prototype: bool,
@@ -185,7 +184,7 @@ fn names_in(
         "Write a declaration, such as struct Node *list"
     };
 
-    // A function label need not be a C identifier, as in `read_line.part.0`.
+    // A function label need not be a C identifier (`read_line.part.0`, for example).
     let source = format!("{};", super::syntax::project_c_names(text, [function]));
     let mut parser = tree_sitter::Parser::new();
     parser
@@ -227,7 +226,7 @@ fn names_in(
     Ok(names)
 }
 
-// Collapses spacing that C does not need, so `char*p` matches `char *p`.
+// Collapses spacing that C does not need, so that `char*p` matches `char *p`.
 fn normalize(text: &str) -> String {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = String::with_capacity(text.len());
@@ -247,15 +246,15 @@ fn normalize(text: &str) -> String {
     out
 }
 
-/// Computes the changes made by saving `text` in place of `region` in `result`.
+/// Computes the changes that saving `text` in place of `region` in `result` would make.
 ///
 /// # Errors
 ///
-/// Returns a user-facing message if:
+/// Returns a user-facing message in these cases:
 ///
-/// - `text` is not a single declaration of the right kind,
-/// - its types cannot be parsed, or
-/// - the region is no longer in `result`.
+/// - `text` is not a single declaration of the right kind.
+/// - The types in `text` cannot be parsed.
+/// - The region is no longer in `result`.
 pub fn plan(
     result: &DecompilerOutput,
     region: &Region,
@@ -286,8 +285,8 @@ pub fn plan(
         }
     }
 
-    // The types are unchanged if the original, with the new names substituted, reads the
-    // same as the text.
+    // The types are unchanged if the original text with the new names substituted is the same as
+    // the edited text.
     let same_shape = names.len() == region.names.len()
         && names
             .iter()
@@ -308,7 +307,7 @@ pub fn plan(
         return Ok(plan);
     }
     if region.prototype {
-        // The function name may not be a C identifier, so it is parsed as a stand-in.
+        // The function name might not be a C identifier, so a stand-in is parsed in its place.
         let function = names[0].clone().ok_or("The function needs a name")?;
         let mut stand_in = text.to_owned();
         stand_in.replace_range(function, "__kirin_function");
@@ -406,7 +405,7 @@ mod tests {
         let result = result();
         let regions = regions(&result);
 
-        // `struct_2` is only the engine's; renaming still works.
+        // `struct_2` exists only in the engine, but renaming still works.
         let plan = edit(
             &result,
             &regions[0],

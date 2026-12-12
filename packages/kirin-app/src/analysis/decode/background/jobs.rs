@@ -1,4 +1,4 @@
-//! Chooses the jobs of a batch from the queue and decodes them in parallel.
+//! Background decoding chooses the jobs of a batch from the queue and decodes them in parallel.
 
 use super::BackgroundAnalysis;
 use crate::analysis::decode;
@@ -25,8 +25,8 @@ impl BackgroundAnalysis {
     ) -> Result<Outcome, String> {
         let walked = self.references.code();
         let mut done = Outcome::default();
-        // Twice as many workers as engines, so that the conversion of engine output in Kirin
-        // overlaps the engines' work.
+        // There are twice as many workers as engines, so that Kirin converts engine output while
+        // the engines work.
         let workers = 2 * kirin_analysis::background_parallelism();
         let outcomes: Vec<(Job, kirin_analysis::Result<kirin_analysis::Decoded>)> = {
             let program = &*program;
@@ -43,8 +43,8 @@ impl BackgroundAnalysis {
                         // foreground work then runs first.
                         kirin_analysis::yield_thread_to_foreground();
                         loop {
-                            // A separate statement, so that the lock is released before
-                            // the job is decoded.
+                            // This is a separate statement so that the lock is released before the
+                            // job is decoded.
                             let next = queue.lock().unwrap().recv();
                             let Ok(job) = next else {
                                 break;
@@ -195,7 +195,7 @@ impl BackgroundAnalysis {
         let ready = |start: u64| walked.read().unwrap().ready(start);
         let claimed = |start: u64| planned.iter().any(|range| range.contains(&start));
         loop {
-            // A separate statement, so that the queue is unlocked before the walk is asked.
+            // This is a separate statement so that the queue is unlocked before the walk is asked.
             let priority = self.queue.lock().unwrap().priority;
             if let Some(priority) = priority
                 && !ready(priority)
@@ -250,31 +250,31 @@ impl BackgroundAnalysis {
     }
 }
 
-// One decoding job. It decodes a group of functions, or the code of a seed, as one range.
+// Decoding job that covers a group of functions or the code of a seed as one range.
 struct Job {
     seed: bool,
     range: std::ops::Range<u64>,
     group: Vec<u64>,
 }
 
-// Result of one batch of jobs, including the notes they produced.
+// Result of one batch of jobs. It includes the notes that the jobs produced.
 #[derive(Default)]
 pub(super) struct Outcome {
-    // Functions and seeds the batch is done with, whether decoded or failed.
+    // Functions and seeds that the batch finished, whether decoding succeeded or failed.
     pub(super) attempted: Vec<u64>,
     pub(super) notes: Vec<String>,
 }
 
-/// Returns the range decoded by the job starting at `function`, and the functions it covers.
+/// Returns the range that the job starting at `function` decodes, and the functions in it.
 ///
-/// A job covers one of the following:
+/// A job covers one of these:
 ///
-/// - the code of a seed;
-/// - a group of touching known functions within 64 KiB;
-/// - a single function of a raw image, whose code runs up to the next function.
+/// - The code of a seed.
+/// - A group of touching known functions within 64 KiB.
+/// - A single function of a raw image. Its code extends to the next function.
 ///
-/// `join` claims each next function that the group may take. The group ends when `join`
-/// returns `false`.
+/// `join` claims each next function that the group may take. The group ends when `join` returns
+/// `false`.
 fn job_range(
     program: &kirin_core::program::Program,
     ranges: &[crate::knowledge::ClassifiedRange],
@@ -293,15 +293,15 @@ fn job_range(
     };
     let mut group = vec![function];
 
-    // In a raw image each function is a job of its own. The code of a raw function runs up to
-    // the next function. A group would decode a range that depends on which neighbours the walk
-    // has made ready.
+    // In a raw image, each function is a job of its own. The code of a raw function extends to the
+    // next function. A group would decode a range that depends on which neighbours the walk has
+    // made ready.
     if seed || raw {
         return (function..end, group);
     }
 
-    // Only join touching known functions. Never sweep an intervening gap, data object, or
-    // manually classified range into a group to save a decode request.
+    // Only touching known functions are joined. A gap, a data object, or a manually classified
+    // range is never swept into a group to save a decode request.
     for f in &program.functions[first + 1..] {
         if f.start != end
             || f.end - function > 64 * 1024

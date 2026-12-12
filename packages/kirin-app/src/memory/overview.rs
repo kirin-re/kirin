@@ -1,4 +1,4 @@
-//! Builds a downsampled overview of each address space for the memory map.
+//! The memory map shows a downsampled overview of each address space.
 
 use crate::memory::layout::Layout;
 use std::{collections::BTreeMap, sync::Arc};
@@ -9,10 +9,10 @@ const BIN_COUNT: usize = 512;
 /// Overview of every address space in a memory layout.
 #[derive(Default)]
 pub struct Overview {
-    /// Captions for the layout blocks, indexed like `Layout::blocks`.
+    /// Captions of the layout blocks in the order of `Layout::blocks`.
     pub labels: Arc<Vec<String>>,
 
-    /// Overview of each address space, keyed by space name.
+    /// Overview of each address space keyed by space name.
     pub spaces: BTreeMap<String, Arc<Space>>,
 }
 
@@ -24,10 +24,10 @@ pub struct Space {
     /// Exclusive end of the highest block in the space.
     pub end: u64,
 
-    /// Index of the block that covers the most of each bin, or `None` for a gap.
+    /// Index of the block that takes up the most of each bin. It is `None` for a gap.
     pub bins: Vec<Option<usize>>,
 
-    /// Block extents as `(start, end, block index)` in order of start.
+    /// Block extents as `(start, end, block index)` sorted by start.
     spans: Vec<(u64, u64, usize)>,
 }
 
@@ -107,8 +107,8 @@ impl Space {
 
     /// Returns the block index at `fraction` of the space, or `None` for a gap.
     ///
-    /// Hit testing checks the block extents instead of the bins. A bin is painted for the block
-    /// that covers most of it. A bin can therefore cover a gap as well.
+    /// Hit testing checks the block extents instead of the bins. Each bin is painted for the block
+    /// that takes up most of it, so part of a painted bin can be a gap.
     pub fn hit(&self, fraction: f64) -> Option<usize> {
         if !fraction.is_finite() || !(0.0..1.0).contains(&fraction) {
             return None;

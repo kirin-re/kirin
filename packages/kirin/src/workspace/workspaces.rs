@@ -1,8 +1,7 @@
-//! Tracks the main and detached windows that Kirin has open.
+//! Kirin tracks the main and detached windows that it has open.
 //!
 //! Each main window opens at most one project, as a VS Code window opens one folder. Detached
-//! windows belong to a main window. The session and the recent files list are shared by all
-//! windows.
+//! windows belong to a main window. All windows use the same session and recent files list.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -18,49 +17,50 @@ use crate::workspace::frame::{Frame, Workspace};
 use crate::workspace::recent::Recent;
 use crate::workspace::session::Saver;
 
-/// The last pointer position that a window received, and when it was received.
+/// Last pointer position that a window received and the time when it was received.
 #[derive(Copy, Clone, Debug)]
 pub struct Pointer {
-    /// The key of the window that received the pointer.
+    /// Key of the window that received the pointer.
     pub window: WindowKey,
-    /// Horizontal position within the window, in CSS pixels.
+    /// Horizontal position within the window in CSS pixels.
     pub x: f32,
-    /// Vertical position within the window, in CSS pixels.
+    /// Vertical position within the window in CSS pixels.
     pub y: f32,
-    /// When the window received the pointer.
+    /// Time when the window received the pointer.
     pub at: std::time::Instant,
 }
 
-/// The registry of the application's windows. It is provided once, above every window.
+/// Registry of the windows of the application. It is provided once, above every window.
 ///
 /// Getter methods read their signals without tracking them, unless their documentation says
 /// otherwise.
 #[derive(Copy, Clone)]
 pub struct Workspaces {
-    /// Main windows, in the order they were opened.
+    /// Main windows in the order in which they were opened.
     pub main: RwSignal<Vec<Workspace>, LocalStorage>,
-    /// Detached windows, in the order they were opened.
+    /// Detached windows in the order in which they were opened.
     pub detached: RwSignal<Vec<Detached>, LocalStorage>,
-    /// The main window that was focused last. Focusing a detached window counts as focusing its
-    /// main window.
+    /// Main window that was focused last. Focusing a detached window counts as focusing its main
+    /// window.
     pub focused: RwSignal<Option<WindowKey>, LocalStorage>,
-    /// Writes the session file, which contains the layout of every window.
+    /// Writer of the session file, which contains the layout of every window.
     pub session: Saver,
-    /// Counts the calls to [`Workspaces::touch`]. The session snapshot tracks this count, so each
+    /// Number of calls to [`Workspaces::touch`]. The session snapshot tracks this count, so each
     /// touch saves the session again.
     touched: RwSignal<u64, LocalStorage>,
-    /// Recently opened projects, shared by every window.
+    /// Recently opened projects. Every window uses this list.
     pub recent: Recent,
-    /// The last pointer position a window received, in its CSS pixels, and when it was received.
+    /// Last pointer position that a window received, in its CSS pixels, and the time when it was
+    /// received.
     ///
     /// When a tab is released outside its window, it lands in the window of the same main window
     /// that receives the pointer next. See `dropped_outside` in `detached.rs`.
     pub pointer: RwSignal<Option<Pointer>, LocalStorage>,
-    /// The key that [`Workspaces::mint`] returns next.
+    /// Key that [`Workspaces::mint`] returns next.
     next: StoredValue<WindowKey, LocalStorage>,
-    /// The owner that [`Workspaces::mount`] creates owners under.
+    /// Owner under which [`Workspaces::mount`] creates owners.
     scope: StoredValue<Rc<Scope>, LocalStorage>,
-    /// Owners of the windows' state, keyed by window.
+    /// Owners of the state of the windows, keyed by window.
     owners: StoredValue<HashMap<WindowKey, Mounted>, LocalStorage>,
 }
 
@@ -92,7 +92,7 @@ impl Workspaces {
         expect_context::<Self>()
     }
 
-    /// Records the pointer at `(x, y)` that window `own` received, in CSS pixels.
+    /// Records the pointer at `(x, y)` in CSS pixels that window `own` received.
     pub fn heard_pointer(self, own: WindowKey, x: f32, y: f32) {
         self.pointer.set(Some(Pointer {
             window: own,
@@ -102,10 +102,10 @@ impl Workspaces {
         }));
     }
 
-    /// Reruns the session snapshot, which saves the session again if its contents changed.
+    /// Runs the session snapshot again, which saves the session again if its contents changed.
     ///
-    /// Call this for a session change that no tracked signal reports, such as a project being
-    /// saved.
+    /// Call this for a session change that no tracked signal reports (a project being saved, for
+    /// example).
     pub fn touch(self) {
         self.touched.update(|t| *t += 1);
     }
@@ -124,16 +124,16 @@ impl Workspaces {
 
     /// Returns a new owner above every window. The caller decides when to unmount it.
     ///
-    /// Use an owner for reactive state that must outlive the window it was created in, such as a
-    /// watch that reports when that window closes.
+    /// Use an owner for reactive state that must outlive the window in which it was created (for
+    /// example, a watch that reports when that window closes).
     pub fn mount(self) -> Mounted {
         self.scope.with_value(|s| s.mount())
     }
 
     /// Runs `build` under an owner that [`Workspaces::dispose`] unmounts for `key`.
     ///
-    /// zgui may drop the window's view and build it again. The state is kept until the window is
-    /// disposed.
+    /// zgui may drop the view of the window and build it again, so the state is kept until the
+    /// window is disposed.
     pub fn own<T>(self, key: WindowKey, build: impl FnOnce() -> T) -> T {
         let mounted = self.mount();
         let value = mounted.with(build);
@@ -145,8 +145,8 @@ impl Workspaces {
 
     /// Runs `future` on the UI thread until it finishes or window `key` is disposed.
     ///
-    /// Use this for work that a button or dialog starts, because that control can unmount while
-    /// the work runs. If the window is already disposed, the future is dropped without running.
+    /// Use this for work that a button or dialog starts, because that control can unmount while the
+    /// work runs. If the window is already disposed, the future is dropped without running.
     pub fn spawn(self, key: WindowKey, future: impl Future<Output = ()> + 'static) {
         self.owners.with_value(|o| {
             if let Some(mounted) = o.get(&key) {
@@ -155,10 +155,10 @@ impl Workspaces {
         });
     }
 
-    /// Closes `handle` and disposes of everything window `key` owned once the window is gone.
+    /// Closes `handle` and disposes of everything that window `key` owned once the window is gone.
     ///
-    /// The window's view still reads that state until it unmounts. zgui drops the view before it
-    /// reports why the window closed, so disposal can start once that report arrives.
+    /// The view of the window still reads that state until it unmounts. zgui drops the view before
+    /// it reports why the window closed, so disposal can start once that report arrives.
     pub fn close_and_dispose(self, key: WindowKey, handle: Option<WindowHandle>) {
         let handle = handle.inspect(WindowHandle::close);
         crate::state::tasks::run(async move {
@@ -218,9 +218,9 @@ impl Workspaces {
         frames
     }
 
-    /// Returns the frame of the window that `invocation` was asked in.
+    /// Returns the frame of the window in which `invocation` was requested.
     ///
-    /// The frame belongs to a detached window of the invocation's main window, or to the main
+    /// The frame belongs to a detached window of the main window of the invocation, or to the main
     /// window itself.
     pub fn asked_in(self, invocation: &crate::state::commands::Invocation) -> Option<Frame> {
         let here = invocation.here.as_ref().map(WindowHandle::id);
@@ -232,7 +232,7 @@ impl Workspaces {
         .or_else(|| self.workspace_untracked(invocation.window).map(|w| w.frame))
     }
 
-    /// Returns the window whose dock holds `panel`.
+    /// Returns the window whose dock contains `panel`.
     pub fn frame_of(self, panel: PanelId) -> Option<Frame> {
         self.frames().into_iter().find(|f| f.dock.contains(panel))
     }
@@ -242,7 +242,7 @@ impl Workspaces {
         self.frames().into_iter().find(|f| f.own == own)
     }
 
-    /// Returns the main window to run an app-wide command in.
+    /// Returns the main window in which to run an app-wide command.
     ///
     /// That is the window focused last. If no window is focused, it is the first main window.
     pub fn frontmost(self) -> Option<Workspace> {

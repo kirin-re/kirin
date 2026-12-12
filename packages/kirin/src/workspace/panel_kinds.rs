@@ -1,12 +1,12 @@
-//! Registers the panel kinds that belong to the workspace, and saves and restores panels of
-//! every kind.
+//! Kirin registers the panel kinds of the workspace here, and saves and restores panels of every
+//! kind.
 //!
-//! The welcome panel shows the welcome screen in layouts that include one. A working panel stands
-//! in for a panel that could not be restored, such as a program view whose file is gone. The
+//! The welcome panel shows the welcome screen in layouts that include one. A working panel replaces
+//! a panel that could not be restored (a program view whose file is gone, for example). The
 //! placeholder retains the saved state of that panel so that a later session can try again.
 //!
-//! A saved panel of a kind that this build does not know becomes a placeholder. The placeholder
-//! keeps the saved state unchanged.
+//! A saved panel of a kind that this build does not know is restored as a placeholder, and the
+//! saved state is kept unchanged.
 
 use std::rc::Rc;
 
@@ -20,7 +20,7 @@ use crate::Boxed;
 
 use crate::workspace::session::PanelRecord;
 
-/// The kind of the program view panel.
+/// Kind of the program view panel.
 pub const PROGRAM: &str = crate::panels::program::KIND;
 pub const WELCOME: &str = "kirin.welcome";
 pub const WORKING: &str = "kirin.working-panel";
@@ -29,13 +29,13 @@ pub const INVENTORY: &str = crate::panels::sidebar::INVENTORY;
 pub const CONTEXT: &str = crate::panels::sidebar::CONTEXT;
 pub const REFERENCES: &str = crate::panels::sidebar::REFERENCES;
 
-/// A panel standing in for one that could not be restored.
+/// Panel that replaces one that could not be restored.
 #[derive(Clone)]
 struct Working {
     title: String,
     content: String,
-    /// The record of the panel this stands in for. It is set only when that panel failed to
-    /// restore, so that `save` can write it back unchanged.
+    /// Record of the panel that this panel replaces. It is set only when that panel failed to
+    /// restore so that `save` can write it back unchanged.
     saved: Option<PanelRecord>,
 }
 
@@ -106,9 +106,10 @@ pub fn register() {
     );
 }
 
-/// Returns the kind and saved state of a panel, for the session file.
+/// Returns the kind and saved state of a panel for the session file, or `None` if the panel has no
+/// model.
 ///
-/// A placeholder returns the kind and state of the panel it stands in for.
+/// A placeholder returns the kind and state of the panel that it replaces.
 pub fn save(id: PanelId) -> Option<(String, serde_json::Value)> {
     let app = App::get();
     if let Some(unavailable) = App::get()
@@ -130,10 +131,10 @@ pub fn save(id: PanelId) -> Option<(String, serde_json::Value)> {
 
 /// Creates the model of a saved panel.
 ///
-/// The panel becomes one of the following:
+/// The panel is restored as one of the following:
 ///
-/// - An unavailable placeholder, if this build does not register the panel's kind.
-/// - A working panel that shows the error and keeps the saved record, if the kind's `restore`
+/// - An unavailable placeholder, if this build does not register the kind of the panel.
+/// - A working panel that shows the error and keeps the saved record, if the `restore` of the kind
 ///   fails.
 pub fn restore(record: PanelRecord) {
     let app = App::get();
@@ -158,7 +159,7 @@ pub fn restore(record: PanelRecord) {
 
 /// Returns the `&'static str` that the panel store uses for a saved kind name.
 fn kind_name(kind: &str) -> &'static str {
-    // Each distinct name is leaked once, which costs little because a session names few kinds.
+    // Each distinct name is leaked once. This costs little, because a session uses few kinds.
     thread_local! {
         static NAMES: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
     }
@@ -172,7 +173,7 @@ fn kind_name(kind: &str) -> &'static str {
     })
 }
 
-/// Returns the view that a dock shows for a panel that the panel store has no model for.
+/// Returns the view that a dock shows for a panel for which the panel store has no model.
 pub fn missing(_id: PanelId) -> AnyView {
     view! { box(class = "kirin-panel-missing") {} }.boxed()
 }

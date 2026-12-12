@@ -1,12 +1,12 @@
-//! Sorts Inventory rows into groups. The Inventory runs this on a worker once per rebuild.
+//! Kirin sorts Inventory rows into groups. The Inventory runs this on a worker once per rebuild.
 //!
-//! A large program has hundreds of thousands of rows. That is too many to go through every frame.
+//! A large program has hundreds of thousands of rows, which is too many to go through every frame.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use kirin_app::inventory::{Category, Row};
 
-/// The Inventory's top-level groups, listed in the order they are shown.
+/// Top-level groups of the Inventory in the order in which they are shown.
 pub const GROUPS: [(Category, &str); 4] = [
     (Category::Symbols, "Symbols"),
     (Category::Annotations, "Annotations"),
@@ -14,7 +14,7 @@ pub const GROUPS: [(Category, &str); 4] = [
     (Category::Regions, "Regions"),
 ];
 
-/// The groups inside Symbols.
+/// Groups inside Symbols.
 pub const SYMBOLS: [(Category, &str); 4] = [
     (Category::Imports, "Imports"),
     (Category::Exports, "Exports"),
@@ -22,16 +22,16 @@ pub const SYMBOLS: [(Category, &str); 4] = [
     (Category::Data, "Data"),
 ];
 
-/// The Inventory rows grouped by category.
+/// Inventory rows grouped by category.
 #[derive(Default)]
 pub struct Grouped {
     /// Indices into the rows of each category. Rows without an address are left out.
     pub entries: BTreeMap<Category, Vec<usize>>,
-    /// The number of distinct addresses among Symbols' subgroups.
+    /// Number of distinct addresses in the subgroups of Symbols.
     ///
-    /// An import's stub or an export at the address of a function or data counts once.
+    /// The stub of an import or an export at the address of a function or data counts once.
     pub symbols: usize,
-    /// The first entry of each category except Types. Each one has the row index, the address, and
+    /// First entry of each category except Types. Each entry is the row index, the address, and
     /// whether the address starts a function.
     first: Vec<(Category, usize, u64, bool)>,
 }
@@ -78,12 +78,12 @@ impl Grouped {
         }
     }
 
-    /// Returns the row indices of `category` in their sorted order.
+    /// Returns the row indices of `category` in sorted order.
     pub fn entries(&self, category: Category) -> &[usize] {
         self.entries.get(&category).map_or(&[], Vec::as_slice)
     }
 
-    /// Returns the address that Enter in the filter goes to, and whether it starts a function.
+    /// Returns the address to which Enter in the filter goes and whether it starts a function.
     ///
     /// Entries of collapsed groups are skipped. While Symbols is collapsed, its subgroups are
     /// skipped too.

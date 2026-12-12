@@ -1,8 +1,8 @@
-//! Creates and deletes functions, and opens the Edit function… form for editing them. Create
+//! The user can create and delete functions and open the Edit function… form to edit them. Create
 //! function is bound to P.
 //!
-//! Kirin records each edit as one project assertion that can be undone. The edit is layered over
-//! the results of analysis.
+//! Kirin saves each edit as one project assertion that can be undone. The edit is layered over the
+//! results of analysis.
 
 mod form;
 
@@ -17,7 +17,8 @@ use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{FunctionEdit, Knowledge, Prototype};
 use zgui::prelude::*;
 
-/// Returns the project's knowledge if it can take an edit now, otherwise shows a toast.
+/// Returns the knowledge of the project if it can take an edit now. Otherwise, shows a toast and
+/// returns `None`.
 pub(crate) fn document(context: &ProgramContext, at: Option<WindowId>) -> Option<Arc<Knowledge>> {
     let app = App::get();
     let document = crate::project::knowledge::document(&context.program.image);
@@ -48,10 +49,10 @@ pub(crate) fn commit(
 
 /// Creates a function at the cursor.
 ///
-/// Undecoded bytes are disassembled in the same step, along the flow from the cursor. The
-/// function ends after its last reachable instruction, and reachability stops at the next function.
+/// Undecoded bytes are disassembled in the same step along the flow from the cursor. The function
+/// ends after its last reachable instruction, and reachability stops at the next function.
 ///
-/// `source` is the file the engine reads, and `at` is the window that toasts go to.
+/// `source` is the file that the engine reads, and `at` is the window to which toasts go.
 pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<WindowId>) {
     let app = App::get();
     let program = Arc::clone(&context.program);
@@ -84,7 +85,8 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<Windo
         );
         return;
     };
-    // Images whose functions have ISA modes take the mode of the function that contains `start`.
+    // In images whose functions have ISA modes, the new function gets the mode of the function that
+    // contains `start`.
     let isa = program.function_at(start).and_then(|f| f.isa.clone());
     let decoded = program
         .instructions

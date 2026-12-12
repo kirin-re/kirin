@@ -1,4 +1,4 @@
-//! The list of regions, one row each, under a header that counts them.
+//! The region editor lists the regions one per row under a header that counts them.
 
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
@@ -12,11 +12,11 @@ use crate::widgets::{IconProps, icons};
 
 const ROW: f32 = 44.0;
 
-/// Shows the regions of `editor` in a virtual list, with a header and a context menu per row.
+/// Shows the regions of `editor` in a virtual list with a header and a context menu per row.
 #[component]
 pub fn RegionList(editor: RegionEditor) -> impl IntoView {
     let port = NodeRef::new();
-    // The row whose context menu is open.
+    // Row whose context menu is open.
     let menu = RwSignal::new_local(None::<usize>);
     let count = Signal::derive_local(move || editor.layout.with(|l| l.blocks.len()));
     follow_row(port, ROW, editor.reveal, move || {
@@ -78,7 +78,7 @@ fn RegionRow(
             .unwrap_or_default()
     };
     let block = move || editor.layout.with(|l| l.blocks.get(index).cloned());
-    // Address spaces are named only when some region lies outside the primary space.
+    // Address spaces are named only when some region is outside the primary space.
     let span = move || {
         let primary = editor.primary();
         editor.layout.with(|l| {
@@ -102,7 +102,7 @@ fn RegionRow(
             a11y:disabled = disabled,
             // Selecting does nothing while a page is open or the host is busy.
             on:click = move |_| editor.select(index),
-            // A right click selects the row too, so its menu acts on it.
+            // A right click selects the row too so that its menu acts on it.
             on:pointer_down = move |ev| {
                 if ev.button == Some(PointerButton::Secondary) {
                     editor.select(index);

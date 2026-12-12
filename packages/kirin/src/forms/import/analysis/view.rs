@@ -1,8 +1,8 @@
-//! Draws the Analysis options dialog.
+//! The Analysis options dialog shows the entry point, debug information, library signatures, the
+//! SVD file, and discovery lanes.
 //!
-//! It shows the entry point, debug information, library signatures, the SVD file, and discovery
-//! lanes. A program that has not been analyzed gets Not now and Analyze buttons, and an analyzed
-//! one gets Cancel, Reanalyze and Apply.
+//! A program that has not been analyzed gets Not now and Analyze buttons, and an analyzed program
+//! gets Cancel, Reanalyze, and Apply.
 
 use std::path::PathBuf;
 
@@ -20,10 +20,10 @@ use crate::widgets::{IconProps, icons};
 const AUTOMATIC: &str = "Automatic";
 const CUSTOM: &str = "Custom";
 
-/// Shows a settings row in the layout of zgui-ui's `SettingsItem`, with a description that changes.
+/// Shows a settings row in the layout of zgui-ui's `SettingsItem` with a description that changes.
 ///
-/// `SettingsItem` takes a fixed description. These rows need one that follows live state, such as
-/// the files found in the signature folder.
+/// `SettingsItem` takes a fixed description. These rows need one that follows live state (the files
+/// found in the signature folder, for example).
 #[component]
 fn Setting(
     #[prop(into)] title: String,
@@ -45,8 +45,8 @@ fn Setting(
 pub fn AnalysisDialog(form: Form, title: String) -> impl IntoView {
     crate::widgets::controls::install();
     let title = StoredValue::new_local(title);
-    // Rescans the signature folder when the window regains focus, so that files added meanwhile
-    // are counted.
+    // The signature folder is scanned again when the window regains focus so that files added in
+    // the meantime are counted.
     if let Some(window) = try_use_window() {
         let focused = window.focused();
         let rescan = RenderEffect::new(move |first: Option<()>| {
@@ -158,7 +158,7 @@ fn DebugGroup(form: Form) -> impl IntoView {
 
 /// Shows the row of a debug format.
 ///
-/// The row shows a switch when the debug information is at hand. When `file` is
+/// The row shows a switch when the debug information is available. When `file` is
 /// [`DebugFile::Missing`], the row shows a button that chooses the separate file instead.
 #[component]
 fn DebugRow(form: Form, kind: Separate, file: Option<DebugFile>) -> impl IntoView {
@@ -246,7 +246,7 @@ fn SignatureGroup(form: Form) -> impl IntoView {
                         size = ButtonSize::Sm,
                         on:click = move |_| {
                             let folder = kirin_app::preferences::signature_folder();
-                            // Created on first use so that the user can fill it.
+                            // The folder is created on first use so that the user can fill it.
                             let _ = std::fs::create_dir_all(&folder);
                             crate::desktop::open(&folder);
                         }
@@ -308,7 +308,7 @@ fn SignatureFile(form: Form, index: usize, path: PathBuf) -> impl IntoView {
     }
 }
 
-/// Shows the CMSIS-SVD file of the device, which Kirin reads to name and type the memory-mapped
+/// Shows the CMSIS-SVD file of the device. Kirin reads it to name and type the memory-mapped
 /// peripheral registers.
 #[component]
 fn PeripheralGroup(form: Form) -> impl IntoView {
@@ -388,7 +388,7 @@ fn DiscoveryGroup(form: Form) -> impl IntoView {
     }
 }
 
-/// Shows Not now and Analyze, or for an analyzed program Cancel, Reanalyze and Apply.
+/// Shows Not now and Analyze, or Cancel, Reanalyze, and Apply for an analyzed program.
 #[component]
 fn Footer(form: Form) -> impl IntoView {
     let analyzed = form.analyzed();

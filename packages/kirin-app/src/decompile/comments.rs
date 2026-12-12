@@ -1,12 +1,12 @@
-//! Inserts saved function and local comments into decompiler output.
+//! Kirin inserts the saved function and local comments into decompiler output.
 //!
-//! The engine places comments on instructions. These comments attach to the function or to
-//! its locals, so Kirin places them itself.
+//! The engine places comments on instructions. Function and local comments are attached to the
+//! function or to its locals instead, so Kirin places them itself.
 
 use kirin_core::decompiler::{CommentKind, CommentSpan, DecompilerOutput};
 
-// Inserts saved local comments after the declarations of their locals in `result`.
-// Locals are matched through `baseline`. A comment that cannot be placed becomes a warning.
+// Inserts saved local comments after the declarations of their locals in `result`. Locals are
+// matched through `baseline`. If a comment cannot be placed, a warning is added instead.
 pub(super) fn apply_locals(
     result: &mut DecompilerOutput,
     baseline: &DecompilerOutput,
@@ -235,7 +235,7 @@ mod tests {
             )
             .unwrap();
 
-        // Returns the text the editor reads back from the comment at `index`.
+        // Returns the text that the editor reads back from the comment at `index`.
         let shown = |result: &DecompilerOutput, index: usize| {
             let range = result.comments[index].range.clone();
             let column = super::super::fields::comment_column(&result.code, range.clone());

@@ -1,7 +1,7 @@
-//! Matches functions against signature files and writes new signature files.
+//! The engine matches functions against signature files here and writes new signature files.
 //!
-//! Identification names the library functions at known starts from FLIRT and function-ID
-//! databases. Export fingerprints named functions and writes them as signature files.
+//! Identification names the library functions at known starts from FLIRT and function-ID databases.
+//! Export fingerprints named functions and writes them as signature files.
 
 mod code;
 mod export;
@@ -12,22 +12,23 @@ use kirin_engine_protocol::{
     Identified, Identify, SignatureRecord, SignatureRecords, SignaturesWritten, WriteSignatures,
 };
 
-/// Identifies library functions at the request's function starts.
+/// Identifies library functions at the function starts of the request.
 ///
 /// # Errors
 ///
-/// Returns an error if the program's code cannot be read again.
+/// Returns an error if the code of the program cannot be read again.
 pub fn identify(session: &Session, request: &Identify) -> Result<Identified, String> {
     code::read(session, |code| {
         identify::identify(session.program(), code, request)
     })
 }
 
-/// Fingerprints the request's named functions.
+/// Fingerprints the named functions of the request.
 ///
 /// # Errors
 ///
-/// Returns an error if the program's code cannot be read again, or its decoder is not SLEIGH.
+/// Returns an error if the code of the program cannot be read again, or if its decoder is not
+/// SLEIGH.
 pub fn records(
     session: &Session,
     request: &SignatureRecords,
@@ -37,7 +38,7 @@ pub fn records(
     })?
 }
 
-/// Writes the request's records as signature files.
+/// Writes the records of the request as signature files.
 ///
 /// # Errors
 ///

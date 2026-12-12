@@ -1,7 +1,7 @@
-//! The Change type… form, which defines data with a type.
+//! The Change type… form defines data with a type.
 //!
-//! This is the only classification edit that needs input. The form has a field for the type,
-//! and the selection sets which bytes it covers.
+//! This is the only classification edit that needs input. The form has a field for the type, and
+//! the selection sets which bytes it covers.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,7 +23,7 @@ use crate::forms::style::*;
 use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
-/// Opens the form, filled with `initial` or the type at the cursor.
+/// Opens the form and fills it with `initial` or the type at the cursor.
 pub fn change_type(context: ProgramContext, initial: Option<String>) {
     let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
         return;
@@ -58,7 +58,8 @@ fn title(context: &ProgramContext) -> String {
     }
 }
 
-/// Returns the project's types as they stand, including ones added since the program was composed.
+/// Returns the current types of the project. These include types added since the program was
+/// composed.
 fn current_types(context: &ProgramContext) -> Arc<TypeTable> {
     crate::project::knowledge::snapshot(&context.program.image).map_or_else(
         || context.program.types.clone(),
@@ -66,7 +67,7 @@ fn current_types(context: &ProgramContext) -> Arc<TypeTable> {
     )
 }
 
-/// Describes what applying `text` would define, or the parse error.
+/// Returns a description of what applying `text` would define, or the parse error.
 ///
 /// Returns `None` if `text` is blank.
 fn preview(text: &str, context: &ProgramContext, types: &TypeTable) -> Option<String> {
@@ -175,8 +176,8 @@ fn TypeForm(
             );
         })
     };
-    // The structure is named after the start of the selection. `unused_name` keeps the name
-    // unique among the program's types.
+    // The structure is named after the start of the selection. `unused_name` makes the name unique
+    // among the types of the program.
     let new_structure = {
         let context = context.clone();
         move || {

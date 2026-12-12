@@ -1,21 +1,21 @@
-//! Reasons the decompiler has no text to show.
+//! The decompiler explains why it has no text to show.
 
 use crate::widgets::icons;
 use crate::widgets::panel_state::Tone;
 use kirin_app::context::ProgramContext;
 
-/// Why there is nothing to decompile, or why decompiling failed.
+/// Reason why there is nothing to decompile, or why decompiling failed.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Status {
-    /// The selection is on no disassembled instruction.
+    /// The selection is not on a disassembled instruction.
     NoFunction,
     /// The selection is in bytes that the user marked unclassified.
     ///
-    /// The field is the disassemble shortcut, if one is bound.
+    /// The field is the disassemble shortcut, or `None` if none is bound.
     Unclassified(Option<String>),
     /// The selection is on code that belongs to no function.
     ///
-    /// The field is the create function shortcut, if one is bound.
+    /// The field is the create function shortcut, or `None` if none is bound.
     OutsideFunction(Option<String>),
     /// The program view that the function comes from is no longer available.
     SourceUnavailable,
@@ -73,10 +73,10 @@ impl Status {
     }
 }
 
-/// Returns why there is nothing to decompile at the selection.
+/// Returns the reason why there is nothing to decompile at the selection.
 ///
-/// The `disassemble` and `create` arguments are the current shortcuts of those commands, which
-/// the text names.
+/// The `disassemble` and `create` arguments are the current shortcuts of those commands, which the
+/// text mentions.
 pub(crate) fn empty_status(
     context: Option<&ProgramContext>,
     unclassified: bool,
@@ -84,8 +84,8 @@ pub(crate) fn empty_status(
     create: Option<String>,
 ) -> Status {
     // Bytes that the user marked unclassified are not code, even inside a function, so they get
-    // their own message. Code outside every function gets another, because only a function is
-    // decompiled.
+    // their own message. Code outside every function gets another message, because only a function
+    // is decompiled.
     let code = context.is_some_and(|c| {
         let program = &c.program;
         let address = c.address();

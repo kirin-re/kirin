@@ -1,5 +1,5 @@
-//! Maps the positions of a group's list to Inventory rows, without building every row each frame.
-//! In Symbols, the list also holds the subgroup headers.
+//! Kirin maps the positions in the list of a group to Inventory rows without building every row
+//! each frame. In Symbols, the list also contains the subgroup headers.
 
 use std::sync::Arc;
 
@@ -7,12 +7,12 @@ use kirin_app::inventory::Category;
 
 use super::grouped::Grouped;
 
-/// One row of a group's list.
+/// Row of the list of a group.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    /// The index of an Inventory row.
+    /// Index of an Inventory row.
     Entry(usize),
-    /// A subgroup's header, in Symbols' list.
+    /// Header of a subgroup in the list of Symbols.
     Header {
         category: Category,
         title: &'static str,
@@ -21,7 +21,7 @@ pub enum Item {
     },
 }
 
-/// The rows of one group's list, looked up in `grouped` as they are needed.
+/// Rows of the list of one group. They are looked up in `grouped` as they are needed.
 pub struct Items {
     grouped: Arc<Grouped>,
     runs: Vec<Run>,
@@ -36,7 +36,7 @@ impl PartialEq for Items {
             && self.end_shift == other.end_shift
     }
 }
-/// A run of list rows from one category, starting with its header when it has one.
+/// Run of list rows from one category. It starts with its header if it has one.
 #[derive(PartialEq)]
 struct Run {
     start: usize,
@@ -53,7 +53,7 @@ impl Items {
             end_shift: 0.,
         }
     }
-    /// Appends `shown` rows of `category`, after `header` if there is one.
+    /// Appends `shown` rows of `category` after `header` if there is one.
     ///
     /// `shift` is the vertical offset of these rows.
     pub fn push(&mut self, category: Category, header: Option<Item>, shown: usize, shift: f32) {
@@ -96,7 +96,7 @@ impl Items {
             .checked_sub(1)
             .map_or(0., |index| self.runs[index].shift)
     }
-    /// Returns the positions `[start, end)` of the subgroup containing `position`.
+    /// Returns the positions `[start, end)` of the subgroup that contains `position`.
     ///
     /// Returns `None` for a run without a header.
     pub fn heading(&self, position: usize) -> Option<(usize, usize)> {

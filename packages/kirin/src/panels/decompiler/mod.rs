@@ -1,11 +1,9 @@
-//! The decompiler panel.
-//!
-//! It decompiles the function at the program view's cursor and shows the result in a code editor,
-//! where names, comments, declarations, and types can be edited in place.
+//! The decompiler panel decompiles the function at the cursor of the program view and shows the
+//! result in a code editor. Names, comments, declarations, and types can be edited there in place.
 //!
 //! [`register`] adds the `decompiler` panel kind and the commands that open one, `kirin.decompiler`
-//! and `kirin.show-decompiler`. The forms the panel opens, such as Change type and Override call
-//! signature, are in separate modules.
+//! and `kirin.show-decompiler`. The forms that the panel opens (Change type and Override call
+//! signature, for example) are in separate modules.
 
 mod actions;
 mod editing;
@@ -38,10 +36,10 @@ use zgui::prelude::*;
 pub use model::Decompiler;
 pub use view::DecompilerViewProps;
 
-/// The panel kind name the dock and the session use.
+/// Panel kind name that the dock and the session use.
 pub const KIND: &str = "decompiler";
 
-/// Registers the decompiler panel kind and its commands. `main` calls it once at startup.
+/// Registers the decompiler panel kind and its commands. `main` calls this once at startup.
 pub fn register() {
     let app = App::get();
     app.panels.register_kind(
@@ -78,10 +76,10 @@ pub fn register() {
         });
 }
 
-/// Adds a decompiler that follows the program view last active in the window.
+/// Adds a decompiler that follows the program view that was last active in the window.
 ///
-/// The decompiler follows the active program view when the window has none. It joins the tab group
-/// of the most recently active decompiler, or the focused group when there is none. Move panel…
+/// If the window has no such view, the decompiler follows the active program view. It joins the tab
+/// group of the most recently active decompiler, or the focused group if there is none. Move panel…
 /// places it elsewhere.
 pub fn add(invocation: &Invocation) -> PanelId {
     let app = App::get();
@@ -100,9 +98,9 @@ pub fn add(invocation: &Invocation) -> PanelId {
     id
 }
 
-/// Shows and focuses a decompiler that the window has, adding one when there is none.
+/// Shows and focuses a decompiler of the window, and adds one if there is none.
 ///
-/// A decompiler that follows the program view shows the cursor's function.
+/// A decompiler that follows the program view shows the function at the cursor.
 pub fn show(invocation: &Invocation) {
     let app = App::get();
     let found = crate::workspace::shell::panels_of(invocation.window, KIND)

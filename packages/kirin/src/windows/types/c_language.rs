@@ -1,17 +1,18 @@
-//! C syntax highlighting for zgui-editor, which does not include a C grammar.
+//! Kirin registers C syntax highlighting for zgui-editor, which does not include a C grammar.
 //!
-//! It uses tree-sitter-c and its highlight query, the same grammar `kirin_app` parses C with.
+//! The highlighting uses tree-sitter-c and its highlight query. `kirin_app` parses C with the same
+//! grammar.
 
 use std::sync::OnceLock;
 
 use zgui_editor::{LanguageConfig, LanguageRegistry};
 
-/// The name that C is registered under. Pass it as an editor's `language`.
+/// Name under which C is registered. Pass it as the `language` of an editor.
 pub const C: &str = "c";
 
-/// Returns a registry holding C, shared by every editor that shows C.
+/// Returns a registry that contains C. Every editor that shows C uses the same registry.
 ///
-/// The Types window's C view and its Import C page use it.
+/// The C view of the Types window and its Import C page use it.
 pub fn registry() -> LanguageRegistry {
     static REGISTRY: OnceLock<LanguageRegistry> = OnceLock::new();
     REGISTRY

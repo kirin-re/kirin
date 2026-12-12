@@ -1,7 +1,7 @@
-//! State of a Types window and the edits that the window makes.
+//! Each Types window keeps its state in a model, which also makes the edits of the window.
 //!
 //! Each edit is one project transaction, so project undo reverts it. Data typed with the edited
-//! type picks up the new definition.
+//! type uses the new definition.
 
 use crate::state::App;
 use std::collections::BTreeSet;
@@ -25,23 +25,23 @@ use crate::widgets::type_input::TypeCompletion;
 use crate::windows::types::NewKind;
 use crate::windows::types::project;
 
-/// The view that the body shows for the selected type.
+/// View that the body shows for the selected type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum View {
     Layout,
     C,
 }
 
-/// C text waiting to be imported, with the types it would define.
+/// C text that waits to be imported, with the types that it would define.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Import {
-    /// Where the text came from, for provenance.
+    /// Origin of the text, for provenance.
     pub source: String,
-    /// The types the text defines, or the error that parsing reported.
+    /// Types that the text defines, or the error that parsing reported.
     pub preview: Result<c::Parsed, String>,
 }
 
-/// A record shrunk past its fields, waiting for the user to confirm.
+/// Record shrunk past its fields that waits for the user to confirm.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Truncation {
     pub id: TypeId,
@@ -52,26 +52,26 @@ pub(crate) struct Truncation {
 
 /// Editing state of the layout table in the Layout view.
 ///
-/// Edits typed while a save is still landing are held in `queued` until it lands.
+/// Edits typed while a save is still in progress are held in `queued` until it finishes.
 #[derive(Clone, Copy)]
 pub(crate) struct Grid {
     pub cursor: RwSignal<Option<Cursor>, LocalStorage>,
     pub editing: RwSignal<Option<Cursor>, LocalStorage>,
     pub cell: RwSignal<String, LocalStorage>,
-    /// The column a row was started in before Tab moved along it.
+    /// Column in which a row was started before Tab moved along it.
     pub tab_origin: StoredValue<Option<Column>, LocalStorage>,
     pub marks: RwSignal<Marks, LocalStorage>,
     pub queued: StoredValue<Vec<(Cursor, String, Move)>, LocalStorage>,
     /// Type-name completion in the Type cell.
     pub completion: TypeCompletion,
-    /// The table element, which has focus while no cell is edited.
+    /// Table element, which has focus while no cell is edited.
     pub focus: NodeRef,
-    /// The input of the cell being edited.
+    /// Input of the cell being edited.
     pub field: NodeRef,
     pub viewport: NodeRef,
 }
 
-/// Shared state of one Types window, used by its sidebar, body, and dialogs.
+/// State of one Types window. Its sidebar, body, and dialogs use it.
 #[derive(Clone, Copy)]
 pub(crate) struct Model {
     pub context: StoredValue<ProgramContext, LocalStorage>,
@@ -79,47 +79,48 @@ pub(crate) struct Model {
     pub layout: DataLayout,
     pub selected: RwSignal<Option<TypeId>, LocalStorage>,
     pub view: RwSignal<View, LocalStorage>,
-    /// Header inputs. Each one saves when Enter is pressed or focus leaves it.
+    /// Header input for the name. Each header input saves when Enter is pressed or focus leaves it.
     pub name: RwSignal<String, LocalStorage>,
     pub size: RwSignal<String, LocalStorage>,
     pub comment: RwSignal<String, LocalStorage>,
-    /// The target type of a typedef, as C text.
+    /// Target type of a typedef as C text.
     pub target: RwSignal<String, LocalStorage>,
     pub name_field: NodeRef,
-    /// The C view's text, kept while the view is switched away.
+    /// Text of the C view. It is kept while another view is shown.
     pub code: StoredValue<Document, LocalStorage>,
-    /// Increases on every change to `code`. Readers track it, so they rerun when the text changes.
+    /// Counter increased on every change to `code`. Readers track it so that they run again when
+    /// the text changes.
     pub code_revision: RwSignal<u64, LocalStorage>,
-    /// The text the C view was last loaded or applied with. The view compares it with `code` to see
-    /// whether the user has edited the text.
+    /// Text with which the C view was last loaded or applied. The view compares it with `code` to
+    /// see whether the user has edited the text.
     pub code_shown: StoredValue<String, LocalStorage>,
     pub grid: Grid,
-    /// The field under the pointer on the layout bar.
+    /// Field under the pointer on the layout bar.
     pub bar_hover: RwSignal<Option<usize>, LocalStorage>,
-    /// The Import C page's state, or `None` while the page is closed.
+    /// State of the Import C page, or `None` while the page is closed.
     pub import: RwSignal<Option<Import>, LocalStorage>,
     pub import_code: StoredValue<Document, LocalStorage>,
-    /// The type definition that the inputs were last loaded from.
+    /// Type definition from which the inputs were last loaded.
     pub loaded: StoredValue<Option<(TypeId, TypeDef)>, LocalStorage>,
-    /// The knowledge revision that the inputs were last loaded at.
+    /// Knowledge revision at which the inputs were last loaded.
     pub revision: StoredValue<u64, LocalStorage>,
-    /// True while an edit is being saved.
+    /// If true, an edit is being saved.
     pub busy: RwSignal<bool, LocalStorage>,
-    /// If true, the name field takes focus once the type being created lands.
+    /// If true, the name field takes focus once the type being created is saved.
     pub name_next: StoredValue<bool, LocalStorage>,
     /// If true, the name field should take focus.
     ///
-    /// The field retries on each update until it has focus. A menu returns focus to its trigger
-    /// as it closes, which can come after the edit lands.
+    /// The field retries on each update until it has focus. A menu returns focus to its trigger as
+    /// it closes, which can happen after the edit is saved.
     pub name_focus: RwSignal<bool, LocalStorage>,
-    /// The truncation waiting for confirmation, if any. Header saves wait until it is answered.
+    /// Truncation that waits for confirmation, if any. Header saves wait until it is answered.
     pub truncating: RwSignal<Option<Truncation>, LocalStorage>,
     pub error: RwSignal<Option<String>, LocalStorage>,
-    /// The program's types as the project composes them.
+    /// Types of the program as the project composes them.
     pub table: Memo<Shared<TypeTable>>,
     /// Every type, sorted by name without regard to case.
     pub sorted: Memo<Shared<Vec<(TypeId, TypeDef)>>>,
-    /// The window that shows this model, closed by `close`.
+    /// Window that shows this model. `close` closes it.
     pub window: StoredValue<Option<WindowHandle>, LocalStorage>,
 }
 
@@ -194,12 +195,12 @@ impl Model {
         self.image.get_value()
     }
 
-    /// Returns the program that the window was opened for.
+    /// Returns the program for which the window was opened.
     pub fn opened(self) -> Arc<Program> {
         self.context.with_value(|c| Arc::clone(&c.program))
     }
 
-    /// Returns the program that edits are applied over, without tracking.
+    /// Returns the program over which edits are applied without tracking.
     pub fn program(self) -> Arc<Program> {
         project::program_untracked(&self.opened())
     }
@@ -208,7 +209,7 @@ impl Model {
         self.table.with_untracked(|t| Arc::clone(&t.0))
     }
 
-    /// Returns true if the project can accept an edit now.
+    /// Returns `true` if the project can accept an edit now.
     pub fn ready(self) -> bool {
         crate::project::knowledge::ready(&self.image()) && !self.busy.get()
     }
@@ -217,7 +218,7 @@ impl Model {
         crate::project::knowledge::ready_untracked(&self.image()) && !self.busy.get_untracked()
     }
 
-    /// Returns the selected type.
+    /// Returns the selected type, or `None` if no type is selected.
     pub fn current(self) -> Option<(TypeId, TypeDef)> {
         let id = self.selected.get()?;
         self.table.with(|t| t.get(id).map(|def| (id, def.clone())))
@@ -233,7 +234,7 @@ impl Model {
         crate::project::knowledge::snapshot(&self.image()).map_or(0, |d| d.revision())
     }
 
-    /// Reloads what changed underneath after an undo or another window's edit.
+    /// Reloads what changed underneath after an undo or an edit in another window.
     pub fn reload(self) {
         self.revision.set_value(self.knowledge_revision());
         let current = self.current_untracked();
@@ -269,7 +270,7 @@ impl Model {
 
     /// Fills the header and C view from the selected definition.
     ///
-    /// Text the user has typed since the last load is kept, unless the selection has changed.
+    /// Text that the user has typed since the last load is kept, unless the selection has changed.
     pub fn load(self) {
         self.revision.set_value(self.knowledge_revision());
         let current = self.current_untracked();
@@ -296,7 +297,7 @@ impl Model {
         self.loaded.set_value(current);
     }
 
-    /// Replaces the C view's text without an undo step.
+    /// Replaces the text of the C view without an undo step.
     pub fn set_code(self, text: &str) {
         self.code.with_value(|document| {
             if document.text() != text {
@@ -306,7 +307,7 @@ impl Model {
         self.code_revision.update(|r| *r += 1);
     }
 
-    /// Returns true if the C view has edits that have not been applied.
+    /// Returns `true` if the C view has edits that have not been applied.
     pub fn code_changed(self) -> bool {
         self.code_revision.track();
         self.code.with_value(Document::text) != self.code_shown.get_value()
@@ -316,7 +317,7 @@ impl Model {
         self.error.set(Some(message.into()));
     }
 
-    /// Saves `edits`, then selects `select` once the save lands.
+    /// Saves `edits` and then selects `select` once the save finishes.
     ///
     /// The caller places the grid cursor where the edit leaves it before calling.
     pub fn save(self, label: String, edits: Vec<TypeEdit>, select: Option<TypeId>) {
@@ -324,7 +325,8 @@ impl Model {
             self.fail("The project is busy or its program is closed.");
             return;
         }
-        // Checks the result before saving, so a problem is reported without writing anything.
+        // The result is checked before saving so that a problem is reported without writing
+        // anything.
         let mut table = (*self.table_untracked()).clone();
         for edit in &edits {
             match edit {
@@ -351,8 +353,8 @@ impl Model {
         let edit = project::commit(self.program(), label, edits);
         zgui::reactive::spawn_detached(async move {
             let error = edit.await.err();
-            // If the window closed while the edit ran, its signals are disposed and `busy`
-            // cannot be set.
+            // If the window closed while the edit ran, its signals are disposed, and `busy` cannot
+            // be set.
             if self.busy.try_set(false).is_some() {
                 return;
             }
@@ -387,7 +389,7 @@ impl Model {
 
     /// Saves the header fields that differ from the loaded values.
     ///
-    /// The selection is not changed when the edit lands.
+    /// The selection is not changed when the edit is saved.
     fn flush_header(self) {
         let Some(loaded) = self.loaded.get_value() else {
             return;
@@ -408,7 +410,7 @@ impl Model {
         self.save_header_then(true);
     }
 
-    /// Saves the header. When `reselect` is true, the type is selected again once the edit lands.
+    /// Saves the header. If `reselect` is true, the type is selected again once the edit is saved.
     fn save_header_then(self, reselect: bool) {
         if self.truncating.get_untracked().is_some() {
             return;
@@ -510,7 +512,7 @@ impl Model {
 
     /// Returns the indices of the selected fields or members.
     ///
-    /// The selection is the marked rows, or the cursor's row when no row is marked.
+    /// The selection is the marked rows, or the row of the cursor when no row is marked.
     pub fn selection(self) -> BTreeSet<usize> {
         let cursor = self.grid.cursor.get_untracked();
         self.grid.marks.with_untracked(|m| m.selection(cursor))
@@ -551,7 +553,7 @@ impl Model {
             names => format!("Remove {} {noun}", names.len()),
         };
         self.grid.marks.update(Marks::clear);
-        // The cursor stays on the row that moves up into the first removed row's place.
+        // The cursor stays on the row that moves up into the place of the first removed row.
         let rows = grid::rows(&self.table_untracked(), &def, self.layout);
         self.grid.cursor.update(|cursor| {
             if let Some(cursor) = cursor {
@@ -587,7 +589,7 @@ impl Model {
         self.repack(id, def, "Move field".into());
     }
 
-    /// Lays fields out with C rules, in their current order.
+    /// Lays fields out with C rules in their current order.
     pub fn pack(self) {
         let Some((id, def)) = self.current_untracked() else {
             return;
@@ -631,7 +633,8 @@ impl Model {
             vec![TypeEdit::Set(id, def)],
             Some(id),
         );
-        // Focus the new type's name once it lands, so the user names it before adding fields.
+        // The name of the new type is focused once it is saved so that the user names it before
+        // adding fields.
         self.name_next.set_value(true);
     }
 
@@ -651,7 +654,7 @@ impl Model {
         );
     }
 
-    /// Applies the C view. Each type the text defines replaces the type of the same name.
+    /// Applies the C view. Each type that the text defines replaces the type of the same name.
     pub fn apply_c(self) {
         let text = self.code.with_value(Document::text);
         let table = self.table_untracked();
@@ -716,7 +719,7 @@ impl Model {
         }
     }
 
-    /// Focuses the name with its text selected, for typing a new one.
+    /// Focuses the name with its text selected so that the user can type a new one.
     pub fn focus_name(self) {
         self.name_focus.set(true);
         self.name_field.focus();
@@ -761,7 +764,7 @@ fn values(table: &TypeTable, layout: DataLayout, entry: Option<&(TypeId, TypeDef
 ///
 /// # Errors
 ///
-/// Returns the message to show when `size` is not a size for the kind of `def`.
+/// Returns the message to show if `size` is not a size for the kind of `def`.
 fn header_changes(
     def: &mut TypeDef,
     name: String,

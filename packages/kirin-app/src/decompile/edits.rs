@@ -1,7 +1,7 @@
-//! Applies edits made in the decompiler.
+//! Kirin applies the edits that the user makes in the decompiler.
 //!
-//! Each edit saves to the project as one undo step, then decompiles again in the language
-//! of the result being edited. Every edit method returns the saved knowledge and the
+//! Each edit is saved to the project as one undo step, and the function is then decompiled again in
+//! the language of the result being edited. Every edit method returns the saved knowledge and the
 //! decompilation rendered with it.
 
 use super::{
@@ -20,7 +20,7 @@ use std::path::Path;
 
 /// Declaration edited as text in the decompiler (see [`declarations`]).
 pub struct DeclarationEdit<'a> {
-    /// Baseline output of the panel, with debug info but no user knowledge applied.
+    /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
     /// Result shown in the panel. `region` is a span of its code.
@@ -29,13 +29,13 @@ pub struct DeclarationEdit<'a> {
     /// Declaration in `display` that `text` replaces.
     pub region: &'a declarations::Region,
 
-    /// Replacement text for `region`, parsed by `declarations::plan`.
+    /// Replacement text for `region`. `declarations::plan` parses it.
     pub text: &'a str,
 }
 
 /// Rename of a local variable in the decompiler.
 pub struct LocalRename<'a> {
-    /// Baseline output of the panel, with debug info but no user knowledge applied.
+    /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
     /// Variable of `baseline` being renamed.
@@ -44,16 +44,16 @@ pub struct LocalRename<'a> {
     /// Name of the local as printed in `baseline`.
     pub selector: &'a str,
 
-    /// New name, or an empty string to remove the saved name.
+    /// New name. An empty string removes the saved name.
     pub name: &'a str,
 }
 
 /// Value of a merged variable to split out (see [`DecompileRequest::split_local`]).
 pub struct LocalSplit<'a> {
-    /// Baseline output of the panel, with debug info but no user knowledge applied.
+    /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
-    /// Value to split out, as the engine identifies it by address, hash and size.
+    /// Value to split out. The engine identifies it by address, hash, and size.
     pub split: kirin_core::decompiler::Split,
 
     /// Address of the instruction at the split token. The new variable contains that value.
@@ -62,7 +62,7 @@ pub struct LocalSplit<'a> {
 
 /// Display format for a constant (see [`DecompileRequest::display_constant`]).
 pub struct ConstantDisplayEdit<'a> {
-    /// Baseline output of the panel, with debug info but no user knowledge applied.
+    /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
     /// Constant whose printed form changes.
@@ -74,7 +74,7 @@ pub struct ConstantDisplayEdit<'a> {
 
 /// Union field to force where code reads the union (see [`DecompileRequest::force_union_field`]).
 pub struct UnionFieldEdit<'a> {
-    /// Baseline output of the panel, with debug info but no user knowledge applied.
+    /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
     /// Place where the code reads the union.
@@ -86,7 +86,7 @@ pub struct UnionFieldEdit<'a> {
 
 /// Comment on a local variable declaration.
 pub struct LocalCommentEdit<'a> {
-    /// Baseline output of the panel, with debug info but no user knowledge applied.
+    /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
     /// Variable of `baseline` being commented.
@@ -95,28 +95,28 @@ pub struct LocalCommentEdit<'a> {
     /// Name of the local as printed in `baseline`.
     pub selector: &'a str,
 
-    /// New comment, or blank text to remove the comment.
+    /// New comment. Blank text removes the comment.
     pub text: &'a str,
 }
 
 /// Rename of a symbol referenced in decompiled code.
 pub struct SymbolRename<'a> {
-    /// Baseline output of the panel, with debug info but no user knowledge applied.
+    /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
     /// Address of the renamed symbol.
     pub address: u64,
 
-    /// New name for the symbol, checked before the save.
+    /// New name for the symbol. It is checked before the save.
     pub name: &'a str,
 }
 
 /// Rename of a structure member where the decompiled code reads it.
 pub struct MemberRename<'a> {
-    /// Baseline output of the panel, with debug info but no user knowledge applied.
+    /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
-    /// Result shown in the panel, which is returned if the engine fails after the save.
+    /// Result shown in the panel. It is returned if the engine fails after the save.
     pub display: &'a DecompilerOutput,
 
     /// Structure or union that declares the member.
@@ -125,19 +125,19 @@ pub struct MemberRename<'a> {
     /// Position of the member among the fields of `owner`.
     pub index: usize,
 
-    /// New name for the member, checked before the type is saved.
+    /// New name for the member. It is checked before the type is saved.
     pub name: &'a str,
 }
 
-/// Comment at an instruction address mapped in decompiled code.
+/// Comment at an instruction address that is mapped in decompiled code.
 pub struct CommentEdit<'a> {
-    /// Baseline output of the panel, with debug info but no user knowledge applied.
+    /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
-    /// Address of the instruction that the comment is attached to.
+    /// Address of the instruction to which the comment is attached.
     pub address: u64,
 
-    /// New comment, or blank text to remove the comment.
+    /// New comment. Blank text removes the comment.
     pub text: &'a str,
 }
 
@@ -146,11 +146,11 @@ impl DecompileRequest {
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the local changed or cannot be resolved in the result,
-    /// - the engine fails, or
-    /// - the request is cancelled.
+    /// - The local changed or cannot be resolved in the result.
+    /// - The engine fails.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn edit_local_comment(
@@ -237,16 +237,16 @@ impl DecompileRequest {
         Ok((saved, Decompilation { baseline, display }))
     }
 
-    /// Renames a symbol referenced by the function and renders the result before saving.
+    /// Renames a symbol that the function references and renders the result before saving.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the result is stale,
-    /// - the name is invalid or collides,
-    /// - the engine fails, or
-    /// - the request is cancelled.
+    /// - The result is stale.
+    /// - The name is invalid or collides.
+    /// - The engine fails.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn rename_symbol(
@@ -295,12 +295,12 @@ impl DecompileRequest {
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the result is stale,
-    /// - the text is invalid,
-    /// - the engine fails, or
-    /// - the request is cancelled.
+    /// - The result is stale.
+    /// - The text is invalid.
+    /// - The engine fails.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn edit_function_comment(
@@ -346,16 +346,16 @@ impl DecompileRequest {
 
     /// Renames the function and renders the result before saving.
     ///
-    /// The saved name is a display label. It does not change the function's type.
+    /// The saved name is a display label. It does not change the type of the function.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the result is stale,
-    /// - the name is invalid or collides,
-    /// - the engine fails, or
-    /// - the request is cancelled.
+    /// - The result is stale.
+    /// - The name is invalid or collides.
+    /// - The engine fails.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn rename_function(
@@ -416,11 +416,11 @@ impl DecompileRequest {
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the address is not mapped in the current result,
-    /// - the engine fails, or
-    /// - the request is cancelled.
+    /// - The address is not mapped in the current result.
+    /// - The engine fails.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn edit_comment(
@@ -492,17 +492,17 @@ impl DecompileRequest {
 
     /// Renames a field of a user structure or union and saves the type.
     ///
-    /// The type itself changes, so every item and function using it follows. If the engine
-    /// fails after the save, the edit stands and the result shown in the panel is returned.
+    /// The type itself changes, so every item and function that uses it changes too. If the engine
+    /// fails after the save, the edit stands, and the result shown in the panel is returned.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the result is stale,
-    /// - the name is invalid,
-    /// - the type no longer exists or is no longer a structure or union, or
-    /// - the request is cancelled before saving.
+    /// - The result is stale.
+    /// - The name is invalid.
+    /// - The type no longer exists or is no longer a structure or union.
+    /// - The request is cancelled before saving.
     ///
     /// Nothing is saved on error.
     pub fn rename_member(
@@ -559,17 +559,17 @@ impl DecompileRequest {
 
     /// Splits a value out of its merged variable, like Ghidra's "Split Out As New Variable".
     ///
-    /// The value, and the values that must stay with it, become a variable of their own.
-    /// Saved local names, types, and comments follow their variables into the split result
-    /// in a single undo step.
+    /// The value and the values that must stay with it become a variable of their own. Saved local
+    /// names, types, and comments move with their variables into the split result in a single undo
+    /// step.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the engine cannot split the variable there,
-    /// - the engine fails, or
-    /// - the request is cancelled.
+    /// - The engine cannot split the variable there.
+    /// - The engine fails.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn split_local(
@@ -609,12 +609,12 @@ impl DecompileRequest {
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the field does not exist,
-    /// - the engine cannot read the union through that field there,
-    /// - the engine fails, or
-    /// - the request is cancelled.
+    /// - The field does not exist.
+    /// - The engine cannot read the union through that field there.
+    /// - The engine fails.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn force_union_field(
@@ -663,18 +663,18 @@ impl DecompileRequest {
         Ok((saved, output))
     }
 
-    /// Sets how a constant prints, like Binary Ninja's "Display As".
+    /// Sets how a constant is printed, like Binary Ninja's "Display As".
     ///
     /// A `None` format lets the decompiler choose again.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the enumeration has no member for the value,
-    /// - the engine cannot print the constant that way,
-    /// - the engine fails, or
-    /// - the request is cancelled.
+    /// - The enumeration has no member for the value.
+    /// - The engine cannot print the constant that way.
+    /// - The engine fails.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn display_constant(
@@ -721,17 +721,17 @@ impl DecompileRequest {
         Ok((saved, output))
     }
 
-    /// Renames a local variable, rendering the result before saving.
+    /// Renames a local variable and renders the result before saving.
     ///
     /// Kirin applies the name to the printed text itself, so the engine never sees the new name.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the name is invalid or already used,
-    /// - the engine fails, or
-    /// - the request is cancelled.
+    /// - The name is invalid or already used.
+    /// - The engine fails.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn rename_local(
@@ -795,18 +795,18 @@ impl DecompileRequest {
 
     /// Saves a declaration edited as text (see [`declarations`]) as a single undo step.
     ///
-    /// The edit can change the type of a local, the names of locals, and the function
-    /// prototype and name. If the engine fails after the save, the edit stands and the result
-    /// shown in the panel is returned.
+    /// The edit can change the type of a local, the names of locals, and the function prototype and
+    /// name. If the engine fails after the save, the edit stands, and the result shown in the panel
+    /// is returned.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
-    /// - the result is stale,
-    /// - the text does not parse,
-    /// - a name is invalid or collides, or
-    /// - the request is cancelled.
+    /// - The result is stale.
+    /// - The text does not parse.
+    /// - A name is invalid or collides.
+    /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
     pub fn edit_declaration(

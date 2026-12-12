@@ -1,13 +1,13 @@
-//! Identifies library functions at the function starts that the caller gives.
+//! The engine identifies library functions at the function starts that the caller gives.
 //!
-//! The engine's FLIRT and function-ID passes run only over the listing that its own discovery
-//! builds. This module builds the same listing seeded with the caller's starts, then runs the
-//! passes' own matchers over it:
+//! The FLIRT and function-ID passes of the engine run only over the listing that its own discovery
+//! builds. This module builds the same listing seeded with the starts of the caller and then runs
+//! the matchers of those passes over it:
 //!
-//! - FLIRT: `flirt::match_all` with reference sites, names demangled the way the engine
-//!   demangles a program's own symbols.
-//! - Function ID: the fingerprint of each unnamed start, looked up in every database in Kuna or
-//!   Ghidra format and named by the pass's own choice (`fid::kirin_fid::select`).
+//! - FLIRT runs `flirt::match_all` with reference sites. Names are demangled the way the engine
+//!   demangles the symbols of a program.
+//! - Function ID looks up the fingerprint of each unnamed start in every database in Kuna or Ghidra
+//!   format. The name is picked the way the pass picks it (`fid::kirin_fid::select`).
 
 use super::code::Code;
 use kirin_engine_protocol::{Identified, Identify, LibraryName, Matcher, SignatureFile};
@@ -18,7 +18,7 @@ use kuna_console::engine::ConsoleProgram;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-/// Identifies library functions at the request's function starts.
+/// Identifies library functions at the function starts of the request.
 pub fn identify(prog: &ConsoleProgram, code: &Code<'_>, request: &Identify) -> Identified {
     let mut starts: Vec<u64> = request
         .functions

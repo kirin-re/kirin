@@ -1,7 +1,7 @@
-//! The Follow target window, which lists the targets of an address that leads to several.
+//! The Follow target window lists the targets of an address that leads to several.
 //!
-//! Each program view has at most one such window. The window does not block the rest of the app.
-//! It remains bound to its view and still works when the view navigates elsewhere.
+//! Each program view has at most one such window. The window does not block the rest of the app. It
+//! remains bound to its view and still works when the view navigates elsewhere.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,7 +15,7 @@ use zgui::reactive::{RenderEffect, UnsyncCallback};
 
 use crate::widgets::window::{WindowBarProps, WindowFrameProps};
 
-/// The state of an open Follow target window. `open` uses it to point the window at a new address.
+/// State of an open Follow target window. `open` uses it to point the window at a new address.
 #[derive(Copy, Clone)]
 struct Window {
     context: RwSignal<ProgramContext, LocalStorage>,
@@ -24,7 +24,7 @@ struct Window {
 }
 
 thread_local! {
-    /// The open Follow target windows, keyed by the program view each one is bound to.
+    /// Open Follow target windows keyed by the program view to which each is bound.
     static OPEN: RefCell<HashMap<PanelId, Window>> = RefCell::new(HashMap::new());
 }
 
@@ -34,7 +34,7 @@ fn dialog_key(source: PanelId) -> String {
 
 /// Opens the Follow target window for the selection in `context`.
 ///
-/// A window that is already open for the program view is pointed at the new address and raised.
+/// If a window is already open for the program view, it is pointed at the new address and raised.
 pub fn open(context: ProgramContext) {
     let app = App::get();
     let source = context.source;
@@ -79,7 +79,7 @@ fn Targets(context: ProgramContext, title: String) -> impl IntoView {
         OPEN.with_borrow_mut(|o| o.remove(&source));
     });
     table.show(context.clone(), context.address());
-    // Follows the newest program of the program view and shows the same address in it.
+    // The window follows the newest program of the program view and shows the same address in it.
     let sync = RenderEffect::new(move |_| {
         let (image, space) = window
             .context
@@ -116,7 +116,7 @@ fn Targets(context: ProgramContext, title: String) -> impl IntoView {
     });
     let close = handle.clone();
     let escape = handle.clone();
-    // The table receives focus once it is mounted.
+    // The table gets focus once it is mounted.
     let focus = table.table.port;
     let focused = RenderEffect::new(move |_| {
         if focus.get().is_some() {

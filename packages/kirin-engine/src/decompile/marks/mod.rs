@@ -1,12 +1,12 @@
-//! Applies the splits and union facets of a request to a decompile and records what each
-//! token of the code stands for beyond the engine's own token map.
+//! The engine applies the splits and union facets of a request to a decompile here. It also records
+//! the meaning of each token of the code beyond the token map of the engine.
 //!
 //! [`Marks`] is installed as the engine observer for a single decompile request:
 //!
 //! - Before the first pass, it seeds the Symbols of the requested splits and facets.
 //! - On each function that decompiled, it records whether each split and facet succeeded.
-//! - On each verified token map, it records the split, facet, constant, and call of every
-//!   token. The marks are stored by function entry.
+//! - On each verified token map, it records the split, facet, constant, and call of every token.
+//!   The marks are stored by function entry.
 
 mod callsite;
 mod constant;
@@ -27,8 +27,8 @@ use kuna_decomp::funcdata::Funcdata;
 use kuna_decomp::kirin_splitsymbol;
 use kuna_decomp::kuna_srcmap::CodeToken;
 
-/// Observer of one decompile request. It seeds the request's splits and facets, then records
-/// their outcomes and the marks of each token.
+/// Observer of one decompile request. It seeds the splits and facets of the request and then
+/// records their outcomes and the marks of each token.
 pub struct Marks {
     splits: Vec<Split>,
     facets: Vec<UnionField>,
@@ -38,20 +38,20 @@ pub struct Marks {
     tokens: RefCell<BTreeMap<u64, Vec<TokenMarks>>>,
 }
 
-/// What one token stands for beyond the engine's own token map.
+/// Meaning of one token beyond the token map of the engine.
 #[derive(Clone, Debug, Default)]
 pub struct TokenMarks {
-    /// For a variable token whose values belong to several merge groups, the split
-    /// that separates its value.
+    /// Split that separates the value of the token, if the token is a variable whose values belong
+    /// to several merge groups.
     pub split: Option<Split>,
 
-    /// For a field token of a union, the edge whose field can be forced.
+    /// Edge at which a field can be forced, if the token is a field of a union.
     pub facet: Option<UnionEdge>,
 
-    /// For a token that prints an integer constant, the constant.
+    /// Constant that the token prints, if it prints an integer constant.
     pub constant: Option<Constant>,
 
-    /// For a token of a call expression, the call.
+    /// Call that the token belongs to, if it is part of a call expression.
     pub call: Option<CallSite>,
 }
 
@@ -131,7 +131,7 @@ fn anchor(prog: &ConsoleProgram, address: u64) -> Option<Address> {
     Some(Address::new(space, offset))
 }
 
-// Indexes the alive ops by time (a token's `opref` is a time).
+// Indexes the alive ops by time. The `opref` of a token is a time.
 fn ops_by_time(fd: &Funcdata) -> BTreeMap<u64, OpId> {
     fd.obank()
         .iter_alive()

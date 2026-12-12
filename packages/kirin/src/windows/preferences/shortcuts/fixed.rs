@@ -1,11 +1,11 @@
-//! Keys that program views and the decompiler handle themselves.
+//! Program views and the decompiler handle some keys themselves.
 //!
-//! A command shortcut on one of these keys takes precedence inside those panels. The shortcut
-//! editor writes a note when the user assigns such a key.
+//! Inside those panels, these keys take precedence over a command shortcut on the same key. The
+//! shortcut editor shows a note when the user assigns such a key.
 
 use kirin_app::keybindings::normalize;
 
-/// The fixed panel keys, spelled as the binding table spells them, each with its action.
+/// Fixed panel keys, spelled as in the binding table, and the action of each.
 const FIXED: &[(&str, &str)] = &[
     ("left", "MoveCursor"),
     ("right", "MoveCursor"),
@@ -37,8 +37,8 @@ const FIXED: &[(&str, &str)] = &[
     ("escape", "Escape"),
 ];
 
-/// Returns the actions that `key` also triggers in program views and the decompiler.
-/// Each action is a readable phrase.
+/// Returns the actions that `key` also triggers in program views and the decompiler. Each action is
+/// a readable phrase.
 pub fn uses(key: &str) -> Vec<String> {
     let Some(key) = normalize(key) else {
         return Vec::new();
@@ -53,7 +53,7 @@ pub fn uses(key: &str) -> Vec<String> {
     uses
 }
 
-/// Returns an action's name split into words, so `MoveCursor` reads "Move cursor".
+/// Returns the name of an action split into words, so `MoveCursor` reads "Move cursor".
 fn readable(name: &str) -> String {
     let name = name.rsplit("::").next().unwrap_or(name);
     let mut out = String::new();

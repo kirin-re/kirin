@@ -1,5 +1,5 @@
-//! Draws the wizard dialog, with the file's description, the list of steps, the current step,
-//! and the buttons.
+//! The wizard dialog shows a description of the file, the list of steps, the current step, and the
+//! buttons.
 
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
@@ -31,11 +31,11 @@ pub fn RawWizard(wizard: Wizard) -> impl IntoView {
         }
     };
     let editing = move || wizard.step.get() == Step::Memory && wizard.regions.editing();
-    // On the processor step, typing goes to the search field. On the memory step, the wizard's own
-    // root takes focus, so Enter reaches its key handler.
+    // On the processor step, typing goes to the search field. On the memory step, the root of the
+    // wizard gets focus so that Enter reaches its key handler.
     let focus = zgui::reactive::RenderEffect::new(move |_| {
         let step = wizard.step.get();
-        // A region's page takes focus itself and gives it back here when it closes.
+        // The page of a region takes focus itself and returns it here when it closes.
         if wizard.regions.editing() {
             return;
         }
@@ -52,7 +52,7 @@ pub fn RawWizard(wizard: Wizard) -> impl IntoView {
     view! {
         DialogContent(
             dismiss_on_outside_press = false,
-            // Escape backs out of an open region page first.
+            // Escape closes an open region page first.
             dismiss_on_escape = Signal::derive_local(move || !wizard.regions.editing()),
             class = "ki-dialog-wide"
         ) {

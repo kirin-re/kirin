@@ -1,8 +1,8 @@
-//! Stores user names for local variables of decompiled functions.
+//! The user can name the local variables of decompiled functions.
 //!
-//! Each name is bound to its variable by evidence from the unannotated decompiler
-//! output. Kirin keeps a record that no longer resolves in the project, and it never rebinds
-//! that record to a variable by spelling alone.
+//! Each name is bound to its variable by evidence from the unannotated decompiler output. A record
+//! that no longer resolves stays in the project, and Kirin never moves it to another variable by
+//! spelling alone.
 
 use super::*;
 use kirin_core::decompiler::{DecompilerOutput, Variable};
@@ -16,14 +16,13 @@ pub struct LocalName {
     version: u32,
     engine: String,
 
-    /// Name that the baseline prints for the variable, such as `a0`. The record key is built
-    /// from it.
+    /// Name of the variable in the baseline (for example, `a0`). The record key is built from it.
     pub selector: String,
 
     /// Name that the user gave the variable.
     pub name: String,
 
-    /// The variable as the baseline reports it, normalized by the `evidence` function.
+    /// Evidence of the variable from the baseline. The `evidence` function normalizes it.
     pub evidence: Variable,
 }
 
@@ -121,17 +120,17 @@ impl Knowledge {
 
     /// Checks that `name` can be given to `variable` without clashing with other locals.
     ///
-    /// Callers run this before they commit an edit. An empty `name` means the variable keeps
+    /// Callers run this before they commit an edit. An empty `name` means that the variable keeps
     /// its selector as its name.
     ///
     /// # Errors
     ///
-    /// Returns a message if:
+    /// Returns a message in these cases:
     ///
-    /// - the selector or the name is invalid;
-    /// - the variable is absent from `baseline` or ambiguous in it;
-    /// - the selector does not identify the variable;
-    /// - another local or argument already uses the name.
+    /// - The selector or the name is invalid.
+    /// - The variable is absent from `baseline` or ambiguous in it.
+    /// - The selector does not identify the variable.
+    /// - Another local or argument already uses the name.
     pub fn validate_local_name(
         &self,
         baseline: &DecompilerOutput,
@@ -188,18 +187,18 @@ impl Knowledge {
 
     /// Renames `variable` to `name`, or removes its saved name if `name` is empty.
     ///
-    /// `baseline` must be the unannotated output used to resolve the edited token, never
-    /// a renamed output. `selector` can differ from the spelling in the variable list, for
-    /// example `a0` instead of `param_1`.
+    /// `baseline` must be the unannotated output used to resolve the edited token, never a renamed
+    /// output. `selector` can differ from the spelling in the variable list (`a0` instead of
+    /// `param_1`, for example).
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::validate_local_name`], and a message if:
+    /// Returns the errors of [`Self::validate_local_name`]. Also returns a message in these cases:
     ///
-    /// - `baseline` is stale;
-    /// - a saved name needs reconciliation;
-    /// - the revision is stale;
-    /// - the commit fails.
+    /// - `baseline` is stale.
+    /// - A saved name needs reconciliation.
+    /// - The revision is stale.
+    /// - The commit fails.
     pub fn edit_local_name(
         &self,
         expected_revision: u64,
@@ -213,8 +212,8 @@ impl Knowledge {
         self.commit_changes(expected_revision, "Rename local variable".into(), changes)
     }
 
-    /// Returns the changes that [`Self::edit_local_name`] commits, so callers can combine
-    /// them with other changes.
+    /// Returns the changes that [`Self::edit_local_name`] commits, so that callers can combine them
+    /// with other changes.
     pub(super) fn local_name_change(
         &self,
         program: &Program,
@@ -253,8 +252,8 @@ impl Knowledge {
             return Err("Multiple saved names identify this variable".into());
         }
 
-        // Keeps the existing record key when a printer for another output language
-        // spells the selector of the same variable differently.
+        // The existing record key is kept when the printer of another output language spells the
+        // selector of the same variable differently.
         let selector = existing
             .first()
             .map_or(selector, |record| record.selector.as_str());

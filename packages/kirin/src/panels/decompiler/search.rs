@@ -1,4 +1,4 @@
-//! Finds the matches of a query in the decompiled text, and steps between them for the find bar.
+//! The find bar searches the decompiled text for a query and steps between the matches.
 
 use std::ops::Range;
 
@@ -6,10 +6,10 @@ use zgui::prelude::*;
 
 use crate::panels::decompiler::model::Decompiler;
 
-/// The most matches that [`matches()`] returns for one query.
+/// Maximum number of matches that [`matches()`] returns for one query.
 const LIMIT: usize = 10_000;
 
-/// Returns the byte ranges where `query` occurs in `text`, ignoring ASCII case.
+/// Returns the byte ranges where `query` occurs in `text`. ASCII case is ignored.
 pub(crate) fn matches(text: &str, query: &str) -> Vec<Range<usize>> {
     if query.is_empty() {
         return Vec::new();
@@ -37,7 +37,7 @@ pub(crate) fn matches(text: &str, query: &str) -> Vec<Range<usize>> {
 
 /// Returns the match to go to from `cursor`.
 ///
-/// A forward step takes the first match at or after `cursor`. A backward step takes the last
+/// A forward step goes to the first match at or after `cursor`. A backward step goes to the last
 /// match before it. Both wrap around the ends of `found`.
 pub(crate) fn step(found: &[Range<usize>], cursor: usize, forward: bool) -> Option<usize> {
     if found.is_empty() {
@@ -66,7 +66,7 @@ impl Decompiler {
         }
     }
 
-    /// Closes the find bar and gives the keyboard back to the code.
+    /// Closes the find bar and returns the keyboard focus to the code.
     pub(crate) fn close_search(self) {
         self.search_open.set(false);
         if let Some(handle) = self.editor.get_untracked() {

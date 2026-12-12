@@ -1,5 +1,5 @@
-//! The Read, Write, and Execute markers. List rows show them as letters colored as in the memory
-//! map. Toggles change them.
+//! The Read, Write, and Execute markers show the permissions of a region. List rows show them as
+//! letters colored as in the memory map, and toggles change them.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
@@ -11,7 +11,7 @@ const PERMISSIONS: [(&str, &str); 3] =
 
 /// Shows the permissions as `r`, `w`, and `x` letters for list rows.
 ///
-/// A permission that is off shows as `-`.
+/// A permission that is off is shown as `-`.
 #[component]
 pub fn PermissionLetters(flags: [bool; 3]) -> impl IntoView {
     let letters = flags

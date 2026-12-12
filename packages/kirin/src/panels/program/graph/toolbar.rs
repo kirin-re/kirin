@@ -1,5 +1,5 @@
-//! The graph toolbar. It has buttons to fit and center the function, to zoom, and to show or hide
-//! the overview.
+//! The graph toolbar has buttons to fit and center the function, to zoom, and to show or hide the
+//! overview.
 
 use crate::widgets::{IconProps, icons};
 use kirin_app::keybindings::COMMAND_KEY;
@@ -21,8 +21,9 @@ pub(crate) fn Toolbar(state: GraphState, requests: Requests) -> impl IntoView {
             class = "kirin-toolbar kirin-graph-toolbar",
             attr:data-key-context = "ProgramControls",
             on:pointer_up = move |_| requests(Request::Focus),
-            // A key passes through only when the workspace binds it, so the program view's keys
-            // stay inactive on these controls. Enter and Space still press the focused button.
+            // A key passes through only when the workspace binds it, so that the keys of the
+            // program view are inactive on these controls. Enter and Space still press the focused
+            // button.
             on:key_down = move |ev| {
                 let chords = crate::state::keys::chords(ev);
                 let workspace = crate::state::keys::Scopes { workspace: true, program: false };

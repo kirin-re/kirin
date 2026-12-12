@@ -1,8 +1,9 @@
-//! Looks up the decompiler tokens that Ctrl+click follows and that the references do not link.
+//! Kirin looks up the decompiler tokens that Ctrl+click follows when the references do not link
+//! them.
 //!
-//! A token resolves by name to a place in the program, such as a function, data, an export, or an
-//! import. A token that does not resolve gets an explanation, such as an unmapped address, an
-//! ambiguous name or an unknown name.
+//! A token is resolved by name to a place in the program (a function, data, an export, or an
+//! import). For a token that does not resolve, Kirin gives an explanation: an unmapped address, an
+//! ambiguous name, or an unknown name.
 
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::{
@@ -16,13 +17,13 @@ use std::{
 
 use super::references::Reference;
 
-/// What a token of decompiled text resolves to.
+/// Result of resolving a token of decompiled text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// The token resolves to one mapped address.
     Address(u64),
 
-    /// The name is shared by this many places.
+    /// This many places have the name.
     Ambiguous(usize),
 
     /// The token resolves to an address outside every mapped region.
@@ -32,7 +33,7 @@ pub enum Outcome {
     Unknown,
 }
 
-/// A token of decompiled text that Ctrl+click follows.
+/// Token of decompiled text that Ctrl+click follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
     /// Byte range of the token in the decompiled text.
@@ -41,12 +42,12 @@ pub struct Token {
     /// Text of the token.
     pub text: String,
 
-    /// What the token resolves to.
+    /// Result of resolving the token.
     pub outcome: Outcome,
 }
 
 impl Token {
-    /// Returns why following the token does nothing, as a message for a toast.
+    /// Returns a message for a toast that explains why following the token does nothing.
     ///
     /// Returns `None` if the token resolves to a mapped address.
     pub fn explanation(&self) -> Option<String> {
@@ -74,8 +75,8 @@ impl Token {
 
 /// Returns the identifiers and integer literals of `result` that Ctrl+click can follow.
 ///
-/// Tokens that `resolved` already links, locals and the function's own name are left out.
-/// The result is empty when `result` comes from another image or address space.
+/// Tokens that `resolved` already links, locals, and the function's own name are left out. The
+/// result is empty when `result` comes from another image or address space.
 pub fn tokens(
     result: &DecompilerOutput,
     program: &Program,
@@ -131,7 +132,7 @@ pub fn tokens(
         let range = token.range.clone();
         let text = &result.code[range.clone()];
         let outcome = match token.kind {
-            // A goto target is a syntax token of the engine's label name.
+            // The engine prints a goto target as a syntax token with its label name.
             TokenKind::Variable | TokenKind::Function | TokenKind::Label | TokenKind::Syntax => {
                 if token.kind == TokenKind::Syntax && !text.starts_with("label_") {
                     continue;
@@ -202,7 +203,7 @@ fn integer(text: &str) -> Option<u64> {
     }
 }
 
-// Maps each name to the places that carry it, as the Inventory lists them.
+// Places of each name in the program, as the Inventory lists them.
 struct Names {
     by_name: BTreeMap<String, BTreeSet<u64>>,
 }
@@ -226,7 +227,7 @@ impl Names {
             }
         }
 
-        // A user name replaces the analysis name, as everywhere else.
+        // A user name replaces the analysis name here, as it does everywhere else in Kirin.
         for function in &program.functions {
             if !renamed.contains(&function.start) {
                 by_name
@@ -245,12 +246,13 @@ impl Names {
             }
         }
 
-        // Exports are named by their link names and their demangled names, as the Inventory
-        // shows them.
+        // Exports are named by their link names and their demangled names, as the Inventory shows
+        // them.
         //
         // Imports are placed at the address that `linkage::resolve` gives them, as the Inventory
-        // shows them. That place replaces any other with the same name, such as one the engine
-        // named after the import's slot, unless the user named the import.
+        // shows them. That place replaces any other place with the same name (an entry that the
+        // engine named after the slot of the import, for example), unless the user named the
+        // import.
         for export in &program.linkage.exports {
             for name in std::iter::once(&export.name).chain(&export.demangled) {
                 by_name
@@ -343,8 +345,8 @@ mod tests {
         }
     }
 
-    // Returns `result` with engine tokens over each listed word. The first occurrence of
-    // a word takes the declaration given for it.
+    // Returns `result` with engine tokens over each listed word. The first occurrence of a word
+    // gets the declaration given for it.
     fn tokenized(
         mut result: DecompilerOutput,
         words: &[(&str, TokenKind, Option<Declaration>)],

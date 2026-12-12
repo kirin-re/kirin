@@ -1,7 +1,7 @@
-//! Renames or comments a field of a user type from the listing.
+//! The user can rename or comment a field of a user type from the listing.
 //!
-//! The edit changes the type itself. Every item and decompilation that uses the type then
-//! reflects the new name or comment.
+//! The edit changes the type itself. Every item and decompilation that uses the type then shows the
+//! new name or comment.
 
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::types::TypeEdit;
@@ -15,7 +15,7 @@ use crate::forms::frame::{self, *};
 use crate::forms::style::*;
 use crate::widgets::controls::ErrorLineProps;
 
-/// The part of the field that the form edits.
+/// Part of the field that the form edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     Name,
@@ -64,7 +64,7 @@ fn title(owner: &str, field: &TypeField, part: Part) -> String {
 
 /// Returns the edit that replaces the owning type and its undo label.
 ///
-/// Returns an error, with the reason, if the type or the field no longer exists.
+/// Returns an error with the reason if the type or the field no longer exists.
 fn change(
     context: &ProgramContext,
     document: &kirin_app::knowledge::Knowledge,

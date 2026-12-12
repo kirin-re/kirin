@@ -1,7 +1,6 @@
-//! The choices offered by the font pickers.
+//! The font pickers offer the bundled code font, the system default, or an installed family.
 //!
-//! A choice is the bundled code font, the system default, or an installed family. Each choice is
-//! given as one select value.
+//! Each choice is given as one select value.
 
 use crate::theme::MONO_FAMILY;
 use kirin_app::preferences::FontChoice;
@@ -19,7 +18,7 @@ pub fn selected(choice: &FontChoice, monospace: bool) -> String {
 
 /// Returns the choice that a select value stands for.
 ///
-/// A value that matches no choice falls back to the default, the bundled font.
+/// A value that matches no choice falls back to the default, which is the bundled font.
 pub fn choice(value: &str) -> FontChoice {
     match value {
         "bundled" => FontChoice::Bundled,
@@ -33,8 +32,8 @@ pub fn choice(value: &str) -> FontChoice {
 
 /// Returns every choice as a pair of value and label.
 ///
-/// The bundled font is only offered for code, and the system default has the value `system`.
-/// A chosen family that is not installed is still listed. Its label shows which font is used
+/// The bundled font is offered only for code, and the system default has the value `system`. A
+/// chosen family that is not installed is still listed, and its label shows which font is used
 /// instead.
 pub fn options(
     monospace: bool,
@@ -42,7 +41,7 @@ pub fn options(
     families: &[String],
     system: &str,
 ) -> Vec<(String, String)> {
-    // macOS hides its interface family behind a leading dot, as in `.SF NS`.
+    // macOS hides its interface family behind a leading dot (`.SF NS`, for example).
     let shown = system.trim_start_matches('.');
     let fallback = if monospace { MONO_FAMILY } else { shown };
     let mut options = Vec::new();

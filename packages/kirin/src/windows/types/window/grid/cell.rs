@@ -1,4 +1,4 @@
-//! Moves the cursor of the layout table and starts, commits, and cancels cell edits.
+//! The layout table moves its cursor and starts, commits, and cancels cell edits.
 
 use kirin_app::knowledge::types::TypeEdit;
 use kirin_core::types::{Spelling, TypeDef, TypeKind};
@@ -13,7 +13,7 @@ use super::{
 pub(crate) const ROW: f32 = 24.0;
 
 impl Model {
-    /// Returns the selected type and its table rows, or `None` when no type is selected.
+    /// Returns the selected type and its table rows, or `None` if no type is selected.
     pub(crate) fn current_rows(self) -> Option<(TypeDef, Vec<Row>)> {
         let (_, def) = self.current_untracked()?;
         let rows = rows(&self.table_untracked(), &def, self.layout);
@@ -22,7 +22,7 @@ impl Model {
 
     /// Moves the cursor to `key` and updates the selection as a click on that row does.
     ///
-    /// The cursor lands in `column` when one is given, or else in the column it was in. An edit in
+    /// The cursor moves to `column` if one is given, and otherwise stays in its column. An edit in
     /// progress is committed first. `shift` and `toggle` are the modifiers of the click.
     pub(crate) fn select_cell(self, key: Key, column: Option<Column>, shift: bool, toggle: bool) {
         if self.grid.editing.get_untracked().is_some() {
@@ -47,7 +47,7 @@ impl Model {
         self.grid.focus.focus();
     }
 
-    /// Scrolls the table so that the cursor's row is visible.
+    /// Scrolls the table so that the row of the cursor is visible.
     fn reveal(self, rows: &[Row]) {
         if let Some(cursor) = self.grid.cursor.get_untracked()
             && let Some(index) = rows.iter().position(|r| r.key == cursor.key)
@@ -67,8 +67,8 @@ impl Model {
 
     /// Moves the cursor by `step`.
     ///
-    /// The first Left or Right move of a run stores the column it starts from. The next Down move
-    /// returns to that column, as Enter does in a spreadsheet.
+    /// The first Left or Right move of a run stores the column from which it starts. The next Down
+    /// move returns to that column, as Enter does in a spreadsheet.
     fn step_in(self, rows: &[Row], def: &TypeDef, step: Move) {
         match step {
             Move::Left | Move::Right => {
@@ -91,7 +91,7 @@ impl Model {
         self.grid.cursor.set(cursor);
     }
 
-    /// Marks the rows from the anchor to the cursor, after a Shift+Up or Shift+Down move.
+    /// Marks the rows from the anchor to the cursor after a Shift+Up or Shift+Down move.
     pub(crate) fn extend_marks(self) {
         if let Some((_, rows)) = self.current_rows() {
             let cursor = self.grid.cursor.get_untracked();
@@ -110,8 +110,8 @@ impl Model {
 
     /// Copies the selected rows to the clipboard as C text.
     ///
-    /// Each selected field becomes a declaration with its offset in a comment, and each selected
-    /// member becomes an enumerator.
+    /// Each selected field is copied as a declaration with its offset in a comment, and each
+    /// selected member as an enumerator.
     pub(crate) fn copy_rows(self) {
         let (Some((_, def)), selection) = (self.current_untracked(), self.selection()) else {
             return;
@@ -131,7 +131,8 @@ impl Model {
                     }
                     line.push(';');
                     if !field.comment.is_empty() {
-                        // Line breaks become spaces, since a break would end the `//` comment.
+                        // Line breaks are replaced by spaces, since a break would end the `//`
+                        // comment.
                         line.push_str(&format!(" // {}", field.comment.replace('\n', " ")));
                     }
                     text.push_str(&line);
@@ -158,8 +159,8 @@ impl Model {
 
     /// Starts editing the cell under the cursor.
     ///
-    /// `initial` is the text that typing started the edit with. `None` starts from the cell's
-    /// current text.
+    /// `initial` is the text with which typing started the edit. `None` starts from the current
+    /// text of the cell.
     pub(crate) fn start_edit(self, initial: Option<String>) {
         let (Some(cursor), Some((def, rows))) =
             (self.grid.cursor.get_untracked(), self.current_rows())
@@ -179,7 +180,7 @@ impl Model {
                     .unwrap_or_default()
             };
             match (row, cursor.column) {
-                // A bit field's width is not part of its type text.
+                // The width of a bit field is not part of its type text.
                 (Some(row), Column::Type) => cell(row, Column::Type)
                     .split(" : ")
                     .next()
@@ -230,8 +231,8 @@ impl Model {
 
     /// Applies `text` to the cell at `cursor` and moves the cursor by `step`.
     ///
-    /// A valid edit is saved as one change. An invalid one keeps its text in the cell and shows its
-    /// error. The cursor does not move.
+    /// A valid edit is saved as one change. An invalid edit keeps its text in the cell and shows
+    /// its error, and the cursor does not move.
     pub(crate) fn apply_edit(self, cursor: Cursor, text: String, step: Move) {
         let Some((id, def)) = self.current_untracked() else {
             return;
@@ -257,7 +258,7 @@ impl Model {
                 self.save(label, vec![TypeEdit::Set(id, new)], Some(id));
             }
             Err(message) => {
-                // Keep what was typed, so the mistake can be corrected.
+                // The typed text is kept so that the mistake can be corrected.
                 self.grid.queued.set_value(Vec::new());
                 self.error.set(Some(message));
                 self.grid.cursor.set(Some(cursor));

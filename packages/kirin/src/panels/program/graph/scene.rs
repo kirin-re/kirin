@@ -1,10 +1,10 @@
-//! Builds the marks of the graph that are painted rather than laid out. Edges are painted at every
-//! zoom. Below [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE), whole blocks
-//! are painted too, with their text drawn as bars.
+//! The graph paints some marks instead of laying them out. Edges are painted at every zoom. Below
+//! [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE), whole blocks are painted
+//! too, with their text drawn as bars.
 //!
 //! Each mark belongs to a [`Layer`] according to its color. A custom element paints in its CSS
 //! `color`. Each color is a theme token, so each layer needs an element of its own. Coordinates are
-//! whole device pixels, measured from the corner of the built area.
+//! whole device pixels measured from the corner of the built area.
 
 use std::ops::Range;
 
@@ -17,7 +17,7 @@ use zgui::elements::kurbo::{BezPath, Point, Vec2};
 use crate::panels::program::graph::assembly_style::KINDS;
 use crate::panels::program::graph::camera::{Area, CHARACTER_WIDTH};
 
-/// One color of marks, in paint order.
+/// Color of marks. The variants are in paint order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
     Edge,
@@ -42,9 +42,9 @@ pub enum Layer {
     BorderSelected,
 }
 
-/// The number of layers painted before the token kind layers.
+/// Number of layers painted before the token kind layers.
 const BEFORE: usize = 15;
-/// The number of layers, including one for each token kind.
+/// Number of layers, including one for each token kind.
 pub const LAYERS: usize = BEFORE + KINDS.len() + 3;
 
 impl Layer {
@@ -123,21 +123,21 @@ impl Layer {
     }
 }
 
-/// A rectangle given as `[x, y, width, height]`.
+/// Rectangle given as `[x, y, width, height]`.
 pub type Box4 = [f32; 4];
 
-/// The marks of one layer.
+/// Marks of one layer.
 #[derive(Default)]
 pub struct Marks {
     /// Filled rectangles and their corner radius.
     pub fills: Vec<(Box4, f32)>,
     /// Outlined rectangles, each with its corner radius and line width.
     pub outlines: Vec<(Box4, f32, f32)>,
-    /// Filled shapes that are not rectangles, such as arrowheads and slanted segments.
+    /// Filled shapes that are not rectangles (arrowheads and slanted segments, for example).
     pub path: BezPath,
 }
 
-/// The marks painted for one camera, with one [`Marks`] for each layer.
+/// Marks painted for one camera, with one [`Marks`] for each layer.
 pub struct Scene {
     pub layers: Vec<Marks>,
 }
@@ -156,29 +156,30 @@ impl Scene {
     }
 }
 
-/// The inputs a scene is built from.
+/// Inputs from which a scene is built.
 pub struct Input<'a> {
     pub graph: &'a Graph,
     pub program: &'a Program,
     pub selection: &'a Selection,
-    /// The cursor's address. The instruction that covers this address is drawn as selected.
+    /// Address of the cursor. The instruction that covers this address is drawn as selected.
     pub cursor: u64,
-    /// The zoom, in world pixels per layout unit.
+    /// Zoom in world pixels per layout unit.
     pub scale: f32,
     /// Device pixels per CSS pixel.
     pub device: f32,
-    /// The world-pixel area to build. Its top-left corner is the origin of the scene's coordinates.
+    /// Area in world pixels to build. Its top-left corner is the origin of the coordinates of the
+    /// scene.
     pub area: Area,
     /// If true, blocks are left to the element tree, and only edges are painted.
     pub detailed: bool,
 }
 
-/// Returns true if the instruction at `address`, which is `len` bytes long, is selected.
+/// Returns `true` if the instruction at `address`, which is `len` bytes long, is selected.
 pub fn selected(selection: &Selection, cursor: u64, address: u64, len: usize) -> bool {
     selection.contains(address) || cursor.checked_sub(address).is_some_and(|o| o < len as u64)
 }
 
-/// Builds the marks inside `input.area`. It adds the edges first, then the blocks unless
+/// Builds the marks inside `input.area`. Adds the edges first, and then the blocks unless
 /// `input.detailed` is set.
 pub fn build(input: &Input) -> Scene {
     let mut scene = Scene::default();
@@ -189,8 +190,8 @@ pub fn build(input: &Input) -> Scene {
         area,
         ..
     } = *input;
-    // Converts world pixels to device pixels, measured from the area's corner and rounded to whole
-    // pixels.
+    // Converts world pixels to device pixels, measured from the corner of the area and rounded to
+    // whole pixels.
     let x = |v: f32| ((v - area[0]) * device).round();
     let y = |v: f32| ((v - area[1]) * device).round();
     let low = [area[0] / scale, area[1] / scale];
@@ -226,12 +227,12 @@ pub fn build(input: &Input) -> Scene {
         let right = x(origin[0] + node.size[0] * scale);
         let bottom = y(origin[1] + node.size[1] * scale);
         let width = right - left;
-        // A row from layout y0 to y1, as `[x, y, width, height]`.
+        // Row from layout y0 to y1, as `[x, y, width, height]`.
         let row = |y0: f32, y1: f32| {
             let (a, b) = (y(origin[1] + y0 * scale), y(origin[1] + y1 * scale));
             [left, a, width, b - a]
         };
-        // A bar that stands in for `columns` characters of text, starting at `column` in `row`.
+        // Bar that represents `columns` characters of text, starting at `column` in `row`.
         let bar = |row: Box4, column: f32, columns: f32| {
             let height = (row[3] * 0.3).max(one).round();
             [
@@ -266,7 +267,8 @@ pub fn build(input: &Input) -> Scene {
             );
         }
         let text_column = graph.address_digits as f32 + 12. / CHARACTER_WIDTH;
-        // Rows within two world pixels of the area's edges count as visible, to allow for rounding.
+        // Rows within two world pixels of the edges of the area count as visible to allow for
+        // rounding.
         let lines = node.visible_lines(
             (area[1] - origin[1] - 2.) / scale,
             (area[3] - origin[1] + 2.) / scale,
@@ -354,7 +356,7 @@ fn edge_marks(scene: &mut Scene, layer: Layer, points: &[[f32; 2]], width: f32, 
     }
 }
 
-/// Adds the line from `a` to `b` to `path`, as a filled outline `width` wide.
+/// Adds the line from `a` to `b` to `path` as a filled outline that is `width` wide.
 fn stroke(path: &mut BezPath, a: [f32; 2], b: [f32; 2], width: f32) {
     let (a, b) = (
         Point::new(f64::from(a[0]), f64::from(a[1])),
@@ -373,7 +375,8 @@ fn stroke(path: &mut BezPath, a: [f32; 2], b: [f32; 2], width: f32) {
     path.close_path();
 }
 
-/// Returns the words of `line`, each with its column range and the kind of the token it starts in.
+/// Returns the words of `line`, each with its column range and the kind of the token in which it
+/// starts.
 ///
 /// A word is a run of characters that are not whitespace. Column ranges count characters, not
 /// bytes.

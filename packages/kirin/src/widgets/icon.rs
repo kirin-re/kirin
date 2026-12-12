@@ -1,5 +1,5 @@
-//! Lucide icons, drawn in the color of the surrounding text. The icons are under the ISC license,
-//! whose text is in `icons/LICENSE`.
+//! Kirin draws Lucide icons in the color of the surrounding text. The icons are under the ISC
+//! license, whose text is in `icons/LICENSE`.
 
 use zgui::prelude::*;
 use zgui_ui_icons::{IconSize, IconStyle, IconVariants};
@@ -17,7 +17,8 @@ pub mod icons {
 
 /// Draws one of the vendored [`icons`].
 ///
-/// Icons are hidden from assistive technology, so a label beside one must give the same meaning.
+/// Icons are hidden from assistive technology, so a label beside an icon must give the same
+/// meaning.
 #[component]
 pub fn Icon(
     #[prop(into)] icon: Signal<&'static str, LocalStorage>,

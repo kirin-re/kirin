@@ -1,8 +1,8 @@
-//! Resolves structure members in decompiled code, such as `list->next` or `cfg.mode`, to the
-//! user type that declares them. A member can then be renamed wherever the code reads it.
+//! Kirin resolves structure members in decompiled code (`list->next` or `cfg.mode`, for example) to
+//! the user type that declares them. The user can then rename a member wherever the code reads it.
 //!
-//! The engine names the owner of each field token by its own spelling of the type. Only user
-//! structures and unions resolve. An engine-made record such as `struct_2` has no field to
+//! The engine identifies the owner of each field token by its own spelling of the type. Only user
+//! structures and unions are resolved. An engine-made record such as `struct_2` has no field to
 //! rename until the user adopts it.
 
 use kirin_core::{
@@ -11,23 +11,23 @@ use kirin_core::{
 };
 use std::ops::Range;
 
-/// A member name in decompiled text that resolves to a field of a user type.
+/// Member name in decompiled text that refers to a field of a user type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     /// Byte range of the member name in the decompiled text.
     pub range: Range<usize>,
 
-    /// The structure or union declaring the field.
+    /// Structure or union that declares the field.
     pub owner: TypeId,
 
     /// Position of the field in the declaring type.
     pub index: usize,
 }
 
-/// Returns the member names in `result` that resolve to a field of a user type.
+/// Returns the member names in `result` that refer to a field of a user type.
 ///
-/// The owner type is resolved through typedefs. A token for a bit-field has no offset, so only
-/// its name is compared. For a union, the token gives a member position instead of an offset.
+/// The owner type is resolved through typedefs. A token for a bit-field has no offset, so only its
+/// name is compared. For a union, the token contains a member position instead of an offset.
 pub fn members(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
     let owner = |name: &str| {
         let mut id = table.by_name(name)?;
@@ -52,8 +52,8 @@ pub fn members(result: &DecompilerOutput, table: &TypeTable) -> Vec<Member> {
             let fields = table.get(id)?.kind.fields();
             let union = matches!(table.get(id)?.kind, TypeKind::Union { .. });
 
-            // The engine may read a layout differently, as with its fused `anon_struct_*`. Kirin
-            // declares no field there to rename.
+            // The engine may read a layout differently from Kirin (its fused `anon_struct_*`, for
+            // example). Kirin then has no field there to rename.
             let index = fields.iter().enumerate().position(|(index, field)| {
                 field.name == text
                     && match token.field {

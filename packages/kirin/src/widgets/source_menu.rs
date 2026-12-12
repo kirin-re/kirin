@@ -1,30 +1,31 @@
-//! Follow and Unfollow controls for panels that track a program view, such as the Inventory,
-//! Context, and Decompiler. The toggle goes in the panel header, and the items go in the panel's ⋯
-//! menu.
+//! Panels that track a program view (the Inventory, Context, and Decompiler, for example) have
+//! Follow and Unfollow controls. The toggle goes in the panel header, and the items go in the ⋯
+//! menu of the panel.
 //!
-//! A following panel is bound with `Binding::FollowActive` to the window's active program view.
-//! Unfollowing pins a snapshot of the view's selection and revision as `Binding::Pinned`.
+//! A following panel is bound with `Binding::FollowActive` to the active program view of the
+//! window. Unfollowing pins a snapshot of the selection and revision of the view as
+//! `Binding::Pinned`.
 
 use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-/// How a panel is bound to a program view, as its toggle and menu show it.
+/// Binding of a panel to a program view as its toggle and menu show it.
 ///
 /// Copy it out of the `BoundContext` of the panel in a memo.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceState {
     /// If true, the panel is unfollowed and shows a pinned snapshot of its view.
     pub pinned: bool,
-    /// The program name and address that the view last showed. Unfollowing needs them to pin.
+    /// Program name and address that the view last showed. Unfollowing needs them to pin.
     pub retained: Option<(String, u64)>,
     /// If true, the view that the panel follows has closed.
     pub source_closed: bool,
 }
 
 impl SourceState {
-    /// Returns the mode that choosing the toggle switches to.
+    /// Returns the mode to which choosing the toggle switches.
     pub fn next(&self) -> SourceMode {
         if self.pinned {
             SourceMode::Linked
@@ -34,7 +35,7 @@ impl SourceState {
     }
 }
 
-/// How a panel is bound to its program view, either following it or pinned to a snapshot.
+/// Binding of a panel to its program view, either following it or pinned to a snapshot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceMode {
     Linked,
@@ -49,7 +50,7 @@ impl SourceMode {
         }
     }
 
-    /// Returns true if the mode can be chosen in `state`.
+    /// Returns `true` if the mode can be chosen in `state`.
     ///
     /// Unfollowing needs a retained program and address to pin.
     pub fn available(self, state: &SourceState) -> bool {
@@ -77,7 +78,7 @@ pub fn SourceToggle(
                         !enabled.get() || !state.with(|s| mode.get().available(s))
                     }),
                     a11y:label = label,
-                    // Keep the dock header's drag handling out of this small click target.
+                    // The drag handling of the dock header is kept out of this small click target.
                     on:pointer_down = |event| event.stop_propagation(),
                     on:click = move |event| {
                         event.stop_propagation();
@@ -99,7 +100,7 @@ pub fn SourceToggle(
 ///
 /// The menu first labels the bound source as "{name} at 0x{address}", with " (source closed)" added
 /// once that view has closed. The toggle item is checked while the panel follows, and its label
-/// shows the action that a click performs. Place it inside the menu's content.
+/// shows the action that a click performs. Place it inside the content of the menu.
 #[component]
 pub fn SourceMenuItems(
     #[prop(into)] state: Signal<SourceState, LocalStorage>,

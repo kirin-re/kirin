@@ -1,9 +1,9 @@
-//! Themes and fonts.
+//! Kirin styles its interface with themes and fonts.
 //!
 //! A theme is a CSS file that sets zgui-ui's `--zui-*` tokens and Kirin's `--kirin-*` tokens. Kirin
-//! ships a set of themes and also reads any the user adds to their themes folder. The root of each
-//! window applies the chosen theme, so switching themes restyles everything through CSS without
-//! rebuilding views.
+//! ships a set of themes and also reads any themes that the user adds to their themes folder. The
+//! root of each window applies the chosen theme, so switching themes restyles everything through
+//! CSS without rebuilding views.
 
 mod catalog;
 mod fonts;
@@ -17,14 +17,15 @@ pub use source::{Mode, Origin, ThemeSource};
 
 use zgui::prelude::*;
 
-/// The preference value that follows the desktop's light or dark appearance, using the defaults.
+/// Preference value that follows the light or dark appearance of the desktop with the default
+/// themes.
 pub const FOLLOW_SYSTEM: &str = "System";
-/// The id of the default light theme.
+/// ID of the default light theme.
 pub const DEFAULT_LIGHT: &str = "default-light";
-/// The id of the default dark theme.
+/// ID of the default dark theme.
 pub const DEFAULT_DARK: &str = "default-dark";
 
-/// The theme catalog and installed fonts, shared by every window.
+/// Theme catalog and installed fonts that every window shares.
 #[derive(Copy, Clone)]
 pub struct Themes {
     pub catalog: RwSignal<Catalog, LocalStorage>,

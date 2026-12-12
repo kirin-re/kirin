@@ -1,5 +1,5 @@
-//! The first step of the raw-import wizard, where the user chooses the processor that the file is
-//! for. On targets such as ARM, the user also chooses the instruction set.
+//! On the first step of the raw-import wizard, the user chooses the processor for the file. On
+//! targets such as ARM, the user also chooses the instruction set.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;

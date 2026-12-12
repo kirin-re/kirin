@@ -1,4 +1,4 @@
-//! A map of the selected region's address space, colored by permission.
+//! The memory map shows the address space of the selected region, colored by permission.
 //!
 //! The map paints the address space in at most 512 bins, which `kirin_app::memory::overview`
 //! computes. Hit testing uses the real spans of the regions, so a click in a gap selects nothing.
@@ -15,8 +15,8 @@ use crate::widgets::controls::TipProps;
 
 /// Returns the color class that paints `block`.
 ///
-/// A block without bytes is `unavailable`. Otherwise the class is the strongest permission the
-/// block has, or `none` when it has no permission.
+/// A block without bytes is `unavailable`. Otherwise, the class is the strongest permission of the
+/// block, or `none` when it has no permission.
 pub fn kind(block: &Block) -> &'static str {
     if matches!(block.backing, Backing::Unavailable) {
         "unavailable"
@@ -31,7 +31,7 @@ pub fn kind(block: &Block) -> &'static str {
     }
 }
 
-/// A run of adjacent bins that paint the same region.
+/// Run of adjacent bins that paint the same region.
 ///
 /// `from` is the first bin of the run, and `to` is the bin after its last.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -77,7 +77,7 @@ fn percent(share: f64) -> Option<String> {
     Some(format!("{:.4}%", share * 100.0))
 }
 
-/// Shows the memory map of the selected region's address space, with a legend.
+/// Shows the memory map of the address space of the selected region with a legend.
 ///
 /// Pressing the primary button on a region selects it.
 #[component]

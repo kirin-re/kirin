@@ -1,4 +1,4 @@
-//! Converts the engine's rendering of a decompiled function to protocol types.
+//! The engine converts its rendering of a decompiled function to protocol types here.
 
 use super::{Marks, TokenMarks};
 use kirin_core::decompiler::{
@@ -10,14 +10,14 @@ use kuna_console::project::FuncResult;
 use kuna_decomp::kuna_srcmap::CodeToken;
 use kuna_decomp::prettyprint;
 
-/// Converts a decompile result to the protocol type, or returns the engine's error.
+/// Converts a decompile result to the protocol type, or returns the error of the engine.
 ///
-/// `comments` contains the address and text of each comment the request placed.
+/// `comments` contains the address and text of each comment that the request placed.
 ///
 /// # Errors
 ///
-/// Returns the engine's error, or an error if a placed comment is not in the code or the
-/// token map that locates it could not be verified.
+/// Returns the error of the engine. Also returns an error if a placed comment is not in the code,
+/// or if the token map used to locate the comment could not be verified.
 ///
 /// # Panics
 ///
@@ -112,7 +112,7 @@ fn line_starts(code: &str) -> Vec<usize> {
 // Returns the byte range of `token` in `code`.
 fn byte_range(code: &str, starts: &[usize], token: &CodeToken) -> std::ops::Range<usize> {
     let start = starts[token.line - 1];
-    // The token's column counts UTF-16 units, so the byte offset is found by walking the
+    // The column of a token is counted in UTF-16 units, so the byte offset is found by walking the
     // characters of the line.
     let mut units = 0;
     let (column, _) = code[start..]
@@ -168,7 +168,7 @@ fn tokens(
 
 // Returns the span of the text of the comment at `address` in `code`.
 //
-// The printer gives each line of a comment its own token at the comment's address. The first
+// The printer gives each line of a comment its own token at the address of the comment. The first
 // token starts with `/* `, and the last one ends with ` */`.
 fn comment_span(
     code: &str,

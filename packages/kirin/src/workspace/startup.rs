@@ -1,4 +1,4 @@
-//! Starts Kirin by parsing the command line, restoring the windows of the saved session, and
+//! Kirin starts by parsing the command line, restoring the windows of the saved session, and
 //! opening main windows.
 
 use crate::theme::ThemeRootProps;
@@ -14,19 +14,19 @@ use crate::workspace::frame::{Workspace, WorkspaceRootProps};
 use crate::workspace::session::{self, Layout, SessionFile, WindowState};
 use crate::workspace::workspaces::Workspaces;
 
-/// The options given on the command line.
+/// Options given on the command line.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Arguments {
-    /// A file to import in the first window.
+    /// File to import in the first window.
     pub import: Option<PathBuf>,
-    /// Whether `--import-raw` was given, which imports the file through the raw-import wizard.
+    /// If true, `--import-raw` was given, and the file is imported through the raw-import wizard.
     pub raw: bool,
 }
 
 impl Arguments {
     /// Parses the arguments that follow the program name.
     ///
-    /// The first plain argument becomes the file to import. Other options are ignored.
+    /// The first plain argument is the file to import. Other options are ignored.
     pub fn parse(arguments: impl Iterator<Item = OsString>) -> Self {
         let mut parsed = Self::default();
         for argument in arguments {
@@ -42,18 +42,18 @@ impl Arguments {
 
 /// Size of a new main window in CSS pixels.
 const DEFAULT_SIZE: (f32, f32) = (1200.0, 800.0);
-/// Smallest size of a main window in CSS pixels. The content of a main window must stay usable at
+/// Smallest size of a main window in CSS pixels. The content of a main window must remain usable at
 /// this size.
 pub const MIN_SIZE: (f32, f32) = (400.0, 320.0);
 
 /// Opens every window of the saved session, or one window with the default layout.
 ///
-/// If the command line contains a file, the first window opens it. Kirin then saves the
-/// session after each change to the layout.
+/// If the command line contains a file, the first window opens it. Kirin then saves the session
+/// after each change to the layout.
 pub fn start(arguments: Arguments) {
     let app = App::get();
-    // Reads here are not tracked, because this runs once and nothing reruns it. Each window's
-    // views are built later, when the window opens.
+    // Reads here are not tracked, because this runs once and nothing runs it again. The views of
+    // each window are built later, when the window opens.
     let _zone = zgui::reactive::enter_non_reactive_zone();
     let workspaces = Workspaces::get();
     let startup = session::read();
@@ -74,7 +74,7 @@ pub fn start(arguments: Arguments) {
         crate::workspace::import::begin(first, path, arguments.raw);
     }
     crate::forms::import::recovery::check(first.frame.window_id());
-    // Runs on each change, and the session writer then saves after a short delay.
+    // This runs on each change, and the session writer then saves after a short delay.
     let effect = RenderEffect::new(move |_| {
         let session = snapshot();
         workspaces.session.changed(session, |error| {
@@ -86,7 +86,7 @@ pub fn start(arguments: Arguments) {
     std::mem::forget(effect);
 }
 
-/// Returns the session as it is now, with every main window and its detached windows.
+/// Returns the current session with every main window and its detached windows.
 pub fn snapshot() -> SessionFile {
     let workspaces = Workspaces::get();
     workspaces.track();
@@ -114,7 +114,8 @@ pub fn snapshot() -> SessionFile {
     }
 }
 
-/// Opens a main window with the size and layout of `state`, or the defaults if it has no state.
+/// Opens a main window with the size and layout of `state`, or with the defaults if there is no
+/// state.
 pub fn open_window(state: Option<WindowState>) -> Workspace {
     let workspaces = Workspaces::get();
     let key = workspaces.mint();
@@ -134,7 +135,7 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
         Some(layout) => match layout.restore_into(workspace.dock()) {
             Ok(()) => true,
             Err(error) => {
-                // Saving stops, so that the damaged session file is kept as it is.
+                // Saving stops so that the damaged session file is kept as it is.
                 workspaces.session.set_writable(false);
                 workspace.warn(
                     "layout",
@@ -163,8 +164,8 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
         );
         workspace.frame.handle.set_value(Some(handle));
     }
-    // Restored after the main window's own layout, because its program views install the projects
-    // that the detached windows show.
+    // The detached windows are restored after the layout of the main window, because its program
+    // views install the projects that the detached windows show.
     for state in detached {
         crate::workspace::detached::restore(workspace, state);
     }

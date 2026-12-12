@@ -1,4 +1,4 @@
-//! Background decoding inputs derived from project knowledge, prepared on a worker.
+//! Background decoding reads its inputs from project knowledge. A worker thread prepares them.
 
 use crate::knowledge::{ClassifiedRange, Knowledge};
 use kirin_core::program::Program;
@@ -12,7 +12,7 @@ pub struct Inputs {
     /// Address ranges the user classified.
     pub ranges: Vec<ClassifiedRange>,
 
-    /// Seeds of the project, with the instruction set chosen for each one.
+    /// Seeds of the project and the instruction set chosen for each one.
     pub seeds: BTreeMap<u64, Option<String>>,
 
     /// Starts of user-created functions.
@@ -31,7 +31,7 @@ pub struct Inputs {
 
 /// Inputs prepared for a specific baseline and knowledge document.
 ///
-/// The preparation holds both `Arc`s, so their allocations stay alive and `matches` can compare
+/// The preparation owns both `Arc`s so that their allocations stay alive and `matches` can compare
 /// pointers. Revision numbers repeat when a project is reopened, so comparing them cannot tell two
 /// preparations apart.
 pub struct Prepared {
@@ -48,7 +48,7 @@ pub struct Prepared {
 impl Prepared {
     /// Derives the inputs from `document` and `baseline`.
     ///
-    /// Parses knowledge and scans the baseline, so call it on a worker. A read error is kept in
+    /// Parses knowledge and scans the baseline, so call it on a worker. A read error is stored in
     /// `result` instead of being returned.
     pub fn new(baseline: Arc<Program>, document: Arc<Knowledge>) -> Self {
         let result = (|| {

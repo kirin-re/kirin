@@ -1,7 +1,7 @@
-//! Models the memory layout that the user edits.
+//! The user can edit the memory layout of a program.
 //!
-//! A layout is a list of blocks, one for each region. Each block has its permissions and
-//! the source of the bytes that it maps.
+//! A layout is a list of blocks, one for each region. Each block has its permissions and the source
+//! of the bytes that it maps.
 
 use kirin_core::program::{MemoryBlock, MemoryOverlay, Program, Region};
 use serde::{Deserialize, Serialize};
@@ -14,10 +14,10 @@ pub enum Backing {
     File {
         /// Content identity (`sha256:<hex>`) of another file in the project.
         ///
-        /// `None` reads the primary file of the program.
+        /// If it is `None`, the bytes are read from the primary file of the program.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
-        /// File offset of the first block byte.
+        /// File offset of the first byte of the block.
         offset: u64,
         /// Number of bytes read from the file. The rest of the block reads as zero.
         initialized: u64,
@@ -28,8 +28,8 @@ pub enum Backing {
 
     /// Memory-mapped I/O registers, which read as zero in the listing.
     ///
-    /// The engine treats the region as volatile, so the decompiler keeps each read and write
-    /// to it. Only the raw-import wizard offers this backing.
+    /// The engine treats the region as volatile, so the decompiler keeps each read and write to it.
+    /// Only the raw-import wizard offers this backing.
     Mmio,
 
     /// Mapped addresses without known contents.
@@ -39,11 +39,11 @@ pub enum Backing {
 /// Memory region as the user edits it in the memory window.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Block {
-    /// Name of the region. Names that repeat within a space get the start address as a suffix
-    /// when they are shown.
+    /// Name of the region. When names repeat within a space, they are shown with the start address
+    /// as a suffix.
     pub name: String,
 
-    /// Name of the address space holding the block.
+    /// Name of the address space that contains the block.
     pub space: String,
     /// First address of the block.
     pub start: u64,
@@ -132,12 +132,12 @@ impl Block {
 
     /// Joins this block with `next`, which must immediately follow it.
     ///
-    /// The resulting blocks have the name and permissions of this block.
+    /// The resulting block has the name and permissions of this block.
     ///
     /// # Errors
     ///
-    /// Returns an error if the blocks are not adjacent in the same address space, or if
-    /// they do not map a single continuous byte source.
+    /// Returns an error if the blocks are not adjacent in the same address space, or if they do not
+    /// map a single continuous byte source.
     pub fn merge(&self, next: &Self) -> Result<Self, String> {
         if next.space != self.space || self.end() != Some(next.start) {
             return Err("Only adjacent regions in one address space can be merged".into());
@@ -200,7 +200,7 @@ impl Block {
     }
 }
 
-/// Complete memory layout of a program, across all address spaces.
+/// Complete memory layout of a program in all address spaces.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layout {
     /// Format version. Only version 1 is valid.
@@ -217,7 +217,7 @@ enum ByteSource {
 }
 
 impl Layout {
-    /// Describes the regions and overlays of `program` as a layout.
+    /// Returns the regions and overlays of `program` as a layout.
     ///
     /// The blocks are sorted by address space and start address.
     pub fn from_program(program: &Program) -> Self {
@@ -235,7 +235,7 @@ impl Layout {
         layout
     }
 
-    /// Sorts blocks by address space name, then by start address.
+    /// Sorts blocks by address space name and then by start address.
     pub fn sort(&mut self) {
         self.blocks
             .sort_by(|a, b| (&a.space, a.start).cmp(&(&b.space, b.start)));
@@ -245,7 +245,7 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// Returns a message for the user if:
+    /// Returns a message for the user in these cases:
     ///
     /// - The version is unsupported.
     /// - The primary space has no block.
@@ -310,22 +310,22 @@ impl Layout {
 
     /// Returns `baseline` with its memory replaced by this layout.
     ///
-    /// `baseline` must be the unedited loader baseline. File mappings that match the
-    /// baseline reuse its byte allocations.
+    /// `baseline` must be the unedited loader baseline. File mappings that match the baseline reuse
+    /// its byte allocations.
     ///
-    /// Instructions, data, and functions are kept unless they overlap a range whose bytes
-    /// changed. Those changed ranges are stored as analysis exclusions.
+    /// Instructions, data, and functions are kept unless they overlap a range whose bytes changed.
+    /// Those changed ranges are stored as analysis exclusions.
     ///
-    /// `source` is the path of the primary file. It is needed only when a file mapping reads
-    /// the primary file.
+    /// `source` is the path of the primary file. It is needed only when a file mapping reads the
+    /// primary file.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns an error in these cases:
     ///
     /// - The baseline already has exclusions.
     /// - The layout is invalid.
-    /// - A file cannot be read or does not hold the mapped range.
+    /// - A file cannot be read or does not contain the mapped range.
     pub fn apply(&self, baseline: &Program, source: Option<&Path>) -> Result<Program, String> {
         if !baseline.analysis_exclusions.is_empty() {
             return Err("Memory edits require the original loader baseline".into());

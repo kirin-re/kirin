@@ -1,5 +1,5 @@
-//! The second step of the raw-import wizard, which sets where each part of the file is loaded and
-//! offers the guessed load address.
+//! On the second step of the raw-import wizard, the user sets where each part of the file is
+//! loaded. The step also offers the guessed load address.
 
 use crate::widgets::alerts::{AlertStripProps, Density, Tone};
 use kirin_app::raw_guess::Evidence;
@@ -41,7 +41,8 @@ fn GuessBanner(wizard: Wizard) -> impl IntoView {
                 ),
             };
             let address = found.address;
-            // While a region is open, its fields contain an unsaved edit, so the Use button waits.
+            // While a region is open, its fields contain an unsaved edit, so the Use button is
+            // hidden.
             let offer = move || !wizard.regions.editing() && !wizard.placed_at(address);
             view! {
                 AlertStrip(

@@ -1,5 +1,5 @@
-//! The view of an Inventory, Context, or References panel. The dock mounts a new view whenever the
-//! panel moves. The view reads the panel's model.
+//! This is the view of an Inventory, Context, or References panel. The dock mounts a new view
+//! whenever the panel moves, and the view reads the model of the panel.
 
 use crate::widgets::icons;
 use crate::widgets::panel_state::{EmptyStateProps, NoticeProps, Tone};
@@ -11,12 +11,12 @@ use crate::panels::sidebar::context::ContextViewProps;
 use crate::panels::sidebar::inventory::InventoryViewProps;
 use crate::panels::sidebar::references::ReferencesViewProps;
 
-/// The extra state a panel shows beside its content.
+/// State that a panel shows instead of its content.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Show {
-    /// Following, with no program view open.
+    /// The panel follows the active view, but no program view is open.
     NoProgram,
-    /// Unfollowed, and its program is not open.
+    /// The panel does not follow the active view, and its program is not open.
     Unavailable,
     Content,
 }

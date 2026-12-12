@@ -1,7 +1,7 @@
-//! Tracks the save of a form and provides the Cancel and Save buttons that act on it.
+//! A [`Submission`] tracks the save of a form, and the Cancel and Save buttons act on it.
 //!
-//! A form saves through [`Submission::run`], which disables the form while the save runs and
-//! shows its error under the fields. The frame keeps the form open until the save finishes.
+//! A form saves through [`Submission::run`], which disables the form while the save runs and shows
+//! its error under the fields. The frame keeps the form open until the save finishes.
 
 use std::future::Future;
 
@@ -9,17 +9,17 @@ use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-/// The save state of a form. Its fields and buttons read it to disable themselves during a save.
+/// Save state of a form. Its fields and buttons read it to disable themselves during a save.
 #[derive(Clone, Copy)]
 pub struct Submission {
     /// If true, a save is running and the form is disabled.
     pub busy: RwSignal<bool, LocalStorage>,
-    /// The error shown under the fields, set by a failed save or by checking the input.
+    /// Error shown under the fields. A failed save or the input check sets it.
     pub error: RwSignal<Option<String>, LocalStorage>,
 }
 
 impl Submission {
-    /// Creates the save state of a form, idle and without an error.
+    /// Creates the save state of a form. The form starts idle and without an error.
     pub fn new() -> Self {
         Self {
             busy: RwSignal::new_local(false),
@@ -27,7 +27,7 @@ impl Submission {
         }
     }
 
-    /// Returns true while a save is running.
+    /// Returns `true` while a save is running.
     pub fn busy(self) -> bool {
         self.busy.get_untracked()
     }
@@ -37,10 +37,10 @@ impl Submission {
         self.error.set(Some(error));
     }
 
-    /// Runs `save` with the form disabled, then calls `saved` or shows the error.
+    /// Runs `save` with the form disabled, and then calls `saved` or shows the error.
     ///
-    /// `saved` usually closes the form. If the form has closed meanwhile, neither `saved` nor the
-    /// error runs.
+    /// `saved` usually closes the form. If the form has closed in the meantime, neither `saved` nor
+    /// the error runs.
     pub fn run(
         self,
         save: impl Future<Output = Result<(), String>> + 'static,
@@ -61,7 +61,7 @@ impl Submission {
     }
 }
 
-/// Shows the Cancel button of a form, which closes the form and is disabled while a save runs.
+/// Shows the Cancel button of a form. The button closes the form and is disabled while a save runs.
 #[component]
 pub fn CancelButton(submission: Submission) -> impl IntoView {
     let close = super::use_close();
@@ -75,7 +75,7 @@ pub fn CancelButton(submission: Submission) -> impl IntoView {
     }
 }
 
-/// Shows the button that saves a form, labelled `label`, or `running` while the save runs.
+/// Shows the button that saves a form. Its label is `label`, or `running` while the save runs.
 #[component]
 pub fn SaveButton(
     submission: Submission,

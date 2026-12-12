@@ -1,27 +1,27 @@
-//! Lays out unclassified bytes as hex editor cells and finds the byte under a press.
+//! The listing lays out unclassified bytes as hex editor cells and finds the byte under a press.
 
 use kirin_core::program::Program;
 
 /// Smallest width of the hex column in CSS pixels at 100 % zoom.
 pub const HEX_WIDTH: f32 = 360.0;
 
-/// One byte's cell in both columns. Partial rows leave the absent bytes' cells blank.
+/// Cell of one byte in both columns. Partial rows leave the cells of absent bytes blank.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
-    /// Its column within the 16-byte line.
+    /// Column within the 16-byte line.
     pub column: u8,
     pub address: u64,
     pub hex: String,
     pub text: String,
 }
 
-/// Returns the hex text and the character text of the line that holds `start..end`.
+/// Returns the hex text and the character text of the line that contains `start..end`.
 ///
 /// Each byte gets one cell, and a cell is blank where the line has no byte.
 ///
 /// A hex cell is two digits, and a space separates adjacent hex cells. A text cell is one
-/// character. Both kinds of cell have a fixed width. Each cell's position therefore follows from
-/// the font's advance.
+/// character. Both kinds of cell have a fixed width, so the position of each cell follows from the
+/// advance of the font.
 pub fn texts(program: &Program, start: u64, end: u64) -> (String, String) {
     let first = start & !15;
     let mut hex = String::with_capacity(48);
@@ -45,10 +45,10 @@ pub fn texts(program: &Program, start: u64, end: u64) -> (String, String) {
     (hex, text)
 }
 
-/// Returns the cells of the line holding `start..end`.
+/// Returns the cells of the line that contains `start..end`.
 ///
-/// An address with no byte gets `??` in hex and `?` in text. Other bytes that are not printable
-/// ASCII show as `.`.
+/// An address with no byte is shown as `??` in hex and `?` in text. Other bytes that are not
+/// printable ASCII are shown as `.`.
 pub fn cells(program: &Program, start: u64, end: u64) -> Vec<Cell> {
     let first = start & !15;
     (start..end)
@@ -70,15 +70,16 @@ pub fn cells(program: &Program, start: u64, end: u64) -> Vec<Cell> {
         .collect()
 }
 
-/// Returns the byte of the line holding `start..end` under `x` pixels from a column's left edge.
+/// Returns the byte of the line that contains `start..end` under `x` pixels from the left edge of a
+/// column.
 ///
 /// Each cell is `width` wide. Partial rows have no byte in their blank cells.
 pub fn address_at(start: u64, end: u64, x: f32, width: f32) -> Option<u64> {
     if !x.is_finite() || !width.is_finite() || x < 0. || width <= 0. {
         return None;
     }
-    // Compare against `width * boundary`, the products that painting uses. The hit cell then
-    // matches the drawn one.
+    // The comparison is against `width * boundary`, the products that painting uses, so that the
+    // hit cell matches the drawn one.
     let mut low = 0u64;
     let mut high = 16u64;
     while low < high {

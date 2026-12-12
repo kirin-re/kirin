@@ -1,8 +1,8 @@
-//! Commands that act on a program view.
+//! These commands act on a program view.
 //!
-//! These are the navigation jumps, Back and Forward, Follow target, the graph toggle, and opening
-//! another view of the same program. Each command acts on the active program view of the window it
-//! ran in.
+//! They are the navigation jumps, Back and Forward, Follow target, the graph toggle, and opening
+//! another view of the same program. Each command acts on the active program view of the window in
+//! which it ran.
 
 use crate::state::App;
 use crate::state::commands::{CommandState, Invocation};

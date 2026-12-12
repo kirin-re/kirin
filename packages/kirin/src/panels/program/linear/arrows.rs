@@ -1,4 +1,4 @@
-//! Lays out the branch arrows in the gutter to the left of the addresses.
+//! The listing lays out the branch arrows in the gutter to the left of the addresses.
 //!
 //! Only arrows that touch the visible rows are laid out, so the gutter costs no more than the rows
 //! on screen. An arrow whose other end is off screen runs off the edge of the gutter.
@@ -12,19 +12,19 @@ use zgui::elements::kurbo::{BezPath, Rect, Shape as _};
 
 use super::content::{RowData, Shape};
 
-/// The number of arrow lanes in the gutter. Branches past the last lane share it.
+/// Number of arrow lanes in the gutter. Branches past the last lane share it.
 pub const LANES: usize = 6;
-/// The distance between two arrow lanes in CSS pixels at 100% zoom.
+/// Distance between two arrow lanes in CSS pixels at 100% zoom.
 pub const LANE: f32 = 11.0;
 /// Width of the gutter in CSS pixels at 100% zoom.
 pub const WIDTH: f32 = LANES as f32 * LANE + 18.0;
-/// The gutter is hidden when the listing is narrower than this many CSS pixels, at any zoom.
+/// Listing width in CSS pixels below which the gutter is hidden, at any zoom.
 pub const MIN_LISTING_WIDTH: f32 = 420.0;
 
-/// One arrow's piece in one row.
+/// Piece of one arrow in one row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Piece {
-    /// The row's position among the visible rows.
+    /// Position of the row among the visible rows.
     pub slot: usize,
     pub arrow: Arrow,
     pub segment: Segment,
@@ -35,7 +35,7 @@ pub struct Piece {
 /// Returns the pieces of the arrows that cross `rows`. Pieces are ordered by row.
 pub fn pieces<R: Borrow<RowData>>(index: &Index, rows: &[R], cursor: u64) -> Vec<Piece> {
     // Expanded rows can overlap their child rows, so the last row alone does not bound every
-    // visible byte. Bounding by the last row would let compaction hide a parent's end.
+    // visible byte. Bounding by the last row would let compaction hide the end of a parent.
     let rows: Vec<&RowData> = rows.iter().map(Borrow::borrow).collect();
     let bounds = rows
         .iter()
@@ -57,8 +57,8 @@ pub fn pieces<R: Borrow<RowData>>(index: &Index, rows: &[R], cursor: u64) -> Vec
         if row.shape == Shape::Blank {
             continue;
         }
-        // Headings share the address of their first row but sit above it. An arrow that reaches
-        // that address passes through the heading, so it must not end there too.
+        // Headings have the address of their first row but are drawn above it. An arrow that
+        // reaches that address passes through the heading, so it must not also end there.
         let heading = matches!(
             row.shape,
             Shape::Function
@@ -97,7 +97,7 @@ pub fn pieces<R: Borrow<RowData>>(index: &Index, rows: &[R], cursor: u64) -> Vec
     out
 }
 
-/// Returns where a press on the gutter beside the row in `slot` leads.
+/// Returns the destination of a press on the gutter beside the row in `slot`.
 ///
 /// Pressing beside a branch follows its arrow to the target, and pressing beside a target goes back
 /// to the branch.
@@ -112,7 +112,7 @@ pub fn target(pieces: &[Piece], slot: usize) -> Option<u64> {
         })
 }
 
-/// The color a piece is drawn in.
+/// Color in which a piece is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Forward,
@@ -121,7 +121,7 @@ pub enum Tone {
 }
 
 impl Tone {
-    /// Returns the tone to draw `piece` in.
+    /// Returns the tone in which to draw `piece`.
     ///
     /// An active piece is drawn in the active tone, and a branch that jumps backward in the
     /// backward tone.
@@ -136,10 +136,10 @@ impl Tone {
     }
 }
 
-/// The listing's geometry, which `outline` draws the pieces in.
+/// Geometry of the listing in which `outline` draws the pieces.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
-    /// The listing's zoom.
+    /// Zoom of the listing.
     pub zoom: f32,
     /// Device pixels per CSS pixel.
     pub scale: f32,
@@ -184,7 +184,7 @@ pub fn outline(pieces: &[Piece], tone: Tone, frame: Frame) -> BezPath {
         let middle = snap(row_top + frame.row_height / 2.0);
         let width = snap(if piece.active { 2.0 } else { 1.0 }).max(pixel);
         let x = snap(right - (10.0 + piece.arrow.lane as f32 * LANE) * zoom);
-        // Dashes are placed on the listing's own grid, so they continue across rows.
+        // Dashes are placed on the grid of the listing so that they continue across rows.
         let phase = ((frame.first_row % 1024) as f32 + piece.slot as f32) * frame.row_height;
         let vertical = |from: f32, to: f32, rect: &mut dyn FnMut(f32, f32, f32, f32)| {
             let (from, to) = (from.min(to), from.max(to));
@@ -214,7 +214,7 @@ pub fn outline(pieces: &[Piece], tone: Tone, frame: Frame) -> BezPath {
                     &mut rect,
                 );
                 rect(x, middle, right - x - pixel, width);
-                // A triangle of pixel columns pointing right.
+                // The arrowhead is a triangle of pixel columns that points right.
                 let half = snap((3.0 * zoom).max(2.5));
                 let columns = (half * 1.4 * frame.scale).round().max(2.0) as i32;
                 for column in 0..columns {
@@ -229,7 +229,7 @@ pub fn outline(pieces: &[Piece], tone: Tone, frame: Frame) -> BezPath {
     path
 }
 
-/// Adds `path` to `scene`, filled in the color the canvas inherits.
+/// Adds `path` to `scene`, filled in the color that the canvas inherits.
 pub fn paint(scene: &mut zgui::canvas::CanvasScene, path: BezPath) {
     if path.elements().is_empty() {
         return;

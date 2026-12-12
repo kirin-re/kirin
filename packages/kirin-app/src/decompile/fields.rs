@@ -1,4 +1,4 @@
-//! Finds the editable local-variable spans of decompiler output and the places where a
+//! Kirin finds the editable local-variable spans of decompiler output and the places where a
 //! comment can be written. Strings, comments, struct fields, and globals are not editable.
 
 use kirin_core::decompiler::{self, DecompilerOutput, TokenKind};
@@ -11,19 +11,19 @@ pub use kirin_core::decompiler::identifiers::LocalField;
 
 /// Returns the baseline variable and engine selector of a field of `display`.
 ///
-/// Kirin matches the variable by its evidence (`knowledge::locals::evidence`) with the name
-/// left out, because a rename changes the printed name. A printed name is not a reliable key
-/// for a local, since a rename can make the engine number other generated names differently.
+/// Kirin matches the variable by its evidence (`knowledge::locals::evidence`) without the name,
+/// because a rename changes the printed name. A printed name is not a reliable key for a local,
+/// since a rename can make the engine number other generated names differently.
 ///
 /// # Errors
 ///
-/// Returns an error if:
+/// Returns an error in these cases:
 ///
-/// - `baseline` and `display` belong to different functions or revisions,
-/// - `field` has no variable in `display`,
-/// - the variable is ambiguous in `display`,
-/// - `baseline` has no single variable for it, or
-/// - `baseline` gives that variable more than one selector.
+/// - `baseline` and `display` belong to different functions or revisions.
+/// - `field` has no variable in `display`.
+/// - The variable is ambiguous in `display`.
+/// - `baseline` has no single variable for it.
+/// - `baseline` has more than one selector for that variable.
 pub fn original_local(
     baseline: &DecompilerOutput,
     display: &DecompilerOutput,
@@ -73,7 +73,7 @@ pub fn original_local(
 
 /// Returns the range of a comment, widened to include the delimiters around its body.
 ///
-/// The `/* ` and ` */` delimiters are included only when both are present in `result.code`, so
+/// The `/* ` and ` */` delimiters are included only when both are present in `result.code` so that
 /// adjacent generated code is never part of the range.
 pub fn comment_edit_range(result: &DecompilerOutput, body: Range<usize>) -> Range<usize> {
     let Some(start) = body.start.checked_sub(3) else {
@@ -89,7 +89,7 @@ pub fn comment_edit_range(result: &DecompilerOutput, body: Range<usize>) -> Rang
     }
 }
 
-/// Returns the column in `code` where the rendered comment with body `body` opens.
+/// Returns the column in `code` at which the rendered comment with body `body` starts.
 ///
 /// The continuation lines of that comment are indented to this column.
 pub fn comment_column(code: &str, body: Range<usize>) -> usize {
@@ -105,8 +105,8 @@ pub fn indent_comment(text: &str, column: usize) -> String {
 
 /// Returns the text of a rendered comment with the indent of its continuation lines removed.
 ///
-/// Removes up to `column` leading spaces from each continuation line. The first line is
-/// returned as it is, and a line typed without an indent keeps its text.
+/// Removes up to `column` leading spaces from each continuation line. The first line is returned as
+/// it is, and a line typed without an indent keeps its text.
 pub fn unindent_comment(text: &str, column: usize) -> String {
     text.split('\n')
         .enumerate()
@@ -143,20 +143,20 @@ pub fn block_comment_text(value: &str) -> &str {
 
 /// Place after a local declaration where a comment on that local can be inserted.
 ///
-/// A declaration that shares its line with another declarator or a statement is not a place,
+/// A declaration that shares its line with another declarator or a statement has no such place,
 /// because the comment would be ambiguous.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalCommentField {
     /// If true, a `//` comment follows the declaration on its line.
     pub follows_line_comment: bool,
 
-    /// Index of the local's variable in the output.
+    /// Index of the variable of the local in the output.
     pub variable: usize,
 
     /// Engine selector of the local.
     pub selector: String,
 
-    /// Byte offset of the end of the declaration's line, where the comment is inserted.
+    /// Byte offset of the end of the line of the declaration. The comment is inserted there.
     pub position: usize,
 }
 
@@ -207,13 +207,13 @@ pub fn local_comment_fields(
     Ok(output)
 }
 
-/// Returns the body range of the comment at `cursor`, or an empty range where one can start.
+/// Returns the body range of the comment at `cursor`, or an empty range where a comment can start.
 ///
-/// An existing comment body takes precedence over the instruction mapping of its printed line.
+/// An existing comment body is preferred over the instruction mapping of its printed line.
 ///
 /// # Returns
 ///
-/// Returns `None` if `cursor` is not on a character boundary, or if no statement can take a
+/// Returns `None` if `cursor` is not on a character boundary, or if no statement can have a
 /// comment.
 pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<usize>> {
     if !result.code.is_char_boundary(cursor) {
@@ -290,15 +290,15 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
     )
 }
 
-/// Returns the address of the statement that a new comment at `selection` belongs to.
+/// Returns the address of the statement to which a new comment at `selection` belongs.
 ///
 /// - A position at the end of a line with code uses the lowest address mapped to that line.
-/// - A position at the start of a line, or on a blank line, uses the first mapped statement
-///   from there on, in the same block. A closing brace or an unmapped statement ends that
-///   search, so the comment never crosses into another block.
+/// - A position at the start of a line, or on a blank line, uses the first mapped statement from
+///   there on in the same block. A closing brace or an unmapped statement ends that search, so the
+///   comment never crosses into another block.
 ///
-/// Returns `None` if `selection` is not empty, if the position is inside a line of code, or if
-/// it is at the start of the first line.
+/// Returns `None` if `selection` is not empty, if the position is inside a line of code, or if it
+/// is at the start of the first line.
 pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -> Option<u64> {
     if !selection.is_empty() || !result.code.is_char_boundary(selection.start) {
         return None;
@@ -335,8 +335,8 @@ pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -
         return None;
     }
 
-    // Blank lines are passed over. A line that opens a block is passed over too, unless a
-    // comment or a mapping sits on it. Any other line that has neither ends the search.
+    // Blank lines are passed over. A line that opens a block is passed over too, unless it has a
+    // comment or a mapping. Any other line that has neither ends the search.
     for (offset, text) in result.code[line.start..].lines().enumerate() {
         let text = text.trim();
         if text.starts_with('}') {
@@ -364,7 +364,8 @@ pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -
     None
 }
 
-/// Returns the address of the comment that an insertion at `selection` starts, if any.
+/// Returns the address of the comment that an insertion at `selection` starts, or `None` if it
+/// starts none.
 ///
 /// Space or Enter opens a free-text draft at an eligible statement boundary. A slash still allows
 /// direct `//` entry.
@@ -382,7 +383,8 @@ pub fn starts_comment(
     .then_some(address)
 }
 
-/// Returns the local comment field that `proposed` opens at `selection`, if any.
+/// Returns the local comment field that `proposed` opens at `selection`, or `None` if there is
+/// none.
 pub fn starts_local_comment(
     result: &DecompilerOutput,
     selection: Range<usize>,
@@ -420,7 +422,7 @@ pub fn starts_function_comment(
     })
 }
 
-/// Returns the body of a fresh draft entered after Space/Enter or with `//`.
+/// Returns the body of a new draft entered after Space or Enter, or with `//`.
 ///
 /// Leading whitespace and a `//` marker with one space after it are removed.
 pub fn new_comment_text(value: &str) -> &str {
@@ -440,7 +442,7 @@ fn unique(mut indices: impl Iterator<Item = usize>) -> Option<usize> {
 
 /// Returns the spellings of the parameters and locals that `result` declares.
 ///
-/// Symbol validation and reference lookup use these spellings as bound names.
+/// Symbol validation and reference lookup treat these spellings as bound names.
 pub(super) fn bindings(result: &DecompilerOutput) -> BTreeSet<String> {
     result
         .tokens
@@ -459,10 +461,10 @@ pub(super) fn bindings(result: &DecompilerOutput) -> BTreeSet<String> {
 
 /// Returns the editable local fields of `result`.
 ///
-/// Each variable token that the engine ties to a parameter or local is a field, unless the
-/// same spelling belongs to two variables. A rename finds its variable by spelling, so such a
-/// spelling is not editable. The parameter tokens of that spelling are still fields, because
-/// each one is told apart by its argument position.
+/// Each variable token that the engine ties to a parameter or local is a field, unless two
+/// variables have the same spelling. A rename finds its variable by spelling, so such a spelling is
+/// not editable. The parameter tokens of that spelling are still fields, because their argument
+/// positions tell them apart.
 ///
 /// # Errors
 ///
@@ -508,9 +510,9 @@ pub fn local_fields(result: &DecompilerOutput) -> Result<Vec<LocalField>, &'stat
     Ok(fields)
 }
 
-// Returns the range of the statement that declares the local at token `index`, from its first
-// token through the `;`. Returns `None` if the statement declares another variable too, or if no
-// `;` follows on the same line.
+// Returns the range of the statement that declares the local at token `index`, from its first token
+// through the `;`. Returns `None` if the statement declares another variable too, or if no `;`
+// follows on the same line.
 fn declaration(result: &DecompilerOutput, index: usize) -> Option<Range<usize>> {
     let tokens = &result.tokens;
     let local =
@@ -627,7 +629,7 @@ mod tests {
         let inside_code = result.code.find("return").unwrap() + 2;
         assert_eq!(new_comment_address(&result, inside_code..inside_code), None);
 
-        // A later mapping is not evidence for an intervening unmapped statement.
+        // A later mapping is not evidence for an unmapped statement before it.
         result.code = result.code.replace("if (a0) {", "unmapped();");
         assert_eq!(new_comment_address(&result, blank.start..blank.start), None);
     }
@@ -648,7 +650,7 @@ mod tests {
         let blank = result.line_range(2).unwrap();
         assert_eq!(comment_field(&result, blank.start), Some(start..start + 8));
 
-        // Without the generated comments, the blank line gives no address.
+        // Without the generated comments, no address is found for the blank line.
         result.comments.clear();
         assert_eq!(new_comment_address(&result, blank.start..blank.start), None);
     }
@@ -894,7 +896,7 @@ mod tests {
         assert_eq!(comment_column(&code, body.clone()), 4);
         assert_eq!(unindent_comment(&code[body], 4), text);
 
-        // A line typed while editing has no indent, so its text is kept. Spaces short of the
+        // A line typed while editing has no indent, so its text is kept. Fewer spaces than the
         // indent are still removed as indent.
         assert_eq!(unindent_comment("a\nb\n  c", 4), "a\nb\nc");
     }

@@ -1,7 +1,7 @@
-//! Builds the rows of the References table.
+//! The References table lists the references to and from the selected address.
 //!
-//! Each row shows the exact address of its reference. A reference into the middle of an
-//! item is labeled as an offcut reference and is not moved to the start of the item.
+//! Each row shows the exact address of its reference. A reference into the middle of an item is
+//! labeled as an offcut reference and is not moved to the start of the item.
 
 use crate::{knowledge::Knowledge, references::Index, symbols};
 use kirin_core::program::Program;
@@ -16,13 +16,14 @@ pub struct Row {
     /// target of an outgoing one.
     pub address: u64,
 
-    /// Display label for the reference kind, with an offcut suffix when it applies.
+    /// Display label of the reference kind. It has an offcut suffix for an offcut reference.
     pub kind: String,
 
-    /// Kind of the reference, for presentation such as its color.
+    /// Kind of the reference. The table uses it for presentation (the color, for example).
     pub reference: kirin_core::program::ReferenceKind,
 
-    /// Name of `address`, or `function+0xN` inside a function, or empty if neither applies.
+    /// Name of `address`. An address without a name inside a function is spelled `function+0xN`.
+    /// Otherwise the symbol is empty.
     pub symbol: String,
 
     /// Assembly of the referring instruction, or the source text of a data reference.
@@ -50,10 +51,10 @@ impl Row {
     }
 }
 
-/// Returns the incoming rows, then the outgoing rows, for `address`.
+/// Returns the incoming rows and then the outgoing rows for `address`.
 ///
-/// Incoming rows cover every reference into the data item that starts at `address` and
-/// otherwise only the references to `address` itself. If `targets_only` is true, only
+/// If a data item starts at `address`, the incoming rows include every reference into the item.
+/// Otherwise they include only the references to `address` itself. If `targets_only` is true, only
 /// outgoing rows are returned.
 pub fn rows(
     program: &Program,
@@ -110,7 +111,7 @@ pub fn rows(
             };
             let mut kind = reference.label(program);
             if incoming && reference.target != selected {
-                // The reference points inside the item, such as `table[2]` or a field.
+                // The reference points inside the item (at `table[2]` or a field, for example).
                 kind = format!("{kind} (offcut +0x{:x})", reference.target - selected);
             }
             Row {

@@ -1,9 +1,9 @@
-//! Reads the code for signature requests from the object file of the loaded program or from
-//! the regions of its memory map.
+//! The engine reads the code for signature requests here, from the object file of the loaded
+//! program or from the regions of its memory map.
 //!
-//! Both requests build a listing seeded with the caller's function starts and read function
-//! bytes. For an object file, both come from the constructors that the load-time passes
-//! use. A memory map has no object file. Its listing is the headerless one that raw
+//! For both requests, the engine builds a listing seeded with the function starts of the caller and
+//! reads function bytes. For an object file, both come from the constructors that the load-time
+//! passes use. A memory map has no object file. Its listing is the headerless one that raw
 //! discovery builds over its executable regions, and its bytes come from the loaded view.
 
 use crate::decompile::Session;
@@ -38,7 +38,7 @@ pub fn read<R>(session: &Session, work: impl FnOnce(&Code<'_>) -> R) -> Result<R
     let bytes = std::fs::read(binary).map_err(|e| format!("{binary}: {e}"))?;
     let raw = kuna_analysis::loadimage_object::parse_object(&bytes)
         .map_err(|e| format!("{binary}: {e}"))?;
-    // A relocatable object is placed at the loaded image's addresses, as the load-time passes
+    // A relocatable object is placed at the addresses of the loaded image, as the load-time passes
     // see it.
     let view = kuna_analysis::loader::kuna_relocrebase::rebased_view(&raw, &bytes);
     let (file, _) = kuna_analysis::loader::kuna_relocrebase::select(raw, &bytes, &view);
@@ -48,8 +48,8 @@ pub fn read<R>(session: &Session, work: impl FnOnce(&Code<'_>) -> R) -> Result<R
 impl Code<'_> {
     /// Builds the partition-only listing seeded with `starts`.
     ///
-    /// Each function's extent ends at the next start, so the caller's starts split the code
-    /// the same way the engine's own starts do.
+    /// The extent of each function ends at the next start, so the starts of the caller split the
+    /// code the same way that discovery splits it with its own starts.
     pub fn listing(&self, prog: &ConsoleProgram, starts: &[u64]) -> Listing {
         let arch = prog.arch();
         match self {
@@ -80,12 +80,12 @@ impl Code<'_> {
         }
     }
 
-    /// Computes the function-ID hashes of the function at `entry`, as the engine's own pass
-    /// computes them for this kind of code.
+    /// Computes the function-ID hashes of the function at `entry` the same way the pass of the
+    /// engine computes them for this kind of code.
     ///
     /// # Errors
     ///
-    /// Returns the reason the function cannot be hashed, such as `too_short`.
+    /// Returns the reason why the function cannot be hashed (for example, `too_short`).
     pub fn fingerprint(
         &self,
         listing: &Listing,

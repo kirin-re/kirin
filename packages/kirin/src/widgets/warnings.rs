@@ -1,6 +1,7 @@
-//! A toolbar button in the warning color that opens a list of warnings or notes.
+//! The warnings button is a toolbar button in the warning color that opens a list of warnings or
+//! notes.
 //!
-//! The listing uses it for analysis notes and the decompiler for its warnings. The list is
+//! The listing uses it for analysis notes, and the decompiler for its warnings. The list is
 //! virtualized, so only the rows on screen are built, even for thousands of lines.
 
 use std::rc::Rc;
@@ -11,23 +12,23 @@ use zgui_ui::prelude::*;
 
 /// Height of a line in CSS pixels.
 const LINE_HEIGHT: f32 = 24.0;
-/// Tallest the list grows before it scrolls, in CSS pixels.
+/// Maximum height of the list in CSS pixels. Past this height, the list scrolls.
 const LIST_HEIGHT: f32 = 320.0;
 
-/// Shows the button while `count` is above zero, with a popover listing every line.
+/// Shows the button while `count` is above zero, with a popover that lists every line.
 ///
-/// `line` returns a line by index, so each row on screen reads only its own line. The popover's
-/// Copy button copies every line.
+/// `line` returns a line by index, so each row on screen reads only its own line. The Copy button
+/// of the popover copies every line.
 #[component]
 pub fn WarningsButton(
-    /// The popover title and the tooltip, such as "Analysis notes".
+    /// Popover title and tooltip (for example, "Analysis notes").
     title: &'static str,
-    /// A muted line under the title.
+    /// Muted line under the title.
     #[prop(optional)]
     description: Option<&'static str>,
     #[prop(into)] count: Signal<usize, LocalStorage>,
     line: Rc<dyn Fn(usize) -> String>,
-    /// If set, the caller owns whether the popover is open.
+    /// Binding through which the caller controls whether the popover is open. It is optional.
     #[prop(into, optional)]
     open: Binding<bool>,
 ) -> impl IntoView {

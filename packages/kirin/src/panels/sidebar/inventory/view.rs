@@ -1,5 +1,5 @@
-//! Content of the Inventory panel. It shows the filter, then either the groups or a message giving
-//! the reason there are none.
+//! The Inventory panel shows the filter and then either the groups or a message that explains why
+//! there are none.
 
 use std::rc::Rc;
 
@@ -18,7 +18,7 @@ use crate::panels::sidebar::companion::Companion;
 use crate::state::reactive::local_memo;
 use crate::widgets::filter::FilterProps;
 
-/// The row or subgroup header whose context menu is open.
+/// Row or subgroup header whose context menu is open.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MenuTarget {
     Entry {
@@ -31,18 +31,18 @@ pub enum MenuTarget {
     },
 }
 
-/// The state that the parts of the Inventory view read.
+/// State that the parts of the Inventory view read.
 #[derive(Copy, Clone)]
 pub struct Context {
     pub companion: Companion,
     pub inventory: Inventory,
-    /// The layout of the groups, recomputed every frame while a group moves.
+    /// Layout of the groups. It is computed again every frame while a group moves.
     pub arranged: ReadSignal<Rc<Arranged>, LocalStorage>,
-    /// The window the panel is in, for forms and toasts.
+    /// Window that contains the panel. Forms and toasts use it.
     pub here: StoredValue<Option<WindowHandle>, LocalStorage>,
-    /// The row or header whose context menu is open, if any.
+    /// Row or header whose context menu is open, or `None` if no menu is open.
     pub menu: RwSignal<Option<MenuTarget>, LocalStorage>,
-    /// The tooltip that the rows share.
+    /// Tooltip that all rows use.
     pub tip: Tip,
 }
 
@@ -60,7 +60,7 @@ impl Context {
     }
 }
 
-/// Which body the panel shows.
+/// Body that the panel shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Body {
     Indexing,
@@ -93,7 +93,7 @@ pub fn InventoryView(companion: Companion) -> impl IntoView {
         }
     });
     // Enter in the filter navigates to the first visible entry. Enter does nothing while a rebuild
-    // runs, so the rows match the filter.
+    // runs so that the rows match the filter.
     let on_key = move |ev: &mut EventCx<'_, events::KeyDown>| {
         if ev.key != Key::Named(NamedKey::Enter) || !ev.modifiers.is_empty() {
             return;

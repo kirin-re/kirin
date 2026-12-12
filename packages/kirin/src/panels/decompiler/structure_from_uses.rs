@@ -1,5 +1,5 @@
-//! Creates a structure from the uses of a decompiler local, and fills an existing structure from
-//! them. Ghidra's *Create structure from uses* and *Auto fill* do the same.
+//! The user can create a structure from the uses of a decompiler local, or fill an existing
+//! structure from them. Ghidra's *Create structure from uses* and *Auto fill* do the same.
 //!
 //! The function is decompiled once more with the local typed as `void *`. Each offset that the code
 //! reads or writes through the local then becomes a field.
@@ -18,7 +18,8 @@ use crate::panels::decompiler::model::Decompiler;
 use crate::project::knowledge;
 
 impl Decompiler {
-    /// Returns the user structure a local points at, from its saved type or signature parameter.
+    /// Returns the user structure that a local points at. The structure comes from the saved type
+    /// of the local or from a signature parameter.
     pub(crate) fn pointed_structure(self, variable: &Variable) -> Option<(TypeId, String)> {
         let context = self.context.get_untracked()?;
         let baseline = self.baseline.get_untracked()?;
@@ -104,7 +105,7 @@ impl Decompiler {
         });
     }
 
-    /// Fills in the structure the local at `offset` points at, from its uses.
+    /// Fills in the structure that the local at `offset` points at from the uses of the local.
     pub(crate) fn auto_fill(self, generation: u64, offset: usize) {
         if generation != self.generation.get_untracked() {
             return;
@@ -171,7 +172,8 @@ impl Decompiler {
     }
 }
 
-/// Returns the message that Auto fill shows for the fields it added and the conflicts it found.
+/// Returns the message that Auto fill shows for the fields that it added and the conflicts that it
+/// found.
 fn fill_report(added: usize, conflicts: &[String]) -> String {
     let mut message = match added {
         0 => "No new fields: every access matches a field".to_owned(),

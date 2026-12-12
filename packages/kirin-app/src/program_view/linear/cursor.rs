@@ -1,8 +1,8 @@
-//! Listing cursor movement and selection spans.
+//! The listing cursor is an address. Kirin moves it through the listing and widens selections to
+//! whole items.
 //!
-//! The cursor is an address. Inside unclassified bytes it moves byte by byte and keeps
-//! its column between rows, like a hex editor cursor. Elsewhere it moves item by item.
-//! Selections snap outward to whole items.
+//! Inside unclassified bytes, the cursor moves byte by byte and keeps its column between rows, like
+//! a hex editor cursor. Elsewhere it moves item by item.
 
 use crate::program_view::linear::{Listing, Row};
 use kirin_core::program::Program;
@@ -11,17 +11,17 @@ use std::ops::Range;
 /// Cursor motion in the listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Move {
-    /// Moves one byte left inside unclassified bytes, otherwise to the previous row.
+    /// Moves one byte left inside unclassified bytes. Elsewhere, moves to the previous row.
     Left,
-    /// Moves one byte right inside unclassified bytes, otherwise to the next row.
+    /// Moves one byte right inside unclassified bytes. Elsewhere, moves to the next row.
     Right,
-    /// Moves up one row, keeping the column inside unclassified bytes.
+    /// Moves up one row. Inside unclassified bytes, the column is kept.
     Up,
-    /// Moves down one row, keeping the column inside unclassified bytes.
+    /// Moves down one row. Inside unclassified bytes, the column is kept.
     Down,
     /// Moves to the first byte of the row.
     RowStart,
-    /// Moves to the last byte of an unclassified or padding row, and to the start of other rows.
+    /// Moves to the last byte of an unclassified or padding row. On other rows, moves to the start.
     RowEnd,
     /// Moves to the first byte of the region that contains the cursor.
     RegionStart,
@@ -43,10 +43,10 @@ pub fn item_span(program: &Program, address: u64) -> Range<u64> {
     item_at(program, address).unwrap_or(address..address.saturating_add(1))
 }
 
-/// Returns the byte range of the instruction or data item containing `address`.
+/// Returns the byte range of the instruction or data item that contains `address`.
 ///
-/// Returns `None` if no instruction or data item contains `address`. An item with no bytes
-/// covers one byte.
+/// Returns `None` if no instruction or data item contains `address`. An item with no bytes is
+/// treated as one byte long.
 pub fn item_at(program: &Program, address: u64) -> Option<Range<u64>> {
     let within = |start: u64, length: usize| {
         let end = start.saturating_add(length.max(1) as u64);
@@ -135,7 +135,7 @@ pub fn next_code(program: &Program, from: u64) -> Option<u64> {
     if let Some(previous) = index.checked_sub(1).map(|i| &program.instructions[i])
         && previous.address + previous.bytes.len() as u64 > from
     {
-        // `from` is inside code, so skip to the end of this run.
+        // `from` is inside code, so the search skips to the end of this run.
         while let Some(next) = program.instructions.get(index)
             && let Some(before) = program.instructions.get(index - 1)
             && before.address + before.bytes.len() as u64 == next.address
@@ -149,8 +149,8 @@ pub fn next_code(program: &Program, from: u64) -> Option<u64> {
 // Returns the address where the cursor lands in `row`.
 //
 // - With `last`, the cursor lands on the last byte of an unclassified or padding row.
-// - On an unclassified row, the cursor lands on `column` within its 16-byte line, clamped to
-//   the row. Without a `column`, it lands on the row's first byte.
+// - On an unclassified row, the cursor lands on `column` within its 16-byte line, clamped to the
+//   row. Without a `column`, it lands on the first byte of the row.
 // - On any other row, the cursor lands on the start of its item.
 fn land(row: &Row, column: Option<u64>, last: bool) -> u64 {
     match *row {
@@ -185,7 +185,7 @@ fn nearest(listing: &Listing, index: u64, forward: bool) -> Option<(u64, Row)> {
 
 /// Returns the cursor address after `motion` from `from`, or `None` if it cannot move.
 pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> Option<u64> {
-    // A function heading shares the address of its entry. The cursor sits on the entry row
+    // A function heading has the same address as its entry. The cursor is placed on the entry row
     // below the heading.
     let mut index = listing.row_for_address(from)?;
     let mut row = listing.row(index)?;
@@ -209,8 +209,8 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
             return Some(to);
         }
 
-        // The rows of an array or record belong to that item, so a vertical move steps past
-        // all of them.
+        // The rows of an array or record are part of that item, so a vertical move steps past all
+        // of them.
         let (_, past) = if rows > 0 {
             nearest(listing, listing.row_for_address(item.end)?, true)?
         } else {
@@ -253,7 +253,8 @@ pub fn moved(listing: &Listing, program: &Program, from: u64, motion: Move) -> O
         }
     }?;
 
-    // The cursor never rests inside an item, so an address inside one moves to the item's start.
+    // The cursor never rests inside an item, so an address inside one moves to the start of the
+    // item.
     let to = item_span(program, to).start;
 
     (to != from).then_some(to)
@@ -327,7 +328,7 @@ mod tests {
         assert_eq!(go(0x1035, Move::Down), None);
         assert_eq!(go(0x103f, Move::Right), None);
 
-        // An interior byte of an item moves as the item.
+        // An interior byte of an item moves as the item does.
         assert_eq!(go(0x1001, Move::Right), Some(0x1003));
     }
 

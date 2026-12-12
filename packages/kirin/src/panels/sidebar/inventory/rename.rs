@@ -1,6 +1,6 @@
-//! Renames an Inventory entry in place.
+//! The user can rename an Inventory entry in place.
 //!
-//! The new name is saved as a knowledge edit, the same way the annotation form saves it. Enter or
+//! The new name is saved as a knowledge edit, in the same way as in the annotation form. Enter or
 //! leaving the field saves the name. Escape cancels the rename, and clearing the field restores the
 //! name from analysis.
 
@@ -43,7 +43,7 @@ pub fn start(context: Context, category: Category, address: u64) {
     }));
 }
 
-/// Gives up renaming, unless the name is being saved.
+/// Cancels the rename, unless the name is being saved.
 fn cancel(context: Context) {
     let renaming = context.inventory.renaming;
     if renaming.with_untracked(|r| r.as_ref().is_some_and(|r| !r.busy)) {
@@ -52,8 +52,8 @@ fn cancel(context: Context) {
     }
 }
 
-/// Saves the typed name. Focus returns to the list when `refocus_after` is true. That is the
-/// case after Enter, but not after the field loses focus.
+/// Saves the typed name. Focus returns to the list if `refocus_after` is true. That is the case
+/// after Enter, but not after the field loses focus.
 fn commit(context: Context, refocus_after: bool) {
     let inventory = context.inventory;
     let Some(rename) = inventory.renaming.get_untracked() else {
@@ -115,7 +115,7 @@ fn commit(context: Context, refocus_after: bool) {
                 }
             }
             Err(error) => {
-                // Keep the draft so it can be corrected.
+                // The draft is kept so that it can be corrected.
                 if current {
                     inventory.renaming.update(|r| {
                         if let Some(r) = r {
@@ -130,7 +130,7 @@ fn commit(context: Context, refocus_after: bool) {
     });
 }
 
-/// Returns focus to the entry's list.
+/// Returns focus to the list of the entry.
 fn refocus(context: Context) {
     let rename = context.inventory.renaming.get_untracked();
     let index = match rename.map(|r| r.category) {
@@ -147,8 +147,8 @@ fn toast(context: Context, tone: Tone, message: impl Into<String>) {
     App::get().toasts.show(window, tone, message);
 }
 
-/// Creates the field that replaces the entry's label. `trailing` is the address, shown after the
-/// field.
+/// Creates the field that replaces the label of the entry. `trailing` is the address, shown after
+/// the field.
 #[component]
 pub fn RenameField(context: Context, #[prop(into)] trailing: String) -> impl IntoView {
     let inventory = context.inventory;
@@ -158,7 +158,7 @@ pub fn RenameField(context: Context, #[prop(into)] trailing: String) -> impl Int
             .renaming
             .with(|r| r.as_ref().is_some_and(|r| r.busy))
     });
-    // Focus and select the name once the field exists, and again after a failed save.
+    // The name is focused and selected once the field exists, and again after a failed save.
     let focus = RenderEffect::new(move |_| {
         let wanted = inventory
             .renaming

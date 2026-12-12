@@ -1,4 +1,4 @@
-//! Applies user-defined project labels as display overrides in decompiler output.
+//! Kirin shows the user's project labels in decompiler output in place of the engine's names.
 
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::{
@@ -9,7 +9,7 @@ use std::ops::Range;
 
 /// Applies the saved names of the function and its symbols to `result`.
 ///
-/// A saved function name that cannot be applied to the declaration becomes a warning in `result`.
+/// If a saved function name cannot be applied to the declaration, a warning is added to `result`.
 pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge: &Knowledge) {
     super::symbols::apply(result, program, knowledge, None);
     if let Some(name) = knowledge.value(&result.function, Property::Name)
@@ -48,17 +48,17 @@ pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge:
 
 /// Returns the range of the function name in its own definition.
 ///
-/// The range is the token that the engine marks as the function declaration. In C that token
-/// must spell the engine name. Other languages print the function under their own spelling, so
-/// the printed name can differ from the engine name. Rust, for example, prints
-/// `read_line.part.0` as `read_line_part_0`.
+/// The range is the token that the engine marks as the function declaration. In C, that token must
+/// be the engine name. Other languages print the function under their own spelling, so the printed
+/// name can differ from the engine name. Rust, for example, prints `read_line.part.0` as
+/// `read_line_part_0`.
 ///
 /// # Errors
 ///
-/// Returns an error if:
+/// Returns an error in these cases:
 ///
-/// - the engine marked no single function name, or
-/// - the output is C and the printed name differs from the engine identity.
+/// - The engine did not mark a single function name.
+/// - The output is C, and the printed name differs from the engine identity.
 pub fn declaration_name(result: &DecompilerOutput) -> Result<Range<usize>, &'static str> {
     if let Some(range) = &result.identifiers.declaration {
         return Ok(range.clone());
@@ -89,10 +89,10 @@ pub(super) fn matches_declaration_name(result: &DecompilerOutput, name: &str) ->
 ///
 /// # Errors
 ///
-/// Returns an error if:
+/// Returns an error in these cases:
 ///
-/// - the label is empty, has surrounding whitespace, or contains a control character,
-/// - the label has more than 128 characters.
+/// - The label is empty, has surrounding whitespace, or contains a control character.
+/// - The label has more than 128 characters.
 pub(crate) fn validate_label(name: &str) -> Result<(), &'static str> {
     if name.is_empty() || name.trim() != name || name.chars().any(char::is_control) {
         return Err("Enter a nonempty label without control characters");
@@ -107,10 +107,10 @@ pub(crate) fn validate_label(name: &str) -> Result<(), &'static str> {
 ///
 /// # Errors
 ///
-/// Returns an error if:
+/// Returns an error in these cases:
 ///
-/// - the name is empty, or contains whitespace or a control character,
-/// - the name has more than 128 characters.
+/// - The name is empty, or contains whitespace or a control character.
+/// - The name has more than 128 characters.
 pub(crate) fn validate_local_label(name: &str) -> Result<(), &'static str> {
     if name.is_empty() || name.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("Enter a valid identifier");
@@ -123,16 +123,16 @@ pub(crate) fn validate_local_label(name: &str) -> Result<(), &'static str> {
 
 /// Renames the function declaration in `result` to `name`.
 ///
-/// The rest of the code and the line mappings keep their place. Comments after the name move with
-/// it, and a comment that overlaps the name makes the rename fail. On error, `result` is unchanged.
+/// The rest of the code and the line mappings stay in place. Comments after the name move with it,
+/// and a comment that overlaps the name makes the rename fail. On error, `result` is unchanged.
 ///
 /// # Errors
 ///
-/// Returns an error if:
+/// Returns an error in these cases:
 ///
-/// - `name` is not a valid function label,
-/// - the declaration name cannot be found, or
-/// - a comment overlaps the name.
+/// - `name` is not a valid function label.
+/// - The declaration name cannot be found.
+/// - A comment overlaps the name.
 pub(super) fn rename_declaration(
     result: &mut DecompilerOutput,
     name: &str,

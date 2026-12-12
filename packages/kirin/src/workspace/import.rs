@@ -1,11 +1,11 @@
-//! Imports binaries into a window.
+//! Kirin imports binaries into a window here.
 //!
-//! An import goes into the window's project or into a new window, and the user chooses which when
-//! the window already holds a project. A recognized executable loads directly. A file without an
-//! executable header, or any file imported as raw, goes through the raw-import wizard. A static
-//! library goes through the member picker. Once the programs are open, Kirin opens the Analysis
-//! options dialog for those that have no analysis yet (`crate::analysis::runs::after_import`).
-//! The wizards and dialogs are in `crate::forms::import`.
+//! An import goes into the project of the window or into a new window, and the user chooses which
+//! when the window already contains a project. A recognized executable loads directly. A file
+//! without an executable header, or any file imported as raw, goes through the raw-import wizard. A
+//! static library goes through the member picker. Once the programs are open, Kirin opens the
+//! Analysis options dialog for those that have no analysis yet
+//! (`crate::analysis::runs::after_import`). The wizards and dialogs are in `crate::forms::import`.
 
 use std::path::PathBuf;
 
@@ -23,9 +23,9 @@ use zgui::prelude::*;
 
 use crate::workspace::frame::{Banner, Workspace};
 
-/// Imports `path` into the main window of `invocation`, if that window is still open.
+/// Imports `path` into the main window of `invocation` if that window is still open.
 ///
-/// When `raw` is set, the raw-import wizard opens even for files with a recognized format.
+/// If `raw` is set, the raw-import wizard opens even for files with a recognized format.
 pub fn begin_for(invocation: &Invocation, path: PathBuf, raw: bool) {
     if let Some(workspace) =
         crate::workspace::workspaces::Workspaces::get().workspace_untracked(invocation.window)
@@ -36,7 +36,7 @@ pub fn begin_for(invocation: &Invocation, path: PathBuf, raw: bool) {
 
 /// Opens a file picker for a binary to import into `workspace`.
 ///
-/// When `raw` is set, the raw-import wizard opens even for files with a recognized format.
+/// If `raw` is set, the raw-import wizard opens even for files with a recognized format.
 pub fn choose(workspace: Workspace, raw: bool) {
     let title = if raw {
         "Import as raw binary"
@@ -56,10 +56,10 @@ pub fn choose(workspace: Workspace, raw: bool) {
     });
 }
 
-/// Imports `path`, through the raw-import wizard when `raw` is set.
+/// Imports `path`, through the raw-import wizard if `raw` is set.
 ///
-/// If the window holds a project, the user first chooses whether the import adds to it or opens a
-/// new window.
+/// If the window contains a project, the user first chooses whether the import adds to it or opens
+/// a new window.
 pub fn begin(workspace: Workspace, path: PathBuf, raw: bool) {
     let start = move |workspace: Workspace, into: Option<String>, path: PathBuf| {
         workspace.opening.into.set_value(into);
@@ -95,16 +95,16 @@ pub fn begin(workspace: Workspace, path: PathBuf, raw: bool) {
 
 /// Imports `path` in `workspace`.
 ///
-/// When `raw` is given, the bytes are read with that interpretation. Without it, a file without an
-/// executable header goes to the raw-import wizard. A static library goes to the member picker.
+/// If `raw` is given, the bytes are read with that interpretation. Without it, a file without an
+/// executable header goes to the raw-import wizard, and a static library goes to the member picker.
 pub fn run(workspace: Workspace, path: PathBuf, raw: Option<RawImage>) {
     workspace.dismiss_banner("open");
     let (request, generation) = workspace.opening.begin(kirin_app::text::file_name(&path));
     enum Imported {
         Program(Box<PreparedProgram>),
-        /// No executable header, so the user chooses how to read the bytes.
+        /// The file has no executable header, so the user chooses how to read the bytes.
         Raw,
-        /// A static library, from which the user chooses the members to import.
+        /// Static library from which the user chooses the members to import.
         Archive(Vec<Member>),
     }
     let retry = (path.clone(), raw.clone());
@@ -129,7 +129,7 @@ pub fn run(workspace: Workspace, path: PathBuf, raw: Option<RawImage>) {
             ))),
         })
         .await;
-        // The rest runs once, outside reactive tracking, and decides from a snapshot of the windows
+        // The rest runs once outside reactive tracking and decides from a snapshot of the windows
         // and projects.
         let _zone = zgui::reactive::enter_non_reactive_zone();
         if !workspace.opening.finish(generation) {
@@ -156,7 +156,7 @@ pub fn run(workspace: Workspace, path: PathBuf, raw: Option<RawImage>) {
     });
 }
 
-/// Shows the raw-import wizard. `detected` is true when the file had no executable header.
+/// Shows the raw-import wizard. `detected` is true if the file had no executable header.
 fn raw_wizard(workspace: Workspace, path: PathBuf, detected: bool) {
     let again = path.clone();
     crate::forms::import::raw::open(workspace.frame.window_id(), path, detected, move |raw| {
@@ -164,7 +164,7 @@ fn raw_wizard(workspace: Workspace, path: PathBuf, detected: bool) {
     });
 }
 
-/// Shows the static-library member picker, then imports the chosen members into one project.
+/// Shows the static-library member picker and imports the chosen members into one project.
 fn archive_picker(workspace: Workspace, path: PathBuf, members: Vec<Member>) {
     let archive = path.clone();
     crate::forms::import::archive::pick(
@@ -195,7 +195,7 @@ fn import_members(workspace: Workspace, path: PathBuf, selectors: Vec<String>) {
         .await;
         let _zone = zgui::reactive::enter_non_reactive_zone();
         if !workspace.opening.finish(generation) {
-            // The import was replaced or cancelled, so the knowledge it built is discarded.
+            // The import was replaced or cancelled, so the knowledge that it built is discarded.
             if let Ok(imported) = result
                 && let Some(knowledge) = imported.knowledge
             {
@@ -242,9 +242,9 @@ fn import_members(workspace: Workspace, path: PathBuf, selectors: Vec<String>) {
     });
 }
 
-/// Shows imported programs in the project that the import adds to, or in a new untitled project.
+/// Shows imported programs in the project to which the import adds, or in a new untitled project.
 ///
-/// A program that is open already is shown where it is.
+/// A program that is already open is shown where it is.
 pub fn finish(workspace: Workspace, prepared: Vec<PreparedProgram>) {
     let Some(first) = prepared.first() else {
         return;
@@ -274,7 +274,7 @@ pub fn finish(workspace: Workspace, prepared: Vec<PreparedProgram>) {
     }
 }
 
-/// Opens views of the programs just imported, then opens the Analysis options for them.
+/// Opens views of the programs just imported and then opens the Analysis options for them.
 fn show(workspace: Workspace, prepared: Vec<PreparedProgram>, project: Option<PathBuf>) {
     let targets: Vec<Target> = prepared.iter().map(Target::imported).collect();
     for prepared in prepared {
@@ -283,9 +283,9 @@ fn show(workspace: Workspace, prepared: Vec<PreparedProgram>, project: Option<Pa
     crate::analysis::runs::after_import(targets, workspace.frame.handle());
 }
 
-/// Adds imported programs to `project`, then shows them.
+/// Adds imported programs to `project` and shows them.
 ///
-/// Shows a busy toast instead when the project is busy or has no document.
+/// Shows a busy toast instead if the project is busy or has no document.
 fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedProgram>) {
     let state = App::get().hub.projects.with_untracked(|p| {
         p.get(&project)
@@ -308,8 +308,8 @@ fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedP
             )
         })
         .collect();
-    // The task runs to the end even if the window closes. The project is then never left busy,
-    // and the knowledge the import builds is installed or discarded.
+    // The task runs to the end even if the window closes so that the project is never left busy,
+    // and the knowledge that the import builds is installed or discarded.
     crate::state::tasks::run(async move {
         let (result, prepared) = blocking(move || {
             let result = crate::forms::import::target::add_programs(&document, &prepared);
@@ -330,7 +330,7 @@ fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedP
         let open = crate::workspace::workspaces::Workspaces::get()
             .workspace_untracked(workspace.key)
             .is_some();
-        // The window closed while the task ran. The programs stay in the project without a view.
+        // The window closed while the task ran. The programs remain in the project without a view.
         if !open {
             return;
         }
@@ -344,7 +344,7 @@ fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedP
     });
 }
 
-/// Runs analysis again for a program whose analysis cache is gone, using `options`.
+/// Runs analysis again with `options` for a program whose analysis cache is gone.
 pub fn analyze_again(target: Target, options: AnalysisOptions) {
     crate::analysis::runs::start(
         vec![target],

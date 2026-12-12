@@ -1,4 +1,4 @@
-//! The Program view page of Preferences, which sets what the linear listing shows.
+//! On the Program view page of Preferences, the user sets what the linear listing shows.
 
 use crate::state::App;
 use kirin_app::preferences::Preferences;
@@ -8,7 +8,7 @@ use zgui_ui::prelude::*;
 use super::parts::*;
 use crate::widgets::settings::SettingsCardProps;
 
-/// A switch in the listing settings, bound to the one preference it reads and writes.
+/// Switch in the listing settings that reads and writes one preference.
 struct Toggle {
     title: &'static str,
     description: &'static str,

@@ -1,5 +1,5 @@
-//! Navigation history of program panels, and the bindings that make dependent panels follow a
-//! program view.
+//! Kirin keeps a navigation history for each program panel. The bindings here make dependent panels
+//! follow a program view.
 
 use kirin_core::{Location, Selection};
 use serde::{Deserialize, Serialize};
@@ -121,10 +121,11 @@ impl Navigation {
         true
     }
 
-    /// Removes back and forward visits that fail `valid`, leaving the current visit alone.
+    /// Removes the back and forward visits for which `valid` returns false. The current visit is
+    /// kept.
     ///
-    /// Used when a rebuilt program view restores its navigation, so that visits to addresses
-    /// that no longer exist are dropped.
+    /// A rebuilt program view calls this when it restores its navigation, so that visits to
+    /// addresses that no longer exist are dropped.
     pub fn retain_history(&mut self, mut valid: impl FnMut(&Visit) -> bool) {
         self.back.retain(|visit| valid(visit));
         self.forward.retain(|visit| valid(visit));
@@ -177,13 +178,13 @@ impl Navigation {
     }
 }
 
-/// Persisted ID of a panel, allocated by [`crate::identity`].
+/// Persisted ID of a panel. [`crate::identity`] allocates it.
 pub type PanelId = u64;
 
 /// Persisted ID of a workspace window.
 pub type WindowId = u64;
 
-/// Selects the program view that a dependent panel, such as the decompiler, shows.
+/// Choice of the program view that a dependent panel (the decompiler, for example) shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Binding {
     /// Follows the program panel that was last active in the panel's window.
@@ -210,7 +211,7 @@ pub enum Binding {
 /// Registry of program panels and the program panel last active in each window.
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Sources {
-    /// Window that holds each program panel.
+    /// Window of each program panel.
     pub programs: BTreeMap<PanelId, WindowId>,
     /// Program panel last activated in each window.
     pub last_active: BTreeMap<WindowId, PanelId>,

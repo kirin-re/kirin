@@ -1,16 +1,16 @@
-//! The selection of the layout table, which consists of the rows marked in addition to the cursor's
-//! row.
+//! The selection of the layout table consists of the rows that are marked in addition to the row of
+//! the cursor.
 
 use std::collections::BTreeSet;
 
 use super::{Cursor, Key, Row};
 
-/// The rows marked in the layout table, apart from the cursor's row.
+/// Rows marked in the layout table apart from the row of the cursor.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Marks {
     /// Indexes of the marked fields or members.
     pub marked: BTreeSet<usize>,
-    /// The row that Shift extends the range from. A Ctrl click sets it too.
+    /// Row from which Shift extends the range. A Ctrl click sets it too.
     pub anchor: Option<Key>,
 }
 
@@ -35,7 +35,7 @@ impl Marks {
 
     /// Returns the indexes of the selected fields or members.
     ///
-    /// These are the marked rows, or the cursor's row when no row is marked.
+    /// These are the marked rows, or the row of the cursor when no row is marked.
     pub fn selection(&self, cursor: Option<Cursor>) -> BTreeSet<usize> {
         if self.marked.is_empty() {
             item(cursor).into_iter().collect()
@@ -46,7 +46,8 @@ impl Marks {
 
     /// Returns `true` if the row `key` is drawn as selected.
     ///
-    /// A gap or the blank row is selected only as the cursor's row, and only when no row is marked.
+    /// A gap or the blank row is selected only as the row of the cursor, and only when no row is
+    /// marked.
     pub fn selects(&self, key: Key, cursor: Option<Cursor>) -> bool {
         match key {
             Key::Item(index) => self.selection(cursor).contains(&index),
@@ -54,7 +55,7 @@ impl Marks {
         }
     }
 
-    /// Replaces the marks with the fields or members from the anchor row to the cursor's row.
+    /// Replaces the marks with the fields or members from the anchor row to the row of the cursor.
     pub fn extend_to(&mut self, cursor: Option<Cursor>, rows: &[Row]) {
         let (Some(anchor), Some(cursor)) = (self.anchor, cursor) else {
             return;
@@ -72,10 +73,10 @@ impl Marks {
             .collect();
     }
 
-    /// Updates the marks for a click on row `key`, with the cursor at `cursor`.
+    /// Updates the marks for a click on row `key` with the cursor at `cursor`.
     ///
     /// Shift extends the marks from the anchor to `key`. Ctrl toggles `key`. A plain click clears
-    /// the marks. Only the cursor's row is then selected.
+    /// the marks, so that only the row of the cursor is selected.
     pub fn click(
         &mut self,
         key: Key,
@@ -156,7 +157,7 @@ mod tests {
         marks.click(Key::Item(1), false, false, at(Key::Item(2)), &rows);
         assert!(marks.marked.is_empty());
         assert_eq!(marks.selection(at(Key::Item(1))), BTreeSet::from([1]));
-        // A gap row is selected only as the cursor's own row.
+        // A gap row is selected only as the row of the cursor itself.
         assert!(marks.selects(Key::Gap(4), at(Key::Gap(4))));
     }
 }

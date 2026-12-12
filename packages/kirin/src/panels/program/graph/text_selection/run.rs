@@ -1,5 +1,5 @@
-//! Draws a run of selectable monospace text. A run is either a part of a listing row or a graph
-//! instruction.
+//! Kirin draws a run of selectable monospace text. A run is either a part of a listing row or a
+//! graph instruction.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -14,19 +14,20 @@ use crate::panels::program::graph::assembly_style;
 
 const CSS: &str = include_str!("run.css");
 
-/// Called with the target of a link under the pointer and the bounds of its text.
+/// Callback called with the target of a link under the pointer and the bounds of its text.
 pub type Hover = Rc<dyn Fn(u64, Rect<CssPx, Css>)>;
 
-/// The links in the text of a run, each one leading to an address.
+/// Links in the text of a run. Each link leads to an address.
 #[derive(Clone)]
 pub struct Links {
-    /// The byte ranges of the text that link to an address, each with its target.
+    /// Byte ranges of the text that link to an address, each with its target.
     pub ranges: Vec<(Range<usize>, u64)>,
-    /// Called with the target of a link that the user follows by Ctrl/Cmd+click or double-click.
+    /// Callback called with the target of a link that the user follows by Ctrl/Cmd+click or
+    /// double-click.
     pub follow: Rc<dyn Fn(u64)>,
-    /// Called with the target under the pointer and the bounds of its text, for previews.
+    /// Callback called with the target under the pointer and the bounds of its text for previews.
     ///
-    /// The bounds are in CSS pixels from the window's corner.
+    /// The bounds are in CSS pixels from the corner of the window.
     pub hover: Option<Hover>,
 }
 
@@ -39,7 +40,7 @@ impl Links {
     }
 }
 
-/// A stretch of the run drawn one way.
+/// Stretch of the run that is drawn in one style.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Segment {
     range: Range<usize>,
@@ -47,22 +48,22 @@ struct Segment {
     selected: bool,
     occurrence: bool,
     link: bool,
-    /// If true, the stretch covers an import's stub or slot.
+    /// If true, the stretch covers the stub or slot of an import.
     import: bool,
 }
 
-/// The part of a run under the pointer.
+/// Part of a run under the pointer.
 struct Hit {
-    /// The byte offset of the nearest character boundary, which is where a caret goes.
+    /// Byte offset of the nearest character boundary, where a caret goes.
     caret: usize,
-    /// The byte offset of the character under the pointer, when it is over one.
+    /// Byte offset of the character under the pointer, or `None` if the pointer is not over one.
     under: Option<usize>,
 }
 
 /// Returns the part of a run of `chars` characters under the pointer.
 ///
-/// `x` is in CSS pixels. `bounds` is the run's box in device pixels, and `scale` converts between
-/// the two.
+/// `x` is in CSS pixels. `bounds` is the box of the run in device pixels, and `scale` converts
+/// between the two.
 fn hit(text: &str, chars: usize, x: f32, bounds: Rect<DevicePx, Device>, scale: f32) -> Hit {
     let width = bounds.size.width.0 / scale;
     let advance = if chars == 0 {
@@ -86,7 +87,7 @@ fn hit(text: &str, chars: usize, x: f32, bounds: Rect<DevicePx, Device>, scale: 
 /// Splits a run into pieces by token kind, selection, occurrences of the clicked token, and the
 /// link under the pointer.
 ///
-/// Neighbouring pieces that are drawn the same way are merged.
+/// Neighbouring pieces that are drawn in the same style are merged.
 fn segments(
     text: &str,
     base: &[(Range<usize>, Option<Kind>)],
@@ -150,7 +151,7 @@ fn segments(
     out
 }
 
-/// Shows a run of selectable monospace text, colored by token.
+/// Shows a run of selectable monospace text colored by token.
 ///
 /// `order` is the position of `line` in the document of `selection`. A press places a caret and
 /// picks the token under the pointer, and a drag selects across runs. With `links`, Ctrl/Cmd+click
@@ -161,7 +162,7 @@ pub fn SelectableText(
     order: u64,
     line: Line,
     #[prop(default = None)] links: Option<Links>,
-    /// Byte ranges naming an import's stub or slot, drawn in the import color.
+    /// Byte ranges of the stub or slot of an import. They are drawn in the import color.
     #[prop(optional)]
     imported: Vec<Range<usize>>,
 ) -> impl IntoView {
@@ -182,7 +183,7 @@ pub fn SelectableText(
             .flat_map(|l| l.ranges.iter().map(|(r, _)| r.clone()))
             .collect(),
     );
-    // The byte under the pointer, while it is over the run.
+    // Byte under the pointer while the pointer is over the run.
     let pointer = RwSignal::new_local(None::<usize>);
     let pieces = {
         let text = text.clone();
@@ -202,7 +203,8 @@ pub fn SelectableText(
             segments(&text, &base, selected, &found, link, &imported)
         })
     };
-    // Pointer events carry no box, so the run's box comes from the node's last completed frame.
+    // Pointer events carry no box, so the box of the run comes from the last completed frame of the
+    // node.
     let node = NodeRef::new();
     let scale = move || node.scale().max(0.1);
     let links = links.map(Rc::new);
@@ -377,7 +379,7 @@ mod tests {
             Point::new(DevicePx(200.0), DevicePx(0.0)),
             Size::new(DevicePx(160.0), DevicePx(20.0)),
         );
-        // Ten characters, 8 CSS pixels each at scale 2, starting at x = 100.
+        // The text is ten characters, 8 CSS pixels each at scale 2, starting at x = 100.
         let text = "éax, [rbx]";
         let at = hit(text, 10, 113.0, bounds, 2.0);
         assert_eq!(at.under, Some(2));

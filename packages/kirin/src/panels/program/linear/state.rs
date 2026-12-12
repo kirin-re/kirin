@@ -1,8 +1,8 @@
-//! Derives the state of the mounted listing from its model.
+//! The mounted listing derives its state from its model.
 //!
-//! This covers the source of its rows, the viewport, the rows on screen, their columns, and their
-//! arrows. Each value is a memo. A scroll within one row rebuilds nothing, and a scroll by one row
-//! builds only the row that comes into view.
+//! That state covers the source of its rows, the viewport, the rows on screen, their columns, and
+//! their arrows. Each value is a memo. A scroll within one row rebuilds nothing, and a scroll by
+//! one row builds only the row that comes into view.
 
 use crate::state::App;
 use std::ops::Range;
@@ -18,20 +18,21 @@ use super::content::{self, RowData, Source};
 use super::viewport::{Viewport, row_height};
 use crate::panels::program::model::ProgramModel;
 
-/// The rows on screen, built from one source.
+/// Rows on screen, built from one source.
 pub struct Rows {
-    /// Increases whenever the source changes, so the keys of rows from the old source differ.
+    /// Counter that increases whenever the source changes so that the keys of rows from the old
+    /// source differ.
     pub generation: u64,
-    /// The source that the rows were built from.
+    /// Source from which the rows were built.
     pub source: Shared<Source>,
-    /// The indices of the rows on screen.
+    /// Indices of the rows on screen.
     pub range: Range<u64>,
-    /// The data of the rows in `range`. The vector is in index order.
+    /// Data of the rows in `range` in index order.
     pub rows: Vec<Arc<RowData>>,
 }
 
 impl Rows {
-    /// Returns the data of row `index`, if `index` is in `range`.
+    /// Returns the data of row `index`, or `None` if `index` is not in `range`.
     pub fn get(&self, index: u64) -> Option<&Arc<RowData>> {
         index
             .checked_sub(self.range.start)
@@ -39,30 +40,31 @@ impl Rows {
     }
 }
 
-/// The memos and signals that a mounted listing draws from its model.
+/// Memos and signals that a mounted listing draws from its model.
 #[derive(Copy, Clone)]
 pub struct Listing {
     pub model: ProgramModel,
-    /// The source that rows are built from. It is recomputed whenever the program, listing,
+    /// Source from which rows are built. It is computed again whenever the program, listing,
     /// references, knowledge, or comments setting changes.
     pub source: Memo<Shared<Source>>,
-    /// The viewport as shown, in on-screen CSS pixels.
+    /// Viewport as shown, in on-screen CSS pixels.
     pub viewport: Memo<Viewport>,
-    /// The viewport in the CSS pixels of the laid-out rows, which the zoom scales by `scale`.
+    /// Viewport in the CSS pixels of the laid-out rows, which the zoom scales by `scale`.
     pub laid_out: Memo<Viewport>,
-    /// The factor that scales the laid-out rows to the zoom shown.
+    /// Factor that scales the laid-out rows to the zoom shown.
     pub scale: Memo<f32>,
     pub window: Memo<Range<u64>>,
     pub rows: Memo<Shared<Rows>>,
     pub columns: Memo<Columns>,
     pub pieces: Memo<Shared<Vec<Piece>>>,
-    /// The listing's box.
+    /// Box of the listing.
     pub node: NodeRef,
-    /// The address a context menu was asked for.
+    /// Address for which a context menu was requested.
     pub menu_address: RwSignal<Option<u64>, LocalStorage>,
-    /// The field path of the row the menu was asked on, when it is a field of a typed item.
+    /// Field path of the row on which the menu was requested, or `None` if it is not a field of a
+    /// typed item.
     pub menu_field: RwSignal<Option<String>, LocalStorage>,
-    /// The box of the pinned heading. The listing ignores presses inside it.
+    /// Box of the pinned heading. The listing ignores presses inside it.
     pub sticky: NodeRef,
     /// Width of the content as shown. The horizontal scroll reaches this width minus the width of
     /// the visible rows.
@@ -73,7 +75,7 @@ pub struct Listing {
 }
 
 impl Listing {
-    /// Creates the state of the listing shown for `model`, with `node` as its box.
+    /// Creates the state of the listing shown for `model` with `node` as its box.
     pub fn new(model: ProgramModel, node: NodeRef) -> Self {
         let app = App::get();
         let knowledge = Memo::new(move |_| {
@@ -170,7 +172,7 @@ impl Listing {
         }
     }
 
-    /// Returns the row at window CSS position `(x, y)`, and the content x of the press.
+    /// Returns the row at window CSS position `(x, y)` and the content x of the press.
     ///
     /// The content x includes the horizontal scroll. It is in the pixels of the laid-out rows that
     /// [`Columns`] measures.
@@ -184,7 +186,8 @@ impl Listing {
         Some((row, local_x))
     }
 
-    /// Returns the data of row `index`, from the rows on screen or built now if it is off screen.
+    /// Returns the data of row `index`. Rows on screen are reused, and rows off screen are built
+    /// now.
     pub fn data(self, index: u64) -> Arc<RowData> {
         let rows = self.rows.get_untracked();
         rows.get(index)
@@ -192,7 +195,7 @@ impl Listing {
             .unwrap_or_else(|| Arc::new(content::build(&rows.source, index)))
     }
 
-    /// Returns the listing's top edge in window CSS pixels, and its height.
+    /// Returns the top edge of the listing in window CSS pixels and its height.
     pub fn vertical_bounds(self) -> Option<(f32, f32)> {
         let bounds = self.node.window_bounds()?;
         let scale = self.node.scale().max(0.1);

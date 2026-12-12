@@ -1,5 +1,5 @@
-//! The Details tab of the Context panel. It shows the selection, then the item at the address,
-//! then facts about the program.
+//! The Details tab of the Context panel shows the selection, then the item at the address, and then
+//! facts about the program.
 
 use std::sync::Arc;
 
@@ -18,8 +18,7 @@ use zgui_ui::prelude::*;
 use crate::panels::sidebar::actions;
 use crate::widgets::assembly::AssemblyProps;
 
-/// Returns the icon and color class of a symbol kind. The Inventory uses the same icons
-/// and colors.
+/// Returns the icon and color class of a symbol kind. The Inventory uses the same icons and colors.
 fn symbol_icon(symbol: Symbol) -> (&'static str, &'static str) {
     match symbol {
         Symbol::Function => (icons::SQUARE_FUNCTION, "kirin-symbol-function"),
@@ -102,13 +101,13 @@ pub fn Details(
             }),
         ));
     }
-    // A linkage is an import's stub or slot, or an export. It is looked up at the function's start
-    // first, then at the address.
+    // A linkage is the stub or slot of an import, or an export. It is looked up at the start of the
+    // function first and then at the address.
     let link = function
         .and_then(|function| kirin_app::linkage::at(&program, function.start))
         .or_else(|| kirin_app::linkage::at(&program, address));
     if let Some(link) = link {
-        // Imports and exports use the same function or data icon as the Inventory.
+        // Imports and exports use the same function or data icon as in the Inventory.
         let (icon, class) = symbol_icon(if function.is_some() {
             Symbol::Function
         } else {
@@ -377,7 +376,7 @@ fn section(label: &'static str, actions: Option<Vec<AnyView>>) -> AnyView {
     })
 }
 
-/// Creates a row showing a label and its value.
+/// Creates a row that shows a label and its value.
 fn detail(label: &'static str, value: AnyView) -> AnyView {
     AnyView::new(view! {
         row(class = "kirin-details__row") {
@@ -387,7 +386,7 @@ fn detail(label: &'static str, value: AnyView) -> AnyView {
     })
 }
 
-/// Creates monospace text with the given color class.
+/// Creates monospace text with the color class `class`.
 fn mono(text: String, class: &'static str) -> AnyView {
     AnyView::new(view! { text(class = "kirin-mono", class = class) {{text}} })
 }

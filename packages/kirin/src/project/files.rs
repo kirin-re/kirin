@@ -1,9 +1,9 @@
-//! Opens, saves, and closes project files. It also reports on open projects for the
-//! unsaved-changes prompts and the recent files list.
+//! Kirin opens, saves, and closes project files here. The functions here also report on open
+//! projects for the unsaved-changes prompts and the recent files list.
 //!
-//! Each project is identified by its image, and each main window has at most one project.
-//! Edits go to a private working copy at once, and only Save writes the project file. File work
-//! runs on workers and returns futures that resolve on the UI thread.
+//! Each project is identified by its image, and each main window has at most one project. Edits go
+//! to a private working copy at once, and only Save writes the project file. File work runs on
+//! workers and returns futures that resolve on the UI thread.
 //!
 //! Functions read state without tracking unless their docs say otherwise, so they are safe to call
 //! from listeners.
@@ -21,8 +21,8 @@ use kirin_app::project::{self, Orphan};
 use kirin_core::analysis::AnalysisOptions;
 use zgui::prelude::*;
 
-/// The source that [`open`] reads. It is a project file, or a working copy that a stopped Kirin
-/// left behind.
+/// Source that [`open`] reads. It is a project file, or a working copy that a stopped Kirin left
+/// behind.
 #[derive(Clone, Debug)]
 pub enum Load {
     File(PathBuf),
@@ -30,7 +30,7 @@ pub enum Load {
 }
 
 impl Load {
-    /// Returns the project file, if there is one.
+    /// Returns the project file, or `None` if there is none.
     pub fn file(&self) -> Option<PathBuf> {
         match self {
             Load::File(file) => Some(file.clone()),
@@ -38,7 +38,7 @@ impl Load {
         }
     }
 
-    /// Returns the file that [`open`] reads, which is the working copy of a recovered project.
+    /// Returns the file that [`open`] reads, which is the working copy for a recovered project.
     pub fn path(&self) -> PathBuf {
         match self {
             Load::File(file) => file.clone(),
@@ -46,7 +46,7 @@ impl Load {
         }
     }
 
-    /// Returns the name shown while it opens and in "Could not open {label}".
+    /// Returns the name shown while the project opens and in "Could not open {label}".
     pub fn label(&self) -> String {
         match self {
             Load::File(file) => file
@@ -70,28 +70,29 @@ impl Load {
     }
 }
 
-/// A program of a project that was just opened.
+/// Program of a project that was just opened.
 ///
 /// Its view opens at once. `pending` is the analysis still to run in the background, if any.
 pub struct OpenedProgram {
     pub prepared: PreparedProgram,
     /// Analysis to run in the background once the view is open.
     ///
-    /// Start it with [`crate::analysis::runs::start`], passing `Choice { options, scan_folder:
+    /// Start it with [`crate::analysis::runs::start`], and pass `Choice { options, scan_folder:
     /// false }` and `Target::imported(&prepared)`.
     pub pending: Option<AnalysisOptions>,
 }
 
 /// Outcome of opening a project.
 pub enum Opening {
-    /// The project was opened into a working copy. Call [`adopt`] to make it the window's project.
+    /// The project was opened into a working copy. Call [`adopt`] to make it the project of the
+    /// window.
     Opened(Box<OpenedProject>),
-    /// A project holding this image is already open. The caller shows it instead of opening a
+    /// A project that contains this image is already open. The caller shows it instead of opening a
     /// second copy.
     AlreadyOpen(String),
 }
 
-/// A project opened on a worker, not yet adopted.
+/// Project opened on a worker that is not yet adopted.
 pub struct OpenedProject {
     opened: project::Opened,
     programs: Vec<OpenedProgram>,
@@ -116,7 +117,7 @@ pub fn open_images() -> Vec<String> {
         .with_untracked(|p| p.keys().cloned().collect())
 }
 
-/// Returns the image of an open project that has one of the images `file` describes, if any.
+/// Returns the image of an open project that has one of the images that `file` describes, if any.
 ///
 /// A caller can show that project instead of opening `file` a second time.
 pub async fn already_open(file: PathBuf) -> Option<String> {
@@ -132,8 +133,8 @@ pub async fn already_open(file: PathBuf) -> Option<String> {
 /// Opens `load` on a worker, starting with its working copy and then each program.
 ///
 /// A program comes from the analysis cache when the cache matches how the project was analyzed.
-/// Otherwise it is loaded. Starting another open in the same window cancels `request`. The
-/// caller therefore checks a generation before it adopts the result.
+/// Otherwise, it is loaded. Starting another open in the same window cancels `request`, so the
+/// caller checks a generation before it adopts the result.
 pub async fn open(load: Load, request: OpenRequest) -> Result<Opening, String> {
     let open = open_images();
     zgui::reactive::blocking(move || {
@@ -174,7 +175,8 @@ pub async fn open(load: Load, request: OpenRequest) -> Result<Opening, String> {
 /// Installs a project that [`open`] returned as the project of main window `window`.
 ///
 /// Returns its programs so that the workspace can open their views and start their pending
-/// analyses. A recovered project keeps its changes unsaved. An untitled project stays untitled.
+/// analyses. A recovered project keeps its changes unsaved, and an untitled project remains
+/// untitled.
 pub fn adopt(load: &Load, opened: OpenedProject, window: WindowKey) -> Vec<OpenedProgram> {
     let OpenedProject { opened, programs } = opened;
     let image = opened.programs.first().map(|p| p.image.clone());
@@ -199,37 +201,37 @@ pub fn adopt(load: &Load, opened: OpenedProject, window: WindowKey) -> Vec<Opene
 /// Returns the working copies with changes to recover that no running Kirin holds. Results are
 /// sorted newest first.
 ///
-/// Each copy returned stays locked by this process until it is recovered or discarded.
+/// This process keeps each returned copy locked until it is recovered or discarded.
 pub async fn orphans() -> Vec<Orphan> {
     zgui::reactive::blocking(project::orphans).await
 }
 
-/// Deletes a working copy the user chose not to recover.
+/// Deletes a working copy that the user chose not to recover.
 pub async fn discard_orphan(working: PathBuf) {
     zgui::reactive::blocking(move || project::discard_orphan(&working)).await;
 }
 
-/// A project that was just saved, with the entry that the recent files list shows for it.
+/// Project that was just saved, with its entry for the recent files list.
 #[derive(Clone, Debug)]
 pub struct Saved {
     pub image: String,
     pub file: PathBuf,
-    /// The title of the recent entry, which is the file stem.
+    /// Title of the recent entry, which is the file stem.
     ///
     /// The detail line is the path, or the interpretation and the path of a raw image.
     pub title: String,
     pub detail: String,
 }
 
-/// Saves the project holding `image`.
+/// Saves the project that contains `image`.
 ///
-/// Opens a file picker when the project has no file or `choose` is true, as for Save As.
-/// Problems are reported as toasts in `here`. The caller then lists the project among the recent
-/// files and saves the session.
+/// Opens a file picker if the project has no file or if `choose` is true, as for Save As. Problems
+/// are reported as toasts in `here`. The caller then lists the project among the recent files and
+/// saves the session.
 ///
 /// # Returns
 ///
-/// Returns `None` if nothing was saved:
+/// Returns `None` if nothing was saved, in these cases:
 ///
 /// - The project was still being prepared.
 /// - The file picker was cancelled.
@@ -279,8 +281,8 @@ pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option
 
 /// Writes the project and records it as saved.
 ///
-/// The write runs as a task of its own. It completes even if the caller stops waiting, such as
-/// when the prompt that asked for it closes, so a written file never looks unsaved.
+/// The write runs as a separate task. It completes even if the caller stops waiting (when the
+/// prompt that asked for it closes, for example) so that a written file never looks unsaved.
 async fn write(
     image: String,
     document: Arc<Knowledge>,
@@ -347,7 +349,7 @@ pub fn recent_label(image: &str, file: &Path, source: Option<&Path>) -> (String,
     (title, detail)
 }
 
-/// Returns whether the project holding `image` has unsaved changes, and its title.
+/// Returns whether the project that contains `image` has unsaved changes and its title.
 pub fn modified(image: &str) -> Option<(bool, String)> {
     App::get()
         .hub
@@ -368,8 +370,8 @@ pub fn modified_projects() -> Vec<(String, String)> {
 
 /// Returns the image of each untitled project in `window`.
 ///
-/// Untitled projects have no file, so a later session could not reopen them. Quitting closes
-/// these projects.
+/// Untitled projects have no file, so a later session could not reopen them. Quitting closes these
+/// projects.
 pub fn untitled_of(window: WindowKey) -> Vec<String> {
     App::get().hub.projects.with_untracked(|p| {
         p.iter()
@@ -379,7 +381,7 @@ pub fn untitled_of(window: WindowKey) -> Vec<String> {
     })
 }
 
-/// Returns the program views that show any program in the project holding `image`.
+/// Returns the program views that show any program in the project that contains `image`.
 pub fn views_of(image: &str) -> Vec<PanelId> {
     let hub = App::get().hub;
     let images = hub.projects.with_untracked(|p| {
@@ -394,12 +396,13 @@ pub fn views_of(image: &str) -> Vec<PanelId> {
     })
 }
 
-/// Returns true if the project holding `image` still has an open view, or if no project holds it.
+/// Returns `true` if the project that contains `image` still has an open view, or if no project
+/// contains it.
 ///
-/// Call it after a close has settled. A layout reset replaces views in a single update, and
+/// Call this after a close has settled. A layout reset replaces views in a single update, and
 /// checking earlier would count the replaced views as closed.
 ///
-/// When this returns false, the project has lost its last view. The workspace then either prompts
+/// When this returns `false`, the project has lost its last view. The workspace then either asks
 /// about unsaved changes or calls [`close`](crate::project::knowledge::close).
 pub fn still_open(image: &str) -> bool {
     let hub = App::get().hub;
@@ -415,7 +418,7 @@ pub fn still_open(image: &str) -> bool {
     })
 }
 
-/// Returns the image and title of the project that `panel` shows, if closing `panel` needs an
+/// Returns the image and title of the project that `panel` shows if closing `panel` needs an
 /// unsaved-changes prompt first.
 ///
 /// That is the case when `panel` is the last view of its project and the project has unsaved
@@ -436,9 +439,9 @@ pub fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
 
 /// Finishes quitting once every modified project has been saved or discarded.
 ///
-/// Deletes every working copy and waits for the deletions to finish, then calls `exit`. Saved
-/// projects stay listed so that their files are still part of the saved session. Does nothing if a
-/// quit has already begun.
+/// Deletes every working copy, waits for the deletions to finish, and then calls `exit`. Saved
+/// projects remain listed so that their files are still part of the saved session. Does nothing if
+/// a quit has already begun.
 pub fn finish_quit(exit: impl FnOnce() + 'static) {
     if !crate::project::cleanup::begin_quit() {
         return;
@@ -458,7 +461,7 @@ pub fn finish_quit(exit: impl FnOnce() + 'static) {
     });
 }
 
-/// Joins project names into a phrase such as "a", "a and b" or "a, b and 2 others".
+/// Joins project names into a phrase (for example, "a", "a and b", or "a, b and 2 others").
 pub fn names(list: &[String]) -> String {
     match list {
         [] => String::new(),

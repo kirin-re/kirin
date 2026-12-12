@@ -1,7 +1,8 @@
-//! The command palette (`kirin.commands`) and the finder (`kirin.find`).
+//! The command palette (`kirin.commands`) and the finder (`kirin.find`) open as a command dialog
+//! near the top of their window.
 //!
-//! Both open as a command dialog near the top of the window they open in. Escape or a click
-//! outside closes them. Unlike other dialogs, the palette leaves the window behind it undimmed.
+//! Escape or a click outside closes them. Unlike other dialogs, the palette does not dim the window
+//! behind it.
 
 mod commands;
 mod finder;
@@ -19,14 +20,14 @@ use crate::widgets::{IconProps, icons};
 use crate::workspace::frame::Frame;
 use crate::workspace::workspaces::Workspaces;
 
-/// An open palette.
+/// Open palette.
 #[derive(Clone, PartialEq)]
 pub struct Request {
     /// If true, the finder is open instead of the command palette.
     pub find: bool,
-    /// The program view the finder searches and navigates.
+    /// Program view that the finder searches and navigates.
     pub source: Option<PanelId>,
-    /// Set to a new value on each opening, so that reopening builds a fresh palette.
+    /// Value that changes on each opening so that reopening builds a new palette.
     pub serial: u64,
 }
 
@@ -50,7 +51,7 @@ pub fn open(frame: Frame, find: bool) {
     }));
 }
 
-/// Shows the palette dialog of `frame`'s window, while it is open.
+/// Shows the palette dialog of the window of `frame` while it is open.
 #[component]
 pub fn Palette(frame: Frame) -> impl IntoView {
     let serial = Memo::new(move |_| frame.palette.with(|p| p.as_ref().map(|p| p.serial)));
@@ -62,7 +63,8 @@ pub fn Palette(frame: Frame) -> impl IntoView {
             }
         },
     );
-    // Keyed on the serial, so a new request while the palette is open builds a fresh body.
+    // The body is keyed on the serial, so a new request while the palette is open builds a new
+    // body.
     let body = move || {
         serial.get()?;
         let request = frame.palette.get_untracked()?;
@@ -72,7 +74,7 @@ pub fn Palette(frame: Frame) -> impl IntoView {
             view! { commands::Commands(frame = frame) }.boxed()
         })
     };
-    // `CommandDialog` written out, because it always dims the window behind it.
+    // `CommandDialog` is written out here, because it always dims the window behind it.
     install_stylesheet("zui-dialog", DialogStyle::CSS);
     let state = OverlayState::new(open, false, None).provide();
     let labels = SurfaceLabels::provide();
@@ -84,8 +86,8 @@ pub fn Palette(frame: Frame) -> impl IntoView {
     view! {
         ModalSurface(state = state, role = {Role::Dialog}, scrim = false, class = surface, {..named}) {
             DialogTitle(a11y:hidden = true) {"Command palette"}
-            // zgui's query field draws its own magnifier. The stylesheet hides that one, so only
-            // this icon shows.
+            // The query field of zgui draws its own magnifier. The stylesheet hides that one so
+            // that only this icon is shown.
             Icon(icon = icons::SEARCH, class = "kirin-palette__icon")
             Command(class = "kirin-command") {
                 {body}

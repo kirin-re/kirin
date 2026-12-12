@@ -1,7 +1,7 @@
-//! Prepares the inputs of the decoding scheduler on a worker.
+//! Kirin prepares the inputs of the decoding scheduler on a worker.
 //!
 //! Each image has its own `Cache`. Inputs are matched by the identity of their baseline and
-//! knowledge. An unchanged state is therefore detected without comparing contents.
+//! knowledge, so an unchanged state is detected without comparing contents.
 
 use std::sync::Arc;
 
@@ -10,13 +10,13 @@ use zgui::prelude::*;
 
 use super::Decode;
 
-/// Scheduler inputs of one image, cached so that an unchanged state needs no new preparation.
+/// Cached scheduler inputs of one image, so that an unchanged state needs no new preparation.
 #[derive(Default)]
 pub(super) struct Cache {
     ready: Option<Arc<Prepared>>,
-    /// The id of the preparation that runs on a worker.
+    /// ID of the preparation that runs on a worker.
     pending: Option<u64>,
-    /// If true, the session has reconciled `ready` with the project's knowledge.
+    /// If true, the session has reconciled `ready` with the knowledge of the project.
     pub reconciled: bool,
 }
 
@@ -48,8 +48,8 @@ impl Decode {
 
     /// Returns the current inputs of `image`.
     ///
-    /// Otherwise returns `None`, after starting a preparation on a worker unless one already runs.
-    /// The driver wakes when the new inputs arrive.
+    /// If they are not current, starts a preparation on a worker unless one is already running and
+    /// returns `None`. The driver wakes when the new inputs arrive.
     pub(super) fn request_inputs(self, image: &str) -> Option<Arc<Prepared>> {
         if let Some(ready) = self.current_inputs(image) {
             return Some(ready);

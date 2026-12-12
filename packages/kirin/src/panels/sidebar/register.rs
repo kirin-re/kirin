@@ -1,4 +1,5 @@
-//! Registers the sidebar panel kinds and their commands, and shows references for other panels.
+//! Kirin registers the sidebar panel kinds and their commands here, and shows references for other
+//! panels.
 
 use kirin_app::commands;
 use std::rc::Rc;
@@ -18,10 +19,9 @@ use crate::panels::sidebar::panel::CompanionPanelProps;
 
 /// Registers the Inventory, Context, and References panel kinds.
 ///
-/// It also registers the commands that show those panels, and the commands for Strings and
-/// References.
+/// Also registers the commands that show those panels, and the commands for Strings and References.
 ///
-/// `main` calls it once at startup, after the program and decompiler panels register.
+/// `main` calls this once at startup, after the program and decompiler panels are registered.
 pub fn register() {
     let app = App::get();
     for role in [Role::Inventory, Role::Context, Role::References] {
@@ -54,9 +54,9 @@ pub fn register() {
 
 /// Shows the references to `address` in program view `source`.
 ///
-/// If the view's selection is not at `address`, this function selects `address` first. The view's
-/// own Show references… item does the same. The References panel then lists the references of the
-/// selection.
+/// If the selection of the view is not at `address`, this function selects `address` first. The
+/// Show references… item of the view does the same. The References panel then lists the references
+/// of the selection.
 pub fn show_references(source: PanelId, address: u64) {
     let app = App::get();
     let Some(context) = app.hub.contexts.with_untracked(|c| c.get(&source).cloned()) else {
@@ -73,7 +73,8 @@ pub fn show_references(source: PanelId, address: u64) {
 
 /// Shows the References panel of main window `window`, following its program view.
 ///
-/// A window without a References panel gets one in a new detached window, which the user can dock.
+/// If the window has no References panel, one is opened in a new detached window, which the user
+/// can dock.
 fn reveal_references(window: WindowKey) {
     let found = crate::workspace::shell::panels_of(window, REFERENCES)
         .into_iter()
@@ -111,7 +112,7 @@ fn availability(invocation: &Invocation) -> CommandState {
     }
 }
 
-/// Adds a new panel of `role` to `window`, following its active program view.
+/// Adds a new panel of `role` to `window` that follows its active program view.
 pub fn add_panel(role: Role, window: WindowKey) -> PanelId {
     let id = kirin_app::identity::allocate();
     let companion = Companion::insert(id, role, Binding::FollowActive);

@@ -1,6 +1,6 @@
-//! Formats saved prototypes for function headings.
+//! Kirin formats the saved prototypes that function headings show.
 //!
-//! Each view formats them on a worker again whenever its program or the knowledge of its image
+//! Each view formats them again on a worker whenever its program or the knowledge of its image
 //! changes.
 
 use crate::state::App;
@@ -14,7 +14,7 @@ use super::ProgramModel;
 
 pub(super) fn start(model: ProgramModel) {
     let app = App::get();
-    // The program and the knowledge revision that the headings are formatted for.
+    // Program and knowledge revision for which the headings are formatted.
     let key = Memo::new(move |_| {
         let program = model.program.get();
         let knowledge = app.hub.knowledge(&program.image)?;

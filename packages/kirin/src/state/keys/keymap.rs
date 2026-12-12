@@ -1,4 +1,5 @@
-//! Computes the effective key bindings, which are the defaults with the user's overrides applied.
+//! Kirin computes the effective key bindings, which are the defaults with the user's overrides
+//! applied.
 
 use kirin_app::keybindings::{self, Binding, Keybindings, Scope};
 use zgui::prelude::*;
@@ -6,9 +7,10 @@ use zgui::prelude::*;
 /// Place where a key was pressed, as the binding scopes check it.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct Scopes {
-    /// A workspace window (not a dialog), with focus outside text fields.
+    /// If true, the key was pressed in a workspace window (not a dialog) with focus outside text
+    /// fields.
     pub workspace: bool,
-    /// Also inside a program view, outside its toolbar.
+    /// If true, the key was also pressed inside a program view and outside its toolbar.
     pub program: bool,
 }
 
@@ -29,16 +31,16 @@ impl Scopes {
 /// [`Self::resolve`] read is not tracked.
 #[derive(Copy, Clone)]
 pub struct Keymap {
-    /// The user's overrides, as saved in `keybindings.json`.
+    /// User's overrides as saved in `keybindings.json`.
     pub overrides: RwSignal<Keybindings, LocalStorage>,
-    /// The defaults with `overrides` applied, recomputed when the overrides change.
+    /// Defaults with `overrides` applied. They are computed again when the overrides change.
     effective: Memo<Vec<Binding>>,
 }
 
 impl Keymap {
     /// Loads the saved binding table.
     ///
-    /// If the file cannot be read, the defaults are used. The second value then gives the reason.
+    /// If the file cannot be read, the defaults are used, and the second value is the reason.
     pub fn load() -> (Self, Option<String>) {
         let (overrides, problem) = match Keybindings::load() {
             Ok(overrides) => (overrides, None),
@@ -69,7 +71,7 @@ impl Keymap {
         })
     }
 
-    /// Returns the first key bound to `command` in the table's spelling.
+    /// Returns the first key bound to `command` in the spelling of the table.
     pub fn first(self, command: &str) -> Option<String> {
         self.effective.with(|b| {
             b.iter()
@@ -78,7 +80,7 @@ impl Keymap {
         })
     }
 
-    /// Returns the first key bound to `command` as display text, such as `Ctrl+Shift+P`.
+    /// Returns the first key bound to `command` as display text (for example, `Ctrl+Shift+P`).
     pub fn label(self, command: &str) -> Option<String> {
         self.first(command).map(|key| keybindings::display(&key))
     }
@@ -87,7 +89,7 @@ impl Keymap {
     ///
     /// # Errors
     ///
-    /// Returns the error of saving. The overrides stay changed in memory.
+    /// Returns the error of saving. The overrides remain changed in memory.
     pub fn edit(self, change: impl FnOnce(&mut Keybindings)) -> Result<(), String> {
         self.overrides.update(change);
         self.overrides.with_untracked(Keybindings::save)

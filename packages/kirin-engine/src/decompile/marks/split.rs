@@ -125,10 +125,10 @@ pub(super) fn mark(
     }
 }
 
-// The merge pass splits out a whole merge group as one variable, so the split is anchored at
-// the earliest value of the group whose hash leads back to it. A later value, such as the
-// output of a call, may not exist yet when the next decompile maps the Symbol. The merge would
-// then go on without it.
+// The merge pass splits out a whole merge group as one variable, so the split is anchored at the
+// earliest value of the group whose hash leads back to it. A later value (the output of a call, for
+// example) may not exist yet when the next decompile maps the Symbol, and the merge would then go
+// on without it.
 fn group_split(
     prog: &ConsoleProgram,
     fd: &mut Funcdata,

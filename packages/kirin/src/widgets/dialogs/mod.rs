@@ -1,5 +1,5 @@
-//! Dialogs that open over a window. Forms appear as popovers at the item they edit, modal dialogs
-//! wait for the user's choice, and file pickers open the desktop's file chooser.
+//! Dialogs open over a window. Forms appear as popovers at the item they edit, modal dialogs wait
+//! for the user's choice, and file pickers open the desktop's file chooser.
 
 mod form;
 mod modal;

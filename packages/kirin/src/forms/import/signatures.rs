@@ -1,7 +1,7 @@
-//! Exports FLIRT signatures and Function ID databases, from File ▸ Export.
+//! The user can export FLIRT signatures and Function ID databases from File ▸ Export.
 //!
-//! The active program's named functions are written to a signature file. By default the file goes
-//! in the signatures folder, where later analyses find it.
+//! The named functions of the active program are written to a signature file. By default, the file
+//! is saved in the signatures folder, where later analyses find it.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,10 +15,11 @@ use kirin_app::analysis::signatures;
 use kirin_core::analysis::SignatureKind;
 use zgui::prelude::*;
 
-/// Owner ids for export activity in the status bar. They start at 2^62, apart from panels' ids.
+/// Owner IDs for export activity in the status bar. They start at 2^62 so that they do not collide
+/// with the IDs of panels.
 static NEXT_OWNER: AtomicU64 = AtomicU64::new(1 << 62);
 
-/// Exports the active program's named functions to a `kind` file that the user names.
+/// Exports the named functions of the active program to a `kind` file that the user chooses.
 pub fn export(invocation: &Invocation, kind: SignatureKind) {
     let app = App::get();
     let here = invocation.here.as_ref().map(WindowHandle::id);
@@ -52,8 +53,8 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
         SignatureKind::Fid => "Export Function ID database",
     };
     spawn_local(async move {
-        // Finds the functions that have names of their own and creates the signatures folder on
-        // first use. Both run off the UI thread.
+        // The functions that have names of their own are found, and the signatures folder is
+        // created on first use. Both steps run off the UI thread.
         let named = std::sync::Arc::clone(&program);
         let (functions, folder) = zgui::reactive::blocking(move || {
             let functions = signatures::exportable(&named, knowledge.as_deref());
@@ -114,9 +115,10 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
     });
 }
 
-/// Returns the summary of an export, such as "Exported 212 functions to libfoo.sig · 9 too short".
+/// Returns the summary of an export (for example, "Exported 212 functions to libfoo.sig · 9 too
+/// short").
 ///
-/// When the file is in the signatures folder, the summary also mentions that later analyses use it.
+/// When the file is in the signatures folder, the summary also says that later analyses use it.
 fn summary(
     exported: &signatures::Exported,
     kind: SignatureKind,

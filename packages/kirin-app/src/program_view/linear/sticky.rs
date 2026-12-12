@@ -1,8 +1,7 @@
-//! Sticky section headings of the linear listing.
+//! The linear listing pins section headings to the top while the rows of their section scroll past,
+//! the same way as CSS `position: sticky`.
 //!
-//! The heading of a function, an expanded array or composite item, or a headed unclassified run
-//! is pinned to the top of the listing while the rows of its section scroll past. This matches
-//! CSS `position: sticky`.
+//! A section is a function, an expanded array or composite item, or a headed unclassified run.
 
 use crate::program_view::linear::Listing;
 use kirin_core::program::Program;
@@ -17,13 +16,13 @@ use kirin_core::program::Program;
 ///
 /// # Returns
 ///
-/// Returns `None` if `address` is in no section, or in a collapsed item.
+/// Returns `None` if `address` is not in a section or is in a collapsed item.
 pub fn section(program: &Program, listing: &Listing, address: u64) -> Option<(u64, u64)> {
     if let Some(function) = program.function_at(address) {
         return Some((listing.row_for_address(function.start)?, function.end));
     }
     if let Some((range, expanded)) = listing.item_at(address) {
-        // A collapsed item is its heading alone, so no rows scroll beneath it.
+        // A collapsed item is shown as its heading alone, so no rows scroll beneath it.
         return expanded
             .then(|| Some((listing.row_for_address(range.start)?, range.end)))
             .flatten();
@@ -35,12 +34,12 @@ pub fn section(program: &Program, listing: &Listing, address: u64) -> Option<(u6
 
 /// Returns the heading row to pin while `top` is the first visible row.
 ///
-/// Also returns the first row after the section. The pinned heading moves up as that row
-/// scrolls in.
+/// Also returns the first row after the section. The pinned heading moves up as that row scrolls
+/// in.
 ///
 /// # Returns
 ///
-/// Returns `None` if `top` belongs to no section or is above its heading.
+/// Returns `None` if `top` is not in a section or is above the heading of its section.
 pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u64)> {
     let address = listing.row(top)?.address();
     let (heading, section_end) = section(program, listing, address)?;

@@ -1,6 +1,6 @@
-//! The linear listing, which shows every row of a program in address order.
+//! The linear listing shows every row of a program in address order.
 //!
-//! Only the rows on screen are built. That keeps the listing fast for programs with millions of
+//! Only the rows on screen are built, which keeps the listing fast for programs with millions of
 //! rows.
 
 pub mod arrows;

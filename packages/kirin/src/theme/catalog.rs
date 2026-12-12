@@ -1,5 +1,5 @@
-//! Lists the themes Kirin can use. The bundled themes come first, followed by those in the user's
-//! themes folder.
+//! The theme catalog lists the themes that Kirin can use. The bundled themes come first, followed
+//! by those in the user's themes folder.
 
 use std::path::{Path, PathBuf};
 
@@ -9,20 +9,20 @@ mod bundled {
     include!(concat!(env!("OUT_DIR"), "/bundled_themes.rs"));
 }
 
-/// The largest theme file read from the themes folder.
+/// Maximum size of a theme file read from the themes folder.
 const LIMIT: u64 = 1024 * 1024;
 
-/// Returns the folder that the user's own themes are read from.
+/// Returns the folder from which the user's own themes are read.
 pub fn directory() -> PathBuf {
     kirin_app::preferences::path().with_file_name("themes")
 }
 
-/// The themes Kirin can choose from, and the problems found while loading them.
+/// Themes that Kirin can choose from and the problems found while loading them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
-    /// Bundled themes first, then the user's, each in file order.
+    /// Themes in file order. The bundled themes come first, and then the user's.
     pub themes: Vec<ThemeSource>,
-    /// Files that could not be read, and why.
+    /// Files that could not be read and the reason for each.
     pub errors: Vec<String>,
 }
 
@@ -39,7 +39,8 @@ impl Catalog {
         catalog
     }
 
-    /// Adds the `.css` themes in `folder`. A theme whose name is taken is reported as an error.
+    /// Adds the `.css` themes in `folder`. A theme whose name is already used is reported as an
+    /// error.
     fn load_folder(&mut self, folder: &Path) {
         let entries = match std::fs::read_dir(folder) {
             Ok(entries) => entries,
@@ -162,7 +163,7 @@ mod tests {
         for (id, text) in bundled::BUNDLED {
             let theme = ThemeSource::parse(id, text, Origin::Bundled);
             assert!(theme.rules.is_empty(), "Bundled theme {id} has other rules");
-            // Whole names: `--kirin-arrow` must not be found in `--kirin-arrow-active`.
+            // Names are matched whole, so `--kirin-arrow` is not found in `--kirin-arrow-active`.
             let declared: Vec<&str> = theme
                 .root
                 .lines()

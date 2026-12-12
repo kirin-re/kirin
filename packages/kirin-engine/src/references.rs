@@ -1,12 +1,11 @@
-//! The reference walk of a `Purpose::References` server.
+//! A `Purpose::References` server runs the reference walk here.
 //!
-//! Kuna's walk stores its state inside one call, so the walk runs to its end on a thread of
-//! its own. After each function, the walk sends the references, decoded instructions, and
-//! jump tables that it found through a channel. Each `next` call drains that channel and can
-//! pass a function entry for the walk to visit next.
+//! Kuna's walk keeps its state inside one call, so the walk runs to its end on a separate thread.
+//! After each function, the walk sends the references, decoded instructions, and jump tables that
+//! it found through a channel. Each `next` call drains that channel and can pass a function entry
+//! for the walk to visit next.
 //!
-//! A server with this thread must never fork, because a child would get only the forking
-//! thread.
+//! A server with this thread must never fork, because a child would get only the forking thread.
 
 use kirin_core::program::{InstructionReference, ReferenceKind, WalkedInstruction, WalkedTable};
 use kirin_engine_protocol::{Input, WalkedReferences};
@@ -30,11 +29,11 @@ pub struct Walk {
 impl Walk {
     /// Loads `input` on a new thread and starts walking it there.
     ///
-    /// Accesses to the `peripherals` ranges are references, though no region maps them.
+    /// Accesses to the `peripherals` ranges count as references, though no region maps them.
     ///
     /// # Errors
     ///
-    /// Returns the loader's message.
+    /// Returns the message of the loader.
     pub fn open(input: &Input, peripherals: &[std::ops::Range<u64>]) -> Result<Self, String> {
         let input = input.clone();
         let peripherals = peripherals

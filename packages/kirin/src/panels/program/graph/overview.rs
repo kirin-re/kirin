@@ -19,7 +19,7 @@ use crate::panels::program::graph::camera::{
 use crate::panels::program::graph::context::px;
 use crate::panels::program::graph::state::GraphState;
 
-/// Paints the graph's overview rectangles in its CSS `color`.
+/// Element that paints the overview rectangles of the graph in its CSS `color`.
 struct Blocks {
     rects: Vec<Rect>,
 }
@@ -68,14 +68,14 @@ enum Drag {
 pub(crate) fn Overview(
     state: GraphState,
     graph: Arc<Graph>,
-    /// The selected block, as a rectangle at the map's scale.
+    /// Selected block as a rectangle at the scale of the map.
     selected: Signal<Option<Rect>, LocalStorage>,
-    /// The visible area in layout units, given as `[x, y, width, height]`.
+    /// Visible area in layout units as `[x, y, width, height]`.
     visible: Signal<[f32; 4], LocalStorage>,
 ) -> impl IntoView {
     let map_scale = overview_scale(&graph);
     let (blocks, handle) = zgui::custom::custom(Blocks {
-        // Already in map pixels, at the scale that `overview_scale` gives.
+        // The rectangles are already in map pixels at the scale that `overview_scale` gives.
         rects: graph.overview.clone(),
     });
     let _keep = handle;
@@ -91,7 +91,7 @@ pub(crate) fn Overview(
             ];
         });
     };
-    // Pointer events have no geometry, so the map's box is read from the last laid-out frame.
+    // Pointer events have no geometry, so the box of the map is read from the last laid-out frame.
     let map = NodeRef::new();
     let css_origin = move || {
         let device = map.scale().max(0.1);

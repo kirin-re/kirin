@@ -1,7 +1,7 @@
-//! Writes a project for checking scrolling and expansion over sparse memory in the UI.
+//! This example writes a project for checking scrolling and expansion over sparse memory in the UI.
 //!
-//! The example adds a sparse block and a zero-filled block to the memory layout of
-//! `/usr/bin/true`. The first argument is the output `.kirin` path.
+//! It adds a sparse block and a zero-filled block to the memory layout of `/usr/bin/true`. The
+//! first argument is the output `.kirin` path.
 
 use kirin_app::{
     analysis::open::{OpenRequest, Target},

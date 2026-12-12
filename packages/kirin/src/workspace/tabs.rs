@@ -1,8 +1,8 @@
-//! Tab details, the unsaved-changes state of tabs, and the window title.
+//! Kirin shows tab details, marks tabs with unsaved changes, and sets the window title.
 //!
-//! A tab search entry shows a detail line under the tab's name, and a tab shows a dot when its
-//! project has unsaved changes. The window title shows the active project. This module also holds
-//! the close command, which closes the focused panel.
+//! A tab search entry shows a detail line under the name of the tab, and a tab shows a dot when its
+//! project has unsaved changes. The window title shows the active project. This module also
+//! contains the close command, which closes the focused panel.
 
 use crate::state::App;
 use kirin_app::navigation::PanelId;
@@ -11,11 +11,12 @@ use zgui::reactive::RenderEffect;
 
 use crate::workspace::frame::{Frame, Workspace};
 
-/// Returns the detail line shown under a tab's name in the tab search, if there is one.
+/// Returns the detail line shown under the name of a tab in the tab search, or `None` if there is
+/// none.
 ///
-/// A program in a multi-file project gets the line "in" followed by the project's title. In a
-/// single-file project, the line is the program's name. The line appears only when that name
-/// differs from the project's title.
+/// A program in a multi-file project gets the line "in" followed by the title of the project. In a
+/// single-file project, the line is the name of the program. The line appears only when that name
+/// differs from the title of the project.
 pub fn detail(id: PanelId) -> Option<String> {
     let app = App::get();
     let image = App::get().hub.image_of(id)?;
@@ -35,7 +36,7 @@ pub fn detail(id: PanelId) -> Option<String> {
     })
 }
 
-/// Returns true if the project of program view `id` has unsaved changes.
+/// Returns `true` if the project of program view `id` has unsaved changes.
 ///
 /// The tab of such a view shows a dot.
 pub fn modified(id: PanelId) -> bool {
@@ -48,10 +49,10 @@ pub fn modified(id: PanelId) -> bool {
         .with(|projects| projects.get(&image).is_some_and(|p| p.modified()))
 }
 
-/// Returns the title of the main window of `workspace`, such as "libfoo › util.o • — Kirin".
+/// Returns the title of the main window of `workspace` (for example, "libfoo › util.o • — Kirin").
 ///
-/// The title shows the project of the active program. In a multi-file project, the title also
-/// shows the program. Without an active program, the title is just "Kirin".
+/// The title shows the project of the active program. In a multi-file project, the title also shows
+/// the program. Without an active program, the title is just "Kirin".
 pub fn window_title(workspace: Workspace) -> String {
     let app = App::get();
     let Some(context) = workspace.active_context() else {
@@ -73,7 +74,7 @@ pub fn window_title(workspace: Workspace) -> String {
         .unwrap_or_else(|| "Kirin".into())
 }
 
-/// Updates the window title whenever it changes, for as long as the returned effect lives.
+/// Updates the window title whenever it changes, as long as the returned effect lives.
 pub fn window_title_effect(workspace: Workspace) -> RenderEffect<()> {
     let last = StoredValue::new_local(String::new());
     RenderEffect::new(move |_| {
@@ -87,9 +88,9 @@ pub fn window_title_effect(workspace: Workspace) -> RenderEffect<()> {
     })
 }
 
-/// Closes the focused panel, like its close button does.
+/// Closes the focused panel, as its close button does.
 ///
-/// If no panel in the window has focus, it closes the window's active program view.
+/// If no panel in the window has focus, closes the active program view of the window.
 pub fn close(frame: Frame, workspace: Workspace) {
     let panel = frame
         .dock

@@ -1,4 +1,4 @@
-//! Checks name collisions between renamed arguments and whether variables keep their
+//! These tests check name collisions between renamed arguments, and that variables keep their
 //! identity after a rename.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]

@@ -1,24 +1,25 @@
-//! Tracks the vertical scroll position of the listing.
+//! The listing tracks its vertical scroll position.
 //!
-//! A saved position may name a row that the listing does not have yet. The scroll state therefore
-//! also has a flag for whether a restore is still waiting for that row.
+//! A saved position may refer to a row that the listing does not have yet, so the scroll state also
+//! has a flag for whether a restore is still waiting for that row.
 
 use super::viewport::Position;
 
-/// Vertical scroll position of the listing, which can be held while a restore waits for its row.
+/// Vertical scroll position of the listing. The position can be held while a restore waits for its
+/// row.
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct Scroll {
-    /// The position at the top edge.
+    /// Position at the top edge.
     pub top: Position,
     /// If true, a restore is waiting for a row that the listing does not have yet.
     ///
     /// A newer listing is still being composed in the background. Until it arrives, the saved
-    /// position is kept rather than replaced with row zero.
+    /// position is kept instead of being replaced with row zero.
     waiting: bool,
 }
 
 impl Scroll {
-    /// Returns true if a restore is waiting for its row.
+    /// Returns `true` if a restore is waiting for its row.
     pub fn pending(&self) -> bool {
         self.waiting
     }
@@ -30,12 +31,12 @@ impl Scroll {
 
     /// Ends a waiting restore, as a user scroll or navigation does.
     ///
-    /// Returns true if a restore was waiting.
+    /// Returns `true` if a restore was waiting.
     pub fn cancel_restore(&mut self) -> bool {
         std::mem::take(&mut self.waiting)
     }
 
-    /// Moves the top, ending any waiting restore.
+    /// Moves the top and ends any waiting restore.
     pub fn set(&mut self, top: Position) {
         self.top = top;
         self.waiting = false;

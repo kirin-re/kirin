@@ -1,6 +1,6 @@
-//! Marks call sites on the token map.
+//! The engine marks call sites on the token map here.
 //!
-//! Each token of a call expression refers to the call instruction and to the prototype that the
+//! Each token of a call expression is marked with the call instruction and the prototype that the
 //! call is decompiled against. A caller edits the prototype and sends it back as a `callproto`
 //! directive to override it, as Ghidra's "Override Signature" does.
 

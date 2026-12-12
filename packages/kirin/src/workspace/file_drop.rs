@@ -1,10 +1,10 @@
-//! Handles files dropped on a main window.
+//! Kirin opens or imports the files that the user drops on a main window.
 //!
-//! When a drop holds a project, the first project opens in this window if the window is free, and
-//! otherwise in a new window. Each further project opens in a new window. Binaries in that drop are
-//! not imported, because an import opens dialogs of its own. When a drop holds no project, the
-//! first binary is imported and the other binaries are named in a toast. Drops are ignored while
-//! the window waits for the user or the Move panel dialog is open.
+//! When a drop contains a project, the first project opens in this window if the window is free,
+//! and in a new window otherwise. Each further project opens in a new window. Binaries in that drop
+//! are not imported, because an import opens dialogs of its own. When a drop contains no project,
+//! the first binary is imported, and the other binaries are listed in a toast. Drops are ignored
+//! while the window waits for the user or the Move panel dialog is open.
 
 use std::path::PathBuf;
 
@@ -14,12 +14,12 @@ use zgui::prelude::*;
 
 use crate::workspace::frame::{Frame, Workspace};
 
-/// Files from one drop, sorted by the kind of file each one is.
+/// Files from one drop sorted by kind.
 #[derive(Default, Debug, PartialEq)]
 struct Dropped {
     projects: Vec<PathBuf>,
     binaries: Vec<PathBuf>,
-    /// Folders, and paths that are not files.
+    /// Number of folders and paths that are not files.
     other: usize,
 }
 
@@ -37,7 +37,7 @@ fn sort(paths: Vec<PathBuf>) -> Dropped {
     dropped
 }
 
-/// Opens or imports the files dropped on `workspace`'s window.
+/// Opens or imports the files dropped on the window of `workspace`.
 pub fn dropped(workspace: Workspace, paths: Vec<PathBuf>) {
     // The window is busy with a question or a dialog, so the drop is ignored.
     if paths.is_empty() || workspace.frame.asking() || workspace.moving.get_untracked() {

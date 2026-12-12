@@ -1,7 +1,6 @@
-//! Inline text-editing drafts over an immutable decompiler document.
+//! A draft is an inline edit of one field in an immutable decompiler document.
 //!
-//! A draft confines edits to one field of the document, such as a name, label, comment, or
-//! declaration. Each draft has its own undo history.
+//! The field is a name, label, comment, or declaration. Each draft has its own undo history.
 
 mod history;
 
@@ -15,13 +14,13 @@ pub enum FieldKind {
     /// Local variable name.
     Name,
 
-    /// Symbol label, which need not be a C identifier.
+    /// Symbol label. It need not be a C identifier.
     Label,
 
-    /// Comment text, which may span several lines.
+    /// Comment text. It may have several lines.
     Comment,
 
-    /// Prototype or local declaration, editing types and names together.
+    /// Prototype or local declaration, in which types and names are edited together.
     Declaration,
 }
 
@@ -89,11 +88,11 @@ impl Draft {
     ///
     /// # Returns
     ///
-    /// Returns `None` if:
+    /// Returns `None` in these cases:
     ///
-    /// - the span overlaps the field,
-    /// - the span is out of bounds, or
-    /// - the span does not fall on character boundaries.
+    /// - The span overlaps the field.
+    /// - The span is out of bounds.
+    /// - The span does not fall on character boundaries.
     pub fn unchanged_range(&self, range: Range<usize>) -> Option<Range<usize>> {
         if range.start > range.end {
             return None;
@@ -145,14 +144,14 @@ impl Draft {
     ///
     /// # Errors
     ///
-    /// Returns an error if the proposal:
+    /// Returns an error in these cases:
     ///
-    /// - changes text outside the field,
-    /// - makes the field longer than 64 KiB, or
-    /// - puts a control character into a field other than a comment.
+    /// - The proposal changes text outside the field.
+    /// - The field would be longer than 64 KiB.
+    /// - The proposal puts a control character into a field other than a comment.
     ///
-    /// A rejected proposal leaves the draft unchanged. The UI must restore or reject its
-    /// buffer edit.
+    /// A rejected proposal leaves the draft unchanged. The UI must restore or reject its buffer
+    /// edit.
     pub fn accept_document(&mut self, document: &str) -> Result<(), &'static str> {
         let value = document
             .strip_prefix(&self.prefix)
@@ -191,12 +190,12 @@ impl Draft {
 
     /// Checks that the field text can be committed.
     ///
-    /// Invalid text is not discarded, so the user can repair it after a failed check. The
-    /// engine can still reject a name that passes this check.
+    /// Invalid text is not discarded, so the user can repair it after a failed check. The engine
+    /// can still reject a name that passes this check.
     ///
     /// # Errors
     ///
-    /// Returns a user-facing message describing why the text cannot be committed.
+    /// Returns a user-facing message that explains why the text cannot be committed.
     pub fn validate_commit(&self) -> Result<(), &'static str> {
         match self.kind {
             FieldKind::Name => super::labels::validate_local_label(&self.value)?,
@@ -211,7 +210,7 @@ impl Draft {
         Ok(())
     }
 
-    /// Returns the original document, discarding the edit.
+    /// Returns the original document and discards the edit.
     pub fn cancel(&self) -> String {
         format!("{}{}{}", self.prefix, self.original, self.suffix)
     }

@@ -1,12 +1,12 @@
-//! Opens projects and edits their knowledge.
+//! Kirin opens projects and edits their knowledge here.
 //!
-//! Projects are stored in `app.hub.projects`. Code for any image of a project reads them there.
-//! Each edit runs on a worker against the current revision of the knowledge. The project is marked
-//! busy until the edit finishes. A successful edit replaces the project's knowledge. Every view,
-//! panel and menu that reads it then updates.
+//! Projects are stored in `app.hub.projects`, where code for any image of a project reads them.
+//! Each edit runs on a worker against the current revision of the knowledge, and the project is
+//! marked busy until the edit finishes. A successful edit replaces the knowledge of the project,
+//! and every view, panel, and menu that reads it then updates.
 //!
-//! Functions here read without tracking unless their documentation says otherwise, so they are
-//! safe in listeners. Tracked code should read `app.hub.projects` or
+//! Functions here read without tracking unless their documentation says otherwise, so they are safe
+//! in listeners. Tracked code should read `app.hub.projects` or
 //! [`crate::state::hub::Hub::knowledge`].
 
 use std::future::Future;
@@ -27,16 +27,17 @@ fn hub() -> crate::state::hub::Hub {
     App::get().hub
 }
 
-/// Returns the knowledge of the project holding `image`.
+/// Returns the knowledge of the project that contains `image`.
 pub fn snapshot(image: &str) -> Option<Arc<Knowledge>> {
     hub()
         .projects
         .with_untracked(|p| p.get(image).and_then(|s| s.document.clone()))
 }
 
-/// Returns true if the project holding `image` can accept an edit now. This read is tracked.
+/// Returns `true` if the project that contains `image` can accept an edit now. This read is
+/// tracked.
 ///
-/// A project accepts edits once its knowledge has loaded and all of these hold:
+/// A project accepts edits once its knowledge has loaded and all of these conditions hold:
 ///
 /// - Nothing is being saved into it.
 /// - It has no error.
@@ -50,9 +51,10 @@ pub fn ready(image: &str) -> bool {
         .with(|p| p.get(image).is_some_and(|s| s.blocker().is_none()))
 }
 
-/// Returns why the project holding `image` cannot accept an edit now. This read is tracked.
+/// Returns the reason why the project that contains `image` cannot accept an edit now. This read is
+/// tracked.
 ///
-/// Returns `None` when the project is loaded, idle and has no error.
+/// Returns `None` if the project is loaded, idle, and has no error.
 pub fn edit_blocker(image: &str) -> Option<String> {
     hub().projects.with(|projects| match projects.get(image) {
         Some(state) => state.blocker(),
@@ -60,7 +62,7 @@ pub fn edit_blocker(image: &str) -> Option<String> {
     })
 }
 
-/// Returns the same result as [`ready`] without tracking, for listeners and tasks.
+/// Returns the same result as [`ready`] without tracking. Listeners and tasks use it.
 pub fn ready_untracked(image: &str) -> bool {
     let core = App::get();
     !core.cleanup.quitting.get_untracked()
@@ -70,12 +72,13 @@ pub fn ready_untracked(image: &str) -> bool {
             .with_untracked(|p| p.get(image).is_some_and(|s| s.blocker().is_none()))
 }
 
-/// Returns the knowledge of the project holding `image` if the project can accept an edit.
+/// Returns the knowledge of the project that contains `image` if the project can accept an edit.
 pub fn document(image: &str) -> Option<Arc<Knowledge>> {
     ready_untracked(image).then(|| snapshot(image)).flatten()
 }
 
-/// Marks the project holding `image` as busy while an edit is being saved, or clears the mark.
+/// Marks the project that contains `image` as busy while an edit is being saved, or clears the
+/// mark.
 pub fn set_busy(image: &str, busy: bool) {
     hub().projects.update(|p| {
         if let Some(state) = p.get_mut(image) {
@@ -120,7 +123,7 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
         let mut closed = None;
         hub.projects.update(|p| {
             let Some(state) = p.get_mut(&image) else {
-                // Closed while it was created.
+                // The project was closed while it was being created.
                 closed = result.ok();
                 return;
             };
@@ -141,8 +144,9 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
 
 /// Adopts a project opened from `file` as the project of main window `window`.
 ///
-/// `file` is `None` for an untitled project, such as the members of a static library imported
-/// into one project. Each entry of `programs` has an image and the path its source is read from.
+/// `file` is `None` for an untitled project (the members of a static library imported into one
+/// project, for example). Each entry of `programs` contains an image and the path from which its
+/// source is read.
 pub fn install(
     programs: Vec<ProjectProgram>,
     name: String,
@@ -177,7 +181,7 @@ pub fn install(
     }
 }
 
-/// Adds programs to the project holding image `project`, and sets `document` as its knowledge.
+/// Adds programs to the project that contains image `project` and sets `document` as its knowledge.
 ///
 /// The project has unsaved changes until the user saves it.
 pub fn add_programs(project: &str, programs: Vec<ProjectProgram>, document: Knowledge) {
@@ -201,7 +205,8 @@ pub fn add_programs(project: &str, programs: Vec<ProjectProgram>, document: Know
     }
 }
 
-/// Forgets the project holding `image`, stops its decompile servers and deletes its working copy.
+/// Forgets the project that contains `image`, stops its decompile servers, and deletes its working
+/// copy.
 ///
 /// The caller closes the views of the project.
 pub fn close(image: &str) {
@@ -219,12 +224,13 @@ pub fn close(image: &str) {
     }
 }
 
-/// Result of an edit's work. The edit installs the next knowledge and gives the caller a value.
+/// Result of the work of an edit. The edit installs the next knowledge and gives the caller a
+/// value.
 ///
-/// Work that also returns a value wraps the knowledge in an `Arc`. The caller can then keep
-/// reading the knowledge it installed.
+/// Work that also returns a value wraps the knowledge in an `Arc` so that the caller can keep
+/// reading the knowledge that it installed.
 pub trait Edited {
-    /// Value the edit resolves to besides the knowledge it installs.
+    /// Value to which the edit resolves besides the knowledge that it installs.
     type Output;
 
     /// Splits the output into the next knowledge and the value for the caller.
@@ -247,17 +253,18 @@ impl<T> Edited for (Arc<Knowledge>, T) {
     }
 }
 
-/// Edits the knowledge of the project holding `image` on a worker.
+/// Edits the knowledge of the project that contains `image` on a worker.
 ///
-/// Marks the project busy while `work` runs, then installs the knowledge it returns. The edit
-/// finishes even if the caller stops awaiting it, such as when its window closes.
+/// Marks the project busy while `work` runs and then installs the knowledge that it returns. The
+/// edit finishes even if the caller stops awaiting it (when its window closes, for example).
 ///
 /// # Errors
 ///
-/// Resolves to the error of `work`, for the caller to show. Unlike [`change`], the error is not
-/// stored as the project's failure.
+/// Resolves to an error in these cases:
 ///
-/// Resolves to an error too if Kirin quits before the edit finishes.
+/// - `work` fails. The caller shows the error. Unlike in [`change`], the error is not stored as the
+///   failure of the project.
+/// - Kirin quits before the edit finishes.
 pub fn edit<E, W>(
     image: &str,
     work: W,
@@ -294,15 +301,15 @@ where
     }
 }
 
-/// Returns an error unless the project holding `image` can take an edit made at `revision`.
+/// Returns an error unless the project that contains `image` can take an edit made at `revision`.
 ///
-/// A form checks this before saving, so an edit is never made against knowledge the user did not
-/// see.
+/// A form checks this before saving so that an edit is never made against knowledge that the user
+/// did not see.
 ///
 /// # Errors
 ///
-/// Returns an error asking the user to reopen the form when the project changed since
-/// `revision`, or when the project is busy or unavailable.
+/// Returns an error that asks the user to reopen the form if the project changed since `revision`,
+/// or if the project is busy or unavailable.
 pub fn require_revision(image: &str, revision: u64) -> Result<(), String> {
     match document(image) {
         Some(document) if document.revision() == revision => Ok(()),
@@ -311,10 +318,10 @@ pub fn require_revision(image: &str, revision: u64) -> Result<(), String> {
     }
 }
 
-/// Applies `operation` to the image's current knowledge on a worker, at its current revision.
+/// Applies `operation` to the current knowledge of the image on a worker at its current revision.
 ///
-/// An error from `operation` is stored as the project's failure. Does nothing while the project is
-/// not [`ready`].
+/// An error from `operation` is stored as the failure of the project. Does nothing while the
+/// project is not [`ready`].
 pub fn change(
     image: &str,
     operation: impl FnOnce(&Knowledge, u64) -> Result<Knowledge, String> + Send + 'static,
@@ -335,20 +342,19 @@ pub fn change(
     });
 }
 
-/// Undoes the last knowledge edit of the project holding the context's program.
+/// Undoes the last knowledge edit of the project that contains the program of the context.
 pub fn undo(context: &ProgramContext) {
     change(&context.program.image, Knowledge::undo);
 }
 
-/// Redoes the last undone knowledge edit of the project holding the context's program.
+/// Redoes the last undone knowledge edit of the project that contains the program of the context.
 pub fn redo(context: &ProgramContext) {
     change(&context.program.image, Knowledge::redo);
 }
 
-/// Returns the knowledge of the project holding `image` once the project can take an edit.
+/// Returns the knowledge of the project that contains `image` once the project can take an edit.
 ///
-/// The project of an import may still be being created. Returns `None` if the project closed
-/// first.
+/// The project of an import may still be being created. Returns `None` if the project closed first.
 pub(crate) async fn when_ready(image: &str) -> Option<Arc<Knowledge>> {
     let waited = image.to_owned();
     tasks::until(move || ready(&waited) || !hub().projects.with(|p| p.contains_key(&waited))).await;

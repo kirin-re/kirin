@@ -1,10 +1,10 @@
-//! The graph presentation of a function, along with two parts that the listing shares with it: text
-//! selection and assembly token colors.
+//! The graph presentation shows a function. This module also contains two parts that the listing
+//! uses: text selection and assembly token colors.
 //!
 //! # Using it from the program view
 //!
-//! The program view's model creates a [`GraphState`] with [`GraphState::new`] and keeps it for as
-//! long as the view exists. Each time the view mounts, it shows the state with a `GraphView`:
+//! The model of the program view creates a [`GraphState`] with [`GraphState::new`] and keeps it for
+//! as long as the view exists. Each time the view mounts, it shows the state with a `GraphView`:
 //!
 //! ```ignore
 //! view! {
@@ -36,14 +36,14 @@
 //! # Drawing
 //!
 //! At [`camera::DETAIL_SCALE`] and above, blocks are elements. Only the blocks and rows near the
-//! view are mounted, in one container that moves in whole device pixels. Panning moves what is
+//! view are mounted in one container that moves in whole device pixels. Panning moves what is
 //! already built. A zoom in progress scales what is laid out, and a settled zoom lays the blocks
 //! out again at the new font size.
 //!
 //! Edges are painted at every zoom, and whole blocks are painted below that scale. Both are painted
-//! by custom elements, one for each color. Below the scale, a block's text becomes bars colored by
-//! token kind. The painted area reaches one screen beyond the view on every side, so panning within
-//! it needs no repaint.
+//! by custom elements, one for each color. Below the scale, the text of a block is drawn as bars
+//! colored by token kind. The painted area reaches one screen beyond the view on every side, so
+//! panning within it needs no repaint.
 
 pub mod assembly_style;
 mod block;

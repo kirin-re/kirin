@@ -1,8 +1,8 @@
-//! Decoding of known functions and seeds, run off the UI thread.
+//! Kirin decodes known functions and seeds off the UI thread.
 //!
-//! The module contains the coverage checks and whole-program passes that the background worker
-//! (`background`) uses. Its prepared inputs are in `inputs`, and the reference walk that
-//! decoding follows is in `walk`.
+//! This module contains the coverage checks and whole-program passes that the background worker
+//! (`background`) uses. The prepared inputs are in `inputs`, and the reference walk that decoding
+//! follows is in `walk`.
 
 pub mod background;
 pub mod inputs;
@@ -10,16 +10,16 @@ mod walk;
 
 use kirin_core::program::Program;
 
-/// Returns the start of the function containing `address` if that function is not fully decoded.
+/// Returns the start of the function that contains `address` if the function is not fully decoded.
 pub fn undecoded_function(program: &Program, address: u64) -> Option<u64> {
     let function = program.function_at(address)?;
     (!function_complete(program, function)).then_some(function.start)
 }
 
-/// Returns `true` if `function` is decoded, through its blocks or through its extent.
+/// Returns `true` if `function` is decoded, either through its blocks or through its extent.
 ///
 /// A function has blocks only when all of its instructions have control flow. Checking blocks
-/// instead of the extent leaves embedded data, such as literal pools, undecoded.
+/// instead of the extent leaves embedded data (literal pools, for example) undecoded.
 ///
 /// Each seed or inner entry inside the extent must be decoded too.
 fn function_complete(program: &Program, function: &kirin_core::program::Function) -> bool {
@@ -56,11 +56,11 @@ fn covered(program: &Program, range: std::ops::Range<u64>) -> bool {
     program.instructions.covers(range)
 }
 
-/// Returns `true` if `address` lies in an executable region, between the first known
-/// function start and the last known function end in that region.
+/// Returns `true` if `address` is in an executable region between the first known function start
+/// and the last known function end in that region.
 ///
-/// Data often follows code in one executable region of a raw image. Without this bound,
-/// an odd pointer to a string there would be decoded as a Thumb function.
+/// Data often follows code in one executable region of a raw image. Without this bound, an odd
+/// pointer to a string there would be decoded as a Thumb function.
 pub(crate) fn code_span(program: &Program, address: u64) -> bool {
     let Some(region) = program
         .regions
@@ -86,12 +86,12 @@ pub(crate) fn code_span(program: &Program, address: u64) -> bool {
 ///
 /// Function discovery treats these addresses as entries.
 ///
-/// - Only raw images are scanned. Object files carry symbols and relocations that
-///   discovery already reads.
-/// - An ARM pointer with the Thumb bit set is code by construction. The returned address
-///   still has the bit set, which marks Thumb.
-/// - Other pointers count only when the image separates executable regions from data.
-///   In a single executable region, a pointer to a string would also be taken for code.
+/// - Only raw images are scanned. Discovery already reads the symbols and relocations of object
+///   files.
+/// - An ARM pointer with the Thumb bit set is code by construction. The returned address still has
+///   the bit set, which marks Thumb.
+/// - Other pointers count only when the image separates executable regions from data. In a single
+///   executable region, a pointer to a string would also be taken for code.
 pub(crate) fn pointer_seeds(program: &Program) -> Vec<u64> {
     use kirin_core::data::{DataType, Scalar};
     if program.raw_image.is_none() {
@@ -146,14 +146,14 @@ struct NewFunctions {
 
 /// Adds functions at the targets of decoded direct calls that discovery may not have followed.
 ///
-/// Kuna's raw discovery follows direct calls. Its object discovery fills gaps with extents
-/// that can span several functions.
+/// Kuna's raw discovery follows direct calls. Its object discovery fills gaps with extents that can
+/// span several functions.
 ///
-/// - A call target splits a function the engine named (`sub_<address>`) when no decoded
-///   instruction starts at the target. In a raw image it splits any function.
-/// - On architectures with several instruction sets, the callee's mode comes from the call.
-///   A function decoded in another mode is cleared and reported as changed, so that it
-///   is decoded again.
+/// - A call target splits a function that the engine named (`sub_<address>`) when no decoded
+///   instruction starts at the target. In a raw image, a call target splits any function.
+/// - On architectures with several instruction sets, the mode of the callee comes from the call. A
+///   function decoded in another mode is cleared and reported as changed so that it is decoded
+///   again.
 fn call_targets(program: &mut Program) -> NewFunctions {
     use kirin_core::program::ReferenceKind;
     let mut targets = std::collections::BTreeMap::new();
@@ -173,10 +173,10 @@ fn call_targets(program: &mut Program) -> NewFunctions {
 
 /// Adds a function at every entry that the reference walk of a raw image found.
 ///
-/// A raw image has no functions of its own. Its functions are the entries of the walk.
-/// The entries do not depend on which code was decoded first. Entries that are seeds are
-/// skipped, because the code of a seed belongs to no function. Entries that already start a
-/// function are skipped too.
+/// A raw image has no functions of its own, so its functions are the entries of the walk. The
+/// entries do not depend on which code was decoded first. Entries that are seeds are skipped,
+/// because the code of a seed belongs to no function. Entries that already start a function are
+/// skipped too.
 fn walk_entries(
     program: &mut Program,
     code: &kirin_analysis::references::WalkedCode,
@@ -195,12 +195,12 @@ fn walk_entries(
     add_functions(program, entries)
 }
 
-/// Returns the addresses in `addresses` where the walk found a jump table, or where the listing
-/// of `program` lacks the instruction or reads it differently.
+/// Returns the addresses in `addresses` where the walk found a jump table, or where the listing of
+/// `program` lacks the instruction or reads it differently.
 ///
-/// The listing reads an instruction differently when it decodes the instruction with another
-/// length, or when it lacks a reference that the walk found from it. Code decoded before the
-/// walk reached it, such as the startup decode, lacks those references.
+/// The listing reads an instruction differently when it decodes the instruction with another length
+/// or lacks a reference that the walk found from it. Code that was decoded before the walk reached
+/// it (the startup decode, for example) lacks those references.
 fn unlisted(
     program: &Program,
     code: &kirin_analysis::references::WalkedCode,
@@ -231,8 +231,8 @@ fn unlisted(
 
 /// Returns `true` if `instruction` lacks a reference that the walk found from it.
 ///
-/// The check covers reads, writes, and addresses. It also covers the target of an instruction
-/// without a static target, when the walk resolved exactly one call or branch from it.
+/// The check covers reads, writes, and addresses. For an instruction without a static target, it
+/// also covers the target if the walk resolved exactly one call or branch from it.
 fn lacks_references(
     instruction: &kirin_core::program::Instruction,
     references: &[(u64, kirin_core::program::ReferenceKind)],
@@ -250,8 +250,8 @@ fn lacks_references(
 
 /// Returns the functions whose code covers `addresses`.
 ///
-/// The nearest function that starts before an address covers it, provided the address lies
-/// before that function's end. A raw image ignores the end, because code can run past the
+/// An address is covered by the nearest function that starts before it, if the address is before
+/// the end of that function. In a raw image, the end is ignored, because code can run past the
 /// decoded extent.
 fn owners(program: &Program, addresses: &[u64]) -> std::collections::BTreeSet<u64> {
     let raw = program.raw_image.is_some();
@@ -265,7 +265,7 @@ fn owners(program: &Program, addresses: &[u64]) -> std::collections::BTreeSet<u6
         .collect()
 }
 
-// Adds a function at each start in `starts`, in the mode given for it.
+// Adds a function at each start in `starts` in the mode given for it.
 //
 // A start inside a function splits that function, which is then reported as changed.
 fn add_functions(
@@ -280,8 +280,8 @@ fn add_functions(
     let raw = program.raw_image.is_some();
 
     for (target, isa) in starts {
-        // Code in a raw image may sit in its first page, such as firmware based at zero.
-        // In other programs a call there targets an unresolved null.
+        // Code in a raw image may be in its first page (in firmware based at zero, for example). In
+        // other programs, a call there targets an unresolved null.
         if (target < 0x1000 && !raw)
             || !program
                 .regions
@@ -304,8 +304,8 @@ fn add_functions(
             continue;
         }
 
-        // Decoding from inside a listed instruction reads other bytes than the listing shows. No
-        // function starts there.
+        // Decoding from inside a listed instruction would read other bytes than the listing shows,
+        // so no function starts there.
         let next = program
             .instructions
             .partition_point(|i| i.address <= target);
@@ -325,8 +325,8 @@ fn add_functions(
                 let reached = program.instructions[..next]
                     .last()
                     .is_some_and(|i| i.address == target);
-                // In a raw image a split does not depend on whether the function was
-                // decoded before its callee was known.
+                // In a raw image, a split does not depend on whether the function was decoded
+                // before its callee was known.
                 if !raw && (!named || reached) {
                     continue;
                 }
@@ -377,18 +377,18 @@ fn add_functions(
 //
 /// Returns the job to queue for the user seed at `start`.
 ///
-/// - If a function extent contains the seed, the job is that function, which decodes the
-///   seed as part of its code.
-/// - Otherwise the job is the seed itself, whose code belongs to no function.
+/// - If a function extent contains the seed, the job is that function, which decodes the seed as
+///   part of its code.
+/// - Otherwise, the job is the seed itself, whose code belongs to no function.
 /// - If a function starts at `start`, choosing `isa` changes its mode.
 ///
 /// # Returns
 ///
-/// Returns `None` if:
+/// Returns `None` in these cases:
 ///
-/// - the seed lies outside executable memory;
-/// - the seed is already decoded;
-/// - a function starts at `start`, and no mode is chosen or the chosen mode is already set.
+/// - The seed is outside executable memory.
+/// - The seed is already decoded.
+/// - A function starts at `start`, and either no mode is chosen or the chosen mode is already set.
 pub(crate) fn seed_job(program: &mut Program, start: u64, isa: Option<&str>) -> Option<u64> {
     if !program
         .regions
@@ -424,9 +424,9 @@ pub(crate) fn seed_job(program: &mut Program, start: u64, isa: Option<&str>) -> 
     Some(program.function_at(start).map_or(start, |f| f.start))
 }
 
-/// Returns the first seed after `address` that lies outside every function.
+/// Returns the first seed after `address` that is outside every function.
 ///
-/// The code of such a seed lies in no function extent.
+/// The code of such a seed is in no function extent.
 fn next_free_seed(program: &Program, address: u64) -> u64 {
     kirin_analysis::free_seeds(program)
         .into_iter()
@@ -436,9 +436,9 @@ fn next_free_seed(program: &Program, address: u64) -> u64 {
 
 /// Returns the end of the code of the seed or raw image function that starts at `start`.
 ///
-/// The code stops at the next function start or free seed, or at the end of its executable
-/// memory, whichever comes first. A raw image has no extents of its own. Its code can run
-/// past the decoded end of a function, so the code of each function runs up to the next one.
+/// The code stops at the next function start or free seed, or at the end of its executable memory,
+/// whichever comes first. A raw image has no extents of its own. Its code can run past the decoded
+/// end of a function, so the code of each function runs up to the next one.
 fn code_end(program: &Program, start: u64) -> u64 {
     program
         .functions
@@ -458,14 +458,14 @@ pub(crate) fn undecoded_seed(program: &Program, address: u64) -> bool {
         && !decoded_at(program, address)
 }
 
-/// Records `isa` as the instruction set of the function at `start`.
+/// Sets `isa` as the instruction set of the function at `start`.
 ///
 /// A function whose mode is already set is left unchanged.
 ///
 /// # Returns
 ///
-/// Returns `true` if the mode of the function changed. Its blocks and instructions are then
-/// cleared so that it is decoded again.
+/// Returns `true` if the mode of the function changed. Its blocks and instructions are then cleared
+/// so that it is decoded again.
 fn set_mode(program: &mut Program, start: u64, isa: &str) -> bool {
     let index = program.functions.partition_point(|f| f.start < start);
     let previous = kirin_analysis::isa::at(program, start);
@@ -490,8 +490,7 @@ fn set_mode(program: &mut Program, start: u64, isa: &str) -> bool {
     function.noreturn = false;
     let decoded_end = function.end;
 
-    // The extent was found while decoding in the other mode. Only the next function
-    // bounds it.
+    // The extent was found while decoding in the other mode, so only the next function limits it.
     let next = program
         .functions
         .get(index + 1)
@@ -510,10 +509,10 @@ fn set_mode(program: &mut Program, start: u64, isa: &str) -> bool {
 
 /// Sets the mode of functions found from ARM code pointers in data.
 ///
-/// Code reads bit 0 as the Thumb flag. In an image that separates code from data, an even
-/// pointer is read as ARM.
+/// Code reads bit 0 as the Thumb flag. In an image that separates code from data, an even pointer
+/// is read as ARM.
 ///
-/// Returns the functions whose mode changed, so that they are decoded again.
+/// Returns the functions whose mode changed so that they are decoded again.
 pub(crate) fn pointer_modes(program: &mut Program) -> Vec<u64> {
     use kirin_core::data::{DataType, Scalar};
     if !kirin_analysis::isa::modal(program) {
@@ -545,10 +544,10 @@ pub(crate) fn pointer_modes(program: &mut Program) -> Vec<u64> {
 ///
 /// # Errors
 ///
-/// Returns an error if:
+/// Returns an error in these cases:
 ///
-/// - no incomplete function contains `address`;
-/// - the user classified the start of the function as something other than code.
+/// - No incomplete function contains `address`.
+/// - The user classified the start of the function as something other than code.
 pub fn automatic_target(
     program: &Program,
     address: u64,
@@ -564,9 +563,9 @@ pub fn automatic_target(
 
 /// Returns `true` if the user classified `start` as something other than code.
 ///
-/// Manual ranges inside a function do not stop it from being decoded, because user knowledge
-/// is layered over the decoded result. Only a function start or seed that the user declared
-/// not to be code is excluded.
+/// Manual ranges inside a function do not stop it from being decoded, because user knowledge is
+/// layered over the decoded result. Only a function start or seed that the user declared not to be
+/// code is excluded.
 pub(crate) fn start_excluded(start: u64, ranges: &[crate::knowledge::ClassifiedRange]) -> bool {
     ranges.iter().any(|entry| {
         entry.classification != crate::knowledge::Classification::Code
@@ -633,8 +632,8 @@ mod tests {
         let inner = first.start + 2;
         let count = program.functions.len();
 
-        // A seed inside an extent is decoded by its function, which is incomplete until it has
-        // decoded the seed.
+        // A seed inside an extent is decoded by its function, which is incomplete until the seed is
+        // decoded.
         assert_eq!(seed_job(&mut program, inner, None), Some(first.start));
         program.seeds.insert(inner, None);
         assert!(!function_complete(&program, &program.functions[0]));
@@ -657,7 +656,7 @@ mod tests {
         program.seeds.insert(gap, None);
         assert!(undecoded_seed(&program, gap));
 
-        // A seed outside executable memory yields no job.
+        // A seed outside executable memory gives no job.
         assert_eq!(seed_job(&mut program, 0x10, None), None);
     }
 

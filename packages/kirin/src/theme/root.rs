@@ -1,7 +1,7 @@
-//! Applies the theme and font preferences to a window.
+//! Every window applies the theme and font preferences at its root.
 //!
-//! Every window mounts [`ThemeRoot`] first. A preference change then restyles all windows through
-//! CSS without rebuilding any view. The root also sets how long tooltips wait before they appear.
+//! Every window mounts [`ThemeRoot`] first, so a preference change restyles all windows through CSS
+//! without rebuilding any view. The root also sets how long tooltips wait before they appear.
 
 use std::time::Duration;
 
@@ -13,22 +13,22 @@ use zgui_ui_tokens::prelude::*;
 use super::{FOLLOW_SYSTEM, Mode, ThemeSource};
 use crate::state::App;
 
-/// Kirin's base stylesheet, installed by the root of every window.
+/// Kirin's base stylesheet. The root of every window installs it.
 const BASE: &str = include_str!("base.css");
 
-/// The themes and fonts that a window applies, as the preferences choose them.
+/// Themes and fonts that a window applies, as chosen in the preferences.
 #[derive(Clone, PartialEq)]
 struct Applied {
-    /// The theme for a light desktop. With a fixed theme, both themes are that theme.
+    /// Theme for a light desktop. With a fixed theme, both themes are that theme.
     light: ThemeSource,
-    /// The theme for a dark desktop.
+    /// Theme for a dark desktop.
     dark: ThemeSource,
     scheme: ColorScheme,
     sans: String,
     mono: String,
 }
 
-/// Returns the themes and fonts to apply, or `None` when the catalog has no matching theme.
+/// Returns the themes and fonts to apply, or `None` if the catalog has no matching theme.
 fn applied() -> Option<Applied> {
     let app = App::get();
     let (choice, ui_font, mono_font) = app
@@ -66,10 +66,12 @@ fn applied() -> Option<Applied> {
 }
 
 impl Applied {
-    /// Returns zgui-ui's tokens for `theme`, with the chosen fonts in place of the theme's.
+    /// Returns zgui-ui's tokens for `theme` with the chosen fonts in place of the fonts of the
+    /// theme.
     ///
-    /// The fonts must be declared with the theme's tokens. The provider declares those tokens on
-    /// `:root` in a sheet installed after Kirin's, so a font declared anywhere else would lose.
+    /// The fonts must be declared with the tokens of the theme. The provider declares those tokens
+    /// on `:root` in a sheet installed after Kirin's, so a font declared anywhere else would be
+    /// overridden.
     fn tokens(&self, base: Theme, theme: &ThemeSource) -> Theme {
         base.with_css(&theme.root).with_css(&format!(
             "--zui-type-family-sans: {};\n--zui-type-family-mono: {};",
@@ -78,10 +80,10 @@ impl Applied {
     }
 }
 
-/// Builds the stylesheet of Kirin's own tokens and the theme's other rules.
+/// Builds the stylesheet of Kirin's own tokens and the other rules of the theme.
 ///
-/// With the system scheme, each theme sits behind the media query that the token provider uses, so
-/// both follow the desktop together.
+/// With the system scheme, each theme is placed behind the media query that the token provider
+/// uses, so both follow the desktop together.
 fn sheet(applied: &Applied) -> String {
     let fonts = format!(":root {{\n--kirin-font-mono: {};\n}}\n", applied.mono);
     let own = |theme: &ThemeSource| {
@@ -101,13 +103,13 @@ fn sheet(applied: &Applied) -> String {
     }
 }
 
-/// How long the pointer rests on a control before its tooltip appears.
+/// Time that the pointer must rest on a control before its tooltip appears.
 ///
 /// Without a delay, moving the pointer across a toolbar would open a tooltip at every button it
 /// passes. Once one tooltip is showing, the tooltip of a neighboring control appears at once.
 const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 
-/// Wraps a window's content in the chosen theme. Every Kirin window starts with it.
+/// Wraps the content of a window in the chosen theme. Every Kirin window starts with it.
 #[component]
 pub fn ThemeRoot(children: Children) -> impl IntoView {
     install_stylesheet("kirin-base", BASE);

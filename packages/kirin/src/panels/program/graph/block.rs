@@ -1,7 +1,5 @@
-//! Draws a graph block as elements for its heading, the function comment, and the rows in view.
-//!
-//! The graph draws blocks this way at zooms of
-//! [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE) and above.
+//! At zooms of [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE) and above, the
+//! graph draws each block as elements for its heading, the function comment, and the rows in view.
 
 use std::rc::Rc;
 
@@ -83,8 +81,8 @@ pub(crate) fn Block(laid: Laid, index: usize, cx: Ctx, requests: Requests) -> im
     }
 }
 
-/// Shows instruction row `line` of block `node`. The instruction's label, if any, is shown in a row
-/// above it.
+/// Shows instruction row `line` of block `node`. The label of the instruction, if it has one, is
+/// shown in a row above it.
 #[component]
 fn Row(laid: Laid, node: usize, line: usize, cx: Ctx, requests: Requests) -> impl IntoView {
     let block = &laid.graph.nodes[node];

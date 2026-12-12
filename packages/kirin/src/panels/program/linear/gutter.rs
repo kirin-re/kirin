@@ -1,6 +1,6 @@
-//! Draws the branch arrows over the rows on screen.
+//! The gutter draws the branch arrows over the rows on screen.
 //!
-//! The gutter draws on three canvases, one per arrow colour. The theme can then set each colour
+//! The gutter draws on three canvases, one per arrow colour, so that the theme can set each colour
 //! in CSS.
 
 use zgui::elements::kurbo::{BezPath, Rect, Shape as _};
@@ -35,7 +35,7 @@ fn layer(listing: Listing, tone: Tone, class: &'static str) -> impl IntoView {
 
 /// Draws the right edge of the gutter.
 ///
-/// It also marks the rows where the arrow at the cursor starts or ends.
+/// The edge also marks the rows where the arrow at the cursor starts or ends.
 fn edge(listing: Listing) -> impl IntoView {
     let edge = zgui::elements::canvas()
         .class("kl-gutter kl-gutter-edge")

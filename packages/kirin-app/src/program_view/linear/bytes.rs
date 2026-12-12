@@ -1,13 +1,13 @@
-//! Formats bytes as the hex and ASCII columns that listings and raw-memory views show.
+//! Kirin formats bytes as the hex and ASCII columns of listings and raw-memory views.
 
 use kirin_core::program::Program;
 
 /// Hex and ASCII text for a row of up to 16 bytes.
 pub struct ByteRow {
-    /// Space-separated hex bytes, with `??` for unknown contents.
+    /// Space-separated hex bytes. Unknown bytes are shown as `??`.
     pub hex: String,
 
-    /// Printable ASCII, with `.` for nonprinting bytes and `?` for unknown contents.
+    /// Printable ASCII. Nonprinting bytes are shown as `.` and unknown bytes as `?`.
     pub ascii: String,
 
     /// Number of bytes with unknown contents.
@@ -16,8 +16,8 @@ pub struct ByteRow {
 
 /// Formats up to 16 of the `length` bytes at `address` as a row.
 ///
-/// Unknown bytes show as `??` in hex and `?` in ASCII. Nonprinting bytes show as `.`, so an
-/// unknown byte is never confused with zero.
+/// Unknown bytes are shown as `??` in hex and `?` in ASCII. Nonprinting bytes are shown as `.`, so
+/// an unknown byte is never confused with zero.
 pub fn row(program: &Program, address: u64, length: u64) -> ByteRow {
     let mut result = ByteRow {
         hex: String::new(),

@@ -1,8 +1,8 @@
-//! The label at the start of an edge, shown from
+//! A label is drawn at the start of each edge from
 //! [`LABEL_SCALE`](crate::panels::program::graph::camera::LABEL_SCALE) up.
 //!
-//! A conditional branch labels its taken edge T and its fall-through edge F. Other edges show ↳.
-//! Clicking a label follows the edge.
+//! The taken edge of a conditional branch is labeled T, and its fall-through edge F. Other edges
+//! show ↳. Clicking a label follows the edge.
 
 use kirin_app::program_view::graph::Edge;
 use zgui::prelude::*;

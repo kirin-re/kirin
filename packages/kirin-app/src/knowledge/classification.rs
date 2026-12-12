@@ -1,7 +1,7 @@
-//! Stores user classifications of byte ranges as code, data, or undefined.
+//! The user can classify byte ranges as code, data, or undefined.
 //!
-//! Classifications are layered over automatic analysis. Each range is stored as two
-//! assertions keyed by its start address: one for the classification and one for the
+//! Classifications are layered over automatic analysis. Each range is stored as two assertions
+//! keyed by its start address. One contains the classification, and the other contains the
 //! exclusive end address.
 
 use super::*;
@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, ops::Range};
 const KIND: &str = "analysis.classification";
 const END: &str = "analysis.range-end";
 
-/// How the user interprets a byte range.
+/// User interpretation of a byte range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     /// Bytes that are disassembled as instructions.
@@ -20,7 +20,7 @@ pub enum Classification {
     /// Bytes that are neither code nor data, whatever analysis finds.
     Undefined,
 
-    /// Items of this type that cover the range. A string is one item over the whole range.
+    /// Items of this type that fill the range. A string is one item over the whole range.
     Data(DataType),
 }
 
@@ -46,8 +46,8 @@ impl Classification {
         }
     }
 
-    // Returns the size of one item, or `None` for a type with no fixed item size, such as a
-    // string.
+    // Returns the size of one item, or `None` for a type with no fixed item size (a string, for
+    // example).
     fn unit(self, program: &Program) -> Option<u64> {
         match self {
             Self::Data(kind) => kind.unit(program.layout, &program.types),
@@ -92,25 +92,25 @@ impl Classification {
     }
 }
 
-/// A range of virtual addresses and the user classification that covers it.
+/// Range of virtual addresses and its user classification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassifiedRange {
-    /// Virtual addresses that the classification covers.
+    /// Virtual addresses to which the classification applies.
     pub range: Range<u64>,
     /// Classification of every byte in `range`.
     pub classification: Classification,
 }
 
 impl Knowledge {
-    /// Returns the user classifications of `program` in order of start address.
+    /// Returns the user classifications of `program` sorted by start address.
     ///
-    /// Only explicit classifications are returned. Automatic analysis applies to every
-    /// byte outside them.
+    /// Only explicit classifications are returned. Automatic analysis applies to every byte outside
+    /// them.
     ///
     /// # Errors
     ///
-    /// Returns a message if a saved classification is invalid, ranges overlap, or the
-    /// saved memory layout is invalid.
+    /// Returns a message if a saved classification is invalid, ranges overlap, or the saved memory
+    /// layout is invalid.
     pub fn classifications(&self, program: &Program) -> Result<&[ClassifiedRange], String> {
         let parsed = self.index.classifications.get_or_init(|| {
             self.grouped(|property| matches!(property, KIND | END))
@@ -146,12 +146,16 @@ impl Knowledge {
         self.classify_ranges(expected_revision, program, &[range], classification)
     }
 
-    /// Classifies every range in `ranges` atomically, as one undo step.
+    /// Classifies every range in `ranges` atomically. The edit is one undo step.
     ///
     /// # Errors
     ///
-    /// Returns a message if the revision is stale, a range is empty or not contiguous
-    /// mapped memory, the data type does not fit a range, or the commit fails.
+    /// Returns a message in these cases:
+    ///
+    /// - The revision is stale.
+    /// - A range is empty or not contiguous mapped memory.
+    /// - The data type does not fit a range.
+    /// - The commit fails.
     pub fn classify_ranges(
         &self,
         expected_revision: u64,
@@ -167,7 +171,8 @@ impl Knowledge {
         self.commit_changes(expected_revision, label.into(), changes)
     }
 
-    /// Returns the assertion changes that classify `ranges`, for use in a single transaction.
+    /// Returns the assertion changes that classify `ranges`. Callers commit them in a single
+    /// transaction.
     pub(super) fn classification_changes(
         &self,
         program: &Program,
@@ -260,7 +265,7 @@ pub(super) fn diff(
         .collect()
 }
 
-// Parses the saved classifications of a single program in order of start address.
+// Parses the saved classifications of a single program. The result is sorted by start address.
 fn parse_ranges(entries: Vec<(&AssertionKey, &Assertion)>) -> Result<Vec<ClassifiedRange>, String> {
     let mut fields: BTreeMap<u64, (Option<&str>, Option<&str>)> = BTreeMap::new();
     for (key, assertion) in entries {

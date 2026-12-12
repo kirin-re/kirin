@@ -1,7 +1,7 @@
-//! A single listing row.
+//! Each listing row builds its text once from its [`RowData`].
 //!
-//! Its text is built once from its [`RowData`]. While the row is on screen, only its selection,
-//! the visibility of its columns, and the prototype of a function change.
+//! While the row is on screen, only its selection, the visibility of its columns, and the prototype
+//! of a function change.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -23,7 +23,7 @@ use super::hover;
 use super::raw;
 use super::state::Listing;
 
-/// Returns the class a token kind is coloured with.
+/// Returns the class with which a token kind is coloured.
 pub fn token_class(kind: Option<Kind>) -> &'static str {
     match kind {
         Some(Kind::Mnemonic) => "kl-tok-mnemonic",
@@ -51,9 +51,9 @@ fn shape_class(data: &RowData) -> &'static str {
     }
 }
 
-/// Returns the fold column of a row, with the chevron of the fold that the row opens and closes.
+/// Returns the fold column of a row with the chevron of the fold that the row opens and closes.
 ///
-/// Rows without a fold get an empty column. The listing's press handler toggles the fold.
+/// Rows without a fold get an empty column. The press handler of the listing toggles the fold.
 fn fold_cell(data: &RowData) -> AnyView {
     let Some(fold) = data.fold else {
         return view! { box(class = "kl-fold") {} }.boxed();
@@ -70,7 +70,7 @@ fn fold_cell(data: &RowData) -> AnyView {
 ///
 /// `part` is 0 for the label, 1 for the body, and 2 for the comment.
 ///
-/// A Ctrl or Cmd+click or a double-click follows a link. Hovering a link previews its target.
+/// A Ctrl+click, Cmd+click, or double-click follows a link. Hovering a link previews its target.
 fn run(
     listing: Listing,
     data: &RowData,
@@ -152,8 +152,8 @@ fn Xrefs(listing: Listing, address: u64, count: usize) -> impl IntoView {
 
 /// Shows one row of the listing.
 ///
-/// A `sticky` row is the pinned copy of a heading.
-/// It shows no selection, and its text cannot be selected.
+/// A `sticky` row is the pinned copy of a heading. It shows no selection, and its text cannot be
+/// selected.
 #[component]
 pub fn ListingRow(
     listing: Listing,
@@ -216,8 +216,8 @@ pub fn ListingRow(
         if !function {
             return view! { text(class = "kl-facts") {{facts}} }.boxed();
         }
-        // The prototype is looked up for this heading alone. A prototype decompiled this session
-        // comes first, and a saved one is used otherwise.
+        // The prototype is looked up for this heading alone. A prototype decompiled in this session
+        // is preferred, and a saved one is used otherwise.
         let (app, start) = (App::get(), data.address);
         let image = model.program.with_untracked(|p| p.image.clone());
         let text = move || {

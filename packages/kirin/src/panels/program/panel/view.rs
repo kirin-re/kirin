@@ -1,4 +1,4 @@
-//! Builds a program view from its toolbar, analysis notice, and listing or graph.
+//! A program view is built from its toolbar, its analysis notice, and the listing or graph.
 
 use kirin_app::navigation::Presentation;
 use zgui::prelude::*;
@@ -44,7 +44,7 @@ pub fn ProgramPanel(model: ProgramModel) -> impl IntoView {
                 model.graph.text_selection().set_command(held);
             },
             on:key_down = move |ev| {
-                // Keys pressed in the toolbar belong to its controls.
+                // Keys pressed in the toolbar are for its controls.
                 if focus_is_text_entry() || toolbar.contains(ev.target) {
                     return;
                 }
@@ -62,8 +62,8 @@ pub fn ProgramPanel(model: ProgramModel) -> impl IntoView {
             box(
                 node_ref = area,
                 class = "kl-presentation-area",
-                // The hover card is shared by both presentations. Moving the pointer away from the
-                // item that the card describes hides the card.
+                // Both presentations use the same hover card. Moving the pointer away from the item
+                // that the card describes hides the card.
                 on:pointer_move = move |ev| {
                     hover::moved(model, move_timers.clone(), ev.position.x.0, ev.position.y.0)
                 },

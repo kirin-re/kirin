@@ -1,15 +1,15 @@
-//! Thin scrollbars over the listing.
+//! Thin scrollbars are drawn over the listing.
 //!
 //! The vertical scrollbar appears when the minimap is hidden. The horizontal one appears when the
-//! content is wider than the listing. Each represents the whole listing. A dragged thumb follows
-//! the pointer anywhere in the window, because the press captures the pointer.
+//! content is wider than the listing. Each scrollbar represents the whole listing. A dragged thumb
+//! follows the pointer anywhere in the window, because the press captures the pointer.
 
 use zgui::prelude::*;
 
 use super::viewport::{Position, Viewport};
 use crate::panels::program::model::ProgramModel;
 
-/// Returns the thumb's offset and length along a track of `track` pixels.
+/// Returns the offset and length of the thumb along a track of `track` pixels.
 ///
 /// The content is `total` units long, and the `visible` units from `start` are shown.
 pub fn thumb(track: f32, total: f64, visible: f64, start: f64) -> (f32, f32) {

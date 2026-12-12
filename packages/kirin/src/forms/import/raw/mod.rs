@@ -1,8 +1,9 @@
-//! The import wizard for images without a header.
+//! The raw-import wizard imports images without a header.
 //!
-//! The first step chooses the processor. The second step lays out the memory map, which sets where
-//! each part of the file is loaded. Finishing the wizard passes a `RawImage` to the import. The
-//! Analysis options dialog then lets the user choose where analysis starts.
+//! On the first step, the user chooses the processor. On the second step, the user lays out the
+//! memory map, which sets where each part of the file is loaded. Finishing the wizard passes a
+//! `RawImage` to the import. The Analysis options dialog then lets the user choose where analysis
+//! starts.
 
 mod memory;
 mod processor;
@@ -25,9 +26,9 @@ use wizard::Wizard;
 
 /// Opens the wizard for the file at `path` over `window`.
 ///
-/// `detected` is true when the wizard opened because the file has no executable header.
-/// `on_import` is called with the raw image the user chose, after validation. Cancelling calls
-/// nothing. A file that cannot be read is reported in a toast.
+/// `detected` is true when the wizard opened because the file has no executable header. `on_import`
+/// is called with the raw image that the user chose after validation. Cancelling calls nothing. A
+/// file that cannot be read is reported in a toast.
 pub fn open(
     window: Option<WindowId>,
     path: PathBuf,

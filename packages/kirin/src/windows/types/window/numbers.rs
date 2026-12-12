@@ -1,5 +1,5 @@
-//! Parses the numbers typed into the Types window and builds the labels that the window shows for
-//! types and fields.
+//! The Types window parses the numbers that the user types here and builds the labels that it shows
+//! for types and fields.
 
 use kirin_core::{
     data::DataLayout,
@@ -41,10 +41,10 @@ pub(crate) fn count(n: usize, noun: &str) -> String {
     }
 }
 
-/// Returns the indices of the fields that do not fit in `size` bytes, in field order.
+/// Returns the indices of the fields that do not fit in `size` bytes in field order.
 ///
 /// A field that only partly fits counts as overflowing. A field whose size the table cannot
-/// compute, or that has size zero, counts as one byte.
+/// compute, or whose size is zero, counts as one byte.
 pub(crate) fn overflowing(
     table: &TypeTable,
     fields: &[Field],
@@ -62,7 +62,8 @@ pub(crate) fn overflowing(
         .collect()
 }
 
-/// Joins `names` with commas, or lists the first five followed by how many more there are.
+/// Joins `names` with commas. If there are more than five names, lists the first five followed by
+/// the number of the rest.
 pub(crate) fn preview_list(names: &[&str]) -> String {
     match names.len() {
         0..=5 => names.join(", "),
@@ -92,7 +93,7 @@ mod tests {
         ];
         let table = TypeTable::default();
         let layout = DataLayout::default();
-        // A field straddling the new end goes too.
+        // A field that crosses the new end is removed too.
         assert_eq!(overflowing(&table, &fields, 0xe, layout), [2, 3]);
         assert_eq!(overflowing(&table, &fields, 0x10, layout), [3]);
         assert!(overflowing(&table, &fields, 0x11, layout).is_empty());

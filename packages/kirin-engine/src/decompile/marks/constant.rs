@@ -1,4 +1,4 @@
-//! Marks integer constants on the token map.
+//! The engine marks integer constants on the token map here.
 //!
 //! A caller can name a constant with an equate or a format.
 
@@ -13,8 +13,8 @@ use kuna_decomp::prettyprint::TokenKind;
 
 use super::TokenMarks;
 
-// Marks each value token that prints a constant input of its op. The address of the op, the
-// value, and the size identify the constant.
+// Marks each value token that prints a constant input of its op. A constant is identified by the
+// address of the op, the value, and the size.
 pub(super) fn mark(
     prog: &ConsoleProgram,
     fd: &Funcdata,

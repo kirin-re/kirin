@@ -1,4 +1,4 @@
-//! Indexes the cross-references of a program from three sources: decoded instructions, the
+//! Kirin indexes the cross-references of a program from three sources: decoded instructions, the
 //! engine's reference walk, and pointers in typed data.
 
 use kirin_core::{
@@ -15,7 +15,7 @@ pub struct Reference {
     /// Address that the reference points to.
     pub target: u64,
 
-    /// Object that holds the reference.
+    /// Object that contains the reference.
     pub origin: Origin,
 
     /// Size in bytes of the referring object that starts at `source`.
@@ -26,18 +26,18 @@ pub struct Reference {
     pub kind: ReferenceKind,
 }
 
-/// Referring object, as an index into `Program::instructions` or `Program::data`.
+/// Referring object. It is an index into `Program::instructions` or `Program::data`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
-    /// Instruction that refers, or `None` while background decoding has not reached it.
+    /// Referring instruction. It is `None` while background decoding has not reached it.
     Instruction(Option<usize>),
 
-    /// Data item that holds a pointer, as an index into `Program::data`.
+    /// Index into `Program::data` of the data item that contains the pointer.
     Data(usize),
 }
 
 impl Reference {
-    /// Returns the display label of the reference kind, such as `Read` or `Call`.
+    /// Returns the display label of the reference kind (for example, `Read` or `Call`).
     ///
     /// A reference of unknown kind from an instruction is labeled with its mnemonic.
     pub fn label(&self, program: &Program) -> String {
@@ -256,17 +256,17 @@ impl Index {
             .collect()
     }
 
-    /// Returns the references whose target is exactly `address`, ordered by source.
+    /// Returns the references whose target is exactly `address`. They are sorted by source.
     pub fn incoming(&self, address: u64) -> &[Reference] {
         Self::equal(&self.incoming, |r| r.target, address)
     }
 
     /// Returns the incoming references of the item that starts at `address`.
     ///
-    /// For a data item, the result also includes references into its interior. Ghidra calls
-    /// these offcut references. Examples are a constant index or a field offset.
+    /// For a data item, the result also includes references into its interior. Ghidra calls these
+    /// offcut references. Examples are a constant index or a field offset.
     ///
-    /// The result is ordered by target, so references to the item start come first.
+    /// The result is sorted by target, so references to the item start come first.
     pub fn incoming_item(&self, program: &Program, address: u64) -> Vec<Reference> {
         let item = program
             .data
@@ -281,7 +281,8 @@ impl Index {
         }
     }
 
-    /// Returns the references whose source is exactly `address`, in the order found.
+    /// Returns the references whose source is exactly `address` in the order in which they were
+    /// found.
     pub fn outgoing(&self, address: u64) -> &[Reference] {
         Self::equal(&self.outgoing, |r| r.source, address)
     }

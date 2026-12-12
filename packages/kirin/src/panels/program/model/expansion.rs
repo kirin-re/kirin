@@ -1,8 +1,9 @@
-//! Expands and collapses folds, which cover padding, arrays, and items with a type the user set.
+//! The user can expand and collapse folds, which cover padding, arrays, and items with a type that
+//! the user set.
 //!
-//! A worker reshapes the listing. The current listing remains usable until the new one is ready.
-//! Toggles made in quick succession are combined, and the latest one wins. The open folds are view
-//! state and never become project knowledge.
+//! A worker reshapes the listing, and the current listing remains usable until the new one is
+//! ready. Toggles made in quick succession are combined, and the latest one is used. The open folds
+//! are view state and never become project knowledge.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -17,13 +18,13 @@ use super::ProgramModel;
 /// A worker reshapes the listing for them.
 #[derive(Default)]
 pub(crate) struct State {
-    /// The wanted expansion of each fold, keyed by its kind and start address.
+    /// Requested expansion of each fold keyed by its kind and start address.
     choices: BTreeMap<(FoldKind, u64), bool>,
-    /// Counts the toggles, so that a run can tell whether a newer toggle arrived.
+    /// Number of toggles so far. A run uses it to tell whether a newer toggle arrived.
     generation: u64,
     /// If true, a worker is reshaping the listing.
     running: bool,
-    /// The image and address space that `choices` belong to.
+    /// Image and address space to which `choices` belong.
     image: Option<(String, String)>,
 }
 
@@ -35,7 +36,7 @@ impl State {
     }
 }
 
-/// The pending fold toggles of a program view, applied to its listing on a worker.
+/// Pending fold toggles of a program view. A worker applies them to its listing.
 #[derive(Copy, Clone)]
 pub struct Expansion {
     state: StoredValue<State, LocalStorage>,
@@ -50,7 +51,7 @@ impl Expansion {
 }
 
 impl ProgramModel {
-    /// Expands or collapses the fold of `kind` that holds `address`.
+    /// Expands or collapses the fold of `kind` that contains `address`.
     pub fn toggle_fold(self, kind: FoldKind, address: u64) {
         let (item, image) = self.view.with_untracked(|v| {
             let item = v.listing.fold_at(kind, address);
@@ -101,7 +102,8 @@ impl ProgramModel {
         };
         let program = Arc::downgrade(&view.program);
         let listing = Arc::downgrade(&view.listing);
-        // Detached so that the reshape still applies when the panel's view is rebuilt meanwhile.
+        // The task is detached so that the reshape still applies if the view of the panel is
+        // rebuilt in the meantime.
         zgui::reactive::spawn_detached(async move {
             let reshaped = blocking(move || {
                 let mut view = view;
@@ -110,7 +112,7 @@ impl ProgramModel {
             })
             .await;
             if state.try_update_value(|s| s.running = false).is_none() {
-                // The panel closed meanwhile.
+                // The panel closed in the meantime.
                 crate::state::retire::one(reshaped);
                 return;
             }
@@ -120,8 +122,8 @@ impl ProgramModel {
                         && listing.ptr_eq(&Arc::downgrade(&v.listing))
                 });
             if current {
-                // Navigation and selection may have changed meanwhile, so the navigation is taken
-                // again and only the listing and overview are replaced.
+                // Navigation and selection may have changed in the meantime, so the navigation is
+                // taken again, and only the listing and overview are replaced.
                 let navigation = self.snapshot();
                 let mut old = None;
                 self.view.update(|v| {
@@ -136,7 +138,8 @@ impl ProgramModel {
                 self.restore_scroll();
             }
             crate::state::retire::one(reshaped);
-            // Toggles that arrived during this run, or changed the listing, go to the next run.
+            // Toggles that arrived during this run, or that changed the listing, go to the next
+            // run.
             self.prepare_expansion();
         });
     }

@@ -1,7 +1,7 @@
-//! Stores the user's function edits, which create, delete, or correct functions.
+//! The user can create, delete, or correct functions.
 //!
 //! Each edit is an assertion keyed by the function start. Kirin applies the edits over every
-//! analysis result. A new analysis does not undo them.
+//! analysis result, so a new analysis does not undo them.
 
 use super::*;
 use crate::knowledge::Classification;
@@ -16,7 +16,7 @@ const KIND: &str = "analysis.function";
 /// Fields that are `None` use the value that analysis found.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionEdit {
-    /// If true, no function starts here, whatever analysis finds. The code itself stays.
+    /// If true, no function starts here, whatever analysis finds. The code itself is kept.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
 
@@ -27,12 +27,12 @@ pub struct FunctionEdit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noreturn: Option<bool>,
 
-    /// Instruction set, `arm` or `thumb`, for ARM raw images.
+    /// Instruction set (`arm` or `thumb`) of a function in an ARM raw image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isa: Option<String>,
 }
 
-/// Changes to a function's name and signature.
+/// Changes to the name and signature of a function.
 ///
 /// [`Knowledge::edit_function`] saves them in the same undo step as the edit.
 #[derive(Clone, Debug, Default)]
@@ -47,7 +47,7 @@ pub struct Prototype {
 }
 
 impl Knowledge {
-    /// Returns the function edits of `program`, keyed by start address.
+    /// Returns the function edits of `program` keyed by start address.
     ///
     /// # Errors
     ///
@@ -97,20 +97,20 @@ impl Knowledge {
             .collect())
     }
 
-    /// Sets the function edit at `start`, or removes it with `None`, as one undo step.
+    /// Sets the function edit at `start`, or removes it with `None`. The edit is one undo step.
     ///
-    /// The same step can also change the name and signature in `prototype`, and classify the
-    /// ranges in `code` as code.
+    /// The same step can also change the name and signature in `prototype`, and classify the ranges
+    /// in `code` as code.
     ///
     /// # Errors
     ///
-    /// Returns a message if:
+    /// Returns a message in these cases:
     ///
-    /// - the revision is stale or the commit fails;
-    /// - `start` is not mapped;
-    /// - the end is not after the start, or the instruction set is unknown;
-    /// - the name is invalid;
-    /// - the signature is set where no function starts, or it names a missing type or has a
+    /// - The revision is stale or the commit fails.
+    /// - `start` is not mapped.
+    /// - The end is not after the start, or the instruction set is unknown.
+    /// - The name is invalid.
+    /// - The signature is set where no function starts, refers to a missing type, or has a
     ///   parameter name that is not a C identifier.
     pub fn edit_function(
         &self,
@@ -179,7 +179,8 @@ impl Knowledge {
 ///
 /// - Deleted functions are removed.
 /// - The fields that an edit sets replace the analysed values of its function.
-/// - Created functions are added, named by a loader label, a signature match, or `sub_…`.
+/// - Created functions are added. Each gets its name from a loader label or a signature match, or
+///   is named `sub_…`.
 ///
 /// A changed end or instruction set clears the blocks of the function, because the blocks were
 /// decoded for the old extent or instruction set.
@@ -199,9 +200,9 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
                 let end = edit.end.unwrap_or_else(|| default_end(program, *start));
                 use kirin_core::program::NameSource;
 
-                // A loader label is a program symbol, so the function takes its name from
-                // the label with `NameSource::Symbol`. Otherwise the name comes from a
-                // signature match in background analysis.
+                // A loader label is a program symbol, so the function gets its name from the label
+                // with `NameSource::Symbol`. Otherwise the name comes from a signature match in
+                // background analysis.
                 let (name, name_source) = program
                     .labels
                     .get(start)
@@ -310,7 +311,7 @@ mod tests {
         let created = program.functions.iter().find(|f| f.start == inner).unwrap();
         assert_eq!(created.name, format!("sub_{inner:x}"));
 
-        // At a loader label, the function takes its name.
+        // A function created at a loader label gets the name of the label.
         let mut labelled = program.clone();
         labelled.functions.retain(|f| f.start != inner);
         labelled.labels.insert(inner, "code".into());

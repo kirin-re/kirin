@@ -1,8 +1,8 @@
-//! The state of a program view.
+//! Each program view keeps its state in a model.
 //!
-//! The state is stored in signals, so that it is preserved when the dock mounts a new view of the
-//! panel. The model is created by [`Panels::insert`](crate::state::panels::Panels::insert) under
-//! the panel's own reactive owner.
+//! The state is stored in signals so that it is preserved when the dock mounts a new view of the
+//! panel. [`Panels::insert`](crate::state::panels::Panels::insert) creates the model under the
+//! reactive owner of the panel.
 
 mod expansion;
 mod navigation;
@@ -34,7 +34,7 @@ pub use self::width::Width;
 use crate::panels::program::linear::scroll::Scroll;
 use crate::panels::program::linear::viewport::{Position, Viewport, shown_row_height};
 
-/// The listing's size and the device scale, as the view last measured them.
+/// Size of the listing and the device scale, as the view last measured them.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Geometry {
     /// Visible height of the listing in CSS pixels.
@@ -55,40 +55,40 @@ impl Default for Geometry {
     }
 }
 
-/// A hover card in the listing, previewing the target or the references of an address.
+/// Hover card in the listing that previews the target or the references of an address.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hover {
     /// Address that the card previews.
     pub address: u64,
-    /// If true, the card previews the references to `address`. Otherwise it previews the target.
+    /// If true, the card previews the references to `address`. Otherwise, it previews the target.
     pub references: bool,
-    /// Where the card goes, in window CSS pixels.
+    /// Position of the card in window CSS pixels.
     pub x: f32,
     pub y: f32,
-    /// Area of the hovered text as x, y, width, and height. It is used for links.
+    /// Area of the hovered text as x, y, width, and height, or `None` for a button.
     ///
     /// Leaving this area hides the card. Buttons report when the pointer leaves them.
     pub area: Option<(f32, f32, f32, f32)>,
-    /// If true, the card is shown, after the hover delay.
+    /// If true, the card is shown after the hover delay.
     pub visible: bool,
     /// If true, the pointer has reached the card, and leaving it closes the card.
     pub entered: bool,
 }
 
-/// The state of one program view, which its listing, graph, menus, and commands share.
+/// State of one program view. Its listing, graph, menus, and commands use it.
 #[derive(Copy, Clone)]
 pub struct ProgramModel {
     pub id: PanelId,
     /// Program, listing, references, and navigation of the view.
     pub view: RwSignal<ProgramView, LocalStorage>,
-    /// The file the engine reads, once it is known. For a static-library member, this is the
-    /// archive.
+    /// File that the engine reads, or `None` until it is known. For a static-library member, this
+    /// is the archive.
     pub source: RwSignal<Option<PathBuf>, LocalStorage>,
-    /// Analysis notes for the view, shown by the warnings button.
+    /// Analysis notes for the view. The warnings button shows them.
     pub notes: RwSignal<Notes, LocalStorage>,
-    /// The fixed end and the free end of a keyboard or drag selection, as `(anchor, head)`.
+    /// Fixed end and free end of a keyboard or drag selection as `(anchor, head)`.
     pub anchor: RwSignal<Option<(u64, u64)>, LocalStorage>,
-    /// Scroll position of the listing, which can be pending until a restored row is available.
+    /// Scroll position of the listing. It can be pending until a restored row is available.
     pub scroll: RwSignal<Scroll, LocalStorage>,
     /// Horizontal scroll offset in CSS pixels.
     pub left: RwSignal<f32, LocalStorage>,
@@ -96,13 +96,13 @@ pub struct ProgramModel {
     pub left_pending: RwSignal<bool, LocalStorage>,
     /// Controls whether the cursor is brought into view once the listing is measured.
     ///
-    /// Set after a presentation change or a linked selection.
+    /// It is set after a presentation change or a linked selection.
     pub reveal_pending: RwSignal<bool, LocalStorage>,
     pub geometry: RwSignal<Geometry, LocalStorage>,
-    /// The main window the view is placed in.
+    /// Main window in which the view is placed.
     pub window: RwSignal<Option<WindowKey>, LocalStorage>,
     pub hover: RwSignal<Option<Hover>, LocalStorage>,
-    /// The timer for the hover card's pending show or hide.
+    /// Timer for the pending show or hide of the hover card.
     pub hover_timer: StoredValue<Option<TimeoutHandle>, LocalStorage>,
     /// Extents of the content, measured off the UI thread.
     pub width: RwSignal<Width, LocalStorage>,
@@ -111,7 +111,7 @@ pub struct ProgramModel {
     /// Start of a row drag in window CSS pixels, while the primary button is held.
     pub drag: StoredValue<Option<(f32, f32)>, LocalStorage>,
     pub expansion: Expansion,
-    // Narrow views of `view`, compared by identity, so readers wake only for what changed.
+    // Narrow views of `view` are compared by identity so that readers wake only for what changed.
     pub program: Memo<Shared<Program>>,
     pub listing: Memo<Shared<Listing>>,
     pub references: Memo<Shared<References>>,
@@ -119,11 +119,11 @@ pub struct ProgramModel {
     pub presentation: Memo<Presentation>,
     /// Zoom of the listing as shown, from 0.6 to 3.
     pub zoom: Memo<f32>,
-    /// The zoom that the listing's rows are laid out at. The shown zoom scales them.
+    /// Zoom at which the rows of the listing are laid out. The shown zoom scales them.
     ///
     /// The layout zoom does not change during a zoom, as described in [`zoom`](mod@zoom).
     pub layout_zoom: Memo<f32>,
-    /// The cursor, which is the free end of the selection.
+    /// Cursor, which is the free end of the selection.
     pub cursor: Memo<u64>,
     /// Text selected in the listing, including the highlight of the clicked token.
     pub text: crate::panels::program::graph::TextSelection,
@@ -131,27 +131,27 @@ pub struct ProgramModel {
     pub graph: crate::panels::program::graph::GraphState,
     /// Graph camera as last reported, for history and the saved session.
     pub camera: RwSignal<crate::panels::program::graph::Camera, LocalStorage>,
-    /// Eases the listing's wheel steps and zoom toward their targets.
+    /// Motion that eases the wheel steps and zoom of the listing toward their targets.
     pub scroll_motion: crate::panels::program::graph::motion::Tween,
     pub scroll_target: StoredValue<Option<Position>, LocalStorage>,
-    /// Tracks the listing's touchpad scrolling, which coasts on after the fingers lift.
+    /// Tracker of the touchpad scrolling of the listing, which coasts on after the fingers lift.
     pub inertia: crate::panels::program::graph::motion::Inertia,
     pub zoom_motion: crate::panels::program::graph::motion::Tween,
     pub zoom_target: StoredValue<Option<f32>, LocalStorage>,
-    /// Anchor of the zoom in progress, as x and y from the listing's top left corner.
+    /// Anchor of the zoom in progress as x and y from the top left corner of the listing.
     pub zoom_gesture: RwSignal<Option<(f32, f32)>, LocalStorage>,
     /// Debounce that settles the zoom once zoom input pauses.
     pub zoom_settle: crate::panels::program::graph::motion::Debounce,
-    /// Frame clock of the mounted view, which the motions run on.
+    /// Frame clock of the mounted view. The motions run on it.
     pub timers: StoredValue<Option<Timers>, LocalStorage>,
     /// Saved prototypes for function headings, keyed by start address.
     pub saved_signatures: RwSignal<Arc<std::collections::BTreeMap<u64, String>>, LocalStorage>,
 }
 
 impl ProgramModel {
-    /// Creates the model of a new program view showing `view`.
+    /// Creates the model of a new program view that shows `view`.
     ///
-    /// Call it inside the panel's owner (`app.panels.insert(id, "program", ||
+    /// Call it inside the owner of the panel (`app.panels.insert(id, "program", ||
     /// ProgramModel::new(…))`).
     pub fn new(
         id: PanelId,
@@ -226,22 +226,22 @@ impl ProgramModel {
         model
     }
 
-    /// Returns the view's current program without tracking.
+    /// Returns the current program of the view without tracking.
     pub fn program_untracked(self) -> Arc<Program> {
         self.view.with_untracked(|v| Arc::clone(&v.program))
     }
 
-    /// Returns the selection's address, without tracking.
+    /// Returns the address of the selection without tracking.
     pub fn selected_address(self) -> u64 {
         self.view.with_untracked(ProgramView::selected_address)
     }
 
-    /// Returns the image the view shows, without tracking.
+    /// Returns the image that the view shows without tracking.
     pub fn image(self) -> String {
         self.view.with_untracked(|v| v.program.image.clone())
     }
 
-    /// Returns the height of a listing row at the current zoom and scale, without tracking.
+    /// Returns the height of a listing row at the current zoom and scale without tracking.
     pub fn row_height_untracked(self) -> f32 {
         shown_row_height(
             self.zoom.get_untracked(),
@@ -250,7 +250,7 @@ impl ProgramModel {
         )
     }
 
-    /// Returns the listing's viewport without tracking.
+    /// Returns the viewport of the listing without tracking.
     pub fn viewport_untracked(self) -> Viewport {
         let geometry = self.geometry.get_untracked();
         Viewport {
@@ -261,7 +261,7 @@ impl ProgramModel {
         }
     }
 
-    /// Returns the listing's viewport, tracking the reads it makes.
+    /// Returns the viewport of the listing and tracks the reads that it makes.
     pub fn viewport(self) -> Viewport {
         let geometry = self.geometry.get();
         Viewport {
@@ -272,17 +272,17 @@ impl ProgramModel {
         }
     }
 
-    /// Moves the top of the listing, stopping any running scroll motion.
+    /// Moves the top of the listing and stops any running scroll motion.
     ///
-    /// The move also cancels a restore that is still waiting for its row.
+    /// The move also cancels a restore that still waits for its row.
     pub fn scroll_to(self, top: Position) {
         self.scroll_motion.stop();
         self.set_top(top);
     }
 
-    /// Scrolls smoothly by `pixels`, the way a wheel step does. Positive values scroll down.
+    /// Scrolls smoothly by `pixels`, as a wheel step does. Positive values scroll down.
     ///
-    /// A step made while the view is scrolling continues from where the running scroll is heading.
+    /// A step made while the view is scrolling continues from the target of the running scroll.
     pub fn scroll_smoothly(self, pixels: f32) {
         let Some(timers) = self.timers.get_value() else {
             return self.scroll_to(self.viewport_untracked().scrolled(pixels));
@@ -316,7 +316,7 @@ impl ProgramModel {
         );
     }
 
-    /// Carries the listing on with `coast` after a touchpad gesture lifts.
+    /// Continues moving the listing with `coast` after a touchpad gesture lifts.
     ///
     /// Vertical movement scrolls the rows here. Horizontal movement goes to `across`, which moves
     /// the listing sideways by the given pixels. Any other scroll stops the coast.
@@ -334,14 +334,14 @@ impl ProgramModel {
         });
     }
 
-    /// Moves the listing's top, leaving a running scroll motion alone.
+    /// Moves the top of the listing and leaves a running scroll motion alone.
     fn set_top(self, top: Position) {
         if self.scroll.with_untracked(|s| s.top != top || s.pending()) {
             self.scroll.update(|s| s.set(top));
         }
     }
 
-    /// Focuses the view, when it is mounted.
+    /// Focuses the view if it is mounted.
     pub fn focus(self) {
         if let Some(root) = self.root.get_value() {
             root.focus();

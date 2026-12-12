@@ -1,4 +1,4 @@
-//! Edges and corners for resizing a window that draws its own frame.
+//! A window that draws its own frame has grips on its edges and corners for resizing.
 
 use zgui::prelude::*;
 
@@ -13,7 +13,8 @@ const EDGES: [(ResizeEdge, &str); 8] = [
     (ResizeEdge::SouthEast, "kirin-grip kirin-grip--se"),
 ];
 
-/// Shows every edge and corner, hidden while the window is maximized or fullscreen.
+/// Shows every edge and corner grip. The grips are hidden while the window is maximized or
+/// fullscreen.
 #[component]
 pub fn Grips() -> impl IntoView {
     let window = use_window();

@@ -1,4 +1,4 @@
-//! The Rename…, Edit comment… and Edit function comment… forms.
+//! These are the Rename…, Edit comment…, and Edit function comment… forms.
 //!
 //! Each form edits one annotation of one item. Annotations are saved as project assertions and do
 //! not affect the engine's analysis.
@@ -17,7 +17,7 @@ use crate::forms::style::*;
 use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
-/// Opens the comment form for the function holding the context's cursor.
+/// Opens the comment form for the function that contains the cursor of the context.
 pub fn function_comment(context: ProgramContext) {
     let Some(start) = context
         .program
@@ -31,7 +31,7 @@ pub fn function_comment(context: ProgramContext) {
     edit(context, Property::FunctionComment);
 }
 
-/// Opens the editor for `property` of the item at the context's cursor.
+/// Opens the editor for `property` of the item at the cursor of the context.
 ///
 /// Inside an item of a user type, a name or comment belongs to the field, so the field form opens
 /// instead.
@@ -67,9 +67,9 @@ pub fn edit(context: ProgramContext, property: Property) {
     });
 }
 
-/// Returns the form title, such as "Edit name: main".
+/// Returns the form title (for example, "Edit name: main").
 ///
-/// The item is named by its symbol, or by its address when it has none.
+/// The item is shown by its symbol, or by its address when it has none.
 fn title(context: &ProgramContext, document: &Knowledge, property: Property) -> String {
     let address = context.address();
     let item = kirin_app::symbols::name(&context.program, Some(document), address)

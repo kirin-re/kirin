@@ -1,6 +1,6 @@
-//! Menus described as plain data and drawn by one renderer. The code's context menu, the language
-//! menu, and the suggested types menu are built this way. Ordinary code therefore chooses their
-//! entries.
+//! The decompiler describes its menus as plain data, and one renderer draws them. The context menu
+//! of the code, the language menu, and the suggested types menu are built this way, so ordinary
+//! code chooses their entries.
 
 use std::rc::Rc;
 
@@ -8,7 +8,7 @@ use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-/// Converts any view into an `AnyView`, for branches that return different view types.
+/// Converts any view into an `AnyView` for branches that return different view types.
 pub(crate) trait IntoAnyView {
     fn into_any_view(self) -> AnyView;
 }
@@ -19,10 +19,10 @@ impl<T: IntoView> IntoAnyView for T {
     }
 }
 
-/// The action run when an entry is chosen.
+/// Action that runs when an entry is chosen.
 pub(crate) type Run = Rc<dyn Fn()>;
 
-/// One entry of a menu. [`render`] turns the entries into menu items.
+/// Entry of a menu. [`render`] turns the entries into menu items.
 #[derive(Clone)]
 pub(crate) enum Entry {
     Item {
@@ -76,7 +76,7 @@ impl Entry {
         }
     }
 
-    /// Returns the same entry, greyed out when `disabled` is true.
+    /// Returns the same entry, greyed out if `disabled` is true.
     ///
     /// Labels, separators, and submenus are returned unchanged.
     pub fn disabled_if(mut self, disabled: bool) -> Self {
@@ -88,7 +88,7 @@ impl Entry {
     }
 }
 
-/// Drops the separators at either end and every run of repeated separators.
+/// Removes the separators at either end and every run of repeated separators.
 pub(crate) fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
     let mut tidy: Vec<Entry> = Vec::with_capacity(entries.len());
     for entry in entries {
@@ -111,7 +111,7 @@ pub(crate) fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
     tidy
 }
 
-/// Returns the menu items for `entries`, after [`tidy`] has removed redundant separators.
+/// Returns the menu items for `entries` after [`tidy`] has removed redundant separators.
 pub(crate) fn render(entries: Vec<Entry>) -> Vec<AnyView> {
     tidy(entries).into_iter().map(render_one).collect()
 }

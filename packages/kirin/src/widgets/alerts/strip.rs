@@ -1,11 +1,11 @@
-//! A strip above content, used for workspace banners and notices inside panels.
+//! An alert strip appears above content. Workspace banners and notices inside panels use it.
 
 use zgui::prelude::*;
 
 use super::Tone;
 use crate::widgets::IconProps;
 
-/// How much space a strip takes.
+/// Amount of space that a strip takes.
 ///
 /// Workspace banners use `Regular`. Notices inside a panel use `Compact`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -16,7 +16,7 @@ pub enum Density {
 
 /// Shows a strip with the icon of `tone`.
 ///
-/// The strip also shows an optional title and a message, and its children are the actions.
+/// The strip also shows an optional title and a message. Its children are the actions.
 #[component]
 pub fn AlertStrip(
     tone: Tone,

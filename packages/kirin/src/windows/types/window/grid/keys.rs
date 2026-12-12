@@ -1,4 +1,4 @@
-//! Handles key presses in the layout table, both while the cursor moves and while a cell is edited.
+//! The layout table handles key presses both while the cursor moves and while a cell is edited.
 
 use zgui::prelude::*;
 
@@ -72,7 +72,7 @@ impl Model {
         true
     }
 
-    /// Handles a key press in the cell being edited, after the field has seen it.
+    /// Handles a key press in the cell being edited after the field has handled it.
     ///
     /// Returns `true` if the key was used.
     pub(crate) fn cell_key(self, ev: &EventCx<'_, events::KeyDown>) -> bool {

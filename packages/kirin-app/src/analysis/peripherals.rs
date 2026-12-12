@@ -1,8 +1,7 @@
-//! Applies the CMSIS-SVD file of the analysis options to a program.
+//! The analysis options can include a CMSIS-SVD file with the peripheral registers of a device.
 //!
-//! The file declares the peripheral registers of a device. The engine names the accesses to
-//! those registers in the listing. Registers in mapped memory are also typed as data, like the
-//! data symbols of a loader.
+//! The engine names the accesses to those registers in the listing. Kirin also types the registers
+//! in mapped memory as data, like the data symbols of a loader.
 
 use kirin_core::{analysis::AnalysisOptions, program::Program};
 

@@ -1,9 +1,8 @@
-//! Builds the linear listing of a program.
+//! Kirin builds the linear listing of a program.
 //!
-//! The listing visits the memory regions in address order. Each region gets a heading row
-//! unless an object crosses into it, and the objects inside it become rows. Bytes inside a
-//! region that no object covers become unclassified rows, and runs of filler collapse into
-//! padding.
+//! The builder visits the memory regions in address order. Each region gets a heading row unless an
+//! object crosses into it, and the objects inside it become rows. Bytes inside a region that no
+//! object covers become unclassified rows, and runs of filler are collapsed into padding.
 
 use super::Listing;
 use super::rows::{Fill, Row, Span, object_row};
@@ -15,7 +14,7 @@ use kirin_core::program::{AnalysisObject, Function, Program};
 /// Unclassified runs at least this long get a heading row.
 const GAP_HEADING_BYTES: u64 = 32;
 
-/// Filler runs of at least this many whole lines collapse.
+/// Filler runs of at least this many whole lines are collapsed.
 const PADDING_LINES: u64 = 4;
 
 /// Pushes the rows for the unclassified bytes in `start..end`.
@@ -52,12 +51,11 @@ fn push_unclassified(program: &Program, listing: &mut Listing, start: u64, end: 
     }
 }
 
-/// Returns the runs of filler lines in `start..end`, as `(start, end, byte)`.
+/// Returns the runs of filler lines in `start..end` as `(start, end, byte)`.
 ///
-/// A run is made of whole 16-byte lines that repeat one filler byte (00, ff, or cc). It covers
-/// at least `PADDING_LINES` lines. Retained bytes are checked line by line. The zero-fill tail
-/// of a block is known to be zero, so it is not read.
-/// A run ends at bytes outside every memory block.
+/// A run consists of at least `PADDING_LINES` whole 16-byte lines that repeat one filler byte (00,
+/// ff, or cc). Retained bytes are checked line by line. The zero-fill tail of a block is known to
+/// be zero, so it is not read. A run ends at bytes outside every memory block.
 fn padding_runs(program: &Program, start: u64, end: u64) -> Vec<(u64, u64, u8)> {
     let mut runs = Vec::new();
     let (Some(first), last) = (start.checked_next_multiple_of(16), end & !15) else {
@@ -150,8 +148,8 @@ impl Listing {
         let mut regions: Vec<_> = program.regions.iter().collect();
         regions.sort_by_key(|r| r.start);
 
-        // Keeps the first function at each start address. The result is in address order. Objects
-        // also arrive in address order, so a cursor finds each function heading without a search.
+        // Only the first function at each start address is kept, in address order. Objects also
+        // arrive in address order, so a cursor finds each function heading without a search.
         let mut function_starts: Vec<(u64, &Function)> =
             program.functions.iter().map(|f| (f.start, f)).collect();
         function_starts.sort_by_key(|(start, _)| *start);
@@ -163,11 +161,10 @@ impl Listing {
         };
         let mut next_function = 0;
 
-        // Branch targets, loader labels, and user names get a label row, unless a function
-        // heading already names the address. This gathers the addresses that `has_label_row`
-        // checks, once for the whole program.
-        // Objects arrive in address order, so a cursor over the sorted labels finds whether each
-        // instruction has a label without a lookup.
+        // Branch targets, loader labels, and user names get a label row, unless a function heading
+        // is already at the address. The addresses that `has_label_row` checks are gathered here
+        // once for the whole program. Objects arrive in address order, so a cursor over the sorted
+        // labels finds whether each instruction has a label without a lookup.
         let mut labeled: Vec<u64> = program
             .instructions
             .branch_targets()
@@ -251,7 +248,7 @@ impl Listing {
                     }));
                 }
 
-                // Filler between functions collapses like unclassified padding.
+                // Filler between functions is collapsed like unclassified padding.
                 let outside = |address: u64| {
                     !starts_function(address) && program.functions.at(address).is_none()
                 };

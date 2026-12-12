@@ -1,4 +1,4 @@
-//! Holds the state of the Analysis options dialog and runs the actions of its buttons.
+//! The Analysis options dialog keeps its state here and runs the actions of its buttons.
 
 use std::path::PathBuf;
 
@@ -11,41 +11,41 @@ use zgui::prelude::*;
 
 use crate::analysis::runs::{Choice, Target};
 
-/// A kind of separate debug file the dialog can ask for.
+/// Kind of separate debug file that the dialog can ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Separate {
     Pdb,
     Dwarf,
 }
 
-/// The state of an Analysis options dialog. Its methods run the actions behind the buttons.
+/// State of an Analysis options dialog. Its methods run the actions behind the buttons.
 #[derive(Copy, Clone)]
 pub struct Form {
-    /// The options the dialog edits. Their `signatures` are the program's own signature files, not
-    /// those of the signature folder.
+    /// Options that the dialog edits. Their `signatures` are the signature files of the program
+    /// itself, not those of the signature folder.
     pub options: RwSignal<AnalysisOptions, LocalStorage>,
-    /// The options the program was analyzed with, or `None` if it has not been analyzed.
+    /// Options with which the program was analyzed, or `None` if it has not been analyzed.
     ///
-    /// Apply changes how functions are named from now on, without analyzing again.
+    /// Apply changes how functions are named from now on without analyzing again.
     pub current: StoredValue<Option<AnalysisOptions>, LocalStorage>,
-    /// The signature folder's files, once read.
+    /// Files of the signature folder. It is `None` until the folder is read.
     pub folder_files: RwSignal<Option<Vec<PathBuf>>, LocalStorage>,
-    /// The custom lane count, as typed.
+    /// Custom lane count as typed.
     pub count: RwSignal<String, LocalStorage>,
-    /// The entry point of a raw image, typed in hexadecimal. Empty means none.
+    /// Entry point of a raw image, typed in hexadecimal. Empty text means no entry point.
     ///
-    /// `None` for programs that are not a single raw image.
+    /// It is `None` for programs that are not a single raw image.
     pub entry: Option<RwSignal<String, LocalStorage>>,
-    /// The programs that the dialog analyzes.
+    /// Programs that the dialog analyzes.
     pub targets: StoredValue<Vec<Target>, LocalStorage>,
-    /// The error shown in the dialog, set by a failed check or action.
+    /// Error shown in the dialog. A failed check or action sets it.
     pub error: RwSignal<Option<String>, LocalStorage>,
-    /// The debug information the programs offer, once read.
+    /// Debug information that the programs offer. It is `None` until it is read.
     pub debug: RwSignal<Option<Available>, LocalStorage>,
     /// If true, the user chose a debug file in this dialog. Apply is then unavailable, because only
     /// analyzing reads the file.
     pub chose_file: RwSignal<bool, LocalStorage>,
-    /// The modal that shows the dialog, which the buttons close.
+    /// Modal that shows the dialog. The buttons close it.
     pub modal: Modal,
 }
 
@@ -95,17 +95,17 @@ impl Form {
         self.targets.with_value(|t| t.len() == 1)
     }
 
-    /// Returns true if engine discovery runs, which never happens on raw images.
+    /// Returns `true` if engine discovery runs, which never happens on raw images.
     pub fn discovery(self) -> bool {
         !self
             .targets
             .with_value(|t| t.iter().all(|target| target.program.raw_image.is_some()))
     }
 
-    /// Reads what debug information the programs offer.
+    /// Reads the debug information that the programs offer.
     ///
-    /// With several programs, such as an archive's members, no PDB is offered. Only DWARF is
-    /// reported.
+    /// With several programs (the members of an archive, for example), no PDB is offered, and only
+    /// DWARF is reported.
     fn detect(self) {
         let targets: Vec<_> = self.targets.with_value(|t| {
             t.iter()
@@ -136,7 +136,7 @@ impl Form {
 
     /// Reads the signature folder.
     ///
-    /// The dialog calls this again when its window gets focus, so that files added in the meantime
+    /// The dialog calls this again when its window gets focus so that files added in the meantime
     /// are counted.
     pub fn scan(self) {
         spawn_local(async move {
@@ -151,8 +151,8 @@ impl Form {
         });
     }
 
-    /// Asks the user for the separate debug file of `kind` named by the program, and checks that it
-    /// matches.
+    /// Asks the user for the separate debug file of `kind` that the program refers to and checks
+    /// that it matches.
     pub fn choose_debug_file(self, kind: Separate) {
         let Some(source) = self.targets.with_value(|t| match t.as_slice() {
             [one] => Some(one.source.clone()),
@@ -207,7 +207,7 @@ impl Form {
 
     /// Asks for the CMSIS-SVD file of the device and checks that it can be read.
     ///
-    /// The project embeds it when the options are applied or analyzed with.
+    /// The project embeds it when the options are applied or used for analysis.
     pub fn choose_svd(self) {
         spawn_local(async move {
             let picked = pick_file(PickFile {
@@ -237,7 +237,7 @@ impl Form {
         });
     }
 
-    /// Asks for this program's own signature files.
+    /// Asks for the signature files of this program itself.
     pub fn add_files(self) {
         spawn_local(async move {
             let paths = pick_file(PickFile {
@@ -263,7 +263,7 @@ impl Form {
         });
     }
 
-    /// Returns the options the user chose, with the lane count and entry point checked.
+    /// Returns the options that the user chose after checking the lane count and entry point.
     pub fn choice(self) -> Result<Choice, String> {
         let mut options = self.options.get_untracked();
         if let Lanes::Fixed(_) = options.lanes {
@@ -283,7 +283,7 @@ impl Form {
         self.check_entry(&input.get_untracked())
     }
 
-    /// Returns the typed entry point after checking it against the raw image's memory map.
+    /// Returns the typed entry point after checking it against the memory map of the raw image.
     pub fn entry(self) -> Result<Option<u64>, String> {
         let Some(input) = self.entry else {
             return Ok(None);
@@ -309,16 +309,16 @@ impl Form {
         })
     }
 
-    /// Returns true if the entry point differs from the one the program was analyzed with.
+    /// Returns `true` if the entry point differs from the one with which the program was analyzed.
     pub fn entry_changed(self) -> bool {
         let entry = self.entry();
         self.current
             .with_value(|current| current.as_ref().is_some_and(|c| entry != Ok(c.entry)))
     }
 
-    /// Returns true if Apply can use these options.
+    /// Returns `true` if Apply can use these options.
     ///
-    /// Debug information and the entry point are read only during analysis. A change to them
+    /// Debug information and the entry point are read only during analysis, so a change to them
     /// needs Reanalyze.
     pub fn applicable(self) -> bool {
         let (dwarf, pdb) = self.options.with(|o| (o.dwarf, o.pdb));
@@ -372,8 +372,8 @@ impl Form {
                 return;
             }
         };
-        // The choices become the defaults for the next dialog. This program's own files, entry
-        // point, and SVD file are not kept.
+        // The choices become the defaults for the next dialog. The files, entry point, and SVD file
+        // of this program itself are not kept.
         let defaults = AnalysisOptions {
             signatures: Vec::new(),
             entry: None,
@@ -388,7 +388,8 @@ impl Form {
         crate::analysis::runs::start(targets, choice);
     }
 
-    /// Confirms the dialog. It applies the options to an analyzed program and analyzes any other.
+    /// Confirms the dialog. Applies the options to an analyzed program and analyzes any other
+    /// program.
     ///
     /// Enter calls this.
     pub fn confirm(self) {
@@ -413,7 +414,7 @@ pub fn lanes(text: &str) -> Result<usize, String> {
         .ok_or_else(|| "Discovery lanes must be a whole number from 1 to 256.".to_owned())
 }
 
-/// Returns a note naming the files that were not signature files, or `None` if there are none.
+/// Returns a note that lists the files that were not signature files, or `None` if there are none.
 pub fn refused_files(refused: &[String]) -> Option<String> {
     (!refused.is_empty()).then(|| {
         format!(

@@ -1,12 +1,12 @@
-//! Zooms the code between 60 % and 300 %. Ctrl+=, Ctrl+−, and Ctrl+0 change the zoom. Ctrl+wheel
-//! changes it around the pointer, keeping the line under the pointer in place.
+//! The user can zoom the code between 60 % and 300 %. Ctrl+=, Ctrl+−, and Ctrl+0 change the zoom.
+//! Ctrl+wheel changes it around the pointer and keeps the line under the pointer in place.
 
 use zgui::prelude::*;
 use zgui_editor::{Command, ScrollCmd};
 
 use crate::panels::decompiler::model::{Decompiler, ZOOM};
 
-/// Returns `zoom` scaled by `factor`, clamped to the zoom bounds.
+/// Returns `zoom` scaled by `factor` and clamped to the zoom bounds.
 ///
 /// `None` resets the zoom to 100 %.
 pub(crate) fn zoomed(zoom: f32, factor: Option<f32>) -> f32 {
@@ -15,7 +15,8 @@ pub(crate) fn zoomed(zoom: f32, factor: Option<f32>) -> f32 {
     })
 }
 
-/// Returns the top line after the lines grow by `ratio`, keeping `anchor` at the same height.
+/// Returns the top line after the lines grow by `ratio`. The top line is chosen so that `anchor`
+/// stays at the same height.
 ///
 /// `top` and `anchor` are fractional line numbers. The result is never negative.
 pub(crate) fn anchored_top(top: f64, anchor: f64, ratio: f64) -> f64 {
@@ -71,7 +72,7 @@ mod tests {
 
     #[test]
     fn the_anchored_line_keeps_its_place() {
-        // Line 20 is ten lines below the top; at twice the size it is five lines below.
+        // Line 20 is ten lines below the top. At twice the size, it is five lines below.
         assert_eq!(anchored_top(10.0, 20.0, 2.0), 15.0);
         assert_eq!(anchored_top(10.0, 20.0, 0.5), 0.0);
         assert_eq!(anchored_top(0.0, 4.0, 1.0), 0.0);

@@ -1,6 +1,5 @@
-//! Checks automatic data typing on installed binaries. The test prints what it infers,
-//! so that changes to the heuristics can be compared. Its assertions cover structural
-//! facts only.
+//! These tests check automatic data typing on installed binaries. They print what they infer so
+//! that changes to the heuristics can be compared. Their assertions check only structural facts.
 
 use kirin_app::program_view::linear::Listing;
 use kirin_core::data::{DataType, Scalar};
@@ -107,7 +106,7 @@ fn raw_images_type_data_from_instruction_references() {
         target: "x86:LE:64:default:gcc".into(),
         isa: None,
         source_identity: kirin_app::analysis::open::source_identity(&input).unwrap(),
-        // Split into code and read-only data, as the import wizard does.
+        // The image is split into code and read-only data, the same way as in the import wizard.
         regions: vec![
             kirin_core::raw_image::RawRegion {
                 name: "code".into(),
@@ -150,8 +149,8 @@ fn raw_images_type_data_from_instruction_references() {
     // Background decoding starts from the entry that `analyze_raw` turns into a function.
     let mut program = decoded(&input, program);
 
-    // Raw open gets its strings from a scan of the memory, because a raw image has no object
-    // sections for Kuna's string inventory.
+    // When a raw image is opened, its strings come from a scan of the memory, because a raw image
+    // has no object sections for Kuna's string inventory.
     program.evidence.strings = kirin_analysis::data::scan_strings(&program);
     kirin_analysis::data::infer(&mut program);
     Listing::new(&program).unwrap();
@@ -177,8 +176,8 @@ fn raw_images_type_data_from_instruction_references() {
     );
 }
 
-/// A fixed-address executable refers to its data by absolute immediates, and its relocations
-/// cover only import slots. Linked with `-z noseparate-code`, GNU ld places `.rodata` in the
+/// A fixed-address executable refers to its data by absolute immediates, and it has relocations
+/// only for its import slots. Linked with `-z noseparate-code`, GNU ld places `.rodata` in the
 /// executable load segment.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]

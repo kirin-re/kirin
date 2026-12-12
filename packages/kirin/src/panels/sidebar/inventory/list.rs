@@ -1,7 +1,7 @@
-//! The list of a group, in which only the rows in view exist.
+//! Each Inventory group shows a list in which only the rows in view exist.
 //!
-//! In Symbols, the list also contains the subgroup headers. The current header stays pinned to
-//! the top until the next one pushes it up.
+//! In Symbols, the list also contains the subgroup headers. The current header is pinned to the top
+//! until the next one pushes it up.
 
 use std::rc::Rc;
 
@@ -27,7 +27,8 @@ pub fn GroupList(context: Context, index: usize) -> impl IntoView {
     let items = local_memo(move || arranged.with(|a| Rc::clone(&a.items[index])));
     let count = Signal::derive_local(move || items.with(|i| i.len()));
     let height = move || arranged.with(|a| a.placed[index].list);
-    // Decided from the layout, not measured, so it cannot flip while the group animates.
+    // The gutter is decided from the layout instead of being measured so that it cannot flip while
+    // the group animates.
     let gutter = move || arranged.with(|a| a.placed[index].list + 0.5 < a.demand[index]);
     let port = context.inventory.ports[index];
     let seen = Virtualize::new(port, count, ROW, 4);
@@ -77,8 +78,7 @@ pub fn GroupList(context: Context, index: usize) -> impl IntoView {
 
 /// Creates one position of the list, which is an entry or a subgroup header.
 ///
-/// While a subgroup above the position opens or closes, the position is drawn higher
-/// than its slot.
+/// While a subgroup above the position opens or closes, the position is drawn higher than its slot.
 #[component]
 fn Slot(
     context: Context,
@@ -110,7 +110,7 @@ fn Slot(
     }
 }
 
-/// Shows Symbols' current subgroup header, pinned to the top of the list.
+/// Shows the current subgroup header of Symbols, pinned to the top of the list.
 ///
 /// The next header pushes it up as it scrolls into view.
 #[component]
@@ -128,9 +128,8 @@ fn Sticky(
         if top <= 0. {
             return None;
         }
-        // Rows are laid out from the window's first one, which sits at `lead`. A list too long for
-        // its container maps its scroll range onto the rows. Positions therefore come from the
-        // window.
+        // Rows are laid out from the first row of the window, which is at `lead`. A list too long
+        // for its container maps its scroll range onto the rows, so positions come from the window.
         let shown = window.get();
         let row_top = |index: usize| shown.lead + (index as f32 - shown.first as f32) * ROW;
         items.with(|items| {
@@ -138,7 +137,7 @@ fn Sticky(
             let first = (shown.first + past).min(items.len().saturating_sub(1));
             let (header, end) = items.heading(first)?;
             let shift = items.shift(end);
-            // At the top, unless the next header pushes it up.
+            // The header is at the top, unless the next header pushes it up.
             let y = (row_top(end) - shift - top - ROW).min(0.);
             Some((items.row(header), (y * 2.).round() / 2.))
         })
@@ -157,7 +156,7 @@ fn Sticky(
     }
 }
 
-/// Creates a subgroup's header row in Symbols' list, which collapses or expands it.
+/// Creates the header row of a subgroup in the list of Symbols. The row collapses or expands it.
 #[component]
 fn SubgroupHeader(
     context: Context,
@@ -180,8 +179,8 @@ fn SubgroupHeader(
     // the click handler accepts.
     let toggle = move || {
         inventory.toggle(category);
-        // A toggle from the pinned copy can move the header it stands for out of view. The list
-        // then scrolls back to it at the top, where it was seen.
+        // A toggle from the pinned copy can move its header out of view. The list then scrolls back
+        // to that header at the top, where the user saw it.
         if sticky {
             inventory.reveal_subgroup(category);
         }

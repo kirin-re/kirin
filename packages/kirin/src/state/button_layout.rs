@@ -1,12 +1,12 @@
-//! The window buttons that the desktop places on each side of a title bar.
+//! The desktop places window buttons on each side of a title bar, and Kirin follows that layout.
 //!
-//! On Linux the layout is the `button-layout` setting of `org.gnome.desktop.wm.preferences`. Kirin
-//! reads it through the desktop portal. The portal also works inside a sandbox. It maps the
+//! On Linux, the layout is the `button-layout` setting of `org.gnome.desktop.wm.preferences`. Kirin
+//! reads it through the desktop portal, which also works inside a sandbox. The portal maps the
 //! setting of some desktops other than GNOME onto this key.
 
 use zgui::prelude::*;
 
-/// A button in a title bar.
+/// Button in a title bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TitleButton {
     Minimize,
@@ -14,18 +14,18 @@ pub enum TitleButton {
     Close,
 }
 
-/// The window buttons of a title bar, split between its start and its end.
+/// Window buttons of a title bar, split between its start and its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ButtonLayout {
-    /// Buttons at the start of the title bar, in order.
+    /// Buttons at the start of the title bar in order.
     pub start: Vec<TitleButton>,
-    /// Buttons at the end of the title bar, in order.
+    /// Buttons at the end of the title bar in order.
     pub end: Vec<TitleButton>,
 }
 
 impl Default for ButtonLayout {
-    // Used when the desktop reports no layout, such as without a portal or outside Linux. All three
-    // buttons go at the end.
+    // Used when the desktop reports no layout (without a portal or outside Linux, for example). All
+    // three buttons go at the end.
     fn default() -> Self {
         Self::parse(":minimize,maximize,close")
     }
@@ -35,7 +35,8 @@ impl ButtonLayout {
     /// Parses a layout such as `appmenu:minimize,maximize,close`.
     ///
     /// The colon separates the start from the end. Without a colon, every button is at the start.
-    /// Entries other than the three buttons, such as `appmenu`, `icon` and `spacer`, are skipped.
+    /// Entries other than the three buttons (`appmenu`, `icon`, and `spacer`, for example) are
+    /// skipped.
     pub fn parse(layout: &str) -> Self {
         let side = |part: &str| {
             part.split(',')
@@ -75,7 +76,7 @@ fn read() -> Option<ButtonLayout> {
     const SETTINGS: &str = "org.freedesktop.portal.Settings";
     const SETTING: (&str, &str) = ("org.gnome.desktop.wm.preferences", "button-layout");
 
-    // `Read` wraps the value in a variant twice, `ReadOne` once.
+    // `Read` wraps the value in a variant twice, and `ReadOne` once.
     fn text(value: &Value<'_>) -> Option<String> {
         match value {
             Value::Str(text) => Some(text.as_str().to_owned()),

@@ -1,4 +1,4 @@
-//! The About Kirin window. It shows Kirin's version and the version of the analysis engine that
+//! The About Kirin window shows the version of Kirin and the version of the analysis engine that
 //! this build supports.
 
 use crate::state::App;
@@ -7,7 +7,7 @@ use zgui_ui::prelude::*;
 
 use crate::forms::frame::*;
 
-/// Opens About Kirin, or raises it.
+/// Opens About Kirin, or raises it if it is already open.
 pub fn open() {
     let app = App::get();
     let options = crate::widgets::window::options("About Kirin")

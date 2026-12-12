@@ -1,4 +1,4 @@
-//! State of the raw-import wizard, covering the processor and the memory map.
+//! The raw-import wizard asks for the processor and the memory map.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use zgui::prelude::*;
 use super::settings;
 use crate::widgets::region_editor::{FileChoice, Options, RegionEditor};
 
-/// The steps of the wizard, in the order the user passes them.
+/// Steps of the wizard in the order in which the user passes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Processor,
@@ -22,43 +22,43 @@ pub enum Step {
 
 type Import = Rc<dyn Fn(RawImage)>;
 
-/// State of one run of the raw-import wizard, shared by its steps.
+/// State of one run of the raw-import wizard. Its steps use it.
 #[derive(Copy, Clone)]
 pub struct Wizard {
     pub path: StoredValue<PathBuf, LocalStorage>,
     pub length: u64,
     /// If true, the wizard opened because the file has no executable header.
     pub detected: bool,
-    /// Processors the engine offers, listed on a worker when the wizard opens.
+    /// Processors that the engine offers. They are listed on a worker when the wizard opens.
     pub targets: RwSignal<Targets, LocalStorage>,
     /// If true, the engine is still listing its processors.
     pub loading: RwSignal<bool, LocalStorage>,
     pub search: RwSignal<String, LocalStorage>,
     /// Catalog indices matching the search.
     pub matches: RwSignal<Vec<usize>, LocalStorage>,
-    /// Catalog index of the chosen processor, if any.
+    /// Catalog index of the chosen processor, or `None` if none is chosen.
     pub target: RwSignal<Option<usize>, LocalStorage>,
-    /// The instruction set of a processor with several. Index 0 is Automatic, and each later index
+    /// Instruction set of a processor with several sets. Index 0 is Automatic, and each later index
     /// selects one set.
     pub mode: RwSignal<usize, LocalStorage>,
-    /// Bumped to scroll the catalog to the chosen processor.
+    /// Counter incremented to scroll the catalog to the chosen processor.
     pub reveal: RwSignal<u64, LocalStorage>,
     pub step: RwSignal<Step, LocalStorage>,
-    /// The memory map draft.
+    /// Memory map draft.
     pub regions: RegionEditor,
-    /// If true, the memory step has already opened the map's first region for editing.
+    /// If true, the memory step has already opened the first region of the map for editing.
     prepared: StoredValue<bool, LocalStorage>,
-    /// The load address guessed for each processor, keyed by its catalog index. The guess is `None`
-    /// when no address clearly stands out.
+    /// Load address guessed for a processor, keyed by its catalog index. The guess is `None` when
+    /// no address clearly stands out.
     pub guess: RwSignal<Option<(usize, Option<LoadAddressGuess>)>, LocalStorage>,
-    /// The processor a guess is being made for.
+    /// Processor for which a guess is being made.
     guessing: StoredValue<Option<usize>, LocalStorage>,
     /// Other files that regions read, with their lengths.
     ///
-    /// Each file is identified by its id, and the project that the import creates embeds it.
+    /// Each file is identified by its ID, and the project that the import creates embeds it.
     others: RwSignal<Vec<(FileChoice, u64)>, LocalStorage>,
     pub error: RwSignal<Option<String>, LocalStorage>,
-    /// Owner of the wizard's tasks, so that the tasks outlive the step views that start them.
+    /// Owner of the tasks of the wizard. The tasks outlive the step views that start them.
     owner: StoredValue<Owner, LocalStorage>,
     modal: Modal,
     import: StoredValue<Import, LocalStorage>,
@@ -154,7 +154,7 @@ impl Wizard {
 
     /// Updates the processor search for `query`.
     ///
-    /// If the chosen processor is not among the matches, the first match is chosen. Pressing
+    /// If the chosen processor is not among the matches, the first match is chosen, and pressing
     /// Enter then chooses it.
     pub fn searched(self, query: &str) {
         let matches = self.targets.with_untracked(|targets| targets.search(query));
@@ -191,7 +191,7 @@ impl Wizard {
         )
     }
 
-    /// Returns true if the chosen processor has named instruction sets.
+    /// Returns `true` if the chosen processor has named instruction sets.
     pub fn has_modes(self) -> bool {
         self.chosen()
             .is_some_and(|target| !target.instruction_sets.is_empty())
@@ -213,7 +213,8 @@ impl Wizard {
         self.error.set(None);
         if !self.prepared.get_value() {
             self.prepared.set_value(true);
-            // The first region's page opens for typing the load address. Pressing Enter places it.
+            // The page of the first region opens so that the user can type the load address.
+            // Pressing Enter places it.
             self.regions.edit_start();
         }
         self.start_guess();
@@ -230,9 +231,9 @@ impl Wizard {
 
     /// Guesses the load address for the chosen processor. Each processor is guessed at most once.
     ///
-    /// The guess runs on a worker. If it finds an address, the start of the map moves there.
-    /// The move happens only if the same processor is still chosen and the map still places the
-    /// whole file at zero.
+    /// The guess runs on a worker. If it finds an address, the start of the map moves there. The
+    /// move happens only if the same processor is still chosen and the map still places the whole
+    /// file at zero.
     fn start_guess(self) {
         let Some(target) = self.target.get_untracked() else {
             return;
@@ -249,8 +250,8 @@ impl Wizard {
         let id = self
             .targets
             .with_untracked(|targets| targets.all()[target].id.clone());
-        // The step change that starts the guess also unmounts the processor step it was started
-        // from, which would cancel a task spawned under that step.
+        // The step change that starts the guess also unmounts the processor step from which it was
+        // started, which would cancel a task spawned under that step.
         self.spawn(async move {
             let found =
                 zgui::reactive::blocking(move || kirin_app::raw_guess::load_address(&path, &id))
@@ -275,14 +276,15 @@ impl Wizard {
             .with_value(|owner| owner.with(|| spawn_local(future)));
     }
 
-    /// Returns the load address guessed for the chosen processor, if one stands out.
+    /// Returns the load address guessed for the chosen processor, or `None` if no address stands
+    /// out.
     pub fn current_guess(self) -> Option<LoadAddressGuess> {
         let target = self.target.get()?;
         self.guess
             .with(|g| g.filter(|(t, _)| *t == target).and_then(|(_, found)| found))
     }
 
-    /// Returns true if every region of the imported file is where loading at `address` would put
+    /// Returns `true` if every region of the imported file is where loading at `address` would put
     /// it.
     pub fn placed_at(self, address: u64) -> bool {
         settings::placed_at(&self.regions.layout(), address)

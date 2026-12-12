@@ -1,16 +1,17 @@
-//! Background decoding, with one session per image that all of the image's views share.
+//! Kirin decodes programs in the background with one session per image. All views of the image use
+//! that session.
 //!
-//! A program view hands the first baseline of its program to [`adopt`]. From then on, the service
-//! runs on its own, reading shared state in the hub (`baselines`, `projects`, `contexts`, and
+//! A program view passes the first baseline of its program to [`adopt`]. From then on, the service
+//! runs on its own and reads shared state in the hub (`baselines`, `projects`, `contexts`, and
 //! `sources`):
 //!
 //! 1. It prepares scheduler inputs on a worker whenever the baseline or the knowledge changes.
 //! 2. It brings the session up to date with those inputs and starts one batch loop per image.
-//! 3. It publishes each accepted batch in `hub.baselines` as the image's new baseline.
+//! 3. It publishes each accepted batch in `hub.baselines` as the new baseline of the image.
 //!
-//! The function at the selection of each window's active view is decoded first. Views pick up new
-//! baselines from `hub.baselines` after [`crate::analysis::classification`] has combined them with
-//! the project's edits.
+//! The function at the selection of the active view of each window is decoded first. Views pick up
+//! new baselines from `hub.baselines` after [`crate::analysis::classification`] has combined them
+//! with the edits of the project.
 //!
 //! Interactive work takes priority over the next batch. The loop waits while decoding is paused,
 //! while the image is being classified, and while anything is decompiling or saving. Results from
@@ -38,39 +39,39 @@ use crate::state::tasks;
 /// Background decoding state of one image.
 #[derive(Default)]
 struct ImageState {
-    /// The session that runs the batches of the image.
+    /// Session that runs the batches of the image.
     analysis: BackgroundAnalysis,
     inputs: inputs::Cache,
     /// If true, the batch loop of the image is running.
     running: bool,
-    /// The file that the engine reads for the image.
+    /// File that the engine reads for the image.
     source: Option<PathBuf>,
     /// If true, a fresh analysis replaces the baseline.
     ///
-    /// The old baseline grew from a seed that the project no longer has, such as an undone
-    /// disassembly.
+    /// The old baseline grew from a seed that the project no longer has (an undone disassembly, for
+    /// example).
     resetting: bool,
 }
 
-/// Background decoding service, reached through `App::decode`.
+/// Background decoding service. It is reached through `App::decode`.
 #[derive(Copy, Clone)]
 pub struct Decode {
     hub: Hub,
     states: StoredValue<HashMap<String, ImageState>, LocalStorage>,
-    /// Bumped when asynchronous work finished, so the driver looks again.
+    /// Counter incremented when asynchronous work finished so that the driver looks again.
     tick: RwSignal<u64, LocalStorage>,
-    /// Bumped when progress may have changed, for the status bar.
+    /// Counter incremented when progress may have changed. The status bar tracks it.
     progress_tick: RwSignal<u64, LocalStorage>,
 }
 
-/// Progress of background decoding for an image, as the status bar shows it.
+/// Progress of background decoding for an image as the status bar shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub completed: usize,
     pub total: usize,
     pub failed: usize,
     pub paused: bool,
-    /// If true, decoding is paused to keep memory within its limit. Preferences sets the limit
+    /// If true, decoding is paused to keep memory within its limit. The limit is set in Preferences
     /// under Analysis memory.
     pub budget_paused: bool,
     pub stopped: bool,
@@ -116,7 +117,7 @@ impl Decode {
         self.progress_tick.update(|t| *t += 1);
     }
 
-    /// Tracks `tick`, in addition to the shared state that the driver reads.
+    /// Tracks `tick` in addition to the shared state that the driver reads.
     pub(crate) fn track(self) {
         self.tick.track();
     }
@@ -133,7 +134,7 @@ impl Decode {
         if analysis.progress().paused || crate::analysis::classification::running_untracked(image) {
             return None;
         }
-        // Interactive decompilation/editing has priority over the next batch.
+        // Interactive decompiling and editing take priority over the next batch.
         if interactive(self.hub) {
             return None;
         }
@@ -150,7 +151,7 @@ impl Decode {
 
     /// Publishes the result of a batch if it belongs to the current session and current inputs.
     ///
-    /// Returns true if the baseline changed.
+    /// Returns `true` if the baseline changed.
     fn accept(
         self,
         image: &str,
@@ -162,8 +163,8 @@ impl Decode {
         let same = self
             .with_state(image, |state| state.analysis.same_session(analysis))
             .unwrap_or(false);
-        // A batch's snapshot is as large as the program, so snapshots that are not kept are freed
-        // on a background thread instead of on the UI thread.
+        // The snapshot of a batch is as large as the program, so snapshots that are not kept are
+        // freed on a background thread instead of on the UI thread.
         if same {
             set_decoding(hub, image, false);
         }
@@ -201,7 +202,7 @@ impl Decode {
                             Arc::make_mut(&mut entry.notes).push(note);
                         }
                     }
-                    // The snapshot replaced is freed off the UI thread.
+                    // The replaced snapshot is freed off the UI thread.
                     unused = batch
                         .view
                         .map(|view| std::mem::replace(&mut entry.view, view));
@@ -226,10 +227,11 @@ fn decode() -> Decode {
     App::get().decode
 }
 
-/// Publishes `view` as the first baseline of its image and records where the engine reads it.
+/// Publishes `view` as the first baseline of its image and records the file that the engine reads
+/// for it.
 ///
-/// Keeps the existing baseline if background work already published one. A program view calls
-/// this when it opens and when it learns its source file. Decoding starts from this baseline.
+/// Keeps the existing baseline if background work already published one. A program view calls this
+/// when it opens and when it learns its source file. Decoding starts from this baseline.
 pub fn adopt(view: &ProgramView, notes: &[String], source: Option<PathBuf>) {
     let decode = decode();
     let image = view.program.image.clone();
@@ -253,7 +255,7 @@ pub fn adopt(view: &ProgramView, notes: &[String], source: Option<PathBuf>) {
     }
 }
 
-/// Records the file the engine reads for `image`. For a member of a static library, this is
+/// Records the file that the engine reads for `image`. For a member of a static library, this is
 /// the archive.
 pub fn set_source(image: &str, source: PathBuf) {
     let decode = decode();
@@ -268,9 +270,9 @@ pub fn set_source(image: &str, source: PathBuf) {
     }
 }
 
-/// Returns the file that the engine reads for `image`, once known.
+/// Returns the file that the engine reads for `image`, or `None` until it is known.
 ///
-/// Prefers the file a view reported, and otherwise uses the file the project records.
+/// Prefers the file that a view reported, and otherwise uses the file that the project records.
 pub fn source(image: &str) -> Option<PathBuf> {
     let app = App::get();
     app.decode
@@ -295,7 +297,7 @@ pub fn status(image: &str) -> Option<Status> {
         .with_value(|s| s.get(image).map(|s| Status::of(&s.analysis)))
 }
 
-/// Returns true if `image` has a background session whose loop is running now.
+/// Returns `true` if `image` has a background session whose loop is running now.
 pub fn running(image: &str) -> bool {
     decode().progress_tick.track();
     decode()
@@ -303,10 +305,10 @@ pub fn running(image: &str) -> bool {
         .with_value(|s| s.get(image).is_some_and(|s| s.running))
 }
 
-/// Pauses or resumes background decoding of `image`, from the button in the status bar.
+/// Pauses or resumes background decoding of `image`. The button in the status bar calls this.
 ///
-/// Resuming past the memory limit lets analysis run for one more step. A step is a twentieth of
-/// the machine memory, and at least 1 GiB.
+/// Resuming past the memory limit lets analysis run for one more step. A step is a twentieth of the
+/// machine memory, and at least 1 GiB.
 pub fn toggle_pause(image: &str) {
     let decode = decode();
     decode.with_state(image, |state| state.analysis.toggle_pause());
@@ -315,11 +317,11 @@ pub fn toggle_pause(image: &str) {
 
 /// Returns the start of the function that Retry function decoding would decode again at `address`.
 ///
-/// `program` is the view's program. The user's exclusions from analysis are recorded in it.
+/// `program` is the program of the view, which contains the user's exclusions from analysis.
 ///
 /// # Errors
 ///
-/// Returns the reason when no function at `address` can be decoded again.
+/// Returns the reason if no function at `address` can be decoded again.
 pub fn retry_decode_target(program: &Program, address: u64) -> Result<u64, &'static str> {
     let decode = decode();
     decode.tick.track();
@@ -349,7 +351,7 @@ pub fn retry_decode_target(program: &Program, address: u64) -> Result<u64, &'sta
     if !attempted_of.is_some_and(|analysis| analysis.attempted(function)) {
         return Err("No previous decoding attempt to retry");
     }
-    // The driver prepares these on a worker and rejects stale snapshots. This menu reads the
+    // The driver prepares these inputs on a worker and rejects stale snapshots. This menu reads the
     // prepared inputs instead of parsing the knowledge again.
     let prepared = decode
         .current_inputs(image)
@@ -361,7 +363,7 @@ pub fn retry_decode_target(program: &Program, address: u64) -> Result<u64, &'sta
     automatic_target(baseline, address, &input.ranges)
 }
 
-/// Decodes the function at `address` again, ahead of other work. Used by Retry function decoding.
+/// Decodes the function at `address` again ahead of other work. Retry function decoding uses this.
 pub fn retry_decoding(program: &Program, address: u64) {
     let Ok(function) = retry_decode_target(program, address) else {
         return;
@@ -371,14 +373,13 @@ pub fn retry_decoding(program: &Program, address: u64) {
     decode.wake();
 }
 
-/// Returns true if `notes` changed since the last call with `previous`, and updates `previous`.
+/// Returns `true` if `notes` changed since the last call with `previous`, and updates `previous`.
 ///
-/// The check compares a `Weak` anchor instead of the notes. It therefore sees copy-on-write
-/// updates without copying or comparing the strings. Holding a `Weak` also stops the allocation's
-/// address from being reused while `previous` holds it.
+/// The check compares a `Weak` anchor instead of the notes, so it detects copy-on-write updates
+/// without copying or comparing the strings. Holding a `Weak` also prevents the address of the
+/// allocation from being reused while `previous` contains it.
 ///
-/// A view that merges the notes of an image passes the anchor it keeps and the notes of the
-/// baseline.
+/// A view that merges the notes of an image passes its anchor and the notes of the baseline.
 pub fn changed_notes(previous: &mut Option<Weak<Vec<String>>>, notes: &Arc<Vec<String>>) -> bool {
     let current = Arc::downgrade(notes);
     if previous
@@ -391,10 +392,10 @@ pub fn changed_notes(previous: &mut Option<Weak<Vec<String>>>, notes: &Arc<Vec<S
     true
 }
 
-/// Publishes `view` as the baseline of `image`, replacing the baseline its views show.
+/// Publishes `view` as the baseline of `image` and replaces the baseline that its views show.
 ///
-/// Used when a program is analyzed after it was loaded. Background decoding of the old baseline
-/// stops, and a new session starts from this baseline.
+/// This is used when a program is analyzed after it was loaded. Background decoding of the old
+/// baseline stops, and a new session starts from this baseline.
 pub fn replace_baseline(image: &str, view: ProgramView, notes: Vec<String>, source: PathBuf) {
     let decode = decode();
     let old = decode
@@ -474,7 +475,7 @@ pub fn cancel_unused(image: &str) {
     });
 }
 
-/// Stops every session and classification and saves the accepted snapshots, for an orderly exit.
+/// Stops every session and classification and saves the accepted snapshots for an orderly exit.
 ///
 /// Resolves once the snapshots are saved.
 pub fn shutdown() -> impl Future<Output = ()> {
@@ -515,15 +516,15 @@ pub fn shutdown() -> impl Future<Output = ()> {
 
 /// Runs one driver step for an image that a view shows.
 ///
-/// Prepares inputs, reconciles them with the session, and starts its loop or a rebuild.
-/// `priority` is the start of the function that the active view of the image shows, and that
-/// function is decoded first.
+/// Prepares inputs, reconciles them with the session, and starts its loop or a rebuild. `priority`
+/// is the start of the function that the active view of the image shows, and that function is
+/// decoded first.
 pub(crate) fn refresh(image: &str, priority: Option<u64>) {
     let app = App::get();
     let decode = app.decode;
     let missing = decode.states.with_value(|s| !s.contains_key(image));
     if missing {
-        // The project records the file that each program is read from.
+        // The project records the file from which each program is read.
         let Some(source) = app
             .hub
             .projects
@@ -543,7 +544,8 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
     }
     let Some(source) = decode.with_state(image, |state| {
         if state.analysis.is_cancelled() {
-            // A rebuild in flight keeps its `resetting` mark, so it is not started again meanwhile.
+            // A rebuild in flight keeps its `resetting` mark so that it is not started again in the
+            // meantime.
             *state = ImageState {
                 source: state.source.take(),
                 resetting: state.resetting,
@@ -585,7 +587,7 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
     }
 }
 
-/// Returns true while a decompile or a save runs, as shown in the status bar activity.
+/// Returns `true` while a decompile or a save runs, as shown in the activity of the status bar.
 fn interactive(hub: Hub) -> bool {
     hub.activity.with_untracked(|a| {
         a.values()
@@ -619,8 +621,8 @@ fn start(image: String, source: PathBuf) {
             }
             let Some(prepared) = decode.batch_inputs(&image, &analysis) else {
                 // Each condition that blocks a batch has a signal that changes with that state:
-                // `wake` for the session and its inputs, the activity for interactive work, and
-                // the classification service for its own runs.
+                // `wake` for the session and its inputs, the activity for interactive work, and the
+                // classification service for its own runs.
                 let (image, analysis) = (image.clone(), analysis.clone());
                 tasks::until(move || {
                     decode.track();
@@ -680,7 +682,7 @@ fn start(image: String, source: PathBuf) {
                 dirty = false;
                 checkpoint = Instant::now();
             }
-            // Coalesce publications and give interface and decompiler work a turn.
+            // Publications are coalesced, and interface and decompiler work get a turn.
             tasks::sleep(Duration::from_millis(100)).await;
         }
         let same = decode.with_state(&image, |state| {
@@ -697,7 +699,7 @@ fn start(image: String, source: PathBuf) {
     });
 }
 
-/// Marks `image` as decoding or not, writing only on a change.
+/// Marks `image` as decoding or not and writes only on a change.
 fn set_decoding(hub: Hub, image: &str, decoding: bool) {
     if hub.decoding.with_untracked(|d| d.contains(image)) == decoding {
         return;
@@ -711,7 +713,7 @@ fn set_decoding(hub: Hub, image: &str, decoding: bool) {
     });
 }
 
-/// Adds `note` to the baseline of `image`, if the baseline exists and does not have it yet.
+/// Adds `note` to the baseline of `image` if the baseline exists and does not have it yet.
 fn add_note(hub: Hub, image: &str, note: String) {
     let present = hub
         .baselines
@@ -729,7 +731,7 @@ fn add_note(hub: Hub, image: &str, note: String) {
 /// Replaces a baseline that grew from a dropped seed with a fresh analysis.
 ///
 /// The remaining seeds grow again from the fresh analysis. The fresh analysis has a later revision
-/// than the old baseline. Batches computed from the old baseline are therefore rejected.
+/// than the old baseline, so batches computed from the old baseline are rejected.
 fn rebuild(image: String, source: PathBuf) {
     let app = App::get();
     let decode = app.decode;
@@ -742,7 +744,7 @@ fn rebuild(image: String, source: PathBuf) {
         return;
     }
     decode.wake();
-    // Shown as running analysis meanwhile.
+    // The image is shown as running analysis in the meantime.
     set_decoding(hub, &image, true);
     let Some(program) = hub
         .baselines
@@ -791,8 +793,8 @@ fn rebuild(image: String, source: PathBuf) {
                     );
                 });
             }
-            // The image stays resetting. Its old baseline remains, without automatic analysis,
-            // until the program is reopened.
+            // The image remains in the resetting state. Its old baseline remains without automatic
+            // analysis until the program is reopened.
             Err(error) => add_note(
                 hub,
                 &image,
@@ -814,7 +816,7 @@ mod tests {
         let mut previous = None;
         assert!(changed_notes(&mut previous, &notes));
         assert!(!changed_notes(&mut previous, &notes));
-        // A weak observer must see mutation even without another strong owner.
+        // A weak observer must detect a mutation even without another strong owner.
         Arc::make_mut(&mut notes).push("second".to_owned());
         assert!(changed_notes(&mut previous, &notes));
         assert!(!changed_notes(&mut previous, &notes));

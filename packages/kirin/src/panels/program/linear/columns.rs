@@ -1,4 +1,4 @@
-//! Computes the column positions of a listing row at a given zoom.
+//! Kirin computes the column positions of a listing row at a given zoom.
 //!
 //! The stylesheet and the hit test for presses both read these values, so the columns that are
 //! drawn always match the columns that are clicked.
@@ -10,7 +10,7 @@ use super::raw::HEX_WIDTH;
 /// Text size of the listing in CSS pixels at 100% zoom.
 pub const FONT: f32 = 12.25;
 
-/// The column layout of a listing row at one zoom.
+/// Column layout of a listing row at one zoom.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Columns {
     pub zoom: f32,
@@ -19,25 +19,25 @@ pub struct Columns {
     pub gutter: bool,
     /// If true, code and data rows show their byte column.
     pub bytes: bool,
-    /// If true, addresses take 16 digits.
+    /// If true, addresses are 16 digits wide.
     pub wide_addresses: bool,
-    /// The measured advance of one character in the byte column and the body.
+    /// Measured advance of one character in the byte column and the body.
     ///
     /// The value is 0 until the listing has been laid out once.
     pub small_char: f32,
     pub body_char: f32,
 }
 
-/// Which part of a row a press is on.
+/// Part of a row on which a press lands.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Part {
     Gutter,
-    /// The chevron of a row that folds, at the right of the gutter or before the address.
+    /// Chevron of a row that folds, at the right of the gutter or before the address.
     Fold,
     Address,
-    /// A raw row's hex cells, `x` from their left edge.
+    /// Hex cells of a raw row. The field is `x` from their left edge.
     Hex(f32),
-    /// A raw row's text cells, `x` from their left edge.
+    /// Text cells of a raw row. The field is `x` from their left edge.
     Ascii(f32),
     Body,
 }
@@ -58,11 +58,12 @@ impl Columns {
     pub fn bytes_width(&self) -> f32 {
         BYTE_PREVIEW_WIDTH * self.zoom
     }
-    /// Returns the width of a raw row's hex column, which is 16 cells of two digits and a space.
+    /// Returns the width of the hex column of a raw row, which is 16 cells of two digits and a
+    /// space.
     pub fn raw_width(&self) -> f32 {
         (HEX_WIDTH * self.zoom).max(self.hex_cell() * 16.0)
     }
-    /// Returns the width of one byte's hex cell, which is two digits and a space.
+    /// Returns the width of the hex cell of one byte, which is two digits and a space.
     pub fn hex_cell(&self) -> f32 {
         3.0 * if self.small_char > 0.0 {
             self.small_char
@@ -70,7 +71,7 @@ impl Columns {
             FONT * 0.75 / 0.875 * 0.6 * self.zoom
         }
     }
-    /// Returns the width of one byte's character in the text column.
+    /// Returns the width of the character of one byte in the text column.
     pub fn text_cell(&self) -> f32 {
         if self.body_char > 0.0 {
             self.body_char
@@ -79,7 +80,7 @@ impl Columns {
         }
     }
 
-    /// Returns the address column's left edge, in content pixels.
+    /// Returns the left edge of the address column in content pixels.
     pub fn address_x(&self) -> f32 {
         let leading = if self.gutter {
             self.gutter_width()
@@ -95,8 +96,8 @@ impl Columns {
 
     /// Returns the left edge of the chevron.
     ///
-    /// The chevron sits at the right of the gutter when the gutter shows. Otherwise the chevron
-    /// takes a column of its own before the address.
+    /// The chevron is at the right of the gutter when the gutter is shown. Otherwise, the chevron
+    /// has a column of its own before the address.
     pub fn fold_x(&self) -> f32 {
         if self.gutter {
             self.pad() + self.gutter_width() - self.gap() - self.fold_width()
@@ -105,7 +106,7 @@ impl Columns {
         }
     }
 
-    // Returns the gutter or fold part at content `x`, if `x` lies in one of them.
+    // Returns the gutter or fold part at content `x`, or `None` if `x` is in neither.
     fn leading_part(&self, x: f32) -> Option<Part> {
         let fold_start = if self.gutter {
             self.fold_x()
@@ -121,7 +122,7 @@ impl Columns {
         }
     }
 
-    /// Returns the byte column's left edge.
+    /// Returns the left edge of the byte column.
     pub fn bytes_x(&self) -> f32 {
         self.address_x() + self.address_width() + self.gap()
     }

@@ -1,8 +1,8 @@
-//! Stores analysis seeds, the addresses where the user started disassembly.
+//! An analysis seed is an address where the user started disassembly.
 //!
-//! Automatic analysis starts decoding at a seed the same way it does at an entry point.
-//! The seed is user knowledge. The code, functions and calls found from it are derived and
-//! rebuilt with the analysis.
+//! Automatic analysis starts decoding at a seed the same way it does at an entry point. The seed is
+//! user knowledge. The code, functions, and calls found from it are derived and rebuilt with the
+//! analysis.
 
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -12,13 +12,13 @@ const KIND: &str = "analysis.seed";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Seed {
-    // Instruction set the user chose, either "arm" or "thumb". Analysis decides when it is absent.
+    // Instruction set that the user chose ("arm" or "thumb"). If it is `None`, analysis chooses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     isa: Option<String>,
 }
 
 impl Knowledge {
-    /// Returns the seeds of `program`, mapping each address to its chosen instruction set.
+    /// Returns the seeds of `program` and the instruction set chosen for each one.
     ///
     /// The instruction set is `None` when the user did not choose one.
     ///
@@ -46,19 +46,19 @@ impl Knowledge {
         Ok(scoped(seeds, program)?.unwrap_or(&NONE))
     }
 
-    /// Adds a seed at `address` so that automatic analysis starts there, as one undo step.
+    /// Adds a seed at `address` so that automatic analysis starts there. The edit is one undo step.
     ///
     /// `isa` may be `arm` or `thumb` to choose the instruction set.
     ///
     /// # Errors
     ///
-    /// Returns a message if:
+    /// Returns a message in these cases:
     ///
-    /// - the revision is stale;
-    /// - `address` is not in executable memory;
-    /// - `isa` is unknown;
-    /// - the same seed already exists;
-    /// - the commit fails.
+    /// - The revision is stale.
+    /// - `address` is not in executable memory.
+    /// - `isa` is unknown.
+    /// - The same seed already exists.
+    /// - The commit fails.
     pub fn add_seed(
         &self,
         expected_revision: u64,

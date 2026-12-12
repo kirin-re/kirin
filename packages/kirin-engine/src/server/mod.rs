@@ -1,10 +1,10 @@
 //! The `kirin-engine serve` mode loads one program and runs the requests about it.
 //!
-//! The first frame is an [`Open`], which loads the program. Every later frame is an
-//! [`Envelope`] that contains a [`Request`], and its reply is an [`Envelope`] with the same id.
+//! The first frame is an [`Open`], which loads the program. Every later frame is an [`Envelope`]
+//! that contains a [`Request`], and its reply is an [`Envelope`] with the same id.
 //!
-//! Running a request leaves state behind in the program, such as a callee prototype or
-//! interned types. On Unix, each request therefore runs in a forked child on a copy of the loaded
+//! Running a request leaves state behind in the program (a callee prototype or interned types, for
+//! example). On Unix, each request therefore runs in a forked child on a copy of the loaded
 //! program, which is discarded with the child (`fork`). As a result:
 //!
 //! - Answers match those of a freshly loaded program.
@@ -14,8 +14,8 @@
 //!
 //! Elsewhere, requests run in the server itself, one at a time (`serial`).
 //!
-//! A reference server walks the program on a thread of its own. A fork would not copy that
-//! thread, so a reference server runs its requests itself on every platform.
+//! A reference server walks the program on a separate thread. A fork would not copy that thread, so
+//! a reference server runs its requests itself on every platform.
 
 #[cfg(unix)]
 mod fork;
@@ -26,7 +26,7 @@ use kirin_engine_protocol::{
 };
 use std::process::ExitCode;
 
-/// Program that a server has loaded. Its variant determines which requests the server can run.
+/// Program that a server has loaded. Each variant supports a different set of requests.
 pub enum Loaded {
     Decompile(Box<crate::decompile::Session>),
     Decode(Box<crate::decode::Decoder>),

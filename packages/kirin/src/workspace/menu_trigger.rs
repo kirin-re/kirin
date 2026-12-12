@@ -1,8 +1,8 @@
-//! A menubar title that opens on press, like menubars on the desktop.
+//! A menubar title opens on press, as in desktop menubars.
 //!
 //! Pressing a title opens its menu, and pressing the title of the open menu closes it. While a menu
-//! is open, moving the pointer onto another title switches to that menu. zgui-ui already
-//! handles that.
+//! is open, moving the pointer onto another title switches to that menu, which zgui-ui already
+//! handles.
 //!
 //! zgui-ui's `MenubarTrigger` toggles its menu on click. This trigger opens or closes the menu on
 //! press, so the click that follows would toggle it back. The undo handler below toggles once more
@@ -22,8 +22,9 @@ pub fn PressTrigger(title: &'static str) -> impl IntoView {
     let Some(menu) = MenubarMenuContext::current() else {
         return view! { MenubarTrigger {{title}} }.boxed();
     };
-    // Whether the menu was open before the press. A press outside an open menu closes it in the
-    // capture phase, before this title's listeners run, and the tracking effect has not caught up.
+    // If true, the menu was open before the press. A press outside an open menu closes it in the
+    // capture phase before the listeners of this title run, and the tracking effect has not caught
+    // up yet.
     let was_open = StoredValue::new_local(false);
     let tracking = {
         let menu = menu.clone();

@@ -1,7 +1,7 @@
-//! Benchmarks the startup and background analysis of one program.
+//! This benchmark measures the startup and background analysis of one program.
 //!
-//! It uses the same open and background analysis code as the application, and it prints its
-//! timings and memory use as one JSON line.
+//! It uses the same open and background analysis code as the application and prints its timings and
+//! memory use as one JSON line.
 
 use kirin_app::analysis::{
     decode::background::BackgroundAnalysis,
@@ -102,8 +102,8 @@ fn main() {
         }
     }
 
-    // Samples the function list evenly, including its late entries. The timed part is the
-    // domain lookup that menu availability uses, not end-to-end UI latency.
+    // The samples are spread evenly over the function list, so late entries are included too. The
+    // timed part is the domain lookup that menu availability uses, not end-to-end UI latency.
     let mut lookup_ns = Vec::new();
 
     if !program.functions.is_empty() {
@@ -118,7 +118,8 @@ fn main() {
     }
 
     // Setting `KIRIN_BENCH_DUMP` to `path` writes the functions found before and after background
-    // decoding, along with the instructions, notes, and data, to that file for comparing runs.
+    // decoding to that file, together with the instructions, notes, and data. The file is used to
+    // compare runs.
     if let Ok(path) = std::env::var("KIRIN_BENCH_DUMP") {
         let dump = serde_json::json!({
             "initial_functions": initial_functions,

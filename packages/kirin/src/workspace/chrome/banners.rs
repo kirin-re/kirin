@@ -1,6 +1,6 @@
-//! Banners under the title bar. The first one shows an import in progress, with a Cancel button.
-//! The others show messages that the user can dismiss. A failed import can be retried from its
-//! banner.
+//! Banners appear under the title bar. The first one shows an import in progress and has a Cancel
+//! button. The others show messages that the user can dismiss. A failed import can be retried from
+//! its banner.
 
 use crate::widgets::alerts::{AlertStripProps, Tone};
 use crate::widgets::{IconProps, icons};

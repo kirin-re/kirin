@@ -1,5 +1,5 @@
-//! The Move panel dialog. It moves a panel from the keyboard into another tab group, or into a new
-//! split beside another panel.
+//! The Move panel dialog lets the user move a panel from the keyboard into another tab group or
+//! into a new split beside another panel.
 
 use kirin_app::navigation::PanelId;
 use zdock::{Edge, Place};
@@ -10,7 +10,7 @@ use crate::workspace::frame::Workspace;
 
 /// Opens the Move panel dialog over the window of `workspace`.
 ///
-/// Shows a toast instead when no panel is open, since there is nothing to move.
+/// If no panel is open, shows a toast instead, since there is nothing to move.
 pub fn open(workspace: Workspace) {
     if workspace.dock().panels().is_empty() {
         workspace.frame.toast(
@@ -33,7 +33,7 @@ const PLACEMENTS: [&str; 5] = [
 
 /// Appends an ordinal such as " (2)" to each label that occurs more than once.
 ///
-/// Repeats are numbered in the order they appear, so the first repeat gets " (1)".
+/// Repeats are numbered in the order in which they appear, so the first repeat gets " (1)".
 fn number(labels: Vec<String>) -> Vec<String> {
     let mut counts = std::collections::BTreeMap::new();
     for label in &labels {
@@ -54,7 +54,7 @@ fn number(labels: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// Returns the open panels with their labels, read when the form opens.
+/// Returns the open panels and their labels, read when the form opens.
 ///
 /// The form uses the same list for the panel to move and for the destination.
 fn choices(workspace: Workspace) -> Vec<(PanelId, String)> {
@@ -68,7 +68,8 @@ fn choices(workspace: Workspace) -> Vec<(PanelId, String)> {
     panels.into_iter().zip(labels).collect()
 }
 
-/// Moves `source` to `placement` relative to `target`, or returns why the move is not possible.
+/// Moves `source` to `placement` relative to `target`, or returns the reason why the move is not
+/// possible.
 fn apply(
     workspace: Workspace,
     source: PanelId,

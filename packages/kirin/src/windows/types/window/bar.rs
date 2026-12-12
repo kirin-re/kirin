@@ -1,8 +1,8 @@
-//! Draws a record's fields to scale, like the memory map.
+//! The layout bar draws the fields of a record to scale, like the memory map.
 //!
-//! Each field is painted as a span. Bytes that no field covers are left blank. Selected fields
-//! are outlined. The line below the bar describes the field under the pointer, or else the cursor's
-//! field.
+//! Each field is painted as a span. Bytes that no field covers are left blank, and selected fields
+//! are outlined. The line below the bar describes the field under the pointer, or the field at the
+//! cursor if the pointer is not over a field.
 
 use std::sync::Arc;
 
@@ -18,13 +18,13 @@ struct Bar {
     total: u64,
     /// Byte range of each field, clamped to `total`.
     spans: Arc<Vec<(u64, u64)>>,
-    /// The name (or `(unnamed)`) and the type of each field, for the detail line.
+    /// Name (or `(unnamed)`) and type of each field. The detail line shows them.
     labels: Arc<Vec<(String, String)>>,
 }
 
 /// Draws the layout bar of the selected record.
 ///
-/// The bar shows a line for the field under the pointer and a summary of the record's size.
+/// The bar shows a line for the field under the pointer and a summary of the size of the record.
 #[component]
 pub(crate) fn LayoutBar(model: Model) -> impl IntoView {
     let bar = Memo::new(move |_| {
@@ -78,7 +78,8 @@ pub(crate) fn LayoutBar(model: Model) -> impl IntoView {
             .collect();
         let item = super::grid::marks::item(model.grid.cursor.get());
         let shown = hover.or(item);
-        // With several fields selected, only a hovered field is named. Otherwise the count shows.
+        // With several fields selected, a field is named only when it is hovered. Otherwise, the
+        // count is shown.
         let line = shown
             .filter(|_| hover.is_some() || selected.len() < 2)
             .and_then(|i| Some((bar.labels.get(i)?, bar.spans.get(i)?)))
@@ -186,9 +187,8 @@ fn percent(value: u64, total: u64) -> String {
 
 /// Returns the index of the narrowest span under `fraction` of the bar.
 ///
-/// Returns `None` when no span covers that point. The members of a union overlap, so a small
-/// member can lie under a wide one. Returning the narrowest span lets the user reach the small
-/// member.
+/// Returns `None` when no span covers that point. The members of a union overlap, so a small member
+/// can be under a wide one. Returning the narrowest span lets the user reach the small member.
 fn hit(spans: &[(u64, u64)], total: u64, fraction: f32) -> Option<usize> {
     let at = (fraction.clamp(0., 1.) * total as f32) as u64;
     spans
@@ -226,7 +226,7 @@ mod tests {
 
     #[core::prelude::v1::test]
     fn the_narrowest_span_under_the_pointer_wins() {
-        // A union, with a wide member over a narrow one.
+        // A union with a wide member over a narrow one.
         let spans = [(0, 16), (0, 2)];
         assert_eq!(hit(&spans, 16, 0.05), Some(1));
         assert_eq!(hit(&spans, 16, 0.5), Some(0));

@@ -1,4 +1,4 @@
-//! Stores the union fields forced where a function reads a union.
+//! The user can force the field through which a function reads a union.
 //!
 //! This is the Ghidra Force Union Field feature. Each entry is a
 //! `kirin_core::decompiler::UnionField`. It contains the address of the instruction that reads the

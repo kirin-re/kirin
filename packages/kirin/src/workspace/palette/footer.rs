@@ -1,11 +1,11 @@
-//! The palette's footer, which shows how many rows match and which keys work.
+//! The footer of the palette shows how many rows match and which keys work.
 
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// Returns the count with its noun, such as "12 commands" or "3 results".
+/// Returns the count and its noun (for example, "12 commands" or "3 results").
 ///
-/// A count of 1 takes the singular noun.
+/// A count of 1 uses the singular noun.
 pub fn count_text(find: bool, count: usize) -> String {
     match (find, count) {
         (true, 1) => "1 result".to_owned(),

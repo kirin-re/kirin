@@ -1,4 +1,4 @@
-//! Draws one command's row in the shortcut editor, with its keys and the buttons that change them.
+//! Each command has a row in the shortcut editor with its keys and the buttons that change them.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
@@ -9,7 +9,7 @@ use zgui_ui::prelude::*;
 
 use super::State;
 
-/// Shows a command with its keys, its note, and the buttons that add a key or restore the default.
+/// Shows a command, its keys, its note, and the buttons that add a key or restore the default.
 #[component]
 pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
     let app = App::get();
@@ -104,7 +104,7 @@ pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
     }
 }
 
-/// Shows one key of a command with a button that removes it.
+/// Shows one key of a command and a button that removes it.
 #[component]
 fn KeyChip(command: String, key: String, state: State) -> impl IntoView {
     let shown = display(&key);

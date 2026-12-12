@@ -1,4 +1,5 @@
-//! Discovers the functions of a program and collects the facts established while loading it.
+//! The engine discovers the functions of a program here and collects the facts established while
+//! loading it.
 
 use kirin_engine_protocol::{Discovery, Function, Input};
 
@@ -6,7 +7,7 @@ use kirin_engine_protocol::{Discovery, Function, Input};
 ///
 /// # Errors
 ///
-/// Returns the loader's message.
+/// Returns the message of the loader.
 pub fn run(input: &Input, lanes: Option<usize>) -> Result<Discovery, String> {
     let mut argv = crate::input::arguments(input);
     let lanes = lanes.map_or_else(|| "auto".to_owned(), |lanes| lanes.to_string());

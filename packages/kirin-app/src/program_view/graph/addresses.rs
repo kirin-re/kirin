@@ -1,4 +1,5 @@
-//! Resolves which block owns each address once, so that rendering does not scan block extents.
+//! Kirin builds an index from addresses to graph blocks once, so that rendering does not scan block
+//! extents.
 
 use std::collections::BTreeSet;
 
@@ -10,7 +11,7 @@ pub(super) struct Addresses {
 impl Addresses {
     /// Builds the index from block extents given in layout order.
     ///
-    /// The index of an extent is its position in `extents`. An empty extent owns no address.
+    /// The index of an extent is its position in `extents`. An empty extent contains no address.
     pub fn new(extents: impl Iterator<Item = (u64, u64)>) -> Self {
         let mut events = Vec::new();
 
@@ -58,7 +59,7 @@ impl Addresses {
 
     /// Returns the index of the block that contains `address`, or `None` if no block does.
     ///
-    /// If blocks overlap, the first block in layout order owns the address.
+    /// If blocks overlap, the first block in layout order is returned.
     pub fn at(&self, address: u64) -> Option<usize> {
         let end = self.spans.partition_point(|span| span.0 <= address);
         self.spans[..end]

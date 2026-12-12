@@ -1,5 +1,5 @@
-//! Registers the bundled code font, lists the installed font families for the font pickers, and
-//! finds the fonts the desktop uses.
+//! Kirin registers the bundled code font, lists the installed font families for the font pickers,
+//! and finds the fonts that the desktop uses.
 
 use std::process::Command;
 use std::sync::Arc;
@@ -7,12 +7,12 @@ use std::sync::Arc;
 use fontique::{Collection, CollectionOptions, GenericFamily};
 use kirin_app::preferences::FontChoice;
 
-/// The family name of the bundled code font, JetBrains Mono 2.304.
+/// Family name of the bundled code font, JetBrains Mono 2.304.
 ///
 /// The font is embedded unmodified (see `fonts/README.md`).
 pub const MONO_FAMILY: &str = "JetBrains Mono";
 
-/// The embedded faces of the bundled code font, in the order they are registered.
+/// Embedded faces of the bundled code font in the order in which they are registered.
 const FACES: [&[u8]; 8] = [
     include_bytes!("../../fonts/jetbrains-mono/JetBrainsMono-Regular.ttf"),
     include_bytes!("../../fonts/jetbrains-mono/JetBrainsMono-Italic.ttf"),
@@ -24,18 +24,18 @@ const FACES: [&[u8]; 8] = [
     include_bytes!("../../fonts/jetbrains-mono/JetBrainsMono-BoldItalic.ttf"),
 ];
 
-/// The installed font families, and the interface and code fonts that the desktop uses.
+/// Installed font families and the interface and code fonts that the desktop uses.
 #[derive(Clone, Debug, Default)]
 pub struct Fonts {
     pub families: Vec<String>,
-    /// The desktop's interface font, used for the "System default" choice.
+    /// Interface font of the desktop. The "System default" choice uses it.
     pub sans: String,
-    /// The desktop's monospace font, used for the "System default" choice.
+    /// Monospace font of the desktop. The "System default" choice uses it.
     pub mono: String,
 }
 
 impl Fonts {
-    /// Registers the bundled faces with the application's collection.
+    /// Registers the bundled faces with the font collection of the application.
     pub fn register(fonts: &zgui::app::Fonts) {
         for data in FACES {
             let data: zgui::text::FontData = Arc::new(data);
@@ -45,18 +45,18 @@ impl Fonts {
         }
     }
 
-    /// Lists the installed families and queries the desktop for the fonts it uses.
+    /// Lists the installed families and queries the desktop for the fonts that it uses.
     ///
-    /// The families come from fontique, the font library that zgui draws text with, so every family
-    /// listed is one zgui can find. Kirin reads them once at startup, so restart after installing a
-    /// font or changing the desktop's fonts.
+    /// The families come from fontique, the font library with which zgui draws text, so zgui can
+    /// find every listed family. Kirin reads them once at startup, so the user must restart Kirin
+    /// after installing a font or changing the fonts of the desktop.
     pub fn installed() -> Self {
         let mut collection = Collection::new(CollectionOptions {
             shared: false,
             system_fonts: true,
         });
-        // A family is listed under every name its fonts give it, such as "Montserrat Light" beside
-        // "Montserrat", so each name is replaced by the name of its family.
+        // A family is listed under every name that its fonts give it ("Montserrat Light" beside
+        // "Montserrat", for example), so each name is replaced by the name of its family.
         let names: Vec<String> = collection.family_names().map(str::to_owned).collect();
         let mut families: Vec<String> = names
             .iter()
@@ -64,8 +64,8 @@ impl Fonts {
                 let id = collection.family_id(name)?;
                 collection.family_name(id).map(str::to_owned)
             })
-            // macOS names its hidden system families with a leading dot and keeps them out of
-            // font menus.
+            // macOS gives its hidden system families a leading dot and keeps them out of font
+            // menus.
             .filter(|name| !name.starts_with('.'))
             .collect();
         families.sort_unstable();
@@ -79,8 +79,8 @@ impl Fonts {
             GenericFamily::SystemUi
         };
         let (sans, mono) = desktop_fonts();
-        // A desktop setting that names a font that is not installed would render as some other
-        // font, so the platform's choice for the generic family is used instead.
+        // A desktop setting for a font that is not installed would render as some other font, so
+        // the platform's choice for the generic family is used instead.
         let mut pick = |named: Option<String>, generic: GenericFamily, css: &str| {
             named
                 .filter(|name| families.contains(name))
@@ -101,9 +101,9 @@ impl Fonts {
 
     /// Returns the CSS `font-family` value for `choice`.
     ///
-    /// A family that is not installed falls back to the default. The stored preference still names
-    /// the family, so the choice applies again once the family is installed. Kirin bundles no
-    /// interface face, so the bundled choice for the interface is the system font.
+    /// A family that is not installed falls back to the default. The stored preference still
+    /// contains the family, so the choice applies again once the family is installed. Kirin bundles
+    /// no interface face, so the bundled choice for the interface is the system font.
     pub fn family(&self, choice: &FontChoice, mono: bool) -> String {
         let system = if mono {
             format!("{}, monospace", quoted(&self.mono))
@@ -126,12 +126,12 @@ impl Fonts {
     }
 }
 
-/// Quotes `family` for CSS, dropping any quotes and backslashes in the name.
+/// Quotes `family` for CSS and removes any quotes and backslashes in the name.
 fn quoted(family: &str) -> String {
     format!("\"{}\"", family.replace(['"', '\\'], ""))
 }
 
-/// Runs a command and returns what it printed, or nothing when it failed or printed nothing.
+/// Runs a command and returns its output, or `None` if it failed or printed nothing.
 fn run(program: &str, args: &[&str]) -> Option<String> {
     let output = Command::new(program).args(args).output().ok()?;
     let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
@@ -140,8 +140,8 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
 
 /// Asks the desktop for its interface and monospace fonts.
 ///
-/// fontconfig's `system-ui` is not the desktop's font. On Fedora, for example, it prefers Cantarell
-/// while GNOME uses Adwaita Sans.
+/// fontconfig's `system-ui` is not the font of the desktop. On Fedora, for example, it prefers
+/// Cantarell while GNOME uses Adwaita Sans.
 ///
 /// KDE reads its fonts from `kdeglobals`. GNOME and the desktops built on GTK read theirs from
 /// GSettings. On other platforms, and when neither source reports a font, the result is empty.
@@ -186,11 +186,11 @@ fn kde_font(text: &str, key: &str) -> Option<String> {
     None
 }
 
-/// Returns the family of a Pango font description that GSettings prints, such as
-/// `'Adwaita Sans 11'`.
+/// Returns the family of a Pango font description that GSettings prints (for example, `'Adwaita
+/// Sans 11'`).
 ///
-/// The size at the end is dropped. A family whose name ends in a number is written with a comma
-/// before its size, and that comma is dropped too.
+/// The size at the end is removed. A family whose name ends in a number is written with a comma
+/// before its size, and that comma is removed too.
 fn pango_family(value: &str) -> Option<String> {
     let text = value.trim().trim_matches('\'');
     let text = match text.rsplit_once(' ') {

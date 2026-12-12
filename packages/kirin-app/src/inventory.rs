@@ -1,7 +1,7 @@
-//! Builds the flat row list of the sidebar Inventory panel.
+//! Kirin builds the flat row list of the Inventory panel in the sidebar.
 //!
-//! The rows cover imports, exports, code, data, types, annotations, and regions. Each group
-//! starts with a title row. The list is flat so that the panel can virtualize it.
+//! The rows show imports, exports, code, data, types, annotations, and regions. Each group starts
+//! with a title row. The list is flat so that the panel can virtualize it.
 
 use kirin_core::program::Program;
 use serde::{Deserialize, Serialize};
@@ -15,13 +15,13 @@ pub enum Category {
     /// Data items and the labels outside executable memory.
     Data,
 
-    /// User annotations, such as the names and comments that the user added.
+    /// User annotations (the names and comments that the user added, for example).
     Annotations,
 
     /// Memory regions of the program.
     Regions,
 
-    /// User types. A row in this category stores its type ID in `address` instead of an address.
+    /// User types. A row in this category contains its type ID in `address` instead of an address.
     Types,
 
     /// Parent group of Imports, Exports, Code, and Data. It has no rows of its own.
@@ -34,26 +34,26 @@ pub enum Category {
     Exports,
 }
 
-/// Kind of symbol that an inventory row shows, which selects the row icon.
+/// Kind of symbol that an inventory row shows. The kind selects the row icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Symbol {
     /// Function that analysis found.
     Function,
 
-    /// Function named by a signature file, as recorded in `Program::library_functions`.
+    /// Function named by a signature file, as listed in `Program::library_functions`.
     Library,
 
-    /// Data item, including the slot of an import.
+    /// Data item. The slot of an import is a data item too.
     Data,
 
     /// String data item.
     String,
 
-    /// Name on an address that starts neither a function nor a data item.
+    /// Name of an address that starts neither a function nor a data item.
     Label,
 }
 
-/// Inventory row, which is either a group title or an entry in a group.
+/// Inventory row. It is either a group title or an entry in a group.
 #[derive(Clone, Debug)]
 pub struct Row {
     /// Group that the row is listed in.
@@ -67,10 +67,10 @@ pub struct Row {
     /// Name shown for the row. A group title row shows the title and the number of entries.
     pub label: String,
 
-    /// Longer description, shown as a tooltip and matched by the filter.
+    /// Longer description. It is shown as a tooltip and matched by the filter.
     pub detail: String,
 
-    /// Text shown in place of the address, such as the library of an import.
+    /// Text shown in place of the address (for example, the library of an import).
     pub aside: Option<String>,
 
     /// If true, `address` starts a function.
@@ -93,12 +93,12 @@ impl Row {
     }
 }
 
-/// Builds the inventory rows for `query`, without user knowledge.
+/// Builds the inventory rows for `query` without user knowledge.
 pub fn rows(program: &Program, query: &str) -> Vec<Row> {
     rows_with_knowledge(program, None, query)
 }
 
-/// Builds the inventory rows that match `query`, with a title row before each group.
+/// Builds the inventory rows that match `query`. Each group starts with a title row.
 ///
 /// The query is compared case-insensitively with the name and detail text of each row and with
 /// its hexadecimal address. Types match by name only. Groups without matching rows are left out.
@@ -116,8 +116,8 @@ pub fn rows_with_knowledge(
     };
     let linkage = crate::linkage::resolve(program);
 
-    // Imports and exports take the icon of what they point at. A stub therefore reads as a function
-    // and a slot as data. Imports also show their library in the aside.
+    // Imports and exports get the icon of the item that they point at, so a stub is shown as a
+    // function and a slot as data. Imports also show their library in the aside.
     let data_symbol = |address: u64| {
         let index = program.data.partition_point(|data| data.address < address);
 
@@ -226,8 +226,9 @@ pub fn rows_with_knowledge(
             .collect(),
     );
 
-    // Labels are user names and loader symbols. Only addresses that start neither a function
-    // nor a data item keep a label, because those rows already show their names.
+    // Labels are user names and loader symbols. Only addresses that start neither a function nor a
+    // data item get a label row, because the rows of functions and data items already show their
+    // names.
     let executable = |address: u64| {
         program
             .regions
@@ -485,7 +486,7 @@ mod tests {
         let data = listed(Category::Data);
         assert!(data.contains(&("table", Some(Symbol::Label))));
 
-        // The data item takes the label as its name; no second row.
+        // The data item uses the label as its name, and there is no second row.
         assert_eq!(
             data.iter().filter(|(name, _)| *name == "ignored").count(),
             1

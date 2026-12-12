@@ -1,10 +1,10 @@
-//! Maps decompiled text to the addresses it stands for. It covers the selection of a span of
-//! text, the function that an address is decompiled as, and the bytes that the user marked
-//! unclassified.
+//! Kirin maps decompiled text to the addresses that it was decompiled from. The functions here
+//! cover the selection of a span of text, the function that an address is decompiled as, and the
+//! bytes that the user marked unclassified.
 
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 
-/// Returns `true` if `address` is in bytes the user marked unclassified.
+/// Returns `true` if `address` is in bytes that the user marked unclassified.
 pub fn manually_unclassified(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
@@ -20,8 +20,8 @@ pub fn manually_unclassified(
 
 /// Returns a warning about the bytes that the user marked unclassified inside `function`.
 ///
-/// The decompiler decodes a function's bytes whatever the user marked. The warning therefore
-/// names those bytes instead of hiding them. The ranges of `body` count as part of the function.
+/// The decompiler decodes all bytes of a function, whatever the user marked, so the warning lists
+/// those bytes instead of hiding them. The ranges of `body` count as part of the function.
 pub(super) fn unclassified_warning(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
@@ -62,14 +62,17 @@ pub(super) fn unclassified_warning(
 
 /// Returns the selection of the instructions that the text range `text` maps to.
 ///
-/// The selection covers each mapped instruction in full, including the bytes of the last one.
-/// Sparse mappings produce separate ranges. Unrelated code between them stays out of the
-/// selection. An empty `text` selects the object at its first address, if that address is mapped.
+/// Every mapped instruction is selected in full. This includes the bytes of the last one.
+/// Sparse mappings give separate ranges, so unrelated code between them stays out of the selection.
+/// For an empty `text`, the object at its first address is selected if that address is mapped.
 ///
 /// # Returns
 ///
-/// Returns `None` if `result` comes from another image, address space, or program revision, if
-/// no address maps into `text`, or if a mapped address is outside a decoded instruction.
+/// Returns `None` in these cases:
+///
+/// - `result` comes from another image, address space, or program revision.
+/// - No address maps into `text`.
+/// - A mapped address is outside a decoded instruction.
 pub fn selection_for_text(
     result: &DecompilerOutput,
     program: &Program,
@@ -111,12 +114,13 @@ pub fn selection_for_text(
 
 /// Returns the start of the function to decompile for `address`.
 ///
-/// The function of `preferred`, the result already on screen, wins when all of these hold:
+/// The function of `preferred` (the result already on screen) is returned when all of these
+/// conditions hold:
 ///
 /// - `preferred` is from the same image and address space, and it contains `address`.
-/// - `preferred` names a function that still exists in `program`.
-/// - Either `from_preferred` is set, or `preferred` is from the current revision and `address`
-///   does not start a function.
+/// - `preferred` is the output of a function that still exists in `program`.
+/// - Either `from_preferred` is set, or `preferred` is from the current revision and `address` does
+///   not start a function.
 ///
 /// Otherwise the start of the function that contains `address` is returned, or `None` if no
 /// function contains it.
@@ -232,7 +236,7 @@ mod tests {
             Some(0x410e50)
         );
 
-        // Background decoding changes revision, not the decompiler's navigation intent.
+        // Background decoding changes the revision, but the user still means the same function.
         program.revision += 1;
         assert_eq!(
             super::function_for_address(&program, 0x401018, Some(&output), true),

@@ -1,8 +1,8 @@
-//! Forms for editing names, comments, types, functions, signatures, and fields.
+//! The user edits names, comments, types, functions, signatures, and fields in forms.
 //!
 //! A form is either a popover over the item it edits or a window of its own, and both are built on
-//! [`frame`]. [`register`] registers the commands that open them. Context menus call the forms
-//! directly, with the context they were opened on.
+//! [`frame`]. [`register`] registers the commands that open the forms. Context menus call the forms
+//! directly with the context on which they were opened.
 //!
 //! - [`annotation`] renames and comments the item at the cursor and comments functions.
 //! - [`classify`] changes classifications, runs Change type, and seeds analysis.

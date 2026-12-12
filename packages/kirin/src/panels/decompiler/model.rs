@@ -1,8 +1,8 @@
-//! The model of the decompiler panel. Its state is kept when the view is unmounted and mounted
-//! again.
+//! The decompiler panel keeps its state in a model, which is kept when the view is unmounted and
+//! mounted again.
 //!
-//! The model belongs to the panel's own reactive owner, which is created by
-//! [`crate::state::panels::Panels::insert`]. Its effects follow the bound program view and
+//! The model belongs to the reactive owner of the panel, which
+//! [`crate::state::panels::Panels::insert`] creates. Its effects follow the bound program view and
 //! decompile the function at the cursor. The view only displays the model and turns input into
 //! calls on it.
 
@@ -30,121 +30,124 @@ use crate::panels::decompiler::status::Status;
 use crate::panels::decompiler::suggested_types;
 use crate::panels::decompiler::type_completion::{Completion, Scope};
 
-/// Decompiler zoom bounds, as a factor of the code size.
+/// Bounds of the decompiler zoom as a factor of the code size.
 pub(crate) const ZOOM: std::ops::RangeInclusive<f32> = 0.6..=3.0;
 
 /// Size of the code text in CSS pixels at 100 % zoom.
 pub(crate) const CODE_SIZE: f32 = 13.0;
 
-/// The key of a function's decompilation, made from its image, program revision, and start address.
+/// Key of the decompilation of a function: its image, program revision, and start address.
 pub(crate) type Key = (String, u64, u64);
 
 /// Bookkeeping that listeners and effects read and write, and that no view displays.
 #[derive(Default)]
 pub(crate) struct Inner {
-    /// The knowledge revision that the shown result reflects.
+    /// Knowledge revision that the shown result reflects.
     pub annotation_revision: Option<u64>,
-    /// The inputs the shown (or pending) decompilation read from its program.
+    /// Inputs that the shown (or pending) decompilation read from its program.
     pub inputs: Option<Inputs>,
-    /// The decompile request in progress. It is cancelled when the target changes.
+    /// Decompile request in progress. It is cancelled when the target changes.
     pub request: Option<DecompileRequest>,
-    /// Cached check of whether the cursor's bytes are unclassified, keyed by the location, the
+    /// Cached check of whether the bytes at the cursor are unclassified, keyed by the location, the
     /// program revision, and the knowledge revision.
     pub unclassified: Option<(kirin_core::Location, u64, u64, bool)>,
-    /// The program view selection last synced into the editor. Its elements are the source panel,
-    /// the selection, and the panel that owns the selection, if any.
+    /// Program view selection last synced into the editor. Its elements are the source panel, the
+    /// selection, and the panel that owns the selection, if any.
     pub synced_selection: Option<(PanelId, kirin_core::Selection, Option<PanelId>)>,
-    /// The editor text that the panel last accepted.
+    /// Editor text that the panel last accepted.
     pub accepted: Accepted,
-    /// The links that Ctrl+click follows, cached for each result.
+    /// Links that Ctrl+click follows, cached for each result.
     pub links: Links,
     /// Suggested types for the shown result.
     pub suggested: suggested_types::Cache,
-    /// The source the decompiler followed before its last refresh.
+    /// Source that the decompiler followed before its last refresh.
     pub previous_source: Option<PanelId>,
-    /// The Refresh count that the refresh effect last handled.
+    /// Refresh count that the refresh effect last handled.
     pub retry_seen: u64,
 }
 
-/// The model of one decompiler panel.
+/// Model of one decompiler panel.
 ///
-/// Its signals and effects live as long as the panel, not as long as its view. The editor's text,
-/// the open draft, and the decompilation are therefore kept when the dock mounts a new view.
+/// Its signals and effects live as long as the panel, not as long as its view. The text of the
+/// editor, the open draft, and the decompilation are therefore kept when the dock mounts a new
+/// view.
 #[derive(Clone, Copy)]
 pub struct Decompiler {
-    /// The panel's ID. Drafts, activity, and selection ownership are recorded under it.
+    /// ID of the panel. Drafts, activity, and selection ownership are recorded under it.
     pub id: PanelId,
-    /// The reactive owner that [`Self::spawn`] runs futures under.
+    /// Reactive owner under which [`Self::spawn`] runs futures.
     pub(crate) owner: StoredValue<Owner, LocalStorage>,
-    /// The main window the panel is in, once placed.
+    /// Main window that contains the panel, or `None` until it is placed.
     pub(crate) window: RwSignal<Option<WindowKey>, LocalStorage>,
-    /// The program view the panel follows, or the snapshot it is pinned to. The layout saves it.
+    /// Program view that the panel follows, or the snapshot to which it is pinned. The layout saves
+    /// it.
     pub(crate) binding: RwSignal<Binding, LocalStorage>,
     bound: StoredValue<BoundContext, LocalStorage>,
-    /// Context of the followed program view, kept after that view closes.
+    /// Context of the followed program view. It is kept after that view closes.
     pub(crate) context: RwSignal<Option<ProgramContext>, LocalStorage>,
-    /// True once the program view that the panel followed has closed.
+    /// If true, the program view that the panel followed has closed.
     pub(crate) source_closed: RwSignal<bool, LocalStorage>,
-    /// Zoom of the code text, as a factor of the code size. The layout saves it.
+    /// Zoom of the code text as a factor of the code size. The layout saves it.
     pub(crate) zoom: RwSignal<f32, LocalStorage>,
-    /// The output that the editor shows, as the display step produced it.
+    /// Output that the editor shows, as the display step produced it.
     pub(crate) result: RwSignal<Option<Arc<DecompilerOutput>>, LocalStorage>,
-    /// The same function before user annotations are applied. Local identities are resolved
-    /// against it.
+    /// Same function before user annotations are applied. Local identities are resolved against it.
     pub(crate) baseline: RwSignal<Option<Arc<DecompilerOutput>>, LocalStorage>,
-    /// The key of the function being (or last) decompiled.
+    /// Key of the function being decompiled, or of the function last decompiled.
     pub(crate) key: RwSignal<Option<Key>, LocalStorage>,
-    /// The code outside every function, which a preview shows read-only. None when the result is
+    /// Code outside every function that a preview shows read-only. It is `None` if the result is
     /// not a preview.
     pub(crate) preview: RwSignal<Option<Range<u64>>, LocalStorage>,
-    /// The reason the panel shows no decompilation, if any.
+    /// Reason why the panel shows no decompilation, or `None` if it shows one.
     pub(crate) status: RwSignal<Option<Status>, LocalStorage>,
-    /// True while a decompile or a save is running.
+    /// If true, a decompile or a save is running.
     pub(crate) pending: RwSignal<bool, LocalStorage>,
-    /// True when the shown result belongs to the current key.
+    /// If true, the shown result belongs to the current key.
     pub(crate) valid: RwSignal<bool, LocalStorage>,
-    /// Increases with every new target. Menu actions and results for an older target are dropped.
+    /// Counter increased with every new target. Menu actions and results for an older target are
+    /// dropped.
     pub(crate) generation: RwSignal<u64, LocalStorage>,
-    /// True while a knowledge edit is being saved.
+    /// If true, a knowledge edit is being saved.
     pub(crate) saving: RwSignal<bool, LocalStorage>,
     pub(crate) edit: RwSignal<Option<EditState>, LocalStorage>,
-    /// The error the open draft shows, such as a refused save.
+    /// Error that the open draft shows (a refused save, for example).
     pub(crate) edit_error: RwSignal<Option<String>, LocalStorage>,
     pub(crate) warnings_open: RwSignal<bool, LocalStorage>,
-    /// The local name fields of the shown result.
+    /// Local name fields of the shown result.
     pub(crate) fields: RwSignal<Arc<Vec<LocalField>>, LocalStorage>,
     /// Resolved identifiers, coloured over the syntax highlighting.
     pub(crate) spans: RwSignal<Arc<Vec<Span>>, LocalStorage>,
-    /// The editor's text buffer. It is kept across mounts, so the text remains after a remount.
+    /// Text buffer of the editor. It is kept across mounts so that the text remains after a
+    /// remount.
     pub(crate) document: StoredValue<Document, LocalStorage>,
-    /// The mounted view's editor.
+    /// Editor of the mounted view.
     pub(crate) editor: RwSignal<Option<EditorHandle>, LocalStorage>,
-    /// Increases whenever the editor's text changes, so that marks are laid out again.
+    /// Counter increased whenever the text of the editor changes so that marks are laid out again.
     pub(crate) text_version: RwSignal<u64, LocalStorage>,
-    /// The editor's selection as the panel last saw it, as a byte range. The head is at the end of
+    /// Selection of the editor as the panel last saw it, as a byte range. The head is at the end of
     /// the range unless `reversed` is true.
     pub(crate) selection: RwSignal<(Range<usize>, bool), LocalStorage>,
-    /// Controls whether the editor holds the keyboard.
+    /// Controls whether the editor has keyboard focus.
     pub(crate) focused: RwSignal<bool, LocalStorage>,
-    /// The link under the pointer while Ctrl is held.
+    /// Link under the pointer while Ctrl is held.
     pub(crate) hovered: RwSignal<Option<kirin_app::decompile::references::Reference>, LocalStorage>,
     /// Controls whether the find bar is open.
     pub(crate) search_open: RwSignal<bool, LocalStorage>,
-    /// The text that find searches for.
+    /// Text that find searches for.
     pub(crate) search_query: RwSignal<String, LocalStorage>,
-    /// The byte offset where the context menu was opened.
+    /// Byte offset where the context menu was opened.
     pub(crate) menu_offset: RwSignal<Option<usize>, LocalStorage>,
     /// Type names offered under the caret in a declaration draft.
     pub(crate) completion: RwSignal<Option<Completion>, LocalStorage>,
-    /// The window the view was last mounted in, for toasts and forms.
+    /// Window in which the view was last mounted. Toasts and forms use it.
     pub(crate) here: StoredValue<Option<WindowHandle>, LocalStorage>,
-    /// The scope that type completion in declaration drafts reads.
+    /// Scope that type completion in declaration drafts reads.
     pub(crate) type_scope: StoredValue<Scope, LocalStorage>,
-    /// Counts the Refresh requests. Each increase makes the refresh effect decompile again, even
+    /// Number of Refresh requests. Each increase makes the refresh effect decompile again, even
     /// when nothing changed.
     pub(crate) retry: RwSignal<u64, LocalStorage>,
-    /// True while the panel writes the editor's text itself. The editor reports those writes as
-    /// edits. The panel must not take them for typing.
+    /// If true, the panel writes the text of the editor itself. The editor reports those writes as
+    /// edits, and the panel must not treat them as typing.
     pub(crate) writing: StoredValue<Rc<Cell<bool>>, LocalStorage>,
     pub(crate) inner: StoredValue<Inner, LocalStorage>,
 }
@@ -152,7 +155,7 @@ pub struct Decompiler {
 impl Decompiler {
     /// Creates a decompiler that follows `binding` and starts its effects.
     ///
-    /// It must run under the panel's own owner, because the model reads its reactive owner from the
+    /// Call this under the owner of the panel, because the model reads its reactive owner from the
     /// current one.
     pub fn new(id: PanelId, binding: Binding, zoom: f32) -> Self {
         let model = Self {
@@ -203,8 +206,8 @@ impl Decompiler {
 
     /// Restores a decompiler from the value that [`Self::save`] returned.
     ///
-    /// A saved binding that does not parse leaves the panel following the active view, and a
-    /// missing zoom becomes 1.0.
+    /// If the saved binding does not parse, the panel follows the active view. A missing zoom is
+    /// read as 1.0.
     pub fn restore(id: PanelId, value: &serde_json::Value) -> Self {
         let binding =
             serde_json::from_value(value["binding"].clone()).unwrap_or(Binding::FollowActive);
@@ -299,7 +302,8 @@ impl Decompiler {
         self.bound.try_update_value(read)
     }
 
-    /// Returns the file the engine reads for the followed program view, once known.
+    /// Returns the file that the engine reads for the followed program view, or `None` until it is
+    /// known.
     pub(crate) fn source(self) -> Option<std::path::PathBuf> {
         let context = self
             .context
@@ -307,12 +311,12 @@ impl Decompiler {
         crate::panels::program::source(context)
     }
 
-    /// Returns true if the text can be edited. That needs a current result that is not a preview.
+    /// Returns `true` if the text can be edited. That needs a current result that is not a preview.
     pub(crate) fn editable(self) -> bool {
         self.is_current() && self.preview.with(Option::is_none)
     }
 
-    /// Returns true if the shown result belongs to the current function and nothing is pending.
+    /// Returns `true` if the shown result belongs to the current function and nothing is pending.
     pub(crate) fn is_current(self) -> bool {
         let valid = self.valid.get() && !self.pending.get();
         let key = self.key.get();
@@ -323,7 +327,7 @@ impl Decompiler {
             })
     }
 
-    /// Returns the same result as [`Self::is_current`] without tracking, for use in listeners.
+    /// Returns the same result as [`Self::is_current`] without tracking. Listeners use it.
     pub(crate) fn current_untracked(self) -> bool {
         let valid = self.valid.get_untracked() && !self.pending.get_untracked();
         let key = self.key.get_untracked();
@@ -335,13 +339,13 @@ impl Decompiler {
             })
     }
 
-    /// Returns the same result as [`Self::editable`] without tracking, for use in listeners.
+    /// Returns the same result as [`Self::editable`] without tracking. Listeners use it.
     pub(crate) fn editable_untracked(self) -> bool {
         self.current_untracked() && self.preview.with_untracked(Option::is_none)
     }
 
-    /// Returns true if the panel is pinned to a snapshot instead of following a view. This read is
-    /// not tracked.
+    /// Returns `true` if the panel is pinned to a snapshot instead of following a view. This read
+    /// is not tracked.
     pub(crate) fn pinned(self) -> bool {
         self.binding
             .with_untracked(|binding| matches!(binding, Binding::Pinned { .. }))
@@ -354,7 +358,7 @@ impl Decompiler {
             .with(|context| Some(context.as_ref()?.program.function_at(address)?.name.clone()))
     }
 
-    /// Records an open draft in the hub, so views cannot be discarded meanwhile.
+    /// Records an open draft in the hub so that views cannot be discarded in the meantime.
     fn publish_draft(self) {
         let app = App::get();
         let open = self.edit.with(Option::is_some);
@@ -373,12 +377,12 @@ impl Decompiler {
         }
     }
 
-    /// Returns the editor's current text.
+    /// Returns the current text of the editor.
     pub(crate) fn text(self) -> String {
         self.document.with_value(Document::text)
     }
 
-    /// Replaces the editor's text with `text`, placing `selection` and keeping the scroll.
+    /// Replaces the text of the editor with `text`, places `selection`, and keeps the scroll.
     pub(crate) fn show_text(self, text: &str, selection: Range<usize>, reversed: bool) {
         let handle = self.editor.get_untracked();
         let scroll = handle.as_ref().map(|h| h.scroll_state().get_untracked());
@@ -409,15 +413,15 @@ impl Decompiler {
         self.text_version.update(|version| *version += 1);
     }
 
-    /// Records the editor's current text as accepted.
+    /// Records the current text of the editor as accepted.
     pub(crate) fn remember_text(self) {
         let rope = self.document.with_value(Document::rope);
         self.inner
             .update_value(|inner| inner.accepted.record(&rope));
     }
 
-    /// Places the editor's caret or selection without changing the text, and focuses the editor
-    /// when `focus` is true.
+    /// Places the caret or selection of the editor without changing the text, and focuses the
+    /// editor if `focus` is true.
     pub(crate) fn select_text(self, selection: Range<usize>, reversed: bool, focus: bool) {
         self.selection.set((selection.clone(), reversed));
         if let Some(handle) = self.editor.get_untracked() {
@@ -431,7 +435,7 @@ impl Decompiler {
         }
     }
 
-    /// Returns the editor's caret offset.
+    /// Returns the caret offset of the editor.
     pub(crate) fn cursor(self) -> usize {
         self.selection.with_untracked(
             |(range, reversed)| {
@@ -441,7 +445,7 @@ impl Decompiler {
     }
 }
 
-/// Returns true if `result` is for the function, revision, and start address of `key`, and
+/// Returns `true` if `result` is for the function, revision, and start address of `key`, and
 /// `baseline` describes the same function and revision.
 fn current(
     result: Option<&DecompilerOutput>,

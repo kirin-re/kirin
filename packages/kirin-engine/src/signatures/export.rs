@@ -1,13 +1,14 @@
-//! Writes signature files from named functions, the reverse of [`super::identify()`].
+//! The engine writes signature files from named functions here. Export is the reverse of
+//! [`super::identify()`].
 //!
 //! [`records`] builds the same listing that identification uses. For each named function, it
 //! produces:
 //!
-//! - Its function-ID hashes. These are the hashes that the matcher looks up, so a database
-//!   built here identifies the same functions.
-//! - Its FLIRT pattern. A linked image has no relocations to say which bytes vary. The
-//!   pattern therefore treats every operand byte that encodes an address as variable (as
-//!   IDA's `idb2pat` does).
+//! - Its function-ID hashes. These are the hashes that the matcher looks up, so identification with
+//!   a database built here finds the same functions.
+//! - Its FLIRT pattern. A linked image has no relocations to mark the bytes that vary, so the
+//!   pattern treats every operand byte that encodes an address as variable (as IDA's `idb2pat`
+//!   does).
 //!
 //! [`write()`] turns records into a `.fid` and a `.sig` file. The records may come from several
 //! servers, since 32-bit ARM loads one per instruction set.
@@ -26,7 +27,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 
-/// Returns the fingerprint and FLIRT pattern of each of the request's named functions.
+/// Returns the fingerprint and FLIRT pattern of each named function of the request.
 ///
 /// # Errors
 ///
@@ -88,7 +89,7 @@ pub fn records(
     Ok(records)
 }
 
-// The data that a FLIRT pattern reads beyond the function's own instructions.
+// Data beyond the instructions of the function that the pattern builder reads.
 struct Patterns<'a> {
     image: kuna_analysis::flirt::Image<'a>,
     mapped: Vec<(u64, u64)>,
@@ -124,9 +125,9 @@ impl Patterns<'_> {
                 continue;
             };
             let next = insn.addr + u64::from(insn.len);
-            // A memory operand such as `[rdi]` resolves to an address object too. Only a branch
-            // or call that leaves the function encodes a real address that way. A data address is
-            // decoded as a scalar instead.
+            // A memory operand (for example, `[rdi]`) resolves to an address object too. Only a
+            // branch or call that leaves the function encodes a real address that way. A data
+            // address is decoded as a scalar instead.
             let transfer = insn.flow.is_call || insn.flow.is_jump;
             let leaves = transfer && insn.flows.iter().any(|&t| !inside(t));
             for operand in &mask.operands {
@@ -135,8 +136,9 @@ impl Patterns<'_> {
                     OpObject::Scalar {
                         signed, is_address, ..
                     } => {
-                        // A scalar of at least 0x100 that lands in mapped memory outside the
-                        // function, directly or relative to the end of the instruction.
+                        // A scalar counts as an address if it is at least 0x100 and lands in mapped
+                        // memory outside the function, either directly or relative to the end of
+                        // the instruction.
                         let absolute = signed as u64;
                         let relative = next.wrapping_add_signed(signed);
                         (is_address && (leaves || !transfer))
@@ -169,13 +171,13 @@ impl Patterns<'_> {
     }
 }
 
-/// Writes the request's records to the function-ID database and the FLIRT signature file that
-/// it specifies.
+/// Writes the records of the request to the function-ID database and the FLIRT signature file that
+/// the request specifies.
 ///
 /// # Errors
 ///
-/// Returns an error if a file cannot be written, or the FLIRT format has no processor id for
-/// the program's architecture.
+/// Returns an error if a file cannot be written, or if the FLIRT format has no processor id for the
+/// architecture of the program.
 pub fn write(
     prog: &ConsoleProgram,
     code: &Code<'_>,
@@ -224,8 +226,8 @@ pub fn write(
     Ok(written)
 }
 
-// Writes the records that have hashes as a database for the program's language, and returns
-// how many it wrote.
+// Writes the records that have hashes as a database for the language of the program and returns the
+// number of records written.
 fn write_fid(
     prog: &ConsoleProgram,
     records: &[SignatureRecord],
@@ -246,8 +248,8 @@ fn write_fid(
             name: r.name.as_str().into(),
         })
         .collect();
-    // Matching ignores the variant and the compiler spec, but the header still records them. The
-    // first four parts of the archid form the language id, and the fifth identifies the compiler.
+    // Matching ignores the variant and the compiler spec, but they are still written to the header.
+    // The first four parts of the archid form the language id, and the fifth part is the compiler.
     let archid = &prog.arch().archid;
     let (language, compiler) = match archid.split(':').collect::<Vec<_>>().as_slice() {
         [a, b, c, d, compiler, ..] => (format!("{a}:{b}:{c}:{d}"), (*compiler).to_owned()),

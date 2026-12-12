@@ -1,4 +1,5 @@
-//! Runs one query. It reads one [`Query`] from stdin and writes one [`Reply`] to stdout.
+//! The engine runs one query in this mode. It reads one [`Query`] from stdin and writes one
+//! [`Reply`] to stdout.
 
 mod discover;
 mod facts;
@@ -56,8 +57,8 @@ fn answer(query: Query) -> Result<Reply, String> {
     }
 }
 
-// Returns the registers the decompiler declares for an SVD file, as the volatile globals that
-// `--svd` adds to a program. The list is sorted by address.
+// Returns the registers that the decompiler declares for an SVD file, which are the volatile
+// globals that `--svd` adds to a program. The list is sorted by address.
 fn svd_registers(path: &std::path::Path) -> Result<Vec<kirin_core::data::DataSymbol>, String> {
     use kuna_console::assertions::Body;
     let mut registers = kuna_cli::kirin::svd_directives(&path.to_string_lossy())?

@@ -1,9 +1,9 @@
-//! Resolves where imports are reached and which addresses are exported.
+//! Kirin resolves where imports are reached and which addresses are exported.
 //!
-//! This combines the loader linkage with analysis results. An import is reached through its
-//! stub when one is known. A stub is either the address the loader reports or a function
-//! named after the import. Otherwise it is reached through the slot that the loader fills
-//! with its address.
+//! This combines the loader linkage with analysis results. An import is reached through its stub
+//! when one is known. The stub is either the address that the loader reports or a function named
+//! after the import. Otherwise the import is reached through the slot that the loader fills with
+//! its address.
 
 use kirin_core::{
     linkage::{Export, Import},
@@ -11,18 +11,18 @@ use kirin_core::{
 };
 use std::collections::{HashMap, HashSet};
 
-/// An import and the address that reaches it.
+/// Import and the address through which code reaches it.
 pub struct Reached {
     /// Index into `program.linkage.imports`.
     pub import: usize,
-    /// Address of the stub or slot that reaches the import.
+    /// Address of the stub or slot through which the import is reached.
     pub address: u64,
 
-    /// If true, `address` is code, such as the import stub, and not a slot.
+    /// If true, `address` is code (the import stub, for example) and not a slot.
     pub function: bool,
 }
 
-/// The imports that have an address. They keep the order of `program.linkage.imports`.
+/// Imports that have an address, in the order of `program.linkage.imports`.
 #[derive(Default)]
 pub struct Resolved {
     /// One entry for each resolved import.
@@ -81,7 +81,7 @@ pub fn resolve(program: &Program) -> Resolved {
 pub enum Link<'a> {
     /// The import is reached at this address. [`at`] lists the ways an import can be reached.
     Import(&'a Import),
-    /// The address is the export's address.
+    /// The export is at this address.
     Export(&'a Export),
 }
 
@@ -98,11 +98,11 @@ impl Link<'_> {
     }
 }
 
-/// Returns the linkage role of `address`, matching what [`resolve`] shows.
+/// Returns the linkage role of `address`. The result agrees with [`resolve`].
 ///
-/// The address matches an import's slot, stub, or address, a function named after an import,
-/// or an export. The lookup scans the import and export lists on each call and builds no
-/// index, so it can run for every row of the listing.
+/// The address can be the slot, stub, or address of an import, a function named after an import, or
+/// an export. The lookup scans the import and export lists on each call and builds no index, so it
+/// can run for every row of the listing.
 pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
     let imports = &program.linkage.imports;
 
@@ -132,7 +132,7 @@ pub fn at(program: &Program, address: u64) -> Option<Link<'_>> {
         .map(Link::Export)
 }
 
-/// Returns the stem of a library file name, without its folder, extension, or version.
+/// Returns the stem of a library file name. The folder, extension, and version are removed.
 ///
 /// The result is short enough for a narrow column. For example, `libc.so.6` becomes `libc`,
 /// `KERNEL32.dll` becomes `KERNEL32`, and `/usr/lib/libSystem.B.dylib` becomes `libSystem.B`.

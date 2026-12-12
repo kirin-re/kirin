@@ -1,10 +1,10 @@
-//! Splits C text into tokens and comments. Numeric `#define`s are evaluated, and `#pragma pack`
-//! changes are recorded as tokens.
+//! The C lexer splits C text into tokens and comments. It evaluates numeric `#define`s and records
+//! `#pragma pack` changes as tokens.
 
 use super::ParseError;
 use std::{borrow::Cow, collections::HashMap};
 
-/// Kind of a token, with its value when it has one.
+/// Kind of a token and its value, if it has one.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Kind {
     /// Identifier or keyword.
@@ -23,7 +23,7 @@ pub(super) enum Kind {
     Pack(Option<Option<u64>>),
 }
 
-/// A token in the C source.
+/// Token in the C source.
 #[derive(Clone, Debug)]
 pub(super) struct Token {
     /// Kind of the token.
@@ -50,7 +50,7 @@ impl Token {
     }
 }
 
-/// A comment in the source, placed among the tokens by its `after` count.
+/// Comment in the source. Its position among the tokens is given by `after`.
 pub(super) struct Comment {
     /// Number of tokens before the comment.
     pub(super) after: usize,
@@ -58,7 +58,7 @@ pub(super) struct Comment {
     /// Line where the comment starts.
     pub(super) line: usize,
 
-    /// Text of the comment, without its delimiters and surrounding space.
+    /// Text of the comment. The delimiters and surrounding space are removed.
     pub(super) text: String,
 
     /// If true, the comment is a `/* */` block comment.
@@ -75,12 +75,12 @@ const PUNCTS: &[&str] = &[
 
 /// Returns the tokens and comments of `text`.
 ///
-/// Numeric `#define`s are added to `constants`. A message is added to `warnings` for each macro
-/// or directive that is not evaluated.
+/// Numeric `#define`s are added to `constants`. A message is added to `warnings` for each macro or
+/// directive that is not evaluated.
 ///
 /// # Errors
 ///
-/// Returns an error for an unterminated comment, an invalid number or character literal, and an
+/// Returns an error for an unterminated comment, an invalid number or character literal, or an
 /// unexpected character.
 pub(super) fn lex(
     text: &str,

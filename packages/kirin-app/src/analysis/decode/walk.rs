@@ -1,12 +1,12 @@
-//! Runs the engine's reference walk that background decoding follows.
+//! Background decoding follows the engine's reference walk.
 //!
 //! A thread waits for the answers of the walk and adds the code of each answer to the code that
-//! decoding uses. The references are kept there until the next batch merges them into the
-//! program it publishes.
+//! decoding uses. The references stay there until the next batch merges them into the program that
+//! it publishes.
 //!
-//! The walk starts from the functions the user created, from seeds, from functions found from
+//! The walk starts from the functions that the user created, from seeds, from functions found from
 //! code pointers in data, and on a raw image from its entry. It starts again when those roots
-//! change. A walk from more roots reuses the code of the walk it replaces.
+//! change. A walk from more roots reuses the code of the walk that it replaces.
 
 use kirin_analysis::{
     Cancellation, DecodeSession,
@@ -26,7 +26,7 @@ pub(super) struct References {
     answered: Condvar,
 }
 
-/// An answer of the walk.
+/// Answer of the walk.
 ///
 /// A provisional answer contains the references found so far. A complete answer contains all of
 /// them and ends the walk.
@@ -35,11 +35,11 @@ enum Answer {
     Complete(InstructionReferences),
 }
 
-/// State of the current walk, guarded by the mutex in `References`.
+/// State of the current walk. It is protected by the mutex in `References`.
 #[derive(Default)]
 struct State {
-    /// Addresses the current walk started from besides the entries the engine finds, or
-    /// `None` when no walk runs.
+    /// Addresses where the current walk started, in addition to the entries that the engine finds.
+    /// It is `None` when no walk runs.
     declared: Option<Vec<u64>>,
 
     /// Number of walks started. A walk whose generation is no longer current drops its answers.
@@ -48,19 +48,19 @@ struct State {
     /// Cancellation handle for the current walk.
     stop: Cancellation,
 
-    /// If true, the current walk ended, with its complete answer or a failure.
+    /// If true, the current walk has ended with its complete answer or with a failure.
     ended: bool,
 
-    /// Answers of the current walk that no batch has merged yet. They are kept in arrival order.
+    /// Answers of the current walk that no batch has merged yet, in arrival order.
     answers: Vec<Result<Answer, String>>,
 
-    /// Code the current walk decoded, or `None` before a walk started.
+    /// Code that the current walk decoded. It is `None` before a walk starts.
     code: Option<Arc<RwLock<WalkedCode>>>,
 
-    /// Function that decoding waits for, which the current walk takes up next.
+    /// Function that decoding waits for. The current walk takes it up next.
     first: Option<u64>,
 
-    /// Instructions and jump tables the walk added to its code since the last batch took
+    /// Addresses of the instructions and jump tables that the walk added since the last batch took
     /// them.
     grown: Vec<u64>,
 
@@ -70,22 +70,22 @@ struct State {
     /// references.
     publish: bool,
 
-    /// If true, the next merge drops the references the program had before this walk,
-    /// such as those of an earlier walk.
+    /// If true, the next merge drops the references that the program had before this walk (those of
+    /// an earlier walk, for example).
     reset: bool,
 }
 
 impl References {
-    /// Walks `program` from its entries and from `functions` on a thread, unless the current
-    /// walk already starts from the same roots.
+    /// Walks `program` from its entries and from `functions` on a thread, unless the current walk
+    /// already starts from the same roots.
     ///
     /// `functions` are the functions that the walk cannot find by itself
     /// ([`kirin_analysis::references::roots`]).
     ///
     /// # Errors
     ///
-    /// Returns an error if the engine input for `program` cannot be built, such as the memory
-    /// map of a raw image.
+    /// Returns an error if the engine input for `program` cannot be built. The memory map of a raw
+    /// image is one such input.
     pub(super) fn start(
         self: &Arc<Self>,
         session: &DecodeSession,
@@ -208,8 +208,8 @@ impl References {
     /// Takes the addresses of the instructions and jump tables that the walk added since the
     /// previous call.
     ///
-    /// Callers use these addresses to find functions that were decoded before the walk reached
-    /// all of their code, such as code behind a jump table that the walk read later.
+    /// Callers use these addresses to find functions that were decoded before the walk reached all
+    /// of their code (code behind a jump table that the walk read later, for example).
     pub(super) fn grown(&self) -> Vec<u64> {
         std::mem::take(&mut self.state.lock().unwrap().grown)
     }

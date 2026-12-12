@@ -1,4 +1,4 @@
-//! Builds decompiler outputs for the tests of the crate.
+//! The tests of this crate build their decompiler outputs with these functions.
 
 use super::DecompilerOutput;
 
@@ -44,9 +44,9 @@ pub(crate) fn fixture(json: &str, program: &kirin_core::program::Program) -> Dec
 
 // Returns `result` with a token map lexed from its code. The code is a small C function.
 //
-// A parameter binds to the argument row at its position, and any other name binds to the row
-// with its name. A name that matches two rows stays unbound. A local's declaration covers its
-// type and name. A name after `->` or `.` is a field, and a name before `(` is a call.
+// A parameter is bound to the argument row at its position, and any other name to the row with its
+// name. A name that matches two rows is left unbound. The declaration of a local spans its type and
+// name. A name after `->` or `.` is a field, and a name before `(` is a call.
 pub(crate) fn c_tokens(mut result: DecompilerOutput) -> DecompilerOutput {
     use kirin_core::decompiler::{Declaration, Token, TokenKind};
     let code = result.code.clone();

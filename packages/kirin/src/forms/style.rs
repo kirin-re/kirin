@@ -1,16 +1,16 @@
-//! Installs the forms' stylesheet and provides the parts every form uses: a labelled field, a
-//! labelled row, and a hint.
+//! This module installs the stylesheet of the forms and provides the parts that every form uses: a
+//! labelled field, a labelled row, and a hint.
 
 use zgui::prelude::*;
 
 const SHEET: &str = include_str!("forms.css");
 
-/// Installs the forms' sheet in the current window.
+/// Installs the stylesheet of the forms in the current window.
 pub fn install() {
     install_stylesheet("kirin-forms", SHEET);
 }
 
-/// Shows a field with its label above.
+/// Shows a field with its label above it.
 #[component]
 pub fn Labelled(#[prop(into)] label: String, children: Children) -> impl IntoView {
     view! {

@@ -1,4 +1,4 @@
-//! Go to and find in a program.
+//! The finder goes to and finds things in a program.
 //!
 //! Each keystroke is resolved as a Go to expression. The query can be an address, a symbol,
 //! `name+10`, `+20` relative to the cursor, or `0x50+0x10`. Once typing pauses for 100 ms, a
@@ -21,7 +21,7 @@ use zgui_ui::prelude::*;
 use super::footer::FooterProps;
 use crate::workspace::frame::Frame;
 
-/// Inputs of a search, which are the program, its revisions, and the query.
+/// Inputs of a search: the program, its revisions, and the query.
 ///
 /// Results are shown only while the current key equals the key of the search that produced them.
 #[derive(Clone, PartialEq, Eq)]
@@ -72,7 +72,7 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
             query: query.get(),
         })
     });
-    // Search 100 ms after typing stops; a result for an older key is dropped.
+    // The search runs 100 ms after typing stops. A result for an older key is dropped.
     let search = RenderEffect::new(move |_| {
         let Some(wanted) = key.get() else {
             return;
@@ -85,7 +85,8 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
         let asked = wanted.clone();
         spawn_local(async move {
             crate::state::tasks::sleep(std::time::Duration::from_millis(100)).await;
-            // The query changed during the pause. The effect for the new query runs its own search.
+            // The query changed during the pause, so the effect for the new query runs its own
+            // search.
             if key.try_get_untracked().flatten().as_ref() != Some(&wanted) {
                 return;
             }
@@ -100,7 +101,7 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
     });
     on_cleanup_local(move || drop(search));
 
-    // Rows for the current query, which are the Go to row and the search results.
+    // Rows for the current query: the Go to row and the search results.
     let shown = Memo::new(move |_| {
         let query = query.get();
         let Some(context) = context(source) else {
@@ -156,7 +157,7 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
     }
 }
 
-/// The rows shown for one query, with a notice above them when there is one.
+/// Rows shown for one query, with a notice above them when there is one.
 ///
 /// The Go to row comes first, unless the query is a bare hex number, which may begin a name. The
 /// list also includes the search results.
@@ -168,7 +169,7 @@ struct Shown {
     searching: bool,
 }
 
-/// A result row, copied out of a `Match`.
+/// Result row copied out of a `Match`.
 #[derive(Clone, PartialEq)]
 struct Row {
     label: String,
@@ -218,7 +219,7 @@ impl Shown {
         }
         let jump = jump.ok().flatten();
         let jump_first = jump.as_ref().is_some_and(|(_, first)| *first);
-        // An exact name that the search also finds is shown as the search's result.
+        // An exact name that the search also finds is shown as a result of the search.
         let shown_jump = jump.as_ref().map(|(jump, _)| {
             results
                 .as_ref()
@@ -276,8 +277,8 @@ impl Shown {
 
 /// Resolves `query` as a Go to expression.
 ///
-/// The `bool` in the result is true when the match leads the list. That is the case unless the
-/// query is a bare hex number.
+/// The `bool` in the result is true if the match leads the list, which is the case unless the query
+/// is a bare hex number.
 ///
 /// # Returns
 ///
@@ -349,7 +350,7 @@ fn FindItem(
         row.address,
         row.label
     );
-    // The query is part of the text, so the list's own filter keeps every result.
+    // The query is part of the text so that the filter of the list keeps every result.
     let text = format!("{query} {} {}", row.label, row.description);
     let address = row.address;
     let (image, space) = (row.image.clone(), row.space.clone());

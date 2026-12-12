@@ -1,12 +1,12 @@
-//! Runs Kirin from a script on zgui's headless platform, so checks and screenshots work without a
-//! display server.
+//! Kirin can run from a script on zgui's headless platform so that checks and screenshots work
+//! without a display server.
 //!
 //! Build with the `headless` feature and set `KIRIN_HEADLESS` to the script's path. Other
 //! arguments are passed to Kirin as usual.
 //!
 //! Windows draw offscreen on the graphics device, and input is delivered the way a compositor
-//! delivers it. The clock moves only for the script's own commands, such as `wait`, so screenshots
-//! repeat.
+//! delivers it. The clock moves only for the commands of the script (`wait`, for example), so
+//! screenshots are reproducible.
 //!
 //! Each line of the script is one command, and `#` starts a comment:
 //!
@@ -20,7 +20,7 @@
 //! - `move X Y`, `click X Y`, `rclick X Y`, `dclick X Y`, and `drag X Y X2 Y2` move and press the
 //!   pointer.
 //! - `scroll X Y LINES` scrolls the wheel at `X Y`. Positive `LINES` scroll down.
-//! - `key CHORD` presses a key or chord such as `ctrl+shift+p`, `enter`, `f5`, or `a`.
+//! - `key CHORD` presses a key or chord (for example, `ctrl+shift+p`, `enter`, `f5`, or `a`).
 //! - `type TEXT` types the rest of the line.
 
 use std::collections::HashMap;
@@ -38,19 +38,19 @@ use zgui::vocab::{
 use zgui_platform_headless::Harness;
 use zgui_render_wgpu::{Builder, Pixels, WgpuRenderer, wgpu};
 
-/// The length of one frame at 60 Hz. The clock moves in steps of this length.
+/// Length of one frame at 60 Hz. The clock moves in steps of this length.
 const TICK: Duration = Duration::from_micros(16_667);
 
-/// Frames that `shot` reads back, shared by the driver and each window's renderer.
+/// Frames that `shot` reads back. The driver and the renderer of each window use them.
 #[derive(Clone, Default)]
 struct Captures {
     /// If true, the next frame of each window is read back.
     wanted: Arc<AtomicBool>,
-    /// The frame read back for each window, until `shot` takes it.
+    /// Frame read back for each window until `shot` takes it.
     frames: Arc<Mutex<HashMap<SurfaceId, Pixels>>>,
 }
 
-/// Renders one window on the graphics device and reads its frame back when a shot is wanted.
+/// Renderer of one window on the graphics device. It reads the frame back when a shot is wanted.
 struct Capturing {
     renderer: WgpuRenderer,
     surface: SurfaceId,
@@ -76,8 +76,8 @@ impl Renderer for Capturing {
         damage: &zgui::bits::DamageSet,
     ) -> zgui::render::FrameOutcome {
         let wanted = self.captures.wanted.load(Ordering::Relaxed);
-        // A shot draws the whole scene, because a partial draw leaves the rest of the target
-        // with its previous pixels.
+        // A shot draws the whole scene, because a partial draw leaves the rest of the target with
+        // its previous pixels.
         let outcome = if wanted {
             self.renderer.draw(scene, &zgui::bits::DamageSet::full())
         } else {
@@ -126,8 +126,11 @@ impl Renderer for Capturing {
 ///
 /// # Errors
 ///
-/// Returns a message if the script cannot be read, the application does not build, or a
-/// command fails.
+/// Returns an error message in these cases:
+///
+/// - The script cannot be read.
+/// - The application does not build.
+/// - A command fails.
 pub fn run(builder: zgui::App, script: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(script).map_err(|error| format!("{script}: {error}"))?;
     let captures = Captures::default();
@@ -149,8 +152,8 @@ pub fn run(builder: zgui::App, script: &str) -> Result<(), String> {
         .with_renderer(Box::new(factory))
         .into_handler(|| ())
         .map_err(|error| format!("the application did not build: {error}"))?;
-    // The loop is stepped here instead of through `App::drive`, which shuts the task executor
-    // down as soon as its driver returns.
+    // The loop is stepped here instead of through `App::drive`, which shuts the task executor down
+    // as soon as its driver returns.
     let runtime: Box<dyn AppHandler> = Box::new(handler.into_runtime());
     let mut driver = Driver {
         harness: Harness::new(runtime),
@@ -161,7 +164,8 @@ pub fn run(builder: zgui::App, script: &str) -> Result<(), String> {
     };
     driver.harness.settle(256);
     driver.resize(1400.0, 900.0)?;
-    // A compositor focuses the window it opens; an unfocused window repaints only on events.
+    // A compositor focuses the window that it opens, and an unfocused window repaints only on
+    // events.
     driver.deliver(SurfaceEvent::Focused(true))?;
     for (number, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("").trim();
@@ -178,11 +182,12 @@ pub fn run(builder: zgui::App, script: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Sends the script's commands to the windows of the application.
+/// Driver that sends the commands of the script to the windows of the application.
 struct Driver {
     harness: Harness<Box<dyn AppHandler>>,
     captures: Captures,
-    /// Index of the window that receives input. Windows are numbered in the order they opened.
+    /// Index of the window that receives input. Windows are numbered in the order in which they
+    /// opened.
     window: usize,
     pointer: Point<CssPx, Css>,
     entered: bool,
@@ -299,9 +304,9 @@ impl Driver {
             .unwrap_or_else(|held| held.into_inner())
             .remove(&surface);
         // A resized window redraws its whole scene, and that frame is read back. The window is made
-        // a pixel wider and then resized back, so the frame is read at its own size. The window is
-        // not hidden and shown for this. That drops renderer state, such as glyphs, and the next
-        // frame would compose from nothing.
+        // a pixel wider and then resized back so that the frame is read at its own size. The window
+        // is not hidden and shown for this, because that drops renderer state (glyphs, for
+        // example), and the next frame would be composed from nothing.
         let size = self
             .harness
             .platform()

@@ -1,11 +1,11 @@
-//! Decides whether a command can run in a window right now and what it is called there. It also
-//! decides whether a command applies at all. Menus, the palette, keys, and buttons all call into
-//! this module so that they agree with one another.
+//! Kirin decides here whether a command applies at all, whether it can run in a window right now,
+//! and what it is called there. Menus, the palette, keys, and buttons all call into this module so
+//! that they agree with one another.
 //!
-//! The requirements that `kirin_app::commands` declares, such as needing a program or an editable
-//! project, are checked here for every command in the same way. A condition that only one command
-//! needs, such as whether there is control flow at the cursor, comes from the state that the
-//! command's handler registered.
+//! The requirements that `kirin_app::commands` declares (needing a program or an editable project,
+//! for example) are checked here for every command in the same way. A condition that only one
+//! command needs (whether there is control flow at the cursor, for example) comes from the state
+//! that the handler of the command registered.
 //!
 //! Every function here is tracked, so an open menu updates as the program changes.
 
@@ -17,7 +17,7 @@ use crate::workspace::frame::Workspace;
 
 /// Returns the name of `id` as it should appear in `workspace` right now.
 ///
-/// Undo and Redo include the name of the edit they would act on.
+/// Undo and Redo include the name of the edit on which they would act.
 pub fn label(workspace: Workspace, id: &str) -> String {
     let undo = id == commands::UNDO_KNOWLEDGE.id;
     if (undo || id == commands::REDO_KNOWLEDGE.id)
@@ -39,11 +39,10 @@ pub fn label(workspace: Workspace, id: &str) -> String {
         .map_or_else(|| id.to_owned(), |c| c.label.into_owned())
 }
 
-/// Returns true if `id` applies to the active program at all.
+/// Returns `true` if `id` applies to the active program at all.
 ///
-/// Menus and the palette hide commands that do not apply, instead of disabling them.
-///
-/// The ARM and Thumb commands, for example, do not apply to an x86 program.
+/// Menus and the palette hide commands that do not apply instead of disabling them. The ARM and
+/// Thumb commands, for example, do not apply to an x86 program.
 pub fn applies(workspace: Workspace, id: &str) -> bool {
     let Some(command) = App::get().commands.command(id) else {
         return false;
@@ -53,9 +52,9 @@ pub fn applies(workspace: Workspace, id: &str) -> bool {
     })
 }
 
-/// Returns the reason `id` cannot run in `workspace` right now, or `None` if it can.
+/// Returns the reason why `id` cannot run in `workspace` right now, or `None` if it can.
 ///
-/// An unknown `id` gives a reason too.
+/// An unknown `id` also produces a reason.
 pub fn reason(workspace: Workspace, id: &str, here: Option<WindowHandle>) -> Option<String> {
     let app = App::get();
     let Some(Command { requires, .. }) = app.commands.command(id) else {
@@ -81,13 +80,13 @@ pub fn checked(workspace: Workspace, id: &str, here: Option<WindowHandle>) -> Op
         .checked
 }
 
-// Returns why `requirement` does not hold in `workspace`, or `None` if it holds.
+// Returns the reason why `requirement` does not hold in `workspace`, or `None` if it holds.
 fn unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
     const NO_PROGRAM: &str = "Open a program first";
     let reason = match requirement {
         Requirement::Program if workspace.active_context().is_none() => NO_PROGRAM,
-        // The welcome screen stands in for the dock. There is no layout to change until a program
-        // is open.
+        // The welcome screen replaces the dock, so there is no layout to change until a program is
+        // open.
         Requirement::Views | Requirement::MovablePanel | Requirement::PreviousLayout
             if !workspace.has_views() =>
         {
@@ -110,7 +109,7 @@ fn unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
     Some(reason.into())
 }
 
-// Returns why a requirement about the active program does not hold in `workspace`.
+// Returns the reason why a requirement about the active program does not hold in `workspace`.
 fn program_unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
     let Some(context) = workspace.active_context() else {
         return Some("Open a program first".into());
@@ -145,7 +144,7 @@ fn program_unmet(workspace: Workspace, requirement: Requirement) -> Option<Strin
     Some(reason.into())
 }
 
-// Returns true while the active program is being analyzed.
+// Returns `true` while the active program is being analyzed.
 fn analyzing(workspace: Workspace) -> bool {
     workspace
         .active_context()

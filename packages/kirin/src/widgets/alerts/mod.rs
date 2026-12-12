@@ -1,12 +1,13 @@
-//! Alerts in strips, toasts, and the status bar. Strips and toasts both take a [`Tone`].
+//! Kirin shows alerts in strips, toasts, and the status bar. Strips and toasts both take a
+//! [`Tone`].
 //!
-//! - **Strips** sit above content. Workspace banners use them for import progress, import
+//! - **Strips** appear above content. Workspace banners use them for import progress, import
 //!   failures, and problems with the layout or session. Panels use them for compact notices. A
 //!   strip is shown until its condition ends or the user dismisses it.
 //! - **Toasts** show that something the user asked for cannot happen right now. They hide
 //!   themselves.
-//! - **The status bar** shows only ambient state, such as background analysis and running tasks.
-//!   It never shows errors, because they would be easy to miss there.
+//! - **The status bar** shows only ambient state (background analysis and running tasks, for
+//!   example). It never shows errors, because they would be easy to miss there.
 
 mod strip;
 mod toasts;
@@ -18,7 +19,7 @@ use zgui_ui::toast::ToastKind;
 
 use crate::widgets::icons;
 
-/// The tone of an alert. Its icon and colors depend on the tone.
+/// Tone of an alert. The icon and colors of the alert depend on the tone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tone {
     /// Work in progress, drawn with a spinner.
@@ -29,7 +30,7 @@ pub enum Tone {
 }
 
 impl Tone {
-    /// Returns the `data-tone` attribute value, which strips use to choose their colors.
+    /// Returns the `data-tone` attribute value. Strips use it to choose their colors.
     pub const fn key(self) -> &'static str {
         match self {
             Self::Progress => "progress",

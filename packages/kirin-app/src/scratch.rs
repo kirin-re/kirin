@@ -1,4 +1,4 @@
-//! Unique names for temporary files that tests create.
+//! Tests give their temporary files unique names with [`unique`].
 
 use std::sync::atomic::{AtomicU64, Ordering};
 

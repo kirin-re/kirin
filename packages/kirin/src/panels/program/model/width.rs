@@ -1,5 +1,5 @@
-//! Estimates the width of the listing's content on a worker for each snapshot. A new snapshot
-//! cancels the request for the previous one.
+//! For each snapshot, a worker estimates the width of the listing content. A new snapshot cancels
+//! the request for the previous one.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -11,21 +11,21 @@ use zgui::reactive::RenderEffect;
 
 use super::ProgramModel;
 
-/// The estimated width of the listing's content.
+/// Estimated width of the listing content.
 #[derive(Copy, Clone, Default)]
 pub struct Width {
-    /// Facts about the listing's width, as the worker measured them.
+    /// Facts about the width of the listing, as the worker measured them.
     pub hint: WidthHint,
     /// If true, `hint` was estimated for the current snapshot.
     pub ready: bool,
 }
 
-/// Width of one character of the listing's monospaced text in CSS pixels at 100 % zoom.
+/// Width of one character of the monospaced listing text in CSS pixels at 100 % zoom.
 pub const CELL: f32 = 12.5 * 0.6;
 
 impl Width {
-    /// Returns the width of the content in CSS pixels at `zoom`, given which columns the listing
-    /// shows.
+    /// Returns the width of the content in CSS pixels at `zoom`. `bytes` and `arrows` are true if
+    /// the listing shows those columns.
     pub fn pixels(&self, zoom: f32, bytes: bool, arrows: bool) -> f32 {
         let address = if self.hint.wide_addresses {
             128.0

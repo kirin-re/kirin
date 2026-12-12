@@ -1,5 +1,5 @@
-//! Shows the selected region, with its place in memory, where its bytes come from, and the actions
-//! that apply to it.
+//! The region editor shows the place in memory of the selected region, the source of its bytes, and
+//! the actions that apply to it.
 
 use kirin_app::memory::layout::{Backing, Block};
 use zgui::prelude::*;
@@ -25,7 +25,7 @@ pub fn Property(
     }
 }
 
-/// An action on the selected region, offered as a button or in the list's context menu.
+/// Action on the selected region. It is offered as a button or in the context menu of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Action {
     Edit,
@@ -55,10 +55,10 @@ impl Action {
         }
     }
 
-    /// Returns true if the action can run on the selected region now.
+    /// Returns `true` if the action can run on the selected region now.
     ///
-    /// Split needs a region of at least two bytes. Merge needs a next region that the region can
-    /// merge with. Remove needs at least two regions.
+    /// Split needs a region of at least two bytes. Merge needs a next region with which the region
+    /// can merge. Remove needs at least two regions.
     pub(super) fn enabled(self, editor: RegionEditor) -> bool {
         if !editor.ready.get() || editor.busy.get() || editor.editing() {
             return false;
@@ -137,10 +137,10 @@ pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl In
     }
 }
 
-/// Returns the rows that show where the bytes of `block` come from.
+/// Returns the rows that show the source of the bytes of `block`.
 ///
-/// For a file region, the rows also give how many bytes come from the file and how many are
-/// zero-filled. Both counts appear only when the file does not fill the region.
+/// For a file region, the rows also give the number of bytes from the file and the number of
+/// zero-filled bytes. Both counts appear only when the file does not fill the region.
 fn backing_rows(editor: RegionEditor, block: &Block) -> impl IntoView + use<> {
     let rows: Vec<(String, String, bool)> = match &block.backing {
         Backing::File {

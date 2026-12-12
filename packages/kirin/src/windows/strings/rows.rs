@@ -1,12 +1,13 @@
-//! Builds the rows of the Strings table. A row is shown only when it matches every word of the
-//! filter, and the rows are sorted. The selection is stored as an address, so sorting and
-//! rebuilding do not clear it.
+//! The Strings table shows a row only when it matches every word of the filter, and the rows are
+//! sorted.
+//!
+//! The selection is stored as an address, so sorting and rebuilding do not clear it.
 
 use kirin_app::strings::Row;
 
 use crate::widgets::table::Sort;
 
-/// The table's columns, each as a label and a starting width.
+/// Columns of the table, each as a label and a starting width.
 pub const COLUMNS: [(&str, f32); 6] = [
     ("Address", 120.),
     ("Name", 150.),
@@ -16,18 +17,18 @@ pub const COLUMNS: [(&str, f32); 6] = [
     ("String", 560.),
 ];
 
-/// The strings of a program, filtered and sorted into the order the table shows.
+/// Strings of a program, filtered and sorted into the order that the table shows.
 #[derive(Default)]
 pub struct Rows {
     /// Every string of the program.
     pub rows: Vec<Row>,
-    /// The lowercase text of each row, which `filter` matches against.
+    /// Lowercase text of each row. `filter` matches against it.
     search: Vec<String>,
-    /// Row indices in the order shown.
+    /// Row indices in the order in which they are shown.
     pub visible: Vec<usize>,
-    /// The sorted column and its direction. `None` leaves the rows in their own order.
+    /// Sorted column and its direction. `None` leaves the rows in their own order.
     pub sort: Option<(usize, Sort)>,
-    /// The address of the selected string, if any.
+    /// Address of the selected string, or `None` if no string is selected.
     pub selected: Option<u64>,
 }
 
@@ -43,7 +44,7 @@ impl Rows {
         }
     }
 
-    /// Shows the rows that contain every word of `query`, ignoring case.
+    /// Shows the rows that contain every word of `query`. Case is ignored.
     pub fn filter(&mut self, query: &str) {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         self.visible = self
@@ -55,7 +56,7 @@ impl Rows {
         self.sort_visible();
     }
 
-    /// Sorts the visible rows by the sort column, with ties kept in index order.
+    /// Sorts the visible rows by the sort column. Ties are kept in index order.
     pub fn sort_visible(&mut self) {
         let rows = &self.rows;
         let Some((column, direction)) = self.sort else {
@@ -81,7 +82,8 @@ impl Rows {
         });
     }
 
-    /// Returns the position of the row at `address` among the visible rows, or `None` if hidden.
+    /// Returns the position of the row at `address` among the visible rows, or `None` if it is
+    /// hidden.
     pub fn position(&self, address: u64) -> Option<usize> {
         self.visible
             .iter()
@@ -111,7 +113,7 @@ impl Rows {
         }
     }
 
-    /// Returns the footer text, a count of the visible strings out of all of them.
+    /// Returns the footer text, which counts the visible strings out of all strings.
     ///
     /// If `closed` is true, the footer text also includes a note that the program view has closed.
     pub fn footer(&self, closed: bool) -> String {

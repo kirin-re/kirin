@@ -1,4 +1,4 @@
-//! Opens the Memory regions and Types windows that the Inventory links to.
+//! The Inventory links to the Memory regions and Types windows, and these functions open them.
 
 use crate::state::App;
 use kirin_core::Selection;
@@ -8,13 +8,13 @@ use zgui::prelude::*;
 use super::view::Context;
 use crate::windows::types::NewKind;
 
-/// Opens Memory regions, editing the region at `edit` when given.
+/// Opens Memory regions. If `edit` is given, the region at that address is opened for editing.
 pub fn memory(context: Context, edit: Option<u64>) {
     let app = App::get();
     let Some(retained) = context.companion.bound.context() else {
         return;
     };
-    // The view's latest context, when it still shows the same program.
+    // The latest context of the view, if it still shows the same program.
     let Some(mut current) = app.hub.contexts.with_untracked(|c| {
         c.get(&retained.source)
             .filter(|c| c.program.image == retained.program.image)
@@ -29,7 +29,7 @@ pub fn memory(context: Context, edit: Option<u64>) {
     crate::windows::memory_regions::open(current, source, edit.is_some());
 }
 
-/// Opens the Types window, selecting the type `select` when one is given.
+/// Opens the Types window. If `select` is given, that type is selected.
 pub fn types(context: Context, select: Option<u64>) {
     let Some(retained) = context.companion.bound.context() else {
         return;

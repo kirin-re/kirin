@@ -1,16 +1,15 @@
-//! Content of a sidebar list row, shared by the Inventory and the Types window.
+//! The Inventory and the Types window use the same content in their sidebar list rows.
 //!
 //! The row lays out an optional colored icon, an optional muted kind, and the name. A muted value
-//! ends the row, such as an address or a size.
+//! (an address or a size, for example) ends the row.
 
 use crate::widgets::IconProps;
 use zgui::prelude::*;
 
-/// Shows the content of a sidebar row, which is an optional icon and kind, a name, and a trailing
-/// value.
+/// Shows the content of a sidebar row: an optional icon and kind, a name, and a trailing value.
 ///
-/// `icon` pairs an icon with a CSS class that colors it. The caller's stylesheet sets that class's
-/// `color` from a theme token. `mono_name` sets the name in the code font.
+/// `icon` pairs an icon with a CSS class that colors it. The stylesheet of the caller sets the
+/// `color` of that class from a theme token. `mono_name` sets the name in the code font.
 #[component]
 pub fn SidebarRow(
     #[prop(optional)] icon: Option<(&'static str, &'static str)>,

@@ -1,7 +1,8 @@
-//! Runs every request in a forked child on Unix. The child writes its answer frame to a pipe.
+//! On Unix, the server runs every request in a forked child. The child writes its answer frame to a
+//! pipe.
 //!
-//! The server stays single-threaded. A forked child has only the thread that forked it, so a
-//! lock that another thread held at the fork would never be released in the child.
+//! The server stays single-threaded. A forked child has only the thread that forked it, so a lock
+//! that another thread held at the fork would never be released in the child.
 
 use super::{Loaded, answer, envelope};
 use kirin_engine_protocol::{Answer, Envelope, Failure, Request, frame};
@@ -118,8 +119,8 @@ pub fn serve(
     }
 }
 
-// Returns the frame that answers a child's request once its pipe closed. That frame is the child's
-// own answer, or the failure that explains why the child has no answer.
+// Returns the frame that answers the request of a child once its pipe closed. The frame is the
+// answer of the child, or the failure that prevented an answer.
 fn settle(pid: libc::pid_t, child: Child, limited: bool) -> Vec<u8> {
     let mut status = 0;
     // SAFETY: `pid` is a child of this process, and `status` is a valid out pointer.
@@ -131,7 +132,8 @@ fn settle(pid: libc::pid_t, child: Child, limited: bool) -> Vec<u8> {
     let failure = if child.cancelled {
         Failure::Cancelled
     } else if limited && libc::WIFSIGNALED(status) && libc::WTERMSIG(status) == libc::SIGABRT {
-        // Rust aborts when an allocation fails, which is how the data limit shows.
+        // Rust aborts when an allocation fails, so an abort means that the child reached the data
+        // limit.
         Failure::OutOfMemory
     } else if libc::WIFSIGNALED(status) {
         Failure::Engine(format!(

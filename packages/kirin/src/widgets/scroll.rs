@@ -1,10 +1,9 @@
-//! Keeps a row of a virtualized list in view.
+//! These functions keep a row of a virtualized list in view.
 
 use zgui::geom::{DevicePx, Point};
 use zgui::prelude::*;
 
-/// Scrolls `viewport` the least distance that shows row `index`, where each row is `row` CSS pixels
-/// tall.
+/// Scrolls `viewport` the least distance that shows row `index`. Each row is `row` CSS pixels tall.
 pub fn reveal_row(viewport: NodeRef, index: usize, row: f32) {
     if !viewport.is_bound() {
         return;
@@ -28,11 +27,11 @@ pub fn reveal_row(viewport: NodeRef, index: usize, row: f32) {
     );
 }
 
-/// Keeps in view the row that `row` returns, in the list `viewport` whose rows are `size` CSS
+/// Keeps the row that `row` returns in view in the list `viewport`, whose rows are `size` CSS
 /// pixels tall.
 ///
-/// The row is revealed again when a signal that `row` reads changes, when `nudge` is bumped, or
-/// when the list is resized, once the list has a height.
+/// Once the list has a height, the row is revealed again when a signal that `row` reads changes,
+/// when `nudge` is bumped, or when the list is resized.
 pub fn follow_row(
     viewport: NodeRef,
     size: f32,

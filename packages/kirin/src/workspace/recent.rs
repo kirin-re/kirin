@@ -1,5 +1,5 @@
-//! Manages the list of recently opened projects. Every window's welcome screen lists them, and
-//! Kirin saves the list to `recent-files.json` next to the session file.
+//! Kirin keeps a list of recently opened projects. The welcome screen of every window lists them,
+//! and Kirin saves the list to `recent-files.json` next to the session file.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,15 +11,15 @@ use zgui::prelude::*;
 
 use crate::workspace::workspaces::Workspaces;
 
-/// Handle to the recent files list, which saves itself to disk on each change.
+/// Handle to the recent files list. The list is saved to disk on each change.
 #[derive(Copy, Clone)]
 pub struct Recent {
     pub files: RwSignal<RecentFiles, LocalStorage>,
     writer: StoredValue<Arc<Writer>, LocalStorage>,
-    /// False if the file could not be read at startup. Saving stays off then, so that a file that
+    /// If false, the file could not be read at startup. Saving is then disabled so that a file that
     /// could not be read is never overwritten.
     writable: StoredValue<bool, LocalStorage>,
-    /// True if the file did not exist at startup, in which case `seed` fills the list.
+    /// If true, the file did not exist at startup, so `seed` fills the list.
     missing: StoredValue<bool, LocalStorage>,
 }
 
@@ -28,7 +28,7 @@ fn path() -> PathBuf {
 }
 
 impl Recent {
-    /// Loads the list from `recent-files.json`, starting empty if the file cannot be read.
+    /// Loads the list from `recent-files.json`. The list starts empty if the file cannot be read.
     pub fn load() -> Self {
         let path = path();
         let missing = !path.exists();
@@ -42,7 +42,7 @@ impl Recent {
         }
     }
 
-    /// Fills a missing list with the session's projects, in the order given, and saves it.
+    /// Fills a missing list with the projects of the session in the given order and saves it.
     pub fn seed(self, sources: Vec<PathBuf>) {
         if !self.missing.get_value() {
             return;
@@ -78,7 +78,7 @@ impl Recent {
         });
     }
 
-    /// Writes the list now instead of in the background, for use while Kirin quits.
+    /// Writes the list now instead of in the background. This is used while Kirin quits.
     pub async fn flush(self) {
         if !self.writable.get_value() {
             return;
@@ -91,9 +91,10 @@ impl Recent {
         }
     }
 
-    /// Lists `file` as a recent file, titled by its name.
+    /// Adds `file` to the recent files, titled by its name.
     ///
-    /// The detail line is the raw import's label when `raw` is given, and the file path otherwise.
+    /// The detail line is the label of the raw import when `raw` is given, and the file path
+    /// otherwise.
     pub fn remember(self, file: &Path, raw: Option<&RawImage>, source: Option<&Path>) {
         let title = file
             .file_stem()
@@ -111,19 +112,18 @@ impl Recent {
 
 /// Returns the label of a raw import, which is its interpretation followed by its source path.
 ///
-/// The interpretation comes first, so that a long path is the part that gets truncated. An example
-/// is `ARM:LE:32:v7:default · Thumb at 0x8000000, /path`. The label reads the target id that `raw`
-/// stores. No engine run is needed.
+/// The interpretation comes first so that a long path is the part that gets truncated. An example
+/// is `ARM:LE:32:v7:default · Thumb at 0x8000000, /path`. The label is built from the target ID in
+/// `raw`, so no engine run is needed.
 pub fn raw_label(raw: &RawImage, source: &Path) -> String {
     let processor = &raw.target;
-    // ARM and Thumb share a processor entry, so that the instruction set is what distinguishes
-    // them.
+    // ARM and Thumb have the same processor entry, so the instruction set tells them apart.
     let mode = match raw.isa.as_deref() {
         Some("thumb") => " · Thumb",
         Some("arm") => " · ARM",
         _ => "",
     };
-    // The lowest region address is usually the image's base address.
+    // The lowest region address is usually the base address of the image.
     let at = raw.regions.iter().map(|r| r.address).min().unwrap_or(0);
     format!("{processor}{mode} at 0x{at:x}, {}", source.display())
 }

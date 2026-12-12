@@ -1,6 +1,6 @@
-//! Models the memory map that the memory window shows.
+//! These modules model the memory map that the memory window shows.
 //!
-//! - `layout` defines the memory blocks that the user edits.
+//! - `layout` contains the memory blocks that the user edits.
 //! - `overview` downsamples the layout for painting.
 //!
 //! [`labels`] builds the captions shown for blocks.
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 /// Returns display captions for memory blocks given as `(space, name, start)`.
 ///
-/// A name that repeats within its address space gains its start address as a suffix.
+/// If a name appears more than once in an address space, its start address is appended to it.
 pub fn labels<'a>(blocks: impl IntoIterator<Item = (&'a str, &'a str, u64)>) -> Vec<String> {
     let blocks: Vec<_> = blocks.into_iter().collect();
     let mut counts = BTreeMap::new();

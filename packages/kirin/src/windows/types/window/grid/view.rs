@@ -1,4 +1,4 @@
-//! Draws the layout table, with its column headings and its rows in a virtualized list.
+//! The layout table shows its column headings and its rows in a virtualized list.
 
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use super::menu::RowMenuProps;
 use super::row::GridRowProps;
 use super::{Column, Row, columns, rows, title};
 
-/// Layout of the selected type that the grid draws. The grid recomputes it when the type or its
+/// Layout of the selected type that the grid draws. The grid computes it again when the type or its
 /// table changes.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Shape {
@@ -22,7 +22,7 @@ pub(crate) struct Shape {
     pub enumeration: bool,
     pub movable: bool,
     pub rows: Shared<Vec<Row>>,
-    /// Fields with a problem, by index.
+    /// Indices of the fields that have a problem.
     pub problems: Arc<Vec<usize>>,
     pub titles: Vec<&'static str>,
 }
@@ -113,7 +113,7 @@ pub(crate) fn Grid(model: Model) -> impl IntoView {
     }
 }
 
-/// Returns the `data-column` value of a column, which the stylesheet uses to size its cells.
+/// Returns the `data-column` value of a column. The stylesheet uses it to size the cells.
 pub(crate) fn column_key(column: Column) -> &'static str {
     match column {
         Column::Offset => "offset",

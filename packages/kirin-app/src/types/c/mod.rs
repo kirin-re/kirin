@@ -1,17 +1,17 @@
-//! Parses C declarations for the type editor, header import and engine suggestions.
+//! Kirin parses C declarations for the type editor, header import, and engine suggestions.
 //!
 //! The parser accepts the C that headers and the C view contain. That covers records, enums,
 //! typedefs, function prototypes, pointers, arrays, function pointers, bit fields,
-//! `__attribute__((packed))` and `#pragma pack`. Kirin's own C output parses back to the same
-//! definitions. These comments and names have a meaning to the parser:
+//! `__attribute__((packed))`, and `#pragma pack`. Kirin's own C output parses back to the same
+//! definitions. The parser gives a meaning to these comments and names:
 //!
 //! - A `/* 0x10 */` comment before a member is read as its offset.
 //! - A `_gap_…` byte array is read as undefined space.
 //! - A `// comment` after a member is read as its comment.
 //!
-//! The parser is not a preprocessor. Numeric `#define`s become constants, and other directives
-//! are skipped with a warning. Headers whose types depend on skipped directives need a
-//! preprocessor first.
+//! The parser is not a preprocessor. Numeric `#define`s become constants, and other directives are
+//! skipped with a warning. Headers whose types depend on skipped directives need a preprocessor
+//! first.
 
 mod lexer;
 mod parser;
@@ -20,7 +20,7 @@ use kirin_core::{data::DataLayout, types::*};
 use parser::Parser;
 use std::collections::HashMap;
 
-/// Error in C text, with the 1-based line and column of the offending token.
+/// Error in C text at the line and column of the offending token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
     /// 1-based line of the offending token.
@@ -29,7 +29,7 @@ pub struct ParseError {
     /// 1-based column of the offending token.
     pub column: usize,
 
-    /// Description of the error, shown to the user.
+    /// Description of the error. The user sees it.
     pub message: String,
 }
 impl std::fmt::Display for ParseError {
@@ -38,17 +38,17 @@ impl std::fmt::Display for ParseError {
     }
 }
 
-/// Types defined by a C text, with their identities.
+/// Types defined by a C text and their identities.
 ///
-/// If `table` already has the name, its type keeps its identity and the text replaces the
-/// definition. A new name gets a new identity.
+/// If `table` already has a type of the same name, that type keeps its identity, and the text
+/// replaces its definition. A new name gets a new identity.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parsed {
-    /// Defined types in ascending identity order. Tags that were used but not defined are
-    /// included as opaque types.
+    /// Defined types in ascending identity order. Tags that were used but not defined are included
+    /// as opaque types.
     pub types: Vec<(TypeId, TypeDef)>,
 
-    /// User-facing notes about skipped directives, variables and undefined tags.
+    /// User-facing notes about skipped directives, variables, and undefined tags.
     pub warnings: Vec<String>,
 }
 impl Parsed {
@@ -83,10 +83,10 @@ pub fn parse(
     Ok(parser.finish())
 }
 
-/// Parses C declarations like [`parse`], but numbers new types from `first`.
+/// Parses C declarations as [`parse`] does, but numbers new types from `first`.
 ///
-/// Loading debug info passes [`DERIVED_BASE`] as `first`.
-/// This keeps those types apart from user types, which are numbered from 1.
+/// Loading debug info passes [`DERIVED_BASE`] as `first`. This keeps those types apart from user
+/// types, which are numbered from 1.
 ///
 /// # Errors
 ///
@@ -105,14 +105,14 @@ pub fn parse_numbered(
     Ok(parser.finish())
 }
 
-/// Parses a single type use, such as `struct Node *`, `u32[4]` or `int (*)(void *)`.
+/// Parses a single type use (for example, `struct Node *`, `u32[4]`, or `int (*)(void *)`).
 ///
-/// The type columns of the editor call this. Kirin's short names, such as `u32`, are accepted too.
+/// The type columns of the editor call this. Kirin's short names such as `u32` are accepted too.
 ///
 /// # Errors
 ///
-/// Returns a message if the text is not a type, names a declarator, or uses an
-/// unknown type.
+/// Returns a message if the text is not a type, contains a declarator name, or uses an unknown
+/// type.
 pub fn parse_type(text: &str, table: &TypeTable, layout: DataLayout) -> Result<TypeExpr, String> {
     let scope = Scope::new(table, layout);
     let mut parser = Parser::new(text, &scope, Provenance::User).map_err(|e| e.message)?;
@@ -141,9 +141,9 @@ pub fn parse_declaration(
 
 /// Names and enum constants of a table, gathered once for parsing many declarations.
 ///
-/// Gathering walks the whole table, which costs more than parsing one declaration against a
-/// large table. Gathering also finds the next free type identity. Parsing a declaration leaves
-/// the scope unchanged, so each declaration parsed with it is independent.
+/// Gathering walks the whole table, which costs more than parsing one declaration against a large
+/// table. Gathering also finds the next free type identity. Parsing a declaration leaves the scope
+/// unchanged, so each declaration parsed with it is independent.
 #[derive(Clone)]
 pub struct Scope<'a> {
     table: &'a TypeTable,
@@ -177,7 +177,7 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// Parses a single declaration like [`parse_declaration`].
+    /// Parses a single declaration as [`parse_declaration`] does.
     ///
     /// # Errors
     ///
@@ -192,7 +192,7 @@ impl<'a> Scope<'a> {
 
 /// Returns the byte range of the function name `name` in the prototype `text`.
 ///
-/// The match is the first whole occurrence of `name` that a parameter list follows. An
+/// The match is the first whole occurrence of `name` that is followed by a parameter list. An
 /// occurrence of a type with the same name is skipped.
 ///
 /// # Returns
@@ -214,9 +214,9 @@ pub fn function_name_span(text: &str, name: &str) -> Option<std::ops::Range<usiz
 
 /// Parses a function prototype such as `long walk(struct Node *list)` for the function `name`.
 ///
-/// Analysis names are not always C identifiers, such as `std::walk`. When `text` contains
-/// `name` as a function name, that occurrence is replaced by a C identifier before parsing.
-/// The name that the text itself declares is not compared with `name`.
+/// Analysis names (`std::walk`, for example) are not always C identifiers. When `text` contains
+/// `name` as a function name, that occurrence is replaced by a C identifier before parsing. The
+/// name that the text itself declares is not compared with `name`.
 ///
 /// # Errors
 ///
@@ -373,8 +373,8 @@ mod tests {
         }
     }
 
-    /// Imports a 30-type header with forward declarations and function pointers, and checks
-    /// that it round-trips through Kirin C. Editing one type in C then changes only that type.
+    /// Imports a 30-type header with forward declarations and function pointers and checks that it
+    /// round-trips through Kirin C. Editing one type in C then changes only that type.
     #[test]
     fn thirty_type_header_round_trips() {
         let header = r#"
@@ -442,7 +442,7 @@ struct port { u16_t number; struct stats stats; };
         );
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
 
-        // Every record is valid and sized as a C compiler would.
+        // Every record is valid and has the size that a C compiler would give it.
         for (id, def) in table.iter() {
             assert!(
                 table.problems(id, def, LP64).is_empty(),
@@ -522,7 +522,7 @@ struct port { u16_t number; struct stats stats; };
         );
         assert_eq!(comment("Colour"), "Colours");
 
-        // What the editor prints comes back unchanged.
+        // Text that the editor prints is parsed back unchanged.
         let id = table.by_name("Node").unwrap();
         let text = table.to_c(id, LP64, true);
         let (again, _) = parse_ok(&text);
@@ -586,7 +586,7 @@ struct port { u16_t number; struct stats stats; };
         let parsed = parse("struct R { long a; };", &table, LP64, Provenance::User).unwrap();
         assert_eq!(parsed.types[0].0, id);
 
-        // Type columns accept Kirin, stdint and C spellings.
+        // Type columns accept Kirin, stdint, and C spellings.
         for (text, size) in [
             ("u32", 4),
             ("uint16_t[4]", 8),

@@ -1,4 +1,4 @@
-//! The page that the region editor opens to edit, create or split a region.
+//! The region editor opens a page to edit, create, or split a region.
 
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
@@ -10,7 +10,7 @@ use super::model::RegionEditor;
 use crate::widgets::controls::{SegmentedProps, TipProps};
 use crate::widgets::{IconProps, icons};
 
-/// Shows a labelled text field in which Enter saves the page and Escape backs out of it.
+/// Shows a labelled text field in which Enter saves the page and Escape closes it.
 #[component]
 fn TextField(
     editor: RegionEditor,
@@ -37,7 +37,7 @@ fn TextField(
                         ev.stop_propagation();
                         editor.save();
                     }
-                    // Escape backs out of the page, not the dialog around it.
+                    // Escape closes the page, not the dialog around it.
                     Key::Named(NamedKey::Escape) if editor.cancel() => {
                         ev.prevent_default();
                         ev.stop_propagation();
@@ -56,7 +56,7 @@ pub fn RegionPage(editor: RegionEditor, page: Page) -> impl IntoView {
     let name_ref = NodeRef::new();
     let start_ref = NodeRef::new();
     let split_ref = NodeRef::new();
-    // Focuses the field stored in `form.focus` once that field is rendered.
+    // Focuses the field in `form.focus` once that field is rendered.
     let focus = RenderEffect::new(move |_| {
         let Some(field) = form.focus.get() else {
             return;
@@ -74,7 +74,7 @@ pub fn RegionPage(editor: RegionEditor, page: Page) -> impl IntoView {
             form.focus.set(None);
         }
     });
-    // A start that `propose_start` wrote is selected again when the field has focus, so typing
+    // A start that `propose_start` wrote is selected again when the field has focus so that typing
     // replaces it.
     let reselect = RenderEffect::new(move |first: Option<()>| {
         form.reselect.track();

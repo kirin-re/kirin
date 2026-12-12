@@ -1,4 +1,4 @@
-//! Controls that panels and dialogs share, such as a segmented choice, a toolbar button, a tooltip
+//! Panels and dialogs share these controls: a segmented choice, a toolbar button, a tooltip
 //! wrapper, and an error line. The module also installs the stylesheet for their common layouts.
 
 use crate::widgets::IconProps;
@@ -52,7 +52,7 @@ pub fn Segmented(
     }
 }
 
-/// Shows the highlight pill of a `kirin-view-switch` tab list, behind the segment at `index`.
+/// Shows the highlight pill of a `kirin-view-switch` tab list behind the segment at `index`.
 ///
 /// Place it first inside the `TabsList`. The pill slides when `index` changes.
 #[component]
@@ -66,11 +66,11 @@ pub fn SwitchPill(#[prop(into)] index: Signal<usize, LocalStorage>) -> impl Into
     }
 }
 
-/// Shows a ghost icon button with a tooltip, as toolbars use.
+/// Shows a ghost icon button with a tooltip, as used in toolbars.
 #[component]
 pub fn ToolButton(
     #[prop(into)] icon: Signal<&'static str, LocalStorage>,
-    /// Names the button's action for assistive technology.
+    /// Name of the action of the button for assistive technology.
     #[prop(into)]
     label: Signal<String, LocalStorage>,
     #[prop(into)] tooltip: Signal<String, LocalStorage>,
@@ -109,7 +109,7 @@ pub fn Tip(#[prop(into)] text: Signal<String, LocalStorage>, children: Children)
     }
 }
 
-/// Shows `error` with a warning icon. It renders nothing while there is no error.
+/// Shows `error` with a warning icon. Renders nothing while there is no error.
 #[component]
 pub fn ErrorLine(#[prop(into)] error: Signal<Option<String>, LocalStorage>) -> impl IntoView {
     install();

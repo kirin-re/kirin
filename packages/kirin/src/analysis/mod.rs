@@ -1,8 +1,8 @@
-//! Analysis of open programs.
+//! Kirin analyzes the open programs.
 //!
-//! An analysis run builds a program's baseline after import. Background decoding then extends that
-//! baseline function by function, and classification combines it with the project's edits to give
-//! the program that views show.
+//! An analysis run builds the baseline of a program after import. Background decoding then extends
+//! that baseline function by function. Classification combines the baseline with the edits of the
+//! project to give the program that views show.
 
 pub mod classification;
 pub mod decode;
@@ -12,13 +12,14 @@ use zgui::prelude::*;
 
 use crate::state::App;
 
-/// Starts recomposing and decoding every program that a view shows, for as long as Kirin runs.
+/// Starts recomposing and decoding every program that a view shows for as long as Kirin runs.
 pub fn register() {
     let driver = zgui::reactive::RenderEffect::new(move |_| drive());
     StoredValue::new_local(driver);
 }
 
-/// Recomposes the classification and drives the background decoding of every image a view shows.
+/// Recomposes the classification and drives the background decoding of every image that a view
+/// shows.
 ///
 /// The active view of each window supplies the function to decode first.
 fn drive() {

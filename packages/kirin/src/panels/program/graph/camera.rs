@@ -1,24 +1,22 @@
-//! The camera over the graph.
+//! The camera of the graph is the layout point at the center of the surface together with the zoom.
 //!
-//! A camera is the layout point at the center of the surface, together with the zoom.
-//!
-//! This module also computes the values that follow from a camera. These include device-pixel
-//! snapping, the fit of the graph into the view, and the placement of the overview.
+//! This module also computes the values that follow from a camera: device-pixel snapping, the fit
+//! of the graph into the view, and the placement of the overview.
 
 use kirin_app::navigation::Navigation;
 use kirin_app::program_view::graph::{Graph, overview};
 
-/// The smallest zoom that the graph allows.
+/// Smallest zoom that the graph allows.
 pub const MIN_SCALE: f32 = 0.05;
-/// The largest zoom that the graph allows.
+/// Largest zoom that the graph allows.
 pub const MAX_SCALE: f32 = 3.0;
-/// Zoom below which blocks are drawn as rectangles, with their text drawn as bars.
+/// Zoom below which blocks are drawn as rectangles with their text drawn as bars.
 pub const DETAIL_SCALE: f32 = 0.3;
 /// Zoom from which edge labels are shown.
 pub const LABEL_SCALE: f32 = 0.55;
 /// Width of one monospace character at 14 pixels, in layout units.
 pub const CHARACTER_WIDTH: f32 = 8.5;
-/// Height of the overview's header, in pixels.
+/// Height of the header of the overview in pixels.
 pub const OVERVIEW_HEADER: f32 = 24.;
 /// Size of the overview in pixels, including its padding and header.
 pub const OVERVIEW_SIZE: [f32; 2] = [
@@ -26,18 +24,18 @@ pub const OVERVIEW_SIZE: [f32; 2] = [
     overview::HEIGHT as f32 + 16. + OVERVIEW_HEADER,
 ];
 
-/// The position and zoom that the graph surface shows.
+/// Position and zoom that the graph surface shows.
 ///
 /// The program view stores each camera in the viewport of its navigation history and session
 /// (`navigation::Viewport::{graph_center, graph_scale, graph_function}`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
-    /// The layout point at the center of the surface.
+    /// Layout point at the center of the surface.
     pub center: [f32; 2],
-    /// The zoom, in world pixels per layout unit. A saved session can contain a value outside the
-    /// limits. Read it through [`Camera::zoom`].
+    /// Zoom in world pixels per layout unit. A saved session can contain a value outside the
+    /// limits, so read it through [`Camera::zoom`].
     pub scale: f32,
-    /// The function this camera was last used on. Entering the graph of a different function fits
+    /// Function on which this camera was last used. Entering the graph of a different function fits
     /// the graph to the view.
     pub function: Option<u64>,
 }
@@ -65,7 +63,7 @@ impl Camera {
 
     /// Returns the zoom within the limits.
     ///
-    /// A zoom that is not finite, such as one restored from a session, returns 1.
+    /// A zoom that is not finite (one restored from a session, for example) returns 1.
     pub fn zoom(&self) -> f32 {
         if self.scale.is_finite() {
             self.scale.clamp(MIN_SCALE, MAX_SCALE)
@@ -74,7 +72,7 @@ impl Camera {
         }
     }
 
-    /// Returns the layout point under `local`, a point on a surface of `size`.
+    /// Returns the layout point under `local`, which is a point on a surface of `size`.
     ///
     /// Both are in CSS pixels, and `local` is measured from the top-left corner of the surface.
     pub fn unproject(&self, local: [f32; 2], size: [f32; 2]) -> [f32; 2] {
@@ -82,9 +80,9 @@ impl Camera {
         std::array::from_fn(|axis| (local[axis] - size[axis] / 2.) / scale + self.center[axis])
     }
 
-    /// Returns this camera zoomed by `factor`, keeping the layout point under `local` in place.
+    /// Returns this camera zoomed by `factor` with the layout point under `local` kept in place.
     ///
-    /// The zoom stays within the limits.
+    /// The zoom remains within the limits.
     pub fn zoomed_at(self, factor: f32, local: [f32; 2], size: [f32; 2]) -> Self {
         let previous = self.zoom();
         let scale = (previous * factor).clamp(MIN_SCALE, MAX_SCALE);
@@ -100,7 +98,7 @@ impl Camera {
 
     /// Returns this camera moved by `delta` screen pixels.
     ///
-    /// Pass the negated movement of the pointer, so that the content follows the pointer.
+    /// Pass the negated movement of the pointer so that the content follows the pointer.
     pub fn panned(self, delta: [f32; 2]) -> Self {
         let scale = self.zoom();
         Self {
@@ -112,7 +110,7 @@ impl Camera {
         }
     }
 
-    /// Returns the surface's top-left corner in world pixels, on whole device pixels.
+    /// Returns the top-left corner of the surface in world pixels, on whole device pixels.
     ///
     /// World pixels are layout coordinates times the zoom.
     pub fn corner(&self, size: [f32; 2], device: f32) -> [f32; 2] {
@@ -130,7 +128,7 @@ pub fn snap_to_device(value: f32, device: f32) -> f32 {
 
 /// Returns the top-left corner of the overview in a surface of `size`.
 ///
-/// This is the position where the overview was dragged, or the bottom-right corner when it has not
+/// This is the position to which the overview was dragged, or the bottom-right corner if it has not
 /// been dragged. The result leaves a margin of 8 pixels to the edges of the surface.
 pub fn overview_position(dragged: Option<[f32; 2]>, size: [f32; 2]) -> [f32; 2] {
     let position = dragged.unwrap_or([
@@ -143,7 +141,7 @@ pub fn overview_position(dragged: Option<[f32; 2]>, size: [f32; 2]) -> [f32; 2] 
     ]
 }
 
-/// Returns how many overview pixels one layout unit of `graph` takes.
+/// Returns the number of overview pixels that one layout unit of `graph` takes.
 pub fn overview_scale(graph: &Graph) -> f32 {
     ((OVERVIEW_SIZE[0] - 16.) / graph.size[0])
         .min((OVERVIEW_SIZE[1] - OVERVIEW_HEADER - 16.) / graph.size[1])
@@ -151,8 +149,8 @@ pub fn overview_scale(graph: &Graph) -> f32 {
 
 /// Returns the center and zoom that fit the whole graph in the surface.
 ///
-/// When the overview at `overview` covers the fitted graph, the graph is fitted into the free area
-/// on one side of the overview instead. The side is the one that allows the largest zoom, out of
+/// If the overview at `overview` covers the fitted graph, the graph is fitted into the free area on
+/// one side of the overview instead. The chosen side is the one that allows the largest zoom out of
 /// the areas left, right, above, and below the overview.
 pub fn fit(graph: &Graph, size: [f32; 2], overview: Option<[f32; 2]>) -> ([f32; 2], f32) {
     let whole = graph.fit(size);
@@ -182,7 +180,7 @@ pub fn fit(graph: &Graph, size: [f32; 2], overview: Option<[f32; 2]>) -> ([f32; 
     .unwrap_or(whole)
 }
 
-/// An area in world pixels, given as `[left, top, right, bottom]`.
+/// Area in world pixels, given as `[left, top, right, bottom]`.
 pub type Area = [f32; 4];
 
 /// Returns `area` grown on every side by `fraction` of its size.
@@ -201,8 +199,8 @@ fn contains(outer: Area, inner: Area) -> bool {
 /// Returns the area to build while `visible` is shown.
 ///
 /// Returns `previous` while it still contains `visible` with a margin of `keep` screens on every
-/// side. Otherwise, it returns `visible` grown by `grow` screens and snapped to device pixels.
-/// Building ahead lets a pan move what was already built, without building again.
+/// side. Otherwise, returns `visible` grown by `grow` screens and snapped to device pixels.
+/// Building ahead lets a pan move what was already built without building again.
 pub fn held(previous: Option<Area>, visible: Area, grow: f32, keep: f32, device: f32) -> Area {
     if let Some(previous) = previous
         && contains(previous, grown(visible, keep))
@@ -225,7 +223,7 @@ mod tests {
                 for row in 1..=40 {
                     let next = snap_to_device(103.37 + 24. * row as f32 * scale, device);
                     assert!(next >= edge);
-                    // Whole device pixels, so layout keeps them as they are.
+                    // The edges are whole device pixels so that layout keeps them as they are.
                     let pixels = (next - edge) * device;
                     assert!((pixels - pixels.round()).abs() < 1e-2, "{scale} @ {device}");
                     edge = next;

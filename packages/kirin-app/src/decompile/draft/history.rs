@@ -1,4 +1,4 @@
-//! Records the undo and redo steps of a draft field, independently of the UI text buffer.
+//! Kirin records the undo and redo steps of a draft field separately from the UI text buffer.
 //!
 //! Consecutive single-character typing within a short pause is grouped into one change.
 
@@ -8,14 +8,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-// One edit of the field value, with what undo and redo need to restore it.
+// One edit of the field value and the state that undo and redo need to restore it.
 #[derive(Clone, Debug)]
 struct Change {
     before: String,
     after: String,
-    // Byte range in `before` that the change replaced, selected again on undo.
+    // Byte range in `before` that the change replaced. Undo selects it again.
     selection: Range<usize>,
-    // Byte offset in `after` just past the inserted text, where redo places the caret.
+    // Byte offset in `after` just past the inserted text. Redo places the caret there.
     cursor: usize,
     // If true, the change inserted a single typed character, so later typing can join it.
     typing: bool,

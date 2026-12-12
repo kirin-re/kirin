@@ -1,5 +1,5 @@
-//! Static libraries. Their members are imported into one project. The test saves and reopens that
-//! project, with isolated project and cache directories.
+//! These tests import the members of a static library into one project. They save and reopen that
+//! project with isolated project and cache directories.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::{
@@ -142,8 +142,8 @@ fn archive_members_share_one_project_across_reopening() {
 
     project::discard(&reopened.knowledge);
 
-    // A thin archive names its members' files on disk. Each member is imported as its own object
-    // file, so the project embeds those files.
+    // A thin archive contains the paths of the member files on disk. Each member is imported as its
+    // own object file, so the project embeds those files.
     let status = Command::new("ar")
         .current_dir(&root)
         .args(["qT", "libthin.a", "one.o", "two.o"])

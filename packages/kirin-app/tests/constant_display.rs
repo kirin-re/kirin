@@ -1,8 +1,9 @@
-//! Display As on decompiled constants, a feature of Binary Ninja with the same name.
+//! These tests cover Display As on decompiled constants, a feature of Binary Ninja with the same
+//! name.
 //!
-//! A constant can show in a format, as the member names of an enumeration, or as
-//! the default. With the default, the decompiler chooses how to show the value. Flag
-//! enumerations join their members with `|`, and a complement is written with `~`.
+//! A constant can be shown in a format, as the member names of an enumeration, or in the default
+//! form. With the default, the decompiler chooses how to show the value. The members of a flag
+//! enumeration are joined with `|`, and a complement is written with `~`.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};

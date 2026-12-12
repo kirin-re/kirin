@@ -1,58 +1,58 @@
-//! Tokenizes the assembly text that the listing and graph show.
+//! Kirin tokenizes the assembly text that the listing and graph show.
 //!
-//! This module does not decode instructions or infer references. Instruction text comes from
-//! the engine. Without a known architecture, register names are tokenized as symbols.
+//! This module does not decode instructions or infer references. Instruction text comes from the
+//! engine. Without a known architecture, register names are tokenized as symbols.
 
 use std::ops::Range;
 
 /// Syntax category of an assembly token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Instruction mnemonic, such as `mov`.
+    /// Instruction mnemonic (for example, `mov`).
     Mnemonic,
     /// Register name of an x86 or ARM architecture.
     Register,
-    /// Number, such as `16`, `0x10`, or `10h`.
+    /// Number (for example, `16`, `0x10`, or `10h`).
     Number,
-    /// Quoted string literal, including its quotes.
+    /// Quoted string literal. The quotes are part of the token.
     String,
-    /// Identifier, such as a label or a symbol name.
+    /// Identifier (for example, a label or a symbol name).
     Symbol,
-    /// Any other character, such as a comma or a bracket.
+    /// Any other character (for example, a comma or a bracket).
     Punctuation,
-    /// Size or pointer keyword, such as `ptr` or `qword`.
+    /// Size or pointer keyword (for example, `ptr` or `qword`).
     Keyword,
     /// Comment that runs to the end of the line.
     Comment,
 
-    /// Row address, as shown in the listing address column.
+    /// Row address as shown in the address column of the listing.
     Address,
 
     /// Type of a data item or field.
     Type,
 
-    /// Element index of an array line, such as `[4]`.
+    /// Element index of an array line (for example, `[4]`).
     Index,
 
-    /// The guides that show the nesting depth of a field.
+    /// Guides that show the nesting depth of a field.
     Guide,
 }
 
-/// One line of assembly text, with the kind of each token in it.
+/// One line of assembly text and the kind of each token in it.
 #[derive(Clone, Debug)]
 pub struct Line {
-    /// The text of the line, which may include the padding that aligns its columns.
+    /// Text of the line. It may include the padding that aligns its columns.
     pub text: String,
 
-    /// Byte ranges into `text`, each with its kind. The ranges are in order and do not overlap.
+    /// Byte ranges in `text` and their kinds. The ranges are in order and do not overlap.
     pub tokens: Vec<(Range<usize>, Kind)>,
 }
 
 /// Tokenizes an instruction for `architecture` from its mnemonic and operand text.
 ///
 /// If `aligned` is true, the mnemonic is padded to 10 columns so that the operands line up.
-/// Register names are recognized only for x86, i386, ARM, and AArch64. Other architectures
-/// treat them as symbols.
+/// Register names are recognized only for x86, i386, ARM, and AArch64. On other architectures, they
+/// are tokenized as symbols.
 pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: bool) -> Line {
     let text = if aligned {
         format!("{mnemonic:<10} ")
@@ -77,14 +77,15 @@ pub fn label(name: &str) -> Line {
     }
 }
 
-/// Returns a data line that starts with the label `name:`, followed by the tokens of `display`.
+/// Returns a data line with the label `name:` followed by the tokens of `display`.
 pub fn data(name: &str, display: &str) -> Line {
     let mut line = instruction("", &format!("{name}:"), display, false);
     line.tokens[0].1 = Kind::Symbol;
     line
 }
 
-/// Returns a field line in aligned columns: `name`, `type_text`, then the tokenized `value`.
+/// Returns a field line in aligned columns. The columns are `name`, `type_text`, and the tokenized
+/// `value`.
 ///
 /// `name` follows a `│ ` guide for each level of `depth`. The first element of `columns` is the
 /// width of the name column, guides included, and the second is the width of the type column.
@@ -108,8 +109,8 @@ pub fn field(
     line
 }
 
-/// Returns an array line, with the element index right-aligned in `width` columns and the
-/// tokenized `values` after it.
+/// Returns an array line. The element index is right-aligned in `width` columns and followed by the
+/// tokenized `values`.
 pub fn elements(index: &str, width: usize, values: &str) -> Line {
     let mut line = Line {
         text: String::new(),
@@ -127,7 +128,8 @@ pub fn elements(index: &str, width: usize, values: &str) -> Line {
 }
 
 impl Line {
-    // Appends `text` as one token after `before` spaces, padded with spaces to `width` characters.
+    // Appends `text` as one token after `before` spaces. The token is padded with spaces to `width`
+    // characters.
     fn push_padded(&mut self, text: &str, kind: Kind, width: usize, before: usize) {
         self.text.extend(std::iter::repeat_n(' ', before));
         let start = self.text.len();
@@ -139,7 +141,7 @@ impl Line {
         self.text.extend(std::iter::repeat_n(' ', padding));
     }
 
-    // Appends `operands`, tokenized as instruction operands of `architecture`.
+    // Appends `operands` tokenized as instruction operands of `architecture`.
     fn push_operands(&mut self, architecture: &str, operands: &str) {
         let start = self.text.len();
         self.text.push_str(operands);
@@ -212,7 +214,7 @@ impl Line {
     }
 }
 
-// Recognizes decimal numbers, `0x` and `h` hexadecimal, and `0b` binary, with an optional `$`.
+// Recognizes decimal numbers, `0x` and `h` hexadecimal, and `0b` binary. A `$` prefix is allowed.
 fn number(word: &str) -> bool {
     let word = word.strip_prefix('$').unwrap_or(word);
     if let Some(hex) = word.strip_prefix("0x").or_else(|| word.strip_suffix('h')) {
@@ -224,7 +226,7 @@ fn number(word: &str) -> bool {
     }
 }
 
-// Recognizes a `prefix` followed by a number of at most `maximum`, such as `x12`.
+// Recognizes a `prefix` followed by a number of at most `maximum` (for example, `x12`).
 fn numbered(word: &str, prefix: &str, maximum: u32) -> bool {
     word.strip_prefix(prefix).is_some_and(|tail| {
         !tail.is_empty()

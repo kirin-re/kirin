@@ -1,7 +1,7 @@
-//! Prepares the classified views that the GUI publishes.
+//! Kirin prepares the classified views that the GUI publishes.
 //!
-//! A new program is composed only when the baseline or the composition inputs differ from those
-//! of the previous view. A change to names replaces only the labels of the previous view.
+//! A new program is composed only if the baseline or the composition inputs differ from those of
+//! the previous view. If only names changed, only the labels of the previous view are replaced.
 
 use super::ClassificationRequest;
 use crate::{
@@ -27,14 +27,14 @@ struct Inputs {
     labels: BTreeSet<u64>,
 }
 
-/// Knowledge that changes the composed program. Changing it means composing the program again.
+/// Knowledge that affects the composed program. When it changes, the program is composed again.
 #[derive(PartialEq)]
 struct Composition {
     ranges: Vec<ClassifiedRange>,
     functions: BTreeMap<u64, FunctionEdit>,
     layout: Option<Layout>,
 
-    /// Edits to user types, by ID. A `None` means the debug-info type is deleted.
+    /// Edits to user types keyed by ID. `None` means that the debug-info type is deleted.
     types: BTreeMap<TypeId, Option<TypeDef>>,
 }
 
@@ -66,10 +66,10 @@ impl Composition {
 /// A later `prepare` call compares the stored inputs with new knowledge and reuses the view
 /// when they match.
 pub struct Prepared {
-    /// The view to publish, with the knowledge composed over the baseline.
+    /// View to publish. The knowledge is composed over the baseline.
     pub view: ProgramView,
 
-    /// Messages that describe the composition, such as saved items that were suspended.
+    /// Messages about the composition (for example, saved items that were suspended).
     pub notes: Vec<String>,
     baseline: Arc<Program>,
     inputs: Inputs,
@@ -78,9 +78,9 @@ pub struct Prepared {
 impl ClassificationRequest {
     /// Prepares the view of `knowledge` over `baseline`.
     ///
-    /// Reuses `previous` when its baseline and composition inputs match. When only the labels
-    /// changed, it reuses `previous` with new labels. Otherwise it composes a new program. That
-    /// path needs `revision`.
+    /// Reuses `previous` when its baseline and composition inputs match. If only the labels
+    /// changed, `previous` is reused with new labels. Otherwise a new program is composed, which
+    /// needs `revision`.
     ///
     /// Composition may decode code through the engine, so callers run this on a worker thread.
     ///

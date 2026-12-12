@@ -1,7 +1,5 @@
-//! Builds the rows of the Strings window.
-//!
-//! The window lists every string the program defines, whether the engine reported it,
-//! analysis inferred it, or the user classified it.
+//! The Strings window lists every string that the program defines. A string can come from the
+//! engine, from data inference, or from a user classification.
 
 use crate::{knowledge::Knowledge, references::Index};
 use kirin_core::{
@@ -9,25 +7,26 @@ use kirin_core::{
     program::Program,
 };
 
-/// One string defined in the program, shown as a row of the Strings window.
+/// Row of the Strings window for one string that the program defines.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     /// Address of the first byte of the string.
     pub address: u64,
 
-    /// Length in bytes, including the terminator.
+    /// Length in bytes. The length includes the terminator.
     pub length: u64,
 
-    /// Encoding of the bytes, used to decode `text`.
+    /// Encoding of the bytes. `text` is decoded with it.
     pub encoding: Encoding,
 
-    /// Escaped text without its quotes, truncated in the same way as the listing.
+    /// Escaped text without quotes. It is truncated in the same way as in the listing.
     pub text: String,
 
-    /// Name of the string. The user's name comes first, then the loader's, then the data item's.
+    /// Name of the string. A user name is preferred, then a loader name, and then the label of the
+    /// data item.
     pub label: String,
 
-    /// Name of the memory region that holds the string, or empty if no region does.
+    /// Name of the memory region that contains the string. It is empty if no region contains it.
     pub region: String,
 
     /// Number of incoming references to the string.
@@ -37,7 +36,8 @@ pub struct Row {
 impl Row {
     /// Returns the lowercase text that the window filter matches against.
     ///
-    /// The text joins the string, its label, its region, and its address in hexadecimal.
+    /// The text is the string, its label, its region, and its address in hexadecimal joined
+    /// together.
     pub fn search_text(&self) -> String {
         format!(
             "{} {} {} 0x{:x} {:x}",
@@ -59,7 +59,8 @@ impl Row {
 
 /// Returns a row for every defined string in address order.
 ///
-/// Counts come from `references`. Labels use the user's names in `knowledge` when there are any.
+/// Reference counts come from `references`. Labels are the user's names from `knowledge` where
+/// there are any.
 pub fn rows(program: &Program, references: &Index, knowledge: Option<&Knowledge>) -> Vec<Row> {
     program
         .data

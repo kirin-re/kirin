@@ -1,11 +1,11 @@
-//! Saves and restores program views with the session.
+//! Program views are saved and restored with the session.
 //!
 //! [`save`] writes each view as `{version, id, image, project, navigation}`. Views of untitled
 //! projects are not saved, since only saved projects can be reopened.
 //!
 //! [`restore`] opens the project file unless the project is already open from that file. It then
-//! loads the program, using its cached analysis if the cache matches how the project analyzed it.
-//! Finally, it restores the view's position.
+//! loads the program and uses its cached analysis if the cache matches how the project analyzed it.
+//! Finally, it restores the position of the view.
 
 use std::path::PathBuf;
 
@@ -27,11 +27,11 @@ use super::model;
 pub fn save(id: PanelId) -> Option<Value> {
     let app = App::get();
     let model = model(id)?;
-    // Tracked so that navigating or zooming saves the session. Scrolling and panning do not, so
-    // the position is written by whichever save comes next.
+    // The view is tracked so that navigating or zooming saves the session. Scrolling and panning do
+    // not, so the position is written by whichever save comes next.
     model.view.track();
     let image = model.image();
-    // Tracked so that the view is saved once its project gets a file.
+    // The project is tracked so that the view is saved once its project gets a file.
     let project = app
         .hub
         .projects
@@ -49,7 +49,7 @@ pub fn save(id: PanelId) -> Option<Value> {
 ///
 /// # Errors
 ///
-/// Returns the reason as an error when the view cannot be restored.
+/// Returns the reason as an error if the view cannot be restored.
 pub fn restore(id: PanelId, value: Value) -> Result<(), String> {
     let (view, notes, source, pending) = prepare(&value)?;
     if let Some(saved) = value["id"]
@@ -80,7 +80,7 @@ pub fn restore(id: PanelId, value: Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The state that `prepare` loads for `restore` to build a view from.
+/// State that `prepare` loads and from which `restore` builds a view.
 ///
 /// The analysis options are set when the program must be analyzed again in the background.
 type Prepared = (
@@ -90,7 +90,7 @@ type Prepared = (
     Option<AnalysisOptions>,
 );
 
-/// Loads the program recorded in the saved `value`, and builds its view from it.
+/// Loads the program recorded in the saved `value` and builds its view from it.
 fn prepare(value: &Value) -> Result<Prepared, String> {
     let app = App::get();
     let (program, notes, source, pending) = match value["image"].as_str() {
@@ -100,7 +100,7 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                 .filter(|file| !file.is_empty())
                 .map(PathBuf::from)
                 .ok_or("This program's project was never saved. Import the binary again.")?;
-            // Takes the program from the project if the project is already open. Otherwise the
+            // The program is taken from the project if the project is already open. Otherwise, the
             // project file is opened first.
             let open = app.hub.projects.with_untracked(|p| {
                 let project = p
@@ -124,8 +124,8 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                     let name = file
                         .file_stem()
                         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-                    // Window 0 is a placeholder. The dock reports the view's main window when it
-                    // places the view.
+                    // Window 0 is a placeholder. The dock reports the main window of the view when
+                    // it places the view.
                     crate::project::knowledge::install(
                         opened.programs,
                         name,
@@ -136,9 +136,9 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                     (program, true)
                 }
             };
-            // The cached analysis is used when it matches how the project analyzed the program.
-            // Otherwise the program is loaded without it. An unanalyzed program reopens unanalyzed,
-            // and a program whose cache is gone is analyzed again in the background.
+            // The cached analysis is used if it matches how the project analyzed the program.
+            // Otherwise, the program is loaded without it. An unanalyzed program reopens
+            // unanalyzed, and a program whose cache is gone is analyzed again in the background.
             match OpenRequest::default().load_program(&program) {
                 Ok((opened, pending)) => (
                     opened.program,
@@ -148,7 +148,7 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                 ),
                 Err(error) => {
                     if installed {
-                        // Closes only a project that this call installed.
+                        // Only a project that this call installed is closed.
                         crate::project::knowledge::close(image);
                     }
                     return Err(format!(

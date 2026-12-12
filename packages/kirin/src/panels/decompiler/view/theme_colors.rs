@@ -1,4 +1,4 @@
-//! Reads the theme colors of the semantic styles from the computed style.
+//! The decompiler reads the theme colors of the semantic styles from the computed style.
 //!
 //! The editor needs literal colors, so they are read again whenever a theme switch changes them.
 
@@ -9,7 +9,7 @@ use zgui::prelude::*;
 
 use crate::panels::decompiler::semantic_style::COLORS;
 
-/// An empty element that reads [`COLORS`] during layout and reports them when they change.
+/// Empty element that reads [`COLORS`] during layout and reports them when they change.
 ///
 /// A theme switch changes the colors on an ancestor, so the element is laid out again.
 struct Probe {
@@ -37,7 +37,7 @@ impl CustomElement for Probe {
     }
 }
 
-/// Renders the probe, which writes the colors it reads into `colors`.
+/// Renders the probe. The probe writes the colors that it reads into `colors`.
 #[component]
 pub(crate) fn ThemeColors(
     colors: RwSignal<Option<Vec<Option<Color>>>, LocalStorage>,

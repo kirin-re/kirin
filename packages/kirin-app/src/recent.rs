@@ -1,22 +1,22 @@
-//! Manages the history of recently saved or opened project files.
+//! Kirin keeps a history of recently saved or opened project files.
 //!
-//! The history is kept for the whole workspace, not for any one project. Only `.kirin` paths
-//! are added to it.
+//! The history is kept for the whole workspace, not for any one project. Only `.kirin` paths are
+//! added to it.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Maximum number of files in the history. Opening a file beyond it drops the oldest one.
+/// Maximum number of files in the history. When more files are opened, the oldest one is dropped.
 const LIMIT: usize = 12;
 
-/// Recently used project files, each with a display label.
+/// Recently used project files and their display labels.
 ///
 /// The most recent file comes first.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecentFiles {
     version: u32,
     files: Vec<PathBuf>,
-    // Title and detail line for each file, keyed by path. A label is dropped with its file.
+    // Title and detail line for each file keyed by path. A label is removed together with its file.
     #[serde(default)]
     labels: std::collections::BTreeMap<PathBuf, (String, String)>,
 }
@@ -34,7 +34,7 @@ impl Default for RecentFiles {
 impl RecentFiles {
     /// Loads the history from `path`, or returns an empty history if the file does not exist.
     ///
-    /// Duplicates, non-project paths and entries past the limit are dropped while loading.
+    /// Duplicates, non-project paths, and entries past the limit are dropped while loading.
     ///
     /// # Errors
     ///
@@ -81,7 +81,7 @@ impl RecentFiles {
         &self.files
     }
 
-    /// Moves `path` to the front of the history, ignoring paths that are not `.kirin` files.
+    /// Moves `path` to the front of the history. Paths that are not `.kirin` files are ignored.
     pub fn opened(&mut self, path: PathBuf) {
         if path.extension().is_none_or(|ext| ext != "kirin") {
             return;

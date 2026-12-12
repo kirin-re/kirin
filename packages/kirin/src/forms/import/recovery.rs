@@ -1,10 +1,10 @@
-//! The startup dialog for unseen crash reports and unsaved work.
+//! At startup, Kirin asks about unseen crash reports and unsaved work.
 //!
 //! If Kirin stopped without closing its projects, their working copies may contain unsaved changes
-//! (`project::orphans`). One dialog over the first window shows the latest crash report, with Copy
+//! (`project::orphans`). One dialog over the first window shows the latest crash report with Copy
 //! report and Show report buttons. It also lists each such project. Recovering a project opens it
-//! with its changes still unsaved. Discarding deletes them. Projects the user leaves alone are
-//! offered again at the next start.
+//! with its changes still unsaved, and discarding deletes them. Projects that the user leaves alone
+//! are offered again at the next start.
 
 use crate::state::App;
 use crate::widgets::dialogs::show_modal;
@@ -16,7 +16,8 @@ use zgui_ui::prelude::*;
 use crate::widgets::{IconProps, icons};
 use kirin_app::text::{ago, tilde};
 
-/// Looks for unseen crash reports and left working copies, then asks about them over `window`.
+/// Looks for unseen crash reports and abandoned working copies, and then asks about them over
+/// `window`.
 ///
 /// Without a window, the window whose modal host registered last is used. The search runs off the
 /// UI thread.
@@ -35,7 +36,7 @@ pub fn check(window: Option<WindowId>) {
 
 /// Shows the recovery dialog for `crashes` and `orphans` over `window`.
 ///
-/// `crashes` is ordered newest first. The first one is shown, and the others are counted.
+/// `crashes` is ordered newest first. The first report is shown, and the others are counted.
 pub fn show(window: Option<WindowId>, crashes: Vec<CrashReport>, orphans: Vec<Orphan>) {
     let shown = show_modal(window, move |modal| {
         let startup = Startup::new(crashes, orphans);
@@ -59,7 +60,7 @@ enum State {
 }
 
 impl State {
-    /// Returns true while the row still shows its buttons.
+    /// Returns `true` while the row still shows its buttons.
     fn open(self) -> bool {
         matches!(
             self,
@@ -67,7 +68,7 @@ impl State {
         )
     }
 
-    /// Returns true while the row recovers or discards its project.
+    /// Returns `true` while the row recovers or discards its project.
     fn busy(self) -> bool {
         matches!(self, Self::Recovering | Self::Discarding)
     }
@@ -76,9 +77,9 @@ impl State {
 /// Shared state of the recovery dialog. Each row of unsaved projects has its own state.
 #[derive(Copy, Clone)]
 struct Startup {
-    /// The newest crash report, if Kirin crashed.
+    /// Newest crash report, or `None` if Kirin did not crash.
     crash: StoredValue<Option<CrashReport>, LocalStorage>,
-    /// Reports saved since the last start, beyond the one shown.
+    /// Number of reports saved since the last start beyond the one shown.
     more: usize,
     orphans: StoredValue<Vec<Orphan>, LocalStorage>,
     states: RwSignal<Vec<State>, LocalStorage>,
@@ -162,7 +163,7 @@ impl Startup {
     }
 }
 
-/// Returns the cause of a crash, as a phrase that follows "because of".
+/// Returns the cause of a crash as a phrase that follows "because of".
 fn cause(report: &CrashReport) -> String {
     if report.message.is_empty() {
         "an internal error".to_owned()
@@ -171,7 +172,7 @@ fn cause(report: &CrashReport) -> String {
     }
 }
 
-/// Returns a sentence counting the reports saved after the one shown, or an empty string.
+/// Returns a sentence that counts the reports saved after the one shown, or an empty string.
 fn more_reports(more: usize) -> String {
     match more {
         0 => String::new(),

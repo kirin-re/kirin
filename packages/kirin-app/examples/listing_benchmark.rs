@@ -1,7 +1,7 @@
-//! Benchmarks building a listing and looking up rows in it, on a synthetic dense program.
+//! This benchmark builds a listing of a synthetic dense program and looks up rows in it.
 //!
-//! It needs no engine or GUI. The instruction count and region count are the optional first
-//! two arguments, and the example prints the process's resident memory from `/proc`.
+//! It needs no engine or GUI. The optional first two arguments are the instruction count and the
+//! region count. The example prints the resident memory of the process from `/proc`.
 
 use kirin_app::program_view::linear::Listing;
 use kirin_core::program::{Instruction, Region, sample};

@@ -1,4 +1,4 @@
-//! Parses decompiler output in C, Rust, or Go with tree-sitter and finds the function and
+//! Kirin parses decompiler output in C, Rust, or Go with tree-sitter and finds the function and
 //! identifier nodes in the parsed tree.
 
 use kirin_core::decompiler::DecompilerOutput;
@@ -47,8 +47,8 @@ pub(super) fn parse(result: &DecompilerOutput) -> Result<tree_sitter::Tree, &'st
 /// Returns `code` with each name that is not a C identifier replaced by underscores.
 ///
 /// A name such as `read_line.part.0` is replaced only where it appears as a whole word. Names in
-/// comments and string literals are left alone. The result has the same length as `code`.
-/// Every byte offset is kept.
+/// comments and string literals are left alone. The result has the same length as `code`, so every
+/// byte offset stays the same.
 pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'a str>) -> String {
     let mut names: Vec<_> = names
         .into_iter()
@@ -65,10 +65,10 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
     names.sort_unstable();
     names.dedup();
 
-    // Groups the names by their first `PREFIX` bytes, or by the whole name when it is shorter.
-    // Each position then compares only the names that can start there. A large program has
-    // about 100k names, most of them not identifiers, such as Go's `net/http.(*conn).serve`.
-    // Comparing every name at every position of a long function took seconds.
+    // Groups the names by their first `PREFIX` bytes, or by the whole name when it is shorter. Each
+    // position then compares only the names that can start there. A large program has about 100k
+    // names, and most of them are not identifiers (Go's `net/http.(*conn).serve`, for example).
+    // Comparing every name at every position of a long function would take seconds.
     const PREFIX: usize = 8;
     let mut by_prefix: std::collections::HashMap<&[u8], Vec<&str>> =
         std::collections::HashMap::with_capacity(names.len());
@@ -136,8 +136,8 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
     String::from_utf8(output).expect("Only complete names were projected")
 }
 
-/// Returns the function definition at the top level of `tree`, using the node kind of `result`'s
-/// language.
+/// Returns the function definition at the top level of `tree`. The node kind depends on the
+/// language of `result`.
 ///
 /// # Errors
 ///
@@ -164,7 +164,7 @@ pub(super) fn function<'a>(
     Ok(function)
 }
 
-/// Returns the identifier that a C declarator names, following nested declarators and parentheses.
+/// Returns the identifier in a C declarator. Nested declarators and parentheses are followed.
 ///
 /// Returns `None` if the chain of declarators ends without an identifier.
 pub(super) fn c_identifier(mut node: tree_sitter::Node<'_>) -> Option<tree_sitter::Node<'_>> {

@@ -1,9 +1,9 @@
-//! The right end of the status bar.
+//! The right end of the status bar shows activity.
 //!
-//! The running task appears first, with a spinner, followed by the background analysis of the
-//! active program. Each slot is as wide as its content and appears only when it has something to
-//! show. While analysis runs, the analysis slot has a minimum width so that changing counts do not
-//! make it jump.
+//! The running task appears first with a spinner, followed by the background analysis of the active
+//! program. Each slot is as wide as its content and appears only when it has something to show.
+//! While analysis runs, the analysis slot has a minimum width so that changing counts do not make
+//! it jump.
 
 use crate::analysis::decode::Status;
 use crate::state::App;
@@ -37,7 +37,7 @@ pub fn label(status: &Status) -> String {
     }
 }
 
-/// Returns the long description of the analysis slot for `status`, which its tooltip shows.
+/// Returns the long description of the analysis slot for `status`. Its tooltip shows it.
 pub fn description(status: &Status) -> String {
     if status.budget_paused {
         format!(
@@ -77,8 +77,8 @@ pub fn description(status: &Status) -> String {
 pub fn Activity(workspace: Workspace) -> impl IntoView {
     let app = App::get();
     let task = Memo::new(move |_| {
-        // The classification service sets the "Applying analysis changes…" activity under
-        // its own key.
+        // The classification service sets the "Applying analysis changes…" activity under its own
+        // key.
         let activities: Vec<String> = app.hub.activity.with(|a| a.values().cloned().collect());
         (!activities.is_empty()).then(|| activities.join(" · "))
     });

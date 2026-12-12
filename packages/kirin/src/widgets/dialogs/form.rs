@@ -1,18 +1,18 @@
-//! Opens forms as popovers, anchored at the item they edit in the window that opens them.
+//! Forms open as popovers, anchored at the item that they edit in the window that opens them.
 //!
 //! A window that can show forms mounts one [`FormHost`] inside its theme, next to its `ModalHost`.
-//! [`show_form`] builds a form in that host, under the host's owner and inside a zgui-ui
+//! [`show_form`] builds a form in that host under the owner of the host and inside a zgui-ui
 //! `PopoverContent`. Components inside the form read its handle with [`Form::current`] and close it
 //! with [`Form::close`]. A window shows at most one form, and opening another replaces it unless
 //! the current one is saving.
 //!
 //! A context menu that opens a form passes the pointer position with [`anchor_at_pointer`].
-//! Otherwise, the panel that holds focus supplies the position of its cursor item through
+//! Otherwise, the panel that has focus supplies the position of its cursor item through
 //! [`provide_anchor`]. The form opens below that point, or above it when there is no room below.
 //! Without either, it opens near the top of the window.
 //!
 //! Escape, a press outside the form, and Cancel all close the form unless it is saving. Focus then
-//! returns to the panel the form was opened from, if that panel provided an anchor.
+//! returns to the panel from which the form was opened, if that panel provided an anchor.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -25,7 +25,7 @@ use zgui_ui::overlay::OverlayState;
 use zgui_ui::prelude::*;
 use zgui_ui_primitives::{Align, Placement, Side};
 
-/// A rectangle in the CSS pixels of a window. Pointer events use this space.
+/// Rectangle in the CSS pixels of a window. Pointer events use this space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -50,25 +50,25 @@ impl Rect {
     }
 }
 
-/// Where a form opens.
+/// Place where a form opens.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Anchor {
-    /// The box of the item being edited.
+    /// Box of the item being edited.
     ///
     /// The form opens below it, or above it when there is no room below.
     Item(Rect),
-    /// The area of a panel that has no item to point at. The form opens centered near its top.
+    /// Area of a panel that has no item to point at. The form opens centered near its top.
     Area(Rect),
 }
 
-/// Distance from the top of an area anchor to the form, in CSS pixels.
+/// Distance in CSS pixels from the top of an area anchor to the form.
 const AREA_INSET: f32 = 48.0;
 
-/// How long a pointer anchor from [`anchor_at_pointer`] waits for a form to open.
+/// Time that a pointer anchor from [`anchor_at_pointer`] waits for a form to open.
 const POINTER_LIFETIME: Duration = Duration::from_secs(2);
 
 impl Anchor {
-    /// Returns the box that the popover is placed against.
+    /// Returns the box against which the popover is placed.
     fn placed(self) -> Rect {
         match self {
             Self::Item(item) => item,
@@ -82,15 +82,15 @@ impl Anchor {
     }
 }
 
-/// A form opened by [`show_form`].
+/// Form opened by [`show_form`].
 #[derive(Copy, Clone)]
 pub struct Form {
     open: RwSignal<bool, LocalStorage>,
     /// If true, the form is saving. A saving form stays open.
     busy: RwSignal<bool, LocalStorage>,
-    /// Its width in CSS pixels.
+    /// Width of the form in CSS pixels.
     width: f32,
-    /// The panel that gets focus back when the form closes, if one provided an anchor.
+    /// Panel that gets focus back when the form closes, or `None` if no panel provided an anchor.
     restore: StoredValue<Option<NodeRef>, LocalStorage>,
 }
 
@@ -100,7 +100,8 @@ impl Form {
         use_local_context::<Self>()
     }
 
-    /// Closes the form unless it is saving. Closing returns focus to the panel the form came from.
+    /// Closes the form unless it is saving. Closing returns focus to the panel from which the form
+    /// came.
     pub fn close(self) {
         if self.busy.try_get_untracked() == Some(true) {
             return;
@@ -110,7 +111,8 @@ impl Form {
         }
     }
 
-    /// Clears the saving state and closes the form, even while it is saving. Call it after a save.
+    /// Clears the saving state and closes the form, even while it is saving. Call this after a
+    /// save.
     pub fn finish(self) {
         self.busy.try_set(false);
         if self.open.try_get_untracked() == Some(true) {
@@ -125,7 +127,7 @@ impl Form {
         }
     }
 
-    /// Returns the width in CSS pixels.
+    /// Returns the width of the form in CSS pixels.
     pub fn width(self) -> f32 {
         self.width
     }
@@ -134,14 +136,14 @@ impl Form {
         let Some(Some(node)) = self.restore.try_get_value() else {
             return;
         };
-        // After the popover's own focus handling has run.
+        // Focus moves after the focus handling of the popover itself has run.
         spawn_local(async move { node.focus() });
     }
 }
 
 type Build = Box<dyn FnOnce() -> AnyView>;
 
-/// One form that a host shows, placed at its anchor. The view passed to `show_form` builds its
+/// Form that a host shows, placed at its anchor. The view passed to `show_form` builds its
 /// contents.
 #[derive(Clone)]
 struct Entry {
@@ -151,7 +153,7 @@ struct Entry {
     build: Rc<RefCell<Option<Build>>>,
 }
 
-/// The form state of one window, mounted by [`FormHost`].
+/// Form state of one window. [`FormHost`] mounts it.
 #[derive(Copy, Clone)]
 struct Host {
     window: WindowId,
@@ -161,7 +163,7 @@ struct Host {
     focused_node: Signal<Option<NodeId>, LocalStorage>,
 }
 
-/// A panel's anchor, registered by [`provide_anchor`].
+/// Anchor of a panel, registered by [`provide_anchor`].
 struct Provider {
     id: u64,
     root: NodeRef,
@@ -169,13 +171,13 @@ struct Provider {
 }
 
 thread_local! {
-    /// The hosts of the windows that mount a [`FormHost`], in the order they were mounted.
+    /// Hosts of the windows that mount a [`FormHost`] in the order in which they were mounted.
     static HOSTS: RefCell<Vec<Host>> = const { RefCell::new(Vec::new()) };
-    /// The anchors that panels provide, grouped by window.
+    /// Anchors that panels provide, grouped by window.
     static PROVIDERS: RefCell<HashMap<WindowId, Vec<Provider>>> = RefCell::new(HashMap::new());
-    /// The latest pointer anchor. The next form to open takes it, and only its window can use it.
+    /// Latest pointer anchor. The next form to open takes it, and only its window can use it.
     static POINTER: RefCell<Option<(WindowId, Rect, Instant)>> = const { RefCell::new(None) };
-    /// The ID that the next call to `next_id` returns.
+    /// ID that the next call to `next_id` returns.
     static NEXT: Cell<u64> = const { Cell::new(1) };
 }
 
@@ -189,7 +191,7 @@ fn next_id() -> u64 {
 
 /// Registers `anchor` as the place where forms open while focus is inside `root`.
 ///
-/// `anchor` is called each time a form opens, so it can read the current cursor item. Call this
+/// `anchor` is called each time a form opens so that it can read the current cursor item. Call this
 /// from the component of a panel. The registration lasts as long as that component.
 pub fn provide_anchor(root: NodeRef, anchor: impl Fn() -> Option<Anchor> + 'static) {
     let Some(window) = try_use_window() else {
@@ -214,8 +216,8 @@ pub fn provide_anchor(root: NodeRef, anchor: impl Fn() -> Option<Anchor> + 'stat
 
 /// Anchors the next form opened in `window` at `x`, `y` in CSS pixels.
 ///
-/// A menu item that opens a form calls this first, so the form appears where the menu opened. The
-/// anchor expires after `POINTER_LIFETIME`.
+/// A menu item that opens a form calls this first so that the form appears where the menu opened.
+/// The anchor expires after `POINTER_LIFETIME`.
 pub fn anchor_at_pointer(window: WindowId, x: f32, y: f32) {
     let rect = Rect {
         x,
@@ -226,9 +228,9 @@ pub fn anchor_at_pointer(window: WindowId, x: f32, y: f32) {
     POINTER.with(|p| *p.borrow_mut() = Some((window, rect, Instant::now())));
 }
 
-/// Returns the anchor for a form in the window of `host`, and the panel that provided it.
+/// Returns the anchor for a form in the window of `host` and the panel that provided it.
 ///
-/// A fresh pointer anchor takes precedence over the anchor of the panel that holds focus.
+/// A recent pointer anchor takes precedence over the anchor of the panel that has focus.
 fn anchor_for(host: Host) -> (Option<Anchor>, Option<NodeRef>) {
     let pointer = POINTER
         .with(|p| p.borrow_mut().take())
@@ -238,7 +240,8 @@ fn anchor_for(host: Host) -> (Option<Anchor>, Option<NodeRef>) {
     let focused = host.focused_node.get_untracked();
     let provider = PROVIDERS.with(|p| {
         p.borrow().get(&host.window).and_then(|list| {
-            // Providers are searched from the last one, so a nested panel registered later wins.
+            // Providers are searched from the last one, so a nested panel registered later is
+            // preferred.
             list.iter()
                 .rev()
                 .find(|provider| focused.is_some_and(|node| provider.root.contains(node)))
@@ -316,8 +319,8 @@ fn form_view(entry: Entry) -> impl IntoView {
     // because the next `show_form` creates a new entry.
     let build = Rc::clone(&entry.build);
     let content = move || build.borrow_mut().take().map(|build| build());
-    // The item's box, or the point near an area's top. Without an anchor, the form sits at the
-    // top fifth of the window.
+    // The box of the item, or the point near the top of an area. Without an anchor, the form is
+    // placed at the top fifth of the window.
     let placed = entry.anchor.map(Anchor::placed);
     let (left, top, width, height) = match placed {
         Some(rect) => (
@@ -355,9 +358,9 @@ fn form_view(entry: Entry) -> impl IntoView {
 
 /// Shows a form that `view` builds, `width` CSS pixels wide.
 ///
-/// The form opens in the host of `window` if that window has one. Otherwise it opens in the host
-/// of the focused window, or else in the host that registered last. `view` runs once, under the
-/// owner of the form, with the [`struct@Form`] in context.
+/// The form opens in the host of `window` if that window has one. Otherwise, it opens in the host
+/// of the focused window, or else in the host that registered last. `view` runs once under the
+/// owner of the form with the [`struct@Form`] in context.
 ///
 /// # Returns
 ///

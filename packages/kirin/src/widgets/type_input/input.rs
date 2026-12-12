@@ -1,4 +1,4 @@
-//! A text field for a type, with type names offered under it.
+//! The type input is a text field for a type that offers type names under it.
 
 use kirin_core::data::DataLayout;
 use zgui::prelude::*;
@@ -23,20 +23,20 @@ use super::{TypeCompletion, TypeSource, Vocabulary, accept, offer};
 #[allow(clippy::too_many_arguments)]
 #[component]
 pub fn TypeInput(
-    /// Text of the field, updated on every keystroke and when a row is inserted.
+    /// Text of the field. It is updated on every keystroke and when a row is inserted.
     value: RwSignal<String, LocalStorage>,
-    /// Source of the types that the field offers, read each time the user types.
+    /// Source of the types that the field offers. It is read each time the user types.
     types: TypeSource,
-    /// Pointer size and byte order of the program, used for sizes in the rows.
+    /// Pointer size and byte order of the program. The rows use them for sizes.
     layout: DataLayout,
-    /// Names the field completes: C types for fields and signatures, or data definitions
+    /// Vocabulary that the field completes: C types for fields and signatures, or data definitions
     /// for Define data.
     #[prop(default = Vocabulary::C)]
     vocabulary: Vocabulary,
     /// Completion state that a caller passes in to learn whether rows are showing.
     #[prop(optional)]
     completion: Option<TypeCompletion>,
-    /// Called on Enter when no row is chosen.
+    /// Callback called on Enter when no row is chosen.
     #[prop(optional)]
     on_submit: Option<UnsyncCallback<()>>,
     /// If true, Down opens the rows when they are closed.
@@ -54,8 +54,7 @@ pub fn TypeInput(
 ) -> impl IntoView {
     let field = node_ref.unwrap_or_default();
     let state = completion.unwrap_or_default();
-    // The text that the last inserted row wrote. The write counts as an edit, which the
-    // search skips.
+    // Text that the last inserted row wrote. The write counts as an edit, which the search skips.
     let inserted = StoredValue::new_local(None::<String>);
 
     let search = {

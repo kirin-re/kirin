@@ -1,12 +1,12 @@
-//! Sets up logging and writes crash reports.
+//! Kirin sets up logging and writes crash reports.
 //!
-//! Kirin and zgui log through the `log` crate, and `flexi_logger` writes each event as one
-//! line to `$XDG_STATE_HOME/kirin/logs/kirin.log`.
+//! Kirin and zgui log through the `log` crate, and `flexi_logger` writes each event as one line to
+//! `$XDG_STATE_HOME/kirin/logs/kirin.log`.
 //!
-//! A panic writes a crash report to `$XDG_STATE_HOME/kirin/logs/crashes/`. Each report
-//! contains the panic message and location, a backtrace, the versions, and the latest log
-//! lines of the crashing process. At the next launch, [`unseen_crashes`] returns the
-//! reports that the user has not seen yet. Nothing leaves the machine.
+//! On a panic, Kirin writes a crash report to `$XDG_STATE_HOME/kirin/logs/crashes/`. Each report
+//! contains the panic message and location, a backtrace, the versions, and the latest log lines of
+//! the crashing process. At the next launch, [`unseen_crashes`] returns the reports that the user
+//! has not seen yet. Nothing leaves the machine.
 
 use std::{
     path::{Path, PathBuf},
@@ -19,21 +19,21 @@ use flexi_logger::{
     Naming,
 };
 
-/// Log size in bytes past which a new log is started, with the old log kept beside it.
+/// Log size in bytes at which a new log is started. The old log is kept beside it.
 const LOG_LIMIT: u64 = 4 << 20;
 
 /// Number of the latest log lines of the crashing process included in a crash report.
 const RECENT: usize = 300;
 
-/// Number of crash reports kept, after which older reports are removed.
+/// Number of crash reports to keep. Older reports are removed.
 const REPORTS_KEPT: usize = 20;
 
-/// Returns the folder that holds the log, or `None` if there is no state folder.
+/// Returns the folder that contains the log, or `None` if there is no state folder.
 pub fn logs_directory() -> Option<PathBuf> {
     kirin_analysis::paths::state().map(|dir| dir.join("logs"))
 }
 
-/// Returns the folder that holds crash reports, or `None` if there is no state folder.
+/// Returns the folder that contains crash reports, or `None` if there is no state folder.
 pub fn crashes_directory() -> Option<PathBuf> {
     logs_directory().map(|dir| dir.join("crashes"))
 }
@@ -41,8 +41,8 @@ pub fn crashes_directory() -> Option<PathBuf> {
 // The handle must live until the process exits, because dropping it shuts the logger down.
 static LOGGER: OnceLock<LoggerHandle> = OnceLock::new();
 
-// Logs info messages from Kirin's crates. Other crates, such as zgui, log only warnings
-// and errors.
+// Returns the log specification. Info messages from Kirin's crates are logged, and other crates
+// (zgui, for example) log only warnings and errors.
 fn specification() -> LogSpecification {
     LogSpecification::builder()
         .default(log::LevelFilter::Warn)
@@ -50,8 +50,8 @@ fn specification() -> LogSpecification {
         .build()
 }
 
-// Formats a line for the log file, such as
-// `2026-11-29 17:42:01.123Z WARN  [4242] kirin::engine: message`.
+// Formats a line for the log file (for example, `2026-11-29 17:42:01.123Z WARN  [4242]
+// kirin::engine: message`).
 fn line(
     out: &mut dyn std::io::Write,
     now: &mut DeferredNow,
@@ -238,10 +238,10 @@ fn prune(dir: &Path) {
     }
 }
 
-/// A crash report file in the crashes folder.
+/// Crash report file in the crashes folder.
 ///
-/// The path and modification time come from the file system. The message comes from the
-/// report text.
+/// The path and modification time come from the file system. The message comes from the report
+/// text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrashReport {
     /// Path of the report file.
@@ -250,7 +250,7 @@ pub struct CrashReport {
     /// Modification time of the report file.
     pub time: SystemTime,
 
-    /// The first line of the panic message. The message follows the report header.
+    /// First line of the panic message, which follows the report header.
     pub message: String,
 }
 
@@ -342,7 +342,7 @@ fn utc(time: chrono::DateTime<chrono::Utc>) -> String {
     time.format("%Y-%m-%d %H:%M:%S%.3fZ").to_string()
 }
 
-/// Formats `time` in UTC, such as `2026-11-29 17:42:01.123Z`.
+/// Formats `time` in UTC (for example, `2026-11-29 17:42:01.123Z`).
 pub fn timestamp(time: SystemTime) -> String {
     utc(time.into())
 }

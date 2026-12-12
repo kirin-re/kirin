@@ -1,4 +1,5 @@
-//! Offers the records that the engine recovered, named `struct_N`, as project types to adopt.
+//! The decompiler offers the records that the engine recovered (`struct_N`) as project types to
+//! adopt.
 //!
 //! Adopting a record also gives its type to the locals that used it.
 
@@ -11,11 +12,10 @@ use crate::panels::decompiler::menu::Entry;
 use crate::panels::decompiler::model::Decompiler;
 use crate::project::knowledge;
 
-/// Caches the suggestions for one result and project revision.
+/// Cache of the suggestions for one result and project revision.
 #[derive(Default)]
 pub(crate) struct Cache {
-    /// Identifies the inputs that `suggestions` were computed for. A change to any of them makes
-    /// the cache stale.
+    /// Inputs for which `suggestions` were computed. A change to any of them makes the cache stale.
     key: Option<(kirin_core::Location, u64, u64)>,
     suggestions: Vec<Suggestion>,
 }
@@ -23,8 +23,8 @@ pub(crate) struct Cache {
 impl Decompiler {
     /// Returns the records to offer for the shown result.
     ///
-    /// The read tracks the result and the knowledge, so a view that calls it updates when either
-    /// changes.
+    /// The read tracks the result and the knowledge, so a view that calls this function updates
+    /// when either changes.
     pub(crate) fn suggestions(self) -> Vec<Suggestion> {
         let app = App::get();
         let Some(baseline) = self.baseline.get() else {
@@ -55,7 +55,7 @@ impl Decompiler {
         let layout = context.program.layout;
         let suggestions: Vec<Suggestion> = suggest::suggestions(&baseline, &table, layout)
             .into_iter()
-            // Hides an existing type that every local using the record already has.
+            // An existing type is hidden if every local that uses the record already has it.
             .filter(|suggestion| {
                 suggestion.existing.is_none() || {
                     let (_, locals) = suggest::adoption(&baseline, suggestion, &table, layout);
@@ -82,7 +82,8 @@ impl Decompiler {
             .with_value(|inner| inner.suggested.suggestions.clone())
     }
 
-    /// Returns one menu entry per suggestion, which adopts the record or uses the matching type.
+    /// Returns one menu entry per suggestion. Each entry adopts the record or uses the matching
+    /// type.
     pub(crate) fn suggestions_menu(self, suggestions: Vec<Suggestion>) -> Vec<Entry> {
         let mut entries = vec![Entry::Label("Recovered by the decompiler".into())];
         for suggestion in suggestions {
@@ -106,9 +107,9 @@ impl Decompiler {
         entries
     }
 
-    /// Gives the locals that used the suggestion's record its type.
+    /// Gives the type of the record of the suggestion to the locals that used the record.
     ///
-    /// The Types window opens for a type that this creates.
+    /// If this creates a type, the Types window opens for it.
     fn adopt(self, suggestion: Suggestion) {
         let (Some(baseline), Some(context)) =
             (self.baseline.get_untracked(), self.context.get_untracked())

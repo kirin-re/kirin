@@ -1,7 +1,7 @@
-//! The command list in the palette.
+//! The palette lists commands.
 //!
 //! When the query is empty, commands run from the palette in this session come first. The other
-//! commands follow in label order. Commands that cannot run right now are listed last, with the
+//! commands follow in label order. Commands that cannot run right now are listed last with the
 //! reason they cannot run.
 
 use crate::state::App;
@@ -16,7 +16,7 @@ use crate::workspace::availability;
 use crate::workspace::frame::Frame;
 use crate::workspace::workspaces::Workspaces;
 
-/// One command row, as the palette lists it.
+/// Command row as the palette lists it.
 #[derive(Clone)]
 struct Row {
     id: String,
@@ -60,7 +60,7 @@ pub fn Commands(frame: Frame) -> impl IntoView {
     }
 }
 
-/// Shows the footer, counting the commands the query leaves that can run.
+/// Shows the footer with the number of matching commands that can run.
 #[component]
 fn Counted(rows: Vec<Row>) -> impl IntoView {
     let listbox = Listbox::current();
@@ -80,7 +80,8 @@ fn Counted(rows: Vec<Row>) -> impl IntoView {
     view! { Footer(find = false, count = count) }
 }
 
-/// Returns the text that matches a row's search: its label, id, description, and key.
+/// Returns the text that the search matches for a row. It contains the label, ID, description, and
+/// key.
 fn search_text(row: &Row) -> String {
     format!(
         "{} {} {} {}",

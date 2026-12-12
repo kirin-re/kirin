@@ -1,7 +1,9 @@
-//! Analysis after import. A program loads without discovery and is analyzed with chosen options:
-//! DWARF types on or off, and FLIRT signatures for stripped library functions. The project records
-//! those options. A reopened project restores the analysis or requests it again. Background
-//! decoding finds the library functions of a raw image.
+//! These tests check analysis after import.
+//!
+//! A program loads without discovery and is then analyzed with chosen options, such as DWARF types
+//! on or off and FLIRT signatures for stripped library functions. The project saves those options.
+//! A reopened project restores the analysis or requests it again. Background decoding finds the
+//! library functions of a raw image.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::{
@@ -138,7 +140,7 @@ fn programs_load_then_analyze_with_their_options() {
     })
     .unwrap();
 
-    // Loading reads no functions, so the symbols are labels until analysis.
+    // Loading finds no functions, so the symbols are labels until analysis.
     let typed = root.join("typed");
     let request = OpenRequest::default();
     let loaded = request.load(Target::File(&typed)).unwrap();
@@ -232,8 +234,8 @@ fn programs_load_then_analyze_with_their_options() {
         "helper_sum"
     );
 
-    // The project records the analysis. Reopened with its cache, the program restores the analysis.
-    // Without the cache, the program loads with its options still to run.
+    // The project saves the analysis. When the project is reopened with its cache, the analysis is
+    // restored. Without the cache, the program is loaded, and its options are still to run.
     let knowledge = project::create(&loaded.program, Some(&stripped)).unwrap();
     let knowledge = project::record_analysis(&knowledge, &identified.program).unwrap();
     let file = root.join("stripped.kirin");
@@ -288,9 +290,9 @@ fn programs_load_then_analyze_with_their_options() {
         assert_eq!(function.name, name);
     }
 
-    // The raw image contains the stripped program's code at its own address, with main as its
+    // The raw image contains the code of the stripped program at its own address, with main as its
     // entry. At import, the only function is the entry. Background decoding reaches helper_sum
-    // through its call. Once the queue empties, matching names it.
+    // through its call, and matching names it once the queue empties.
     let main = symbol(&root, "main");
     run(
         &root,

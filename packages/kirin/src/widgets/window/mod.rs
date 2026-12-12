@@ -1,8 +1,8 @@
-//! The frame around every Kirin window, with corners, a border, resize edges, a title bar, and
+//! Kirin draws a frame around every window with corners, a border, resize edges, a title bar, and
 //! the window buttons.
 //!
-//! Every window draws its own title bar. On macOS the desktop keeps the rest of the frame, which
-//! is the corners, the shadow, the resize edges, and the window buttons. The title bar leaves room
+//! Every window draws its own title bar. On macOS, the desktop draws the rest of the frame (the
+//! corners, the shadow, the resize edges, and the window buttons), and the title bar leaves room
 //! for those buttons. Other desktops give a window either the whole frame or none of it, so Kirin
 //! draws all of it there.
 //!
@@ -18,8 +18,8 @@ use grips::GripsProps;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 
-/// True on macOS, where the desktop draws the frame and the window buttons around Kirin's title
-/// bar.
+/// If true, the desktop draws the frame and the window buttons around Kirin's title bar. This is
+/// the case on macOS.
 pub const NATIVE_FRAME: bool = cfg!(target_os = "macos");
 
 /// Height of a window title bar in CSS pixels. It matches `.kirin-window__bar` and
@@ -28,11 +28,11 @@ const TITLE_BAR_HEIGHT: f32 = 32.0;
 
 /// Creates the options for a Kirin window titled `title`.
 ///
-/// On macOS the window keeps the desktop frame without its title bar. Elsewhere it has no desktop
+/// On macOS, the window keeps the desktop frame without its title bar. Elsewhere, it has no desktop
 /// decorations. [`WindowFrame`] draws the frame instead, and the window is transparent outside its
 /// rounded corners.
 ///
-/// Every window sets its application ID to [`crate::APP_ID`], so that the desktop groups it under
+/// Every window sets its application ID to [`crate::APP_ID`] so that the desktop groups it under
 /// Kirin's launcher entry and shows its icon.
 pub fn options(title: impl Into<String>) -> WindowOptions {
     let options = WindowOptions::new(title.into()).with_application_id(crate::APP_ID);
@@ -47,7 +47,7 @@ pub fn options(title: impl Into<String>) -> WindowOptions {
     }
 }
 
-/// Returns where macOS puts the window buttons over a top bar `band` CSS pixels tall.
+/// Returns the position of the macOS window buttons over a top bar that is `band` CSS pixels tall.
 ///
 /// The buttons are centered vertically in the band. The first one starts a short distance in from
 /// the left edge. Other desktops ignore the returned value.
@@ -64,11 +64,11 @@ fn install() {
 #[derive(Clone, Copy)]
 struct Resizable(bool);
 
-/// Frames a window's content with rounded corners, a border and resize edges.
+/// Frames the content of a window with rounded corners, a border, and resize edges.
 ///
-/// On macOS the desktop draws the frame itself. Elsewhere the frame drops away while the window is
-/// maximized or fullscreen. `children` should be a single column with the
-/// `kirin-window__body` class.
+/// On macOS, the desktop draws the frame itself. Elsewhere, the frame is removed while the window
+/// is maximized or fullscreen. `children` should be a single column with the `kirin-window__body`
+/// class.
 #[component]
 pub fn WindowFrame(#[prop(default = true)] resizable: bool, children: Children) -> impl IntoView {
     install();
@@ -86,10 +86,10 @@ pub fn WindowFrame(#[prop(default = true)] resizable: bool, children: Children) 
     }
 }
 
-/// Creates a window title bar, with the title and then `children` as extra actions.
+/// Creates a window title bar with the title followed by `children` as extra actions.
 ///
-/// The window buttons sit on the sides that the desktop's button layout picks. Dragging the bar
-/// moves the window, and double-clicking it maximizes or restores the window.
+/// The window buttons are on the sides that the button layout of the desktop picks. Dragging the
+/// bar moves the window, and double-clicking it maximizes or restores the window.
 #[component]
 pub fn WindowBar(
     #[prop(into)] title: Signal<String, LocalStorage>,

@@ -1,4 +1,4 @@
-//! Navigation and selection in a program view.
+//! The user navigates and selects in a program view.
 //!
 //! The methods here move the view to other locations, change its selection, and step through the
 //! history for Back and Forward.
@@ -13,7 +13,7 @@ use zgui::prelude::*;
 use super::ProgramModel;
 use crate::panels::program::linear::viewport::{Position, Reveal};
 
-/// A cursor movement requested by a key, which `move_cursor` resolves against the listing.
+/// Cursor movement requested by a key. `move_cursor` resolves it against the listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motion {
     Left,
@@ -29,7 +29,7 @@ pub enum Motion {
 }
 
 impl ProgramModel {
-    /// Returns the navigation with the listing's scroll written into it.
+    /// Returns the navigation with the scroll of the listing written into it.
     ///
     /// History entries and the saved session are built from this snapshot.
     pub fn snapshot(self) -> Navigation {
@@ -53,7 +53,7 @@ impl ProgramModel {
         navigation
     }
 
-    /// Scrolls to the view's saved top row exactly, or waits for the listing to hold it.
+    /// Scrolls to the saved top row of the view exactly, or waits until the listing contains it.
     pub fn restore_scroll(self) {
         self.scroll_motion.stop();
         self.left_pending.set(true);
@@ -77,8 +77,8 @@ impl ProgramModel {
 
     /// Scrolls a navigation target to the top of the listing.
     ///
-    /// When a sticky heading would cover the target, the target is placed one row lower.
-    /// When the target starts a region, the region's heading is shown above it. Saved viewports use
+    /// If a sticky heading would cover the target, the target is placed one row lower. If the
+    /// target starts a region, the heading of the region is shown above it. Saved viewports use
     /// [`restore_scroll`](Self::restore_scroll) instead, which keeps their exact top row.
     pub fn reveal_top(self) {
         self.scroll_motion.stop();
@@ -114,7 +114,7 @@ impl ProgramModel {
         }
     }
 
-    /// Goes to `address` with a history entry, revealing it at the top.
+    /// Goes to `address` with a history entry and reveals it at the top.
     pub fn navigate(self, address: u64) {
         self.anchor.set(None);
         let navigation = self.snapshot();
@@ -140,7 +140,7 @@ impl ProgramModel {
         }
     }
 
-    /// Moves back or forward through the view's history.
+    /// Moves back or forward through the history of the view.
     ///
     /// The selection, presentation, and exact viewport of the entry are restored.
     pub fn history(self, back: bool) {
@@ -220,9 +220,9 @@ impl ProgramModel {
         }
     }
 
-    /// Selects the basic block starting at `address`.
+    /// Selects the basic block that starts at `address`.
     ///
-    /// Pressing a block's heading in the graph calls this.
+    /// Pressing the heading of a block in the graph calls this.
     pub fn select_block(self, address: u64) {
         self.cancel_scroll_restore();
         let mut selected = false;
@@ -234,7 +234,7 @@ impl ProgramModel {
         }
     }
 
-    /// Applies a linked panel's selection, with no focus change and no history entry.
+    /// Applies the selection of a linked panel without a focus change or a history entry.
     pub fn sync_selection(self, selection: Selection) {
         let mut selected = false;
         self.view
@@ -253,10 +253,10 @@ impl ProgramModel {
         self.publish(false);
     }
 
-    /// Moves the cursor, or with `extend` moves the selection's free end.
+    /// Moves the cursor, or moves the free end of the selection if `extend` is true.
     ///
-    /// Callers pass the live Shift state as `extend`. A held arrow repeats its first keystroke.
-    /// Pressing or releasing Shift during the repeat must still start or stop extending.
+    /// Callers pass the live Shift state as `extend`. A held arrow repeats its first keystroke, and
+    /// pressing or releasing Shift during the repeat must still start or stop extending.
     pub fn move_cursor(self, motion: Motion, extend: bool) {
         let selected = self.selected_address();
         let (anchor, head) = self.anchor.get_untracked().unwrap_or((selected, selected));
@@ -314,7 +314,7 @@ impl ProgramModel {
         let row = self.view.with_untracked(|v| v.listing.row_for_address(to));
         if let Some(row) = row {
             // A sticky heading covers the top row. A cursor that moves under it scrolls so that the
-            // row lands just below the heading.
+            // row is just below the heading.
             let viewport = self.viewport_untracked();
             let under_heading = Position::at(row).distance_from(viewport.top) < 1.0
                 && self.view.with_untracked(|v| {
@@ -357,7 +357,7 @@ impl ProgramModel {
 
     /// Follows the reference at `address`.
     ///
-    /// One target is navigated to. Several targets open the Follow target window.
+    /// A single target is navigated to. Several targets open the Follow target window.
     pub fn follow_at(self, address: u64) {
         let targets = self
             .view
@@ -375,7 +375,7 @@ impl ProgramModel {
         crate::panels::sidebar::register::show_references(self.id, address);
     }
 
-    /// Returns the context of `address`, selecting it unless the selection already contains it.
+    /// Returns the context of `address` and selects it unless the selection already contains it.
     ///
     /// Menus and commands that act on a clicked address call this. The context is also published to
     /// `Hub::contexts`, where forms read it.
@@ -388,7 +388,7 @@ impl ProgramModel {
         self.context()
     }
 
-    /// Returns the view's context, as [`publish`](Self::publish) sends it.
+    /// Returns the context of the view as [`publish`](Self::publish) sends it.
     pub fn context(self) -> ProgramContext {
         self.view.with_untracked(|v| ProgramContext {
             source: self.id,
@@ -398,7 +398,7 @@ impl ProgramModel {
         })
     }
 
-    /// Follows the first edge of the cursor's block. The Ctrl+Enter key calls this.
+    /// Follows the first edge of the block at the cursor. The Ctrl+Enter key calls this.
     pub fn follow_edge(self) {
         let target = self.view.with_untracked(|v| {
             let at = v.selected_address();

@@ -1,4 +1,5 @@
-//! A sortable table of fixed-height rows, used for references and strings.
+//! The table widget is a sortable table of fixed-height rows. The references and strings tables use
+//! it.
 //!
 //! Only the rows in view are built. One row is selected at a time, and each row has a context menu.
 //!
@@ -25,7 +26,7 @@ use kirin_app::context::ProgramContext;
 
 /// Height of every row in CSS pixels. The stylesheet uses the same value.
 pub const ROW: f32 = 24.;
-/// The column headings, which stick to the top.
+/// Height of the column headings, which stick to the top.
 const HEAD: f32 = 26.;
 
 /// Direction of a column sort.
@@ -35,7 +36,7 @@ pub enum Sort {
     Descending,
 }
 
-/// One column of the table. The user can resize the column from the width it starts at.
+/// Column of the table. The user can resize the column from its starting width.
 #[derive(Clone)]
 pub struct Column {
     pub label: String,
@@ -45,14 +46,14 @@ pub struct Column {
 /// Empty-state content shown when the table has no rows, or `None` to show nothing.
 pub type Empty = Option<(&'static str, String, String)>;
 
-/// Builds the cell at a visible row position and a column index.
+/// Function that builds the cell at a visible row position and a column index.
 ///
-/// The view it returns should have the `kirin-table__td` class.
+/// The returned view should have the `kirin-table__td` class.
 pub type Cell = Rc<dyn Fn(usize, usize) -> AnyView>;
-/// Returns the program view and address that a row's context menu is about.
+/// Function that returns the program view and address of the context menu of a row.
 pub type Menu = Rc<dyn Fn(usize) -> Option<(ProgramContext, u64)>>;
 
-/// The table's state, owned by whoever fills it.
+/// State of the table. The code that fills the table owns it.
 #[derive(Copy, Clone)]
 pub struct TableState {
     /// Sorted column and its direction, or `None` to keep the rows in their own order.
@@ -60,11 +61,11 @@ pub struct TableState {
     /// Visible position of the selected row.
     pub selected: RwSignal<Option<usize>, LocalStorage>,
     pub widths: RwSignal<Vec<f32>, LocalStorage>,
-    /// Scroll container, which also takes focus.
+    /// Scroll container. It also takes focus.
     pub port: NodeRef,
-    /// Row whose context menu the user opened.
+    /// Row for which the user opened the context menu.
     menu_row: RwSignal<Option<usize>, LocalStorage>,
-    /// Number of rows shown, as the table last reported.
+    /// Number of rows shown as the table last reported it.
     rows: StoredValue<usize, LocalStorage>,
 }
 
@@ -126,16 +127,17 @@ pub fn Table(
     /// Number of rows shown.
     #[prop(into)]
     count: Signal<usize, LocalStorage>,
-    /// Bumped whenever the rows or their order change, so the rows on screen are built again.
+    /// Counter incremented whenever the rows or their order change so that the rows on screen are
+    /// built again.
     #[prop(into)]
     generation: Signal<u64, LocalStorage>,
     cell: Cell,
     menu: Menu,
     #[prop(into)] empty: Signal<Empty, LocalStorage>,
-    /// Called when the user moves the selection to a row.
+    /// Callback called when the user moves the selection to a row.
     #[prop(optional)]
     on_select: Option<UnsyncCallback<usize>>,
-    /// Called when the user presses Enter or double-clicks a row.
+    /// Callback called when the user presses Enter or double-clicks a row.
     #[prop(optional)]
     on_activate: Option<UnsyncCallback<usize>>,
     #[prop(into)] label: String,
@@ -292,7 +294,7 @@ pub fn Table(
     }
 }
 
-/// Shows a column heading whose presses sort ascending, then descending, then not at all.
+/// Shows a column heading. Pressing it sorts ascending, then descending, and then not at all.
 fn heading(state: TableState, index: usize, label: String) -> impl IntoView {
     let cell = NodeRef::new();
     let sorted = move || {

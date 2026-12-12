@@ -1,15 +1,15 @@
-//! Installs Kirin's types in a program before its load-time passes run, so that debug info and
-//! analysis adopt them.
+//! The engine installs the types of Kirin in a program before its load-time passes run so that
+//! debug info and analysis adopt them.
 //!
-//! The C grammar lays a record out by the C rules, so a packed record, a misaligned field, or
-//! a record padded past its fields cannot be declared in C. Each record is therefore sent with
-//! its size, alignment, and every field offset. Only the field types are C declarators. The
-//! layout is installed verbatim with `set_fields_struct_raw`, which Kuna's DWARF reader uses.
+//! The C parser lays out a record by the C rules, so a packed record, a misaligned field, or a
+//! record padded past its fields cannot be declared in C. Each record is therefore sent with its
+//! size, alignment, and every field offset. Only the field types are C declarators. The layout is
+//! installed verbatim with `set_fields_struct_raw`, which Kuna's DWARF reader uses.
 //!
-//! Every record is declared first, so that any declaration may point at one. Then the C
-//! declarations (enums, typedefs, function types) are parsed. Last, the records are completed
-//! in the order given. `EngineTypes::build` orders them so that a record follows the records
-//! it contains by value.
+//! Every record is declared first so that any declaration may point at one. Then the C declarations
+//! (enums, typedefs, and function types) are parsed. Last, the records are completed in the order
+//! given. `EngineTypes::build` orders them so that a record follows the records it contains by
+//! value.
 
 use kirin_engine_protocol::{EngineRecord, EngineTypes};
 use kuna_base::types::{int4, uint4};
@@ -20,7 +20,7 @@ use kuna_decomp::dtype::{Datatype, TypeBitField, TypeField, flags};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Hook that installs a request's types during a program load and records the declarations
+/// Hook that installs the types of a request during a program load and records the declarations
 /// that the engine refused.
 pub struct Installer {
     types: EngineTypes,

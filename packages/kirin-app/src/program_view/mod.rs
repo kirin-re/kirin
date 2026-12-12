@@ -1,9 +1,9 @@
-//! Headless state and navigation logic for a program view.
+//! A [`ProgramView`] contains the headless state of a program view and its navigation logic.
 //!
 //! A program view has two presentations:
 //!
-//! - `linear` builds the listing of the program and the parts shown around it, such as the
-//!   cursor, sticky headings, branch arrows, minimap, previews, and copying.
+//! - `linear` builds the listing of the program and the parts shown around it (the cursor, sticky
+//!   headings, branch arrows, minimap, previews, and copying).
 //! - `graph` lays out the control-flow graph of a function.
 
 pub mod graph;
@@ -14,25 +14,25 @@ use kirin_core::{Selection, program::Program};
 use linear::{FoldKind, Listing, has_label_row};
 use std::sync::Arc;
 
-/// Kind of navigation jump, resolved from the selected address by [`ProgramView::destination`].
+/// Kind of navigation jump. [`ProgramView::destination`] resolves it from the selected address.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Jump {
-    /// Start of the function containing the selection.
+    /// Start of the function that contains the selection.
     FunctionStart,
 
     /// Start of the next function after the selected address.
     NextFunction,
 
-    /// Start of the function before the one containing the selection.
+    /// Start of the function before the one that contains the selection.
     PreviousFunction,
 
-    /// Next basic block start in the containing function.
+    /// Next basic block start in the function that contains the selection.
     NextBlock,
 
-    /// Previous basic block start in the containing function.
+    /// Previous basic block start in the function that contains the selection.
     PreviousBlock,
 
-    /// The one target that the selected instruction references. Several targets are an error.
+    /// Single target that the selected instruction references. Several targets are an error.
     Target,
 
     /// First unclassified mapped byte after the item at the selected address.
@@ -45,39 +45,40 @@ pub enum Jump {
     NextCode,
 }
 
-/// Cached result of a walking jump, as `(jump, from address, destination)`.
+/// Cached result of a walking jump as `(jump, from address, destination)`.
 type Walk = (Jump, u64, Option<u64>);
 
 /// Immutable snapshot of a program and everything derived from it for display and navigation.
 #[derive(Clone)]
 pub struct ProgramView {
-    /// The program that this view shows.
+    /// Program that this view shows.
     pub program: Arc<Program>,
 
-    /// Number of hex digits in the address column: 8, or 16 if any region ends above 4 GiB.
+    /// Number of hex digits in the address column. It is 16 if any region ends above 4 GiB and 8
+    /// otherwise.
     pub address_digits: usize,
 
-    /// Index of the program's references, used to find the targets of an instruction.
+    /// Index of the references of the program. The view uses it to find the targets of an
+    /// instruction.
     pub references: Arc<crate::references::Index>,
 
-    /// Rows of the linear presentation, with the current folds applied.
+    /// Rows of the linear presentation with the current folds applied.
     pub listing: Arc<Listing>,
 
-    /// Minimap overview of the listing, rebuilt whenever the listing's rows change.
+    /// Minimap overview of the listing. It is rebuilt whenever the rows of the listing change.
     pub overview: Arc<crate::program_view::linear::minimap::Overview>,
 
-    /// Position of the user in this view, including the selection, visit history, and viewport.
+    /// Position of the user in this view. It includes the selection, visit history, and viewport.
     pub navigation: Navigation,
 
-    /// Cached destinations of the walking jumps, keyed by jump and address.
+    /// Cached destinations of the walking jumps keyed by jump and address.
     ///
-    /// Menus need these destinations on every draw, and a walk over a long run of code
-    /// can scan many instructions. The cache contains at most eight walks and is shared with
-    /// clones of this view.
+    /// Menus need these destinations on every draw, and a walk over a long run of code can scan
+    /// many instructions. The cache contains at most eight walks, and clones of this view share it.
     walks: Arc<std::sync::Mutex<Vec<Walk>>>,
 }
 
-/// Instruction count from which a snapshot builds the references index on a second thread.
+/// Instruction count at which a snapshot builds the references index on a second thread.
 const PARALLEL_SNAPSHOT: usize = 50_000;
 
 impl ProgramView {
@@ -90,8 +91,8 @@ impl ProgramView {
         program.functions.prepare_index();
         program.instructions.prepare_coverage();
 
-        // Building the references index needs only the program, so a large program builds it
-        // on a second thread while the listing is built.
+        // Building the references index needs only the program, so for a large program, the index
+        // is built on a second thread while the listing is built.
         let (listing, references) = std::thread::scope(|scope| {
             let references = (program.instructions.len() >= PARALLEL_SNAPSHOT)
                 .then(|| scope.spawn(|| crate::references::Index::new(&program)));
@@ -135,7 +136,7 @@ impl ProgramView {
         })
     }
 
-    /// Expands or collapses the array or user-typed item containing `address`.
+    /// Expands or collapses the array or user-typed item that contains `address`.
     ///
     /// Returns `true` if the listing changed.
     pub fn set_item_expanded(&mut self, address: u64, expand: bool) -> bool {
@@ -152,7 +153,7 @@ impl ProgramView {
         true
     }
 
-    /// Expands or collapses the padding run containing `address`.
+    /// Expands or collapses the padding run that contains `address`.
     ///
     /// Returns `true` if the listing changed.
     pub fn set_padding_expanded(&mut self, address: u64, expand: bool) -> bool {
@@ -171,8 +172,8 @@ impl ProgramView {
 
     /// Returns a copy of this view whose user labels are `labels`.
     ///
-    /// Only the label rows of the listing change. The references index and the cached walks
-    /// are shared with this view.
+    /// Only the label rows of the listing change. The copy shares the references index and the
+    /// cached walks with this view.
     pub fn with_user_labels(&self, labels: std::collections::BTreeSet<u64>) -> Self {
         let mut program = (*self.program).clone();
         let changed: Vec<u64> = program
@@ -198,7 +199,7 @@ impl ProgramView {
         view
     }
 
-    /// Applies the expansion choices, rebuilding the row offsets and the overview once.
+    /// Applies the expansion choices and rebuilds the row offsets and the overview once.
     ///
     /// See [`Listing::set_folds`]. The expansion model calls this on a blocking worker thread.
     pub fn set_expansions(&mut self, choices: &std::collections::BTreeMap<(FoldKind, u64), bool>) {
@@ -210,8 +211,8 @@ impl ProgramView {
         }
     }
 
-    /// Carries the folds of the `previous` view over, dropping those of items that no
-    /// longer exist.
+    /// Carries over the folds of the `previous` view. Folds of items that no longer exist are
+    /// dropped.
     pub fn keep_folds(&mut self, previous: &ProgramView) {
         if Arc::make_mut(&mut self.listing).keep_folds(&previous.listing) {
             self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
@@ -221,7 +222,7 @@ impl ProgramView {
         }
     }
 
-    /// Installs `navigation` from an earlier view, dropping visits that are no longer valid.
+    /// Installs `navigation` from an earlier view. Visits that are no longer valid are dropped.
     ///
     /// If the current visit is invalid, the selection moves to the first region. A graph
     /// presentation falls back to the listing when the selection has no control flow.
@@ -340,7 +341,7 @@ impl ProgramView {
         Ok(())
     }
 
-    /// Selects the half-open range of the basic block starting at `start`.
+    /// Selects the half-open range of the basic block that starts at `start`.
     ///
     /// Does not add a history visit.
     ///
@@ -361,10 +362,10 @@ impl ProgramView {
         self.navigation.current.selection.contains(address)
     }
 
-    /// Navigates to `address`, adding a history visit.
+    /// Navigates to `address` and adds a history visit.
     ///
-    /// If `address` has control flow, the current presentation is kept. Otherwise the listing
-    /// is shown, scrolled to `address`.
+    /// If `address` has control flow, the current presentation is kept. Otherwise, the listing is
+    /// shown and scrolled to `address`.
     ///
     /// # Errors
     ///
@@ -407,13 +408,15 @@ impl ProgramView {
 
     /// Returns the destination of `jump` from the selected address.
     ///
-    /// The destination comes from analysis facts only, independent of graph layout or
-    /// rendering.
+    /// The destination comes from analysis facts only. Graph layout and rendering do not affect it.
     ///
     /// # Errors
     ///
-    /// Returns an error if there is no destination, the destination is not mapped, or a
-    /// `Jump::Target` has several destinations to choose from.
+    /// Returns an error in these cases:
+    ///
+    /// - There is no destination.
+    /// - The destination is not mapped.
+    /// - A `Jump::Target` has several destinations to choose from.
     pub fn destination(&self, jump: Jump) -> Result<u64, &'static str> {
         let address = self.selected_address();
         let function = self.program.function_at(address);
@@ -494,8 +497,8 @@ impl ProgramView {
 
     /// Selects the next or previous selectable row and returns its row index.
     ///
-    /// Heading rows are skipped. The caller reveals the returned row, and selecting it adds
-    /// no history visit. Returns `None` if there is no such row.
+    /// Heading rows are skipped. The caller reveals the returned row, and selecting it adds no
+    /// history visit. Returns `None` if there is no such row.
     pub fn step(&mut self, forward: bool) -> Option<u64> {
         let current = self.listing.row_for_address(self.selected_address())? as i64;
         let direction = if forward { 1 } else { -1 };
@@ -579,7 +582,7 @@ mod tests {
         assert_eq!(folds(&replacement), (true, false));
         assert_eq!(replacement.listing.len(), previous.listing.len());
 
-        // Reapplying to an already-shaped listing must retain the choices.
+        // Applying the folds again to a listing that already has them must keep the choices.
         replacement.keep_folds(&previous);
         assert_eq!(folds(&replacement), (true, false));
         assert_eq!(replacement.listing.len(), previous.listing.len());
@@ -629,7 +632,7 @@ mod tests {
             }
         );
 
-        // The two-byte terminal JE occupies 0x1007 and 0x1008.
+        // The two-byte terminal JE is at 0x1007 and 0x1008.
         assert!(view.selection_contains(0x1007));
         assert!(view.selection_contains(0x1008));
         assert!(!view.selection_contains(0x1009));
@@ -724,7 +727,8 @@ mod tests {
     fn structural_navigation_handles_function_interiors_data_and_unmapped_targets() {
         let mut program = kirin_core::program::sample();
 
-        // Destination ordering must come from addresses, not engine vector order.
+        // The order of destinations must come from addresses, not from the order of the engine
+        // vectors.
         program.functions.reverse();
 
         for function in &mut program.functions {

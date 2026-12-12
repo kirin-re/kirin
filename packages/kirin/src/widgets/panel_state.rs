@@ -1,16 +1,16 @@
-//! Loading, empty, and notice states that all panels share. Panels use them to show waiting and
-//! failure in the same way.
+//! All panels use these loading, empty, and notice states so that they show waiting and failure in
+//! the same way.
 //!
-//! - [`Loading`] and [`EmptyState`] replace a panel's content while it has nothing to show.
-//! - [`Notice`] is a slim strip above content that is still shown, for example text that is stale
-//!   or being refreshed.
+//! - [`Loading`] and [`EmptyState`] replace the content of a panel while it has nothing to show.
+//! - [`Notice`] is a slim strip above content that is still shown (for example, text that is stale
+//!   or being refreshed).
 
 use crate::widgets::alerts::{AlertStripProps, Density};
 use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// The tone of an empty state or a notice. Use `Warning` when something went wrong.
+/// Tone of an empty state or a notice. Use `Warning` when something went wrong.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone {
     #[default]
@@ -22,7 +22,7 @@ fn install() {
     install_stylesheet("kirin-panel-state", include_str!("panel_state.css"));
 }
 
-/// Shows that a panel is waiting for content. It draws a spinner, a title, and an optional detail.
+/// Shows that a panel is waiting for content. Draws a spinner, a title, and an optional detail.
 #[component]
 pub fn Loading(
     #[prop(into)] title: Signal<String, LocalStorage>,
@@ -40,7 +40,8 @@ pub fn Loading(
     }
 }
 
-/// Shows that a panel has nothing to show, either by circumstance or because something failed.
+/// Shows that a panel has nothing to show, either because of the situation or because something
+/// failed.
 ///
 /// The icon comes from [`crate::widgets::icons`], and `tone` is `Warning` when something failed.
 #[component]
@@ -68,7 +69,8 @@ pub fn EmptyState(
     }
 }
 
-/// Shows a strip above content that is still displayed, such as text that is refreshing or stale.
+/// Shows a strip above content that is still displayed (for example, text that is refreshing or
+/// stale).
 ///
 /// While `busy` is true, the strip uses the progress tone, which shows a spinner.
 #[component]

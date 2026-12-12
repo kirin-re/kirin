@@ -1,8 +1,8 @@
-//! Small forms over the decompiler that change the type of a local, or override the signature of
-//! one call.
+//! Two small forms over the decompiler change the type of a local or override the signature of one
+//! call.
 //!
-//! Both are saved as project knowledge, and the next decompile applies them. A function's own
-//! signature is edited with `crate::forms::function::edit`.
+//! Both are saved as project knowledge, and the next decompile applies them. The signature of a
+//! function itself is edited with `crate::forms::function::edit`.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -24,16 +24,16 @@ use crate::forms::style::*;
 use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
-/// The item a signature form changes.
+/// Item that a signature form changes.
 #[derive(Clone)]
 enum Target {
-    /// A local variable, as the decompiler printed it in `baseline`.
+    /// Local variable as the decompiler printed it in `baseline`.
     Local {
         baseline: Box<DecompilerOutput>,
         variable: Variable,
         selector: String,
     },
-    /// One call of `function`, at `address`.
+    /// Call of `function` at `address`.
     Call { function: u64, address: u64 },
 }
 
@@ -63,7 +63,7 @@ impl Target {
     }
 }
 
-/// Opens the form that retypes the local the decompiler printed as `selector`.
+/// Opens the form that retypes the local that the decompiler printed as `selector`.
 pub fn retype(
     context: ProgramContext,
     baseline: DecompilerOutput,
@@ -96,9 +96,9 @@ pub fn retype(
     open(context, document, form);
 }
 
-/// Opens the form overriding the signature of one call of the function at `function`.
+/// Opens the form that overrides the signature of one call of the function at `function`.
 ///
-/// It starts from the prototype the decompiler reads that call with.
+/// The form starts from the prototype with which the decompiler reads that call.
 pub fn override_call_signature(context: ProgramContext, function: u64, call: CallSite) {
     let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
         return;
@@ -126,7 +126,7 @@ pub fn override_call_signature(context: ProgramContext, function: u64, call: Cal
     open(context, document, form);
 }
 
-/// Returns the callee's name from a prototype, or `call` when the prototype has no name.
+/// Returns the name of the callee from a prototype, or `call` if the prototype has no name.
 fn call_name(prototype: &str) -> String {
     prototype
         .split('(')
@@ -137,7 +137,7 @@ fn call_name(prototype: &str) -> String {
         .to_owned()
 }
 
-/// The values that open a signature form.
+/// Values with which a signature form opens.
 #[derive(Clone)]
 struct Form {
     title: String,
@@ -156,7 +156,7 @@ fn open(context: ProgramContext, document: Arc<Knowledge>, form: Form) {
     });
 }
 
-/// Parses a prototype such as `long walk(struct Node *list)`, ignoring its name.
+/// Parses a prototype such as `long walk(struct Node *list)`. Its name is ignored.
 fn parse_signature(text: &str, types: &TypeTable, layout: DataLayout) -> Result<Signature, String> {
     let text = text.trim().trim_end_matches(';');
     let parsed = c::parse(&format!("{text};"), types, layout, Provenance::User)
@@ -175,7 +175,7 @@ fn parse_signature(text: &str, types: &TypeTable, layout: DataLayout) -> Result<
 ///
 /// The returned edit runs on a worker through `knowledge::edit`.
 ///
-/// Returns an error when the text does not parse.
+/// Returns an error if the text does not parse.
 fn work(
     target: &Target,
     document: Arc<Knowledge>,
@@ -270,7 +270,7 @@ fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) 
             submission.run(knowledge::edit(&image, edit), move || window.close());
         })
     };
-    // The types as they were when the form opened. The text is parsed against them.
+    // The text is parsed against the types as they were when the form opened.
     let types: crate::widgets::type_input::TypeSource = {
         let table = document.types(&context.program);
         Rc::new(move || Arc::clone(&table))

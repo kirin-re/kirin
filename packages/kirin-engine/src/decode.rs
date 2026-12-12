@@ -1,7 +1,7 @@
-//! Lifts code windows to raw p-code and lists them as plain disassembly.
+//! The engine lifts code windows to raw p-code here and lists them as plain disassembly.
 //!
-//! The program is loaded once, the same way `kuna raw-pcode` loads it for a bounded window.
-//! Each window is then lifted with the walk that `raw-pcode` itself uses
+//! The program is loaded once, the same way `kuna raw-pcode` loads it for a bounded window. Each
+//! window is then lifted with the walk that `raw-pcode` itself uses
 //! (`kuna_cli::kirin::Window::walk`).
 
 use kirin_engine_protocol::{
@@ -21,7 +21,7 @@ impl Decoder {
     ///
     /// # Errors
     ///
-    /// Returns the loader's message.
+    /// Returns the message of the loader.
     pub fn open(input: &Input) -> Result<Self, String> {
         Ok(Decoder {
             image: crate::input::load(input)?.code_image()?,
@@ -131,8 +131,8 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window) -> Lifted {
     }
 }
 
-// Maps the name that raw p-code gives an operation to the protocol opcode. The match has no
-// fallback, so an opcode that Kuna adds fails to compile here.
+// Maps the name of an operation in raw p-code to the protocol opcode. The match has no fallback, so
+// an opcode that Kuna adds fails to compile here.
 fn opcode(name: &str) -> Opcode {
     let upstream = get_opcode(name).expect("raw p-code names its operations by their opcode names");
     match upstream {
@@ -213,8 +213,8 @@ fn opcode(name: &str) -> Opcode {
     }
 }
 
-// Collects the address space names of one window. Each name is stored once, and a varnode
-// refers to it by index.
+// Collects the address space names of one window. Each name is stored once, and each varnode stores
+// the index of its name.
 #[derive(Default)]
 struct Spaces {
     names: Vec<String>,

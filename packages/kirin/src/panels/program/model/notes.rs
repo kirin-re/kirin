@@ -1,21 +1,22 @@
-//! Analysis notes for a view, such as coverage and diagnostics. Each note appears once, in the
-//! order it arrived.
+//! Each view has analysis notes (coverage and diagnostics, for example). Each note appears once, in
+//! the order in which it arrived.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
-/// The analysis notes of a view, in arrival order and without duplicates.
+/// Analysis notes of a view in arrival order and without duplicates.
 #[derive(Clone, Default)]
 pub struct Notes {
     list: Vec<String>,
-    /// Set of the notes in `list`, which `extend` checks before adding a note.
+    /// Set of the notes in `list`. `extend` checks it before adding a note.
     seen: HashSet<String>,
-    /// The shared note list merged last, so that merging it again costs only a pointer comparison.
+    /// Shared note list that was merged last, so that merging it again costs only a pointer
+    /// comparison.
     merged: Option<Weak<Vec<String>>>,
 }
 
 impl Notes {
-    /// Creates a note list holding `notes`, without duplicates.
+    /// Creates a note list that contains `notes` without duplicates.
     pub fn new(notes: Vec<String>) -> Self {
         let mut this = Self::default();
         this.extend(notes);
@@ -31,7 +32,7 @@ impl Notes {
         self.list.len()
     }
 
-    /// Adds the notes not seen before and returns whether any were added.
+    /// Adds the notes not seen before and returns `true` if any were added.
     pub fn extend(&mut self, notes: impl IntoIterator<Item = String>) -> bool {
         let before = self.list.len();
         for note in notes {
@@ -42,14 +43,14 @@ impl Notes {
         self.list.len() != before
     }
 
-    /// Adds a note that decoding at `address` failed with `error` and returns whether it was new.
+    /// Adds a note that decoding at `address` failed with `error` and returns `true` if it was new.
     pub fn decode_error(&mut self, address: u64, error: &str) -> bool {
         self.extend([format!("Decoding at 0x{address:x} failed: {error}")])
     }
 
-    /// Merges a shared note list unless it is the one merged last.
+    /// Merges a shared note list unless it is the one that was merged last.
     ///
-    /// Returns whether the list was merged.
+    /// Returns `true` if the list was merged.
     pub fn merge_shared(&mut self, notes: &Arc<Vec<String>>) -> bool {
         let current = Arc::downgrade(notes);
         if self

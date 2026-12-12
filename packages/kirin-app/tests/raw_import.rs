@@ -1,7 +1,8 @@
-//! Tests the provenance of a raw import in the project, across cache loss and memory edits.
+//! These tests check the provenance of a raw import in the project after cache loss and memory
+//! edits.
 //!
-//! The two tests that re-run themselves give the child process its own XDG data, state, and
-//! cache directories.
+//! The two tests that rerun themselves give the child process its own XDG data, state, and cache
+//! directories.
 
 use kirin_app::{
     analysis::open::{self, OpenRequest, Target},
@@ -112,8 +113,8 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     project::save(&updated, &file).unwrap();
     project::discard(&updated);
 
-    // Without the cache or the original file, the project still opens. Its embedded bytes
-    // are unpacked for the engine.
+    // Without the cache or the original file, the project still opens. Its embedded bytes are
+    // unpacked for the engine.
     std::fs::remove_dir_all(root.join("cache")).unwrap();
     std::fs::rename(&input, root.join("moved.bin")).unwrap();
     let reloaded = project::open(&file).unwrap();
@@ -164,7 +165,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .unwrap();
     assert_ne!(other.program.image, opened.program.image);
 
-    // A second file backs the region at 0x9000 of the same import.
+    // A second file contains the bytes of the region at 0x9000 of the same import.
     let rom = root.join("rom.bin");
     std::fs::write(&rom, [0x90, 0xb8, 7, 0, 0, 0, 0xc3]).unwrap();
     let rom_file = project::identify(&rom).unwrap();
@@ -246,7 +247,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
 
 /// Checks that a raw image without an entry is analyzed only from its seeds.
 ///
-/// Analysis decodes from each seed. Calls that a seed reaches grow the analysis into functions.
+/// Analysis decodes from each seed. The calls that a seed reaches grow the analysis into functions.
 /// An entry starts analysis without any seeds.
 #[test]
 #[ignore = "requires kirin-engine"]
@@ -326,8 +327,8 @@ fn raw_import_without_entry_grows_from_seeds() {
     let grown = grow(opened.program, &seeds);
     assert_eq!(grown.seeds, seeds);
 
-    // Decoding from a seed makes no function. The code at 0x4000 belongs to no function, and
-    // only the call target becomes one.
+    // Decoding from a seed creates no function. The code at 0x4000 belongs to no function, and only
+    // the call target becomes one.
     let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
     assert_eq!(starts, [0x400c], "the call target becomes a function");
     assert!(grown.function_at(0x4000).is_none());
@@ -458,7 +459,8 @@ fn raw_functions_reached_only_through_data_pointers_are_decoded() {
     }
 }
 
-/// A Thumb function that ARM code reaches through `blx` decodes as Thumb in a raw ARM image.
+/// Checks that a Thumb function that ARM code reaches through `blx` is decoded as Thumb in a raw
+/// ARM image.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn raw_arm_code_calls_into_thumb_functions() {
@@ -550,7 +552,7 @@ fn raw_arm_code_calls_into_thumb_functions() {
     }
 }
 
-/// The engine keeps every read of a register in a volatile MMIO region.
+/// Checks that the engine keeps every read of a register in a volatile MMIO region.
 ///
 /// When a zero-filled region is not volatile, the engine folds two reads of one register into one.
 #[test]
@@ -607,11 +609,12 @@ fn mmio_regions_keep_every_register_read() {
     assert_eq!((plain, device), (1, 2));
 }
 
-/// Names the peripheral registers that an SVD file describes, wherever code reaches them.
+/// Checks that the peripheral registers described by an SVD file are named wherever code reaches
+/// them.
 ///
-/// A register in mapped memory is listed as data, and each access is annotated with the
-/// register name in the listing. The project embeds the SVD file. A reopened project still
-/// shows the register names after the original file is deleted.
+/// A register in mapped memory is listed as data, and each access is annotated with the register
+/// name in the listing. The project embeds the SVD file, so a reopened project still shows the
+/// register names after the original file is deleted.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn svd_files_name_registers_and_travel_with_the_project() {
@@ -647,7 +650,7 @@ fn svd_files_name_registers_and_travel_with_the_project() {
     .unwrap();
     std::fs::write(&svd, DEVICE).unwrap();
 
-    // Only RCC_CFGR lies in mapped memory.
+    // Only RCC_CFGR is in mapped memory.
     let mut raw = RawImage::whole_file(
         "ARM:LE:32:v8:default",
         &open::source_identity(&input).unwrap(),

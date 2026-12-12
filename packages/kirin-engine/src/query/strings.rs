@@ -1,5 +1,5 @@
-//! Lists the strings in the mapped bytes of a program, the way `kuna strings --encoding all
-//! --no-xrefs` does.
+//! The engine lists the strings in the mapped bytes of a program here, the same way `kuna strings
+//! --encoding all --no-xrefs` does.
 
 use kirin_core::data::Encoding;
 use kirin_engine_protocol::{FoundString, Input};
@@ -12,7 +12,7 @@ const MIN_LENGTH: usize = 5;
 ///
 /// # Errors
 ///
-/// Returns the loader's message.
+/// Returns the message of the loader.
 pub fn run(input: &Input) -> Result<Vec<FoundString>, String> {
     let query = Query {
         min_len: MIN_LENGTH,

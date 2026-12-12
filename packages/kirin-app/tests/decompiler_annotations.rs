@@ -1,4 +1,4 @@
-//! Checks project annotations from end to end. Each annotation is stored in a project,
+//! These tests check project annotations from end to end. Each annotation is stored in a project,
 //! passed to the engine with the decompile request, and shown in the displayed output.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -121,7 +121,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     assert_eq!(output.display.comments.len(), 1);
     let comment = &output.display.comments[0];
     assert_eq!(comment.address, function.start);
-    // A multiline comment's second line is indented to the comment's column in the code.
+    // The second line of a multiline comment is indented to the column of the comment in the code.
     // Reading the comment back removes that indent.
     assert!(
         output.display.code[comment.range.clone()].contains("\n "),
@@ -184,7 +184,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .is_err()
     );
 
-    // Writes an invalid annotation straight to storage, skipping input validation. The test can
+    // An invalid annotation is written straight to storage without input validation. The test can
     // then check that a rejected saved record can be recovered.
     let mut store = kirin_project::Store::open(&path).unwrap();
     let key = kirin_project::AssertionKey {

@@ -1,4 +1,4 @@
-//! Parses theme files.
+//! Kirin parses theme files here.
 //!
 //! A theme file is a stylesheet. Its `:root` rule defines zgui-ui's `--zui-*` tokens and Kirin's
 //! `--kirin-*` colors for syntax, the listing, the graph, and the minimap. Its `color-scheme`
@@ -16,10 +16,10 @@
 //!
 //! Every part is optional:
 //!
-//! - A `name:` line in a comment gives the theme its name. Without one, the theme takes the
-//!   name of its file.
+//! - A `name:` line in a comment gives the theme its name. Without one, the theme is named after
+//!   its file.
 //! - A theme without `color-scheme: light` is dark.
-//! - Rules for other selectors are applied as written, after Kirin's own styles.
+//! - Rules for other selectors are applied as written after Kirin's own styles.
 //! - Declarations outside any rule are treated as `:root` declarations.
 
 use std::path::PathBuf;
@@ -31,31 +31,31 @@ pub enum Mode {
     Dark,
 }
 
-/// Where a theme came from.
+/// Origin of a theme.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
     Bundled,
     File(PathBuf),
 }
 
-/// One theme of the catalog.
+/// Theme of the catalog.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeSource {
-    /// The file stem. Kirin stores it in preferences to select the theme.
+    /// File stem. Kirin stores it in preferences to select the theme.
     pub id: String,
     pub name: String,
     pub mode: Mode,
     pub origin: Origin,
-    /// The custom property declarations from its `:root` rules, one per line.
+    /// Custom property declarations from the `:root` rules, one per line.
     pub root: String,
-    /// The rules for other selectors and the at-rules, copied as written.
+    /// Rules for other selectors and the at-rules, copied as written.
     pub rules: String,
 }
 
 impl ThemeSource {
     /// Parses the text of a theme file.
     ///
-    /// `id` is the file stem. The theme takes it as its name when the file has no `name:` line.
+    /// `id` is the file stem. It is used as the name of the theme if the file has no `name:` line.
     pub fn parse(id: &str, text: &str, origin: Origin) -> Self {
         let name = comments(text)
             .flat_map(str::lines)
@@ -134,13 +134,13 @@ fn uncommented(css: &str) -> String {
 
 /// Splits a stylesheet into its top-level blocks.
 ///
-/// Each block consists of the prelude of a rule or at-rule and the text between its braces.
-/// Nested blocks appear unsplit inside that text. Text outside any rule has no prelude.
+/// Each block consists of the prelude of a rule or at-rule and the text between its braces. Nested
+/// blocks are left unsplit inside that text. Text outside any rule has no prelude.
 fn blocks(css: &str) -> Vec<(Option<String>, String)> {
     let css = uncommented(css);
     let mut blocks = Vec::new();
     let mut depth = 0usize;
-    // Where the current prelude starts, or where its body starts after the opening brace.
+    // Offset where the current prelude starts, or where its body starts after the opening brace.
     let mut start = 0;
     let mut prelude = None;
     for (index, character) in css.char_indices() {

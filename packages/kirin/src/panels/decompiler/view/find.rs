@@ -1,4 +1,4 @@
-//! The find bar over the code.
+//! The find bar appears over the code while the user searches it.
 
 use crate::widgets::icons;
 use zgui::prelude::*;
@@ -34,7 +34,7 @@ pub(crate) fn FindBar(model: Decompiler) -> impl IntoView {
         }
         _ => {}
     };
-    // The field receives keyboard focus once the bar is shown.
+    // The field gets keyboard focus once the bar is shown.
     let focus = set_timeout(std::time::Duration::ZERO, move || field.focus());
     on_cleanup_local(move || drop(focus));
     view! {

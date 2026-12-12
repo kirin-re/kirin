@@ -1,4 +1,4 @@
-//! Colours identifiers by what they refer to, on top of the syntax highlighting.
+//! The decompiler colours identifiers by what they refer to on top of the syntax highlighting.
 //!
 //! Functions, variables, labels, and imports each get their own editor text style. A qualified
 //! label is coloured as one token.
@@ -15,23 +15,24 @@ use zgui_editor::{Paint, StyleSpans, TextStyle};
 
 use crate::panels::decompiler::editing::EditState;
 
-/// A range of the shown text that takes the style of one semantic token.
+/// Range of the shown text that is drawn in the style of one semantic token.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Span {
     pub range: Range<usize>,
     pub token: &'static str,
 }
 
-/// The token name for imports, which take the Inventory's import colour, not a syntax colour.
+/// Token name for imports. Imports use the import colour of the Inventory instead of a syntax
+/// colour.
 const IMPORT: &str = "import";
 
-/// The semantic token names, which occupy the first entries of the style table.
+/// Semantic token names. They are the first entries of the style table.
 const TOKENS: [&str; 4] = ["function", "variable", "label", IMPORT];
 
-/// The style table entry for the link under the pointer, after the semantic tokens.
+/// Style table entry for the link under the pointer. It follows the semantic tokens.
 const LINK: u16 = TOKENS.len() as u16;
 
-/// The custom properties the style table's colours come from, in table order.
+/// Custom properties from which the colours of the style table come, in table order.
 pub(crate) const COLORS: [&str; 5] = [
     "kirin-decompiler-function",
     "kirin-decompiler-variable",
@@ -42,10 +43,10 @@ pub(crate) const COLORS: [&str; 5] = [
 
 /// Returns the text style table for a decompiler editor.
 ///
-/// `colors` holds one entry per [`COLORS`] item, as the theme resolves them.
+/// `colors` contains one entry per [`COLORS`] item, as the theme resolves them.
 ///
-/// The colours are passed as literal values. zgui-editor 4dc5748 shows a colour named by a custom
-/// property only after the next resize, while a literal colour shows at once.
+/// The colours are passed as literal values. zgui-editor 4dc5748 shows a colour given as a custom
+/// property only after the next resize, while a literal colour is shown at once.
 pub(crate) fn table(colors: &[Option<Color>]) -> Vec<TextStyle> {
     let paint = |index: usize| -> Option<Paint> {
         Some(match colors.get(index).copied().flatten() {
@@ -67,14 +68,14 @@ pub(crate) fn table(colors: &[Option<Color>]) -> Vec<TextStyle> {
     table
 }
 
-/// Returns the styled spans of the identifiers in `result`, using `program` to tell them apart.
+/// Returns the styled spans of the identifiers in `result`. `program` is used to tell them apart.
 ///
-/// The declaration of the function and the declarations of its locals take their own tokens. A
-/// reference to an import takes the import token. Any other reference is a function if it starts
-/// a function, a label if it lies inside one, and a variable otherwise. Without a `program`, every
+/// The declaration of the function and the declarations of its locals get their own tokens. A
+/// reference to an import gets the import token. Any other reference is a function if it starts a
+/// function, a label if it is inside one, and a variable otherwise. Without a `program`, every
 /// reference is a variable.
 ///
-/// This runs on the decompile worker, before the result is published to the editor.
+/// This runs on the decompile worker before the result is published to the editor.
 pub(crate) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec<Span> {
     let imports: HashSet<_> = program
         .into_iter()
@@ -126,7 +127,7 @@ pub(crate) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec
                 });
             Some(Span {
                 range: reference.range.clone(),
-                // Calls and uses of imports take the Inventory's import colour.
+                // Calls and uses of imports are drawn in the import colour of the Inventory.
                 token: if import {
                     IMPORT
                 } else if program
@@ -147,8 +148,8 @@ pub(crate) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec
 
 /// Returns the range and style index of each span in the shown text.
 ///
-/// While a draft is open, the spans are shifted to match its text, so that an edited name keeps
-/// its colour. The hovered link replaces the spans it covers.
+/// While a draft is open, the spans are shifted to match its text so that an edited name keeps its
+/// colour. The hovered link replaces the spans that it covers.
 pub(crate) fn styled(
     spans: &[Span],
     edit: Option<&EditState>,
@@ -184,10 +185,10 @@ pub(crate) fn styled(
     styled
 }
 
-/// Returns the spans of `styled` split by line, in the form the editor takes.
+/// Returns the spans of `styled` split by line in the form that the editor takes.
 ///
-/// There is one entry per line of `text`, starting from line 0. Each span's offsets are relative
-/// to the start of its line.
+/// There is one entry per line of `text`, starting from line 0. The offsets of each span are
+/// relative to the start of its line.
 pub(crate) fn lines(text: &ropey::Rope, styled: &[(Range<usize>, u16)]) -> Vec<StyleSpans> {
     let length = text.len_bytes();
     let mut lines: Vec<StyleSpans> = vec![SmallVec::new(); text.len_lines()];

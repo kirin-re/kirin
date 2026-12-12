@@ -1,6 +1,6 @@
-//! Splitting a value out of a merged decompiler variable (Ghidra's "Split Out As New Variable").
-//! The variable keeps its name. The split value can be renamed. Undoing restores the merged
-//! variable.
+//! These tests split a value out of a merged decompiler variable (Ghidra's "Split Out As New
+//! Variable"). The variable keeps its name, and the split value can be renamed. Undoing restores
+//! the merged variable.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
@@ -179,7 +179,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         output.display.warnings
     );
 
-    // The variable that holds the split value gets a name of its own.
+    // The variable that contains the split value gets a name of its own.
     let fields = fields::local_fields(&output.baseline).unwrap();
     let (index, piece) = output
         .baseline

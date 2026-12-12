@@ -1,8 +1,8 @@
-//! Hover previews in the linear listing.
+//! The linear listing shows a hover preview for operands and items.
 //!
-//! A preview shows either the lines at the target of an operand, or the sources that refer
-//! to an item. Each line has an address to navigate to unless it is informational. The lines
-//! carry assembly tokens, so the preview reads like the listing.
+//! A preview shows either the lines at the target of an operand or the sources that refer to an
+//! item. Each line has an address to navigate to unless it is informational. The lines are
+//! tokenized like assembly, so the preview reads like the listing.
 
 use crate::assembly::{self, Kind};
 use crate::knowledge::Knowledge;
@@ -10,13 +10,13 @@ use crate::program_view::linear::{Listing, Row};
 use crate::references::Index;
 use kirin_core::program::Program;
 
-/// A hover preview, shown as a title above its lines.
+/// Hover preview with a title above its lines.
 #[derive(Clone, Debug)]
 pub struct Preview {
     /// Title shown above the lines.
     pub title: String,
 
-    /// Lines in the order they are shown.
+    /// Lines in the order in which they are shown.
     pub lines: Vec<Line>,
 }
 
@@ -47,7 +47,7 @@ impl Line {
     }
 }
 
-// Appends `line` to `out`, moving its tokens past the text that `out` already contains.
+// Appends `line` to `out` and shifts its tokens past the text that `out` already contains.
 fn push(out: &mut assembly::Line, line: assembly::Line) {
     let start = out.text.len();
     out.text.push_str(&line.text);
@@ -64,7 +64,7 @@ fn push_kind(out: &mut assembly::Line, text: &str, kind: Kind) {
     out.tokens.push((start..out.text.len(), kind));
 }
 
-// Returns the text of `row` with the tokens the listing uses, but without the address column.
+// Returns the text of `row` with the tokens of the listing, but without the address column.
 fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> assembly::Line {
     let [label, _, comment] =
         crate::program_view::linear::text::selection_parts(program, row, knowledge, true);
@@ -138,12 +138,11 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
 
 /// Returns a preview of what lies at `address`.
 ///
-/// The title is the display name of the target at `address`, followed by its linkage and
-/// library match when there are any. The lines cover at most `limit` listing rows, starting
-/// at `address`.
+/// The title is the display name of the target at `address`, followed by its linkage and library
+/// match when there are any. The lines cover at most `limit` listing rows, starting at `address`.
 ///
-/// The lines stop at the end of the data item that contains `address`. If `address` is in
-/// no data item but in a function, they stop at the end of the function. They also stop before the
+/// The lines stop at the end of the data item that contains `address`. If `address` is not in a
+/// data item but in a function, they stop at the end of the function. They also stop before the
 /// next function heading, gap, region heading, or unmapped row.
 pub fn target(
     program: &Program,
@@ -213,9 +212,9 @@ pub fn target(
 
 /// Returns a preview of the sources that refer to the item at `address`.
 ///
-/// Shows up to `limit` sources. Each line starts with the place of its source. When the
-/// referring row is an instruction or data row, the line also shows that row. Each line ends
-/// with the reference kind. A final line gives the number of sources left out.
+/// Shows up to `limit` sources. Each line starts with the place of its source. When the referring
+/// row is an instruction or data row, the line also shows that row. Each line ends with the
+/// reference kind. A final line gives the number of sources left out.
 pub fn references(
     program: &Program,
     knowledge: Option<&Knowledge>,

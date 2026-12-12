@@ -1,4 +1,4 @@
-//! Editing directly in the code.
+//! The user can edit directly in the decompiled code.
 //!
 //! Typing on a name, a comment, or a declaration opens a draft for it. Enter saves the draft as a
 //! single undo step, and Escape cancels it.
@@ -21,12 +21,12 @@ use crate::panels::decompiler::model::Decompiler;
 use crate::panels::decompiler::refresh::floor_char_boundary;
 use crate::project::knowledge;
 
-/// An open draft and the state that saving it needs.
+/// Open draft and the state that saving it needs.
 #[derive(Clone)]
 pub(crate) struct EditState {
-    /// The draft holding the edited text and its undo history.
+    /// Draft that contains the edited text and its undo history.
     pub draft: Draft,
-    /// Other places the edited name is printed, which follow the draft.
+    /// Other places where the edited name is printed. They follow the draft.
     pub occurrences: Vec<Range<usize>>,
     target: EditTarget,
     baseline: DecompilerOutput,
@@ -35,17 +35,17 @@ pub(crate) struct EditState {
     source: PathBuf,
 }
 
-/// The local that a local comment belongs to, identified by its variable and selector.
+/// Local to which a local comment belongs, identified by its variable and selector.
 #[derive(Clone)]
 struct LocalCommentTarget {
     variable: Variable,
     selector: String,
 }
 
-/// What an open draft edits. Saving dispatches on it.
+/// Item that an open draft edits. Saving dispatches on it.
 #[derive(Clone)]
 enum EditTarget {
-    /// A prototype or local declaration, edited as text.
+    /// Prototype or local declaration, edited as text.
     Declaration {
         region: Region,
         display: Box<DecompilerOutput>,
@@ -58,26 +58,27 @@ enum EditTarget {
         variable: Variable,
         selector: String,
     },
-    /// A field of a user structure, named by a member expression.
+    /// Field of a user structure, written as a member expression.
     Member {
         owner: TypeId,
         index: usize,
-        /// Name of the type when the draft began. The draft's title shows it.
+        /// Name of the type when the draft began. The title of the draft shows it.
         owner_name: String,
         display: Box<DecompilerOutput>,
     },
-    /// A comment on a statement, on a function, or on a local.
+    /// Comment on a statement, on a function, or on a local.
     Comment {
         address: u64,
-        /// If true, the comment does not exist yet and the draft starts it.
+        /// If true, the comment does not exist yet, and the draft starts it.
         introduced: bool,
-        /// If true, the comment is rendered as a block comment, so the draft holds only its body.
+        /// If true, the comment is rendered as a block comment, so the draft contains only its
+        /// body.
         delimited: bool,
-        /// Column where the comment opens. Continuation lines are indented to this column.
-        /// Zero for a new comment.
+        /// Column where the comment opens. Continuation lines are indented to this column. It is
+        /// zero for a new comment.
         column: usize,
         local: Option<LocalCommentTarget>,
-        /// If true, the comment is the function's comment.
+        /// If true, the comment is the comment of the function.
         function: bool,
     },
 }
@@ -87,7 +88,7 @@ impl EditState {
         matches!(self.target, EditTarget::Comment { .. })
     }
 
-    /// Returns the name of the type declaring a structure member's draft.
+    /// Returns the name of the type that declares the member of a structure member draft.
     pub(crate) fn member_owner(&self) -> Option<String> {
         match &self.target {
             EditTarget::Member { owner_name, .. } => Some(owner_name.clone()),
@@ -104,7 +105,7 @@ impl EditState {
         }
     }
 
-    /// Returns the title the draft bar shows for the edit.
+    /// Returns the title that the draft bar shows for the edit.
     pub(crate) fn title(&self) -> String {
         if self.is_comment() {
             "Editing comment".into()
@@ -123,8 +124,8 @@ impl EditState {
 }
 
 impl Decompiler {
-    /// Returns true if deleting the editor's selection would reach outside the open draft, or if
-    /// the draft is being saved.
+    /// Returns `true` if deleting the selection of the editor would reach outside the open draft,
+    /// or if the draft is being saved.
     ///
     /// Such a deletion must not reach the code. `backward` is true for Backspace.
     pub(crate) fn guard_draft_deletion(self, backward: bool) -> bool {
@@ -149,9 +150,9 @@ impl Decompiler {
         })
     }
 
-    /// Undoes the last change in the editor, or redoes one when `redo` is true.
+    /// Undoes the last change in the editor, or redoes one if `redo` is true.
     ///
-    /// While a draft is open, its history is used. Otherwise the project's history is used.
+    /// While a draft is open, its history is used. Otherwise, the history of the project is used.
     pub(crate) fn edit_history(self, redo: bool) {
         if self.edit.with_untracked(Option::is_some) {
             self.replay_edit(redo);
@@ -200,7 +201,7 @@ impl Decompiler {
 
     /// Opens the comment of the statement at the caret for editing.
     ///
-    /// A statement without a comment gets a `// ` marker, and the caret goes after it.
+    /// A statement without a comment gets a `// ` marker, and the caret is placed after it.
     pub(crate) fn begin_comment(self) {
         if self.edit.with_untracked(Option::is_some)
             || self.saving.get_untracked()
@@ -233,10 +234,10 @@ impl Decompiler {
         }
     }
 
-    /// Applies the editor's new `text` to the open draft, or opens a draft for the field under the
-    /// selection.
+    /// Applies the new `text` of the editor to the open draft, or opens a draft for the field under
+    /// the selection.
     ///
-    /// Returns false when the edit is refused, and the caller then restores the previous text.
+    /// Returns `false` if the edit is refused. The caller then restores the previous text.
     pub(crate) fn accept_edit(self, text: &str) -> bool {
         if self.saving.get_untracked() {
             return false;
@@ -275,9 +276,9 @@ impl Decompiler {
         true
     }
 
-    /// Opens a draft for what the selection is on, holding `text`.
+    /// Opens a draft with `text` for the item under the selection.
     ///
-    /// Returns None when nothing editable is under the selection, or when the knowledge no longer
+    /// Returns `None` if nothing editable is under the selection, or if the knowledge no longer
     /// matches the shown output.
     fn open_draft(
         self,
@@ -310,7 +311,7 @@ impl Decompiler {
             Vec::new()
         };
         let symbol = symbol_fields.iter().find(|field| within(&field.range));
-        // `list->next` is the member name, when a user structure declares it.
+        // `list->next` is the member name when a user structure declares it.
         let types = knowledge.types(&context.program);
         let members =
             if comment.is_none() && local.is_none() && function.is_none() && symbol.is_none() {
@@ -474,7 +475,7 @@ impl Decompiler {
                 decompile::fields::original_local(&baseline, result, field).ok()?;
             EditTarget::Local { variable, selector }
         };
-        // Find the other uses of a declaration's variables, or of the edited name.
+        // The other uses of the variables of a declaration, or of the edited name, are found here.
         let occurrences = if let Some(region) = &region {
             fields
                 .iter()
@@ -525,7 +526,7 @@ impl Decompiler {
         })
     }
 
-    /// Closes the open draft without saving, putting the code back as it was.
+    /// Closes the open draft without saving and puts the code back as it was.
     pub(crate) fn cancel_edit(self) {
         if self.saving.get_untracked() {
             return;

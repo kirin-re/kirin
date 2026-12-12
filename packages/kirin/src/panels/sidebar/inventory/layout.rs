@@ -1,51 +1,52 @@
-//! Computes the heights of the Inventory's groups. Leaving them to flex layout would make opening
-//! and closing animate unpredictably.
+//! Kirin computes the heights of the groups of the Inventory itself. With flex layout, opening and
+//! closing would animate unpredictably.
 //!
 //! Every group has a header. An open group with rows also has a list. The lists share the space
-//! left over by headers and gaps equally, but no list gets more than its rows need. Space a short
-//! list does not use goes to the others.
+//! left over by headers and gaps equally, but no list gets more than its rows need. Space that a
+//! short list does not use goes to the others.
 //!
 //! While a group opens or closes, its height moves linearly from its height in the old layout to
-//! its height in the new one. Its list is laid out at full height and clipped, so that nothing
+//! its height in the new one. Its list is laid out at full height and clipped so that nothing
 //! inside it is squashed. The other groups share the remaining space.
 
-/// A group, in the state it is moving toward.
+/// Group in the state toward which it is moving.
 #[derive(Clone, Debug, Default)]
 pub struct Node {
-    /// Height needed to show all of the group's rows. Zero when it has none.
+    /// Height needed to show all of the rows of the group. It is zero if the group has no rows.
     pub demand: f32,
-    /// If true, the group is open or is becoming open.
+    /// If true, the group is open or is opening.
     pub open: bool,
-    /// While animating, its progress from 0 at the old layout to 1 at the new one.
+    /// Progress of the animation from 0 at the old layout to 1 at the new one, or `None` if the
+    /// group is not animating.
     pub progress: Option<f32>,
 }
 
-/// Where a group goes.
+/// Placement of a group.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
-    /// Its height, header included. Content past it is clipped.
+    /// Height of the group, including the header. Content past it is clipped.
     pub height: f32,
-    /// Height of the group's list viewport. Zero when the group has no list.
+    /// Height of the list viewport of the group. It is zero if the group has no list.
     pub list: f32,
 }
 
 /// Sizes that the layout uses for headers and gaps.
 pub struct Metrics {
-    /// Height of each group's header.
+    /// Height of the header of each group.
     pub header: f32,
     /// Space between groups.
     pub gap: f32,
 }
 
-/// Returns where each of `nodes` goes in `available` height.
+/// Returns the placement of each of `nodes` in `available` height.
 pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> {
     let before = settle(nodes, available, metrics, false);
     let after = settle(nodes, available, metrics, true);
     let moving = |progress: f32, before: &Placed, after: &Placed| {
         before.height + (after.height - before.height) * progress
     };
-    // Animating groups use their interpolated heights. The other open groups share the space
-    // that remains.
+    // Animating groups use their interpolated heights, and the other open groups share the
+    // remaining space.
     let mut space = available - gap_total(nodes, metrics);
     let mut demands = Vec::new();
     for ((node, before), after) in nodes.iter().zip(&before).zip(&after) {
@@ -115,7 +116,7 @@ fn gap_total(nodes: &[Node], metrics: &Metrics) -> f32 {
     metrics.gap * nodes.len().saturating_sub(1) as f32
 }
 
-/// Returns each list's share of `available`.
+/// Returns the share of `available` for each list.
 ///
 /// The lists get equal shares, and no share is larger than its demand. Shares are whole pixels so
 /// that rows do not shimmer.
@@ -154,7 +155,7 @@ mod tests {
 
     #[core::prelude::v1::test]
     fn lists_share_equally_up_to_their_rows() {
-        // 3 headers and 2 gaps leave 400 - 72 - 8 = 320 for lists.
+        // Three headers and two gaps leave 400 - 72 - 8 = 320 for lists.
         let nodes = [group(100, true), group(2, true), group(100, true)];
         let lists: Vec<f32> = layout(&nodes, 400., &M).iter().map(|p| p.list).collect();
         assert_eq!(lists, vec![136., 48., 136.]);
@@ -175,7 +176,7 @@ mod tests {
         assert_eq!(start[0].height, 24.);
         assert_eq!(end[0].height, 24. + 174.);
         assert_eq!(middle[0].height, (start[0].height + end[0].height) / 2.);
-        // Its list is laid out at its open height throughout, and clipped.
+        // The list is laid out at its open height throughout and clipped.
         assert_eq!(middle[0].list, 174.);
         // The other group gets the remaining height.
         assert_eq!(middle[0].height + middle[1].height + 4., 400.);

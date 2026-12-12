@@ -1,4 +1,4 @@
-//! The menubar in the title bar, built from `kirin_app::commands::MENUS`.
+//! The menubar in the title bar is built from `kirin_app::commands::MENUS`.
 //!
 //! When the title bar is too narrow for all the menus, they collapse into a single ☰ button at the
 //! start of the bar. The label and state of each item are reactive, so an open menu updates when
@@ -19,14 +19,14 @@ use crate::workspace::availability;
 use crate::workspace::frame::Workspace;
 use crate::workspace::menu_trigger::PressTriggerProps;
 
-/// One entry of a menu, once the commands that do not apply are left out.
+/// Entry of a menu after the commands that do not apply are left out.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     Separator,
-    /// A submenu's heading, where submenus are drawn inline.
+    /// Heading of a submenu where submenus are drawn inline.
     Heading(&'static str),
     Submenu(&'static Menu),
-    /// A command. Its label drops `prefix`, the title of the submenu that holds it.
+    /// Command. `prefix`, the title of the submenu that contains it, is removed from its label.
     Command {
         command: &'static Command,
         prefix: Option<&'static str>,
@@ -35,7 +35,7 @@ pub enum Entry {
 
 /// Returns the entries of `menu` as `workspace` shows them now.
 ///
-/// With `nested`, submenus are kept. Otherwise each submenu is flattened under a heading.
+/// With `nested`, submenus are kept. Otherwise, each submenu is flattened under a heading.
 pub fn entries(menu: &'static Menu, workspace: Workspace, nested: bool) -> Vec<Entry> {
     let command = |command: &'static Command, prefix| {
         availability::applies(workspace, &command.id).then_some(Entry::Command { command, prefix })
@@ -61,7 +61,7 @@ pub fn entries(menu: &'static Menu, workspace: Workspace, nested: bool) -> Vec<E
     tidy(out)
 }
 
-/// Drops leading, trailing, and doubled separators.
+/// Removes leading, trailing, and doubled separators.
 pub fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     for entry in entries {
@@ -90,7 +90,7 @@ fn select(workspace: Workspace, id: &'static str) -> UnsyncCallback<()> {
     UnsyncCallback::new(move |()| crate::workspace::dispatch::run(workspace.frame, id))
 }
 
-/// Shows the menubar of `workspace`'s title bar.
+/// Shows the menubar of the title bar of `workspace`.
 #[component]
 pub fn MenuBar(workspace: Workspace) -> impl IntoView {
     let menus = MENUS
@@ -181,7 +181,8 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
         .collect()
 }
 
-/// Shows the ☰ button holding every menu as a submenu, for a title bar too narrow for the menubar.
+/// Shows the ☰ button that contains every menu as a submenu. It is used when the title bar is too
+/// narrow for the menubar.
 #[component]
 pub fn MenuOverflow(workspace: Workspace) -> impl IntoView {
     view! {

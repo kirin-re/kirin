@@ -1,9 +1,9 @@
-//! Lays out the control-flow graph of one function and provides geometry queries about it.
+//! Kirin lays out the control-flow graph of one function and answers geometry queries about it.
 //!
 //! `Graph::layout` makes a `Node` for each block, including its instruction rows. It then places
-//! the nodes and routes the edges with triskel. The `overview` submodule scales the drawing for
-//! the fixed-size overview, and `spatial` contains the rectangle indexes behind the viewport and
-//! hit-test queries.
+//! the nodes and routes the edges with triskel. The `overview` submodule scales the drawing for the
+//! fixed-size overview, and `spatial` contains the rectangle indexes for the viewport and hit-test
+//! queries.
 
 pub mod overview;
 
@@ -13,7 +13,7 @@ mod spatial;
 use kirin_core::program::{Function, Program};
 use std::collections::BTreeMap;
 
-/// Height of a block's heading in layout coordinates.
+/// Height of the heading of a block in layout coordinates.
 pub const BLOCK_HEADER_HEIGHT: f32 = 36.;
 
 /// Height of one instruction row in layout coordinates.
@@ -22,13 +22,13 @@ pub const INSTRUCTION_HEIGHT: f32 = 24.;
 /// Space around the drawing.
 const MARGIN: f32 = 24.;
 
-/// Space between blocks side by side, which leaves room for edges and labels.
+/// Space between blocks side by side. It leaves room for edges and labels.
 const NODE_GAP: f64 = 48.;
 
-/// Space between rows of blocks, which leaves room for edges and labels.
+/// Space between rows of blocks. It leaves room for edges and labels.
 const LAYER_GAP: f64 = 64.;
 
-/// One basic block of a laid-out graph, drawn as a box with its instruction rows.
+/// Basic block of a laid-out graph, drawn as a box with its instruction rows.
 #[derive(Clone, Debug)]
 pub struct Node {
     /// Start address of the block.
@@ -50,11 +50,11 @@ pub struct Node {
     /// Instruction rows in address order.
     pub lines: Vec<InstructionLine>,
 
-    /// Comment shown below the entry block's heading.
+    /// Comment shown below the heading of the entry block.
     pub function_comment: Option<String>,
 }
 
-/// One instruction row of a block, drawn below its label row when it has one.
+/// Instruction row of a block. It is drawn below its label row if it has one.
 #[derive(Clone, Debug)]
 pub struct InstructionLine {
     /// Index of the instruction in `program.instructions`.
@@ -69,29 +69,28 @@ pub struct InstructionLine {
     /// Text of the instruction and the kind of each token span in it.
     pub assembly: crate::assembly::Line,
 
-    /// Byte ranges of `assembly.text` that contain an address, each paired with that address.
+    /// Byte ranges of `assembly.text` that contain an address, and the address in each range.
     pub links: Vec<(std::ops::Range<usize>, u64)>,
 }
 
-/// The part of a block under a point.
+/// Part of a block under a point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
-    /// The block's heading.
+    /// Heading of the block.
     Header,
 
-    /// The function comment below the entry block's heading.
+    /// Function comment below the heading of the entry block.
     Comment,
 
-    /// An instruction row, or the label above it, as an index into `Node::lines`.
+    /// Instruction row or the label above it, as an index into `Node::lines`.
     Line(usize),
 }
 
 impl Node {
-    /// Returns the rows intersecting a vertical viewport in block-local layout
-    /// coordinates.
+    /// Returns the rows that intersect a vertical viewport in block-local layout coordinates.
     ///
-    /// A label belongs to the following instruction and must remain visible even when that
-    /// instruction lies just below the viewport.
+    /// A label belongs to the instruction that follows it. The label must remain visible even when
+    /// that instruction is just below the viewport.
     pub fn visible_lines(&self, top: f32, bottom: f32) -> &[InstructionLine] {
         if top >= bottom {
             return &[];
@@ -111,7 +110,7 @@ impl Node {
         &self.lines[first..end.max(first)]
     }
 
-    /// Returns the part of the block that lies `y` below its top edge.
+    /// Returns the part of the block that is `y` below its top edge.
     ///
     /// Returns `None` when `y` is outside the block.
     pub fn hit(&self, y: f32) -> Option<Hit> {
@@ -139,7 +138,7 @@ impl Node {
     }
 }
 
-/// One routed edge between two blocks.
+/// Routed edge between two blocks.
 #[derive(Clone, Debug)]
 pub struct Edge {
     /// Start address of the source block.
@@ -158,10 +157,10 @@ pub struct Edge {
 /// Laid-out control-flow graph of one function.
 #[derive(Clone, Debug)]
 pub struct Graph {
-    /// Blocks, in the order of `Function::blocks`.
+    /// Blocks in the order of `Function::blocks`.
     pub nodes: Vec<Node>,
 
-    /// Routed edges, grouped by their source block in block order.
+    /// Routed edges grouped by source block in block order.
     pub edges: Vec<Edge>,
 
     /// Width and height of the whole drawing.
@@ -186,7 +185,7 @@ impl Graph {
         Self::layout_with_knowledge(program, function, None)
     }
 
-    /// Lays out the graph of `function` in `program`, applying `knowledge` when given.
+    /// Lays out the graph of `function` in `program`. `knowledge` is applied if it is given.
     pub fn layout_with_knowledge(
         program: &Program,
         function: &Function,
@@ -411,7 +410,7 @@ impl Graph {
             })
     }
 
-    /// Returns the block containing `address`.
+    /// Returns the block that contains `address`.
     pub fn node_at(&self, address: u64) -> Option<&Node> {
         self.addresses.at(address).map(|index| &self.nodes[index])
     }
@@ -427,8 +426,8 @@ impl Graph {
     /// point to draw at the middle of the viewport, which puts the middle of the graph at the
     /// middle of `area`.
     ///
-    /// The scale stays between 0.15 and 1. A small graph is not enlarged, and a large one can
-    /// extend past `area`.
+    /// The scale is between 0.15 and 1. A small graph is not enlarged, and a large one can extend
+    /// past `area`.
     pub fn fit_within(&self, viewport: [f32; 2], area: [f32; 4]) -> ([f32; 2], f32) {
         let scale = (area[2] / self.size[0])
             .min(area[3] / self.size[1])
@@ -444,10 +443,10 @@ impl Graph {
 
     /// Returns the centre that shows the instruction at `address` with the least panning.
     ///
-    /// The scale does not change. A row that already lies in view with a 16-pixel margin
-    /// keeps `center`. A row taller than the viewport keeps its start in view.
+    /// The scale does not change. If the row is already in view with a 16-pixel margin, `center` is
+    /// returned. If the row is taller than the viewport, its start is kept in view.
     ///
-    /// `center` is returned unchanged when `scale` or a side of `viewport` is not a positive,
+    /// `center` is also returned unchanged when `scale` or a side of `viewport` is not a positive,
     /// finite number, or when no block or row contains `address`.
     pub fn reveal_instruction(
         &self,
@@ -477,8 +476,8 @@ impl Graph {
         for axis in 0..2 {
             let half = (viewport[axis] / 2. - 16.).max(1.) / scale;
 
-            // A row taller than the viewport leaves only one valid centre, which keeps the
-            // row's start visible.
+            // For a row taller than the viewport, only one centre is valid. That centre keeps the
+            // start of the row visible.
             let end = origin[axis] + size[axis].min(half * 2.);
             center[axis] = center[axis].clamp(end - half, origin[axis] + half);
         }
@@ -489,11 +488,11 @@ impl Graph {
 //
 // MARK: Placement
 //
-// Places the sized `nodes` and routes the function's edges with triskel.
+// Places the sized `nodes` and routes the edges of the function with triskel.
 //
-// triskel lays out each single-entry, single-exit region (such as an `if` or a loop body) as a
-// unit. Nesting in the code therefore shows as nesting in the graph. Its edges are orthogonal.
-// Returns the edges and the size of the drawing.
+// triskel lays out each single-entry, single-exit region (an `if` or a loop body, for example) as a
+// unit, so nesting in the code shows as nesting in the graph. Its edges are orthogonal. Returns the
+// edges and the size of the drawing.
 fn place(
     function: &Function,
     indices: &BTreeMap<u64, usize>,
@@ -559,8 +558,8 @@ fn place(
     (edges, [layout.size.width as f32, layout.size.height as f32])
 }
 
-// Stacks the blocks in one column in the order of `function.blocks` and joins each edge
-// with a straight line from the source's bottom to the target's top.
+// Stacks the blocks in one column in the order of `function.blocks` and joins each edge with a
+// straight line from the bottom of the source to the top of the target.
 //
 // This layout is the fallback when triskel fails.
 fn stacked(

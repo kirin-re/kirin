@@ -1,7 +1,7 @@
-//! Forcing a union field where code reads the union (Ghidra's "Force Union Field").
+//! These tests force a union field where code reads the union (Ghidra's "Force Union Field").
 //!
-//! The decompiler reads the union through the field chosen. Choosing Automatic lets the
-//! decompiler pick the field again. Undoing restores the forced field.
+//! The decompiler reads the union through the chosen field. Choosing Automatic lets the decompiler
+//! pick the field again. Undoing restores the forced field.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
 use kirin_app::{

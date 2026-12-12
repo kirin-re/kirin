@@ -1,4 +1,4 @@
-//! Finds the program that type edits apply over and commits type edits through
+//! The Types window finds the program over which type edits apply and commits type edits through
 //! `crate::project::knowledge`.
 
 use std::future::Future;
@@ -10,12 +10,10 @@ use kirin_app::knowledge::types::TypeEdit;
 use kirin_core::program::Program;
 use zgui::prelude::*;
 
-/// Returns the program that edits apply over. The read is tracked.
+/// Returns the program over which edits apply. The read is tracked.
 ///
-/// That is the baseline analysis last published for the image.
-///
-/// Until analysis publishes one, the function returns `opened`, the program the image's views
-/// were opened with.
+/// That program is the baseline analysis last published for the image. Until analysis publishes
+/// one, the function returns `opened`, the program with which the views of the image were opened.
 pub fn program(opened: &Arc<Program>) -> Arc<Program> {
     let app = App::get();
     app.hub.baselines.with(|b| {
@@ -24,7 +22,7 @@ pub fn program(opened: &Arc<Program>) -> Arc<Program> {
     })
 }
 
-/// Returns the program that edits apply over, without tracking.
+/// Returns the program over which edits apply without tracking.
 pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
     let app = App::get();
     app.hub.baselines.with_untracked(|b| {
@@ -33,9 +31,9 @@ pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
     })
 }
 
-/// Applies `edits` as one transaction on the project holding `program`, labelled `label` for undo.
+/// Applies `edits` as one transaction on the project of `program`. The undo label is `label`.
 ///
-/// The edit finishes even if the caller stops awaiting, such as when its window closes.
+/// The edit finishes even if the caller stops awaiting (for example, when its window closes).
 ///
 /// # Errors
 ///

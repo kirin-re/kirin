@@ -1,11 +1,11 @@
-//! Provides the frame that every form shares.
+//! Every form uses the same frame.
 //!
-//! A form opens either as a popover anchored at the item it edits ([`popover`]), or in a window
-//! of its own, such as Preferences.
+//! A form opens either as a popover anchored at the item that it edits ([`popover`]), or in a
+//! window of its own (Preferences, for example).
 //!
-//! [`FormFrame`] gives a form its title and closes it on Escape. It lays out the form's children,
-//! usually a `FormBody` and a `FormFooter`. A form cannot be closed while it is saving, so a save
-//! always finishes.
+//! [`FormFrame`] gives a form its title and closes it on Escape. It lays out the children of the
+//! form, usually a `FormBody` and a `FormFooter`. A form cannot be closed while it is saving, so a
+//! save always finishes.
 
 mod body;
 mod keys;
@@ -22,10 +22,11 @@ use zgui::reactive::{RenderEffect, UnsyncCallback};
 use crate::forms::style;
 use crate::widgets::window::{WindowBarProps, WindowFrameProps};
 
-/// Opens the form `view` builds in a popover over `window`, or the focused window if none.
+/// Opens the form that `view` builds in a popover over `window`, or over the focused window if
+/// `window` is `None`.
 ///
-/// The popover is `width` CSS pixels wide. It sits at the item that the focused panel or the last
-/// context menu marks.
+/// The popover is `width` CSS pixels wide. It is placed at the item that the focused panel or the
+/// last context menu marks.
 pub fn popover<V: IntoView + 'static>(
     window: Option<WindowId>,
     width: f32,
@@ -36,7 +37,8 @@ pub fn popover<V: IntoView + 'static>(
     }
 }
 
-/// How the form that a component belongs to closes: its popover, or its window otherwise.
+/// Way in which the form of a component closes: through its popover, or through its window
+/// otherwise.
 #[derive(Clone)]
 pub enum Close {
     Popover(Form),
@@ -44,7 +46,8 @@ pub enum Close {
 }
 
 impl Close {
-    /// Closes the form. A form calls it after a save and from its Cancel button.
+    /// Closes the form. A form calls this after a save and from its Cancel button.
+    ///
     /// The Cancel button is disabled while a save runs.
     pub fn close(&self) {
         match self {
@@ -54,7 +57,7 @@ impl Close {
     }
 }
 
-/// Returns how the calling form closes.
+/// Returns the way in which the calling form closes.
 pub fn use_close() -> Close {
     match Form::current() {
         Some(form) => Close::Popover(form),
@@ -65,13 +68,14 @@ pub fn use_close() -> Close {
 /// Shows the frame of a form around `children`, which are usually `FormBody` and `FormFooter`.
 #[component]
 pub fn FormFrame(
-    /// The title bar's text.
+    /// Text of the title bar.
     #[prop(into)]
     title: Signal<String, LocalStorage>,
     /// If true, a save is running, and the form cannot be closed until it finishes.
     #[prop(into, default = Signal::stored_local(false))]
     busy: Signal<bool, LocalStorage>,
-    /// If true, focuses the window itself on open so that its keys, such as Escape, work at once.
+    /// If true, the window itself is focused on open so that its keys (Escape, for example) work at
+    /// once.
     ///
     /// Set it for a window without a field to start in.
     #[prop(default = false)]
@@ -94,7 +98,8 @@ pub fn FormFrame(
         }
     });
     on_cleanup_local(move || drop(guard));
-    // Keeps the window title in step with the form title, which can change while the form is open.
+    // The window title is kept in step with the form title, which can change while the form is
+    // open.
     let titled = {
         let window = window.clone();
         RenderEffect::new(move |_| window.set_title(title.get()))
@@ -135,7 +140,7 @@ pub fn FormFrame(
     })
 }
 
-/// Shows a form in a popover, with its title above the children.
+/// Shows a form in a popover with its title above the children.
 ///
 /// Escape closes the popover, and app-wide keys still work in it.
 fn popover_frame(

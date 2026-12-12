@@ -1,9 +1,9 @@
-//! Tests reading debug info that lives outside a program's own sections.
+//! These tests read debug info that is stored outside the program's own sections.
 //!
-//! The cases are compressed sections, separate debug files, and dwz's supplementary file. A
+//! The cases are compressed sections, separate debug files, and the supplementary file of dwz. A
 //! separate debug file is found through its `.gnu_debuglink` or build ID, or the user chooses it.
-//! The tests need gcc, objcopy, dwz, and the pinned Kuna engine, found through `KIRIN_ENGINE`
-//! or the search path.
+//! The tests need gcc, objcopy, dwz, and the pinned Kuna engine, which is found through
+//! `KIRIN_ENGINE` or the search path.
 
 use kirin_analysis::{
     Cancellation, Engine,
@@ -198,7 +198,7 @@ fn dwz_supplementary_files_are_followed() {
         "b",
     ]));
 
-    // The shared types moved into the supplementary file.
+    // dwz moved the shared types into the supplementary file.
     let text = types_text(&a);
     assert!(text.contains("struct shape"), "{text}");
     assert!(text.contains("struct point"), "{text}");
@@ -206,7 +206,7 @@ fn dwz_supplementary_files_are_followed() {
     let info = layer(&program(&a), &a).unwrap();
     assert_eq!(info.files.len(), 1, "the supplementary file is embedded");
 
-    // Split the debug info too. The debug file still needs the supplementary file.
+    // The debug info is split off as well. The debug file still needs the supplementary file.
     let debug = dir.join("a.debug");
     let stripped = dir.join("a.stripped");
 
@@ -225,7 +225,7 @@ fn dwz_supplementary_files_are_followed() {
     assert_eq!(info.files.len(), 2, "debug file and supplementary file");
     assert!(types_text(&stripped).contains("struct point"));
 
-    // Without the supplementary file, the debug file is reported missing as `common.dwz`.
+    // Without the supplementary file, the missing file is reported as `common.dwz`.
     std::fs::rename(dir.join("common.dwz"), dir.join("moved.dwz")).unwrap();
     assert_eq!(
         available(&program(&stripped), &stripped).dwarf_file,
@@ -237,10 +237,11 @@ fn dwz_supplementary_files_are_followed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Checks that a separate debug file embedded in the project keeps the debug info after a move.
+/// Checks that a separate debug file embedded in the project is still found after the program
+/// moves.
 ///
-/// The program is copied elsewhere and the original debug file is deleted. The debug info is
-/// found again once the project is opened.
+/// The program is copied elsewhere and the original debug file is deleted. The debug info is found
+/// again once the project is opened.
 #[test]
 #[ignore = "requires gcc, objcopy and the kirin-engine"]
 fn a_separate_debug_file_travels_with_its_project() {

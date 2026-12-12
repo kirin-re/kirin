@@ -1,5 +1,6 @@
-//! Connects the graph to the program view. Requests from the graph are turned into navigation and
-//! selection in the view. The camera of the graph is stored in the view's history and session.
+//! The graph host connects the graph to the program view. Requests from the graph are turned into
+//! navigation and selection in the view. The camera of the graph is stored in the history and
+//! session of the view.
 
 use crate::state::App;
 use std::rc::Rc;
@@ -16,8 +17,8 @@ use crate::panels::program::menu::ListingMenuProps;
 use crate::panels::program::model::ProgramModel;
 
 impl ProgramModel {
-    /// Copies the graph camera into the viewport of `navigation`, which the history and the
-    /// session store.
+    /// Copies the graph camera into the viewport of `navigation`. The history and the session store
+    /// that viewport.
     pub fn write_camera(self, navigation: &mut Navigation) {
         let camera = self.camera.get_untracked();
         let viewport = &mut navigation.current.viewport;
@@ -26,8 +27,8 @@ impl ProgramModel {
         viewport.graph_function = camera.function;
     }
 
-    /// Moves the graph camera to `camera`, for example when going back in history or restoring the
-    /// session.
+    /// Moves the graph camera to `camera` (for example, when going back in history or restoring the
+    /// session).
     pub fn set_camera(self, camera: Camera) {
         if self.camera.get_untracked() != camera {
             self.camera.set(camera);
@@ -40,8 +41,8 @@ impl ProgramModel {
 #[component]
 pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
     let app = App::get();
-    // Forms open below the cursor's row. When that row is off screen, they open near the top of the
-    // surface.
+    // Forms open below the row of the cursor. When that row is off screen, they open near the top
+    // of the surface.
     if let Some(root) = model.root.get_value() {
         crate::widgets::dialogs::provide_anchor(root, move || {
             let (surface, row) = model.graph.cursor_row(model.selected_address());

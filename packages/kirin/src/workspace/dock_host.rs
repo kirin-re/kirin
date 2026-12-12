@@ -1,8 +1,8 @@
-//! Connects a window's [`zdock`] dock to Kirin's panels.
+//! The dock host connects the [`zdock`] dock of a window to Kirin's panels.
 //!
-//! zdock identifies panels only by their ids. This host supplies each tab's title, tooltip, and
-//! menu, mounts each panel's view, and sets what happens when a panel is closed, focused, or
-//! dragged out of the window.
+//! zdock identifies panels only by their IDs. This host supplies the title, tooltip, and menu of
+//! each tab, mounts the view of each panel, and sets what happens when a panel is closed, focused,
+//! or dragged out of the window.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -18,26 +18,27 @@ use crate::widgets::window::{Side, WindowControlsProps};
 use crate::workspace::frame::Frame;
 use crate::workspace::workspaces::Workspaces;
 
-/// Registry of the element that holds each mounted panel's content, shared by all windows.
+/// Registry of the element that contains the content of each mounted panel. All windows use it.
 ///
-/// Key handling uses it to find the panel that a key press came from. Code that waits for a panel
+/// Key handling uses it to find the panel from which a key press came. Code that waits for a panel
 /// to mount or unmount reads it with tracking.
 #[derive(Copy, Clone)]
 pub struct Mounts(RwSignal<HashMap<PanelId, NodeRef>, LocalStorage>);
 
 impl Mounts {
-    /// Returns the registry, provided above every window by `provide_mounts`.
+    /// Returns the registry, which `provide_mounts` provides above every window.
     pub fn get() -> Self {
         expect_context::<Self>()
     }
 
-    /// Returns the panel whose content holds `node`.
+    /// Returns the panel whose content contains `node`.
     pub fn panel_holding(self, node: NodeId) -> Option<PanelId> {
         self.0
             .with_untracked(|m| m.iter().find(|(_, r)| r.contains(node)).map(|(id, _)| *id))
     }
 
-    /// Returns the element that holds the content of `panel`, if the panel is mounted.
+    /// Returns the element that contains the content of `panel`, or `None` if the panel is not
+    /// mounted.
     ///
     /// The read is tracked, so a reactive scope runs again when the panel mounts or unmounts.
     pub fn content(self, panel: PanelId) -> Option<NodeRef> {
@@ -45,18 +46,18 @@ impl Mounts {
     }
 }
 
-/// Provides the registry of mounted panels. Call it once, above every window.
+/// Provides the registry of mounted panels. Call this once, above every window.
 pub fn provide_mounts() {
     provide_context(Mounts(RwSignal::new_local(HashMap::new())));
 }
 
-/// Shows the dock of `frame`, with Kirin's panels.
+/// Shows the dock of `frame` with Kirin's panels.
 #[component]
 pub fn DockView(frame: Frame) -> impl IntoView {
     let mut host = host(frame);
     if frame.is_detached() {
         // A detached window has no title bar. The tab bars move the window, and a double press on
-        // one runs the title bar's double-click action. The window buttons sit in the corners.
+        // one runs the double-click action of the title bar. The window buttons are in the corners.
         let window = use_window();
         let mover = Rc::new(window.move_drag_handler());
         host = host
@@ -98,9 +99,9 @@ fn host(frame: Frame) -> DockHost {
     .with_dropped_outside(move |id, at| crate::workspace::detached::dropped_outside(frame, id, at))
 }
 
-/// Returns a panel's tab title.
+/// Returns the tab title of a panel.
 ///
-/// Falls back to `Panel` if no spec is registered for `id`.
+/// Falls back to `Panel` if no specification is registered for `id`.
 pub fn title(id: PanelId) -> String {
     let app = App::get();
     match app.panels.spec_of(id) {
@@ -134,11 +135,11 @@ fn content(mounts: Mounts, id: PanelId) -> AnyView {
 
 /// Moves keyboard focus into the content of panel `id` once it is mounted and laid out.
 ///
-/// In a program view the listing takes focus. In other panels, the first focusable element
-/// takes it.
-/// If the panel never mounts, the task waits until the window closes.
+/// In a program view, the listing takes focus. In other panels, the first focusable element takes
+/// it. If the panel never mounts, the task waits until the window closes.
 fn focus_content(frame: Frame, mounts: Mounts, id: PanelId) {
-    // Read here, inside the window, because the spawned task runs outside the window's scope.
+    // The host is read here, inside the window, because the spawned task runs outside the scope of
+    // the window.
     let host = zgui::view::current_host();
     let timers = Timers::current().expect("a panel activates inside its window");
     Workspaces::get().spawn(frame.own, async move {
@@ -147,8 +148,8 @@ fn focus_content(frame: Frame, mounts: Mounts, id: PanelId) {
         })
         .await;
         // Only laid-out elements can take focus. A tab that was hidden is laid out by the frame
-        // after the one that shows it. A frame callback runs before that frame's flush, so this
-        // task resumes after the layout.
+        // after the one that shows it. A frame callback runs before the flush of that frame, so
+        // this task resumes after the layout.
         let (laid_out, next_frame) = futures_channel::oneshot::channel();
         let _requested = timers.request_frame(move |_| {
             let _ = laid_out.send(());
@@ -171,7 +172,7 @@ fn focus_content(frame: Frame, mounts: Mounts, id: PanelId) {
     });
 }
 
-/// Returns true if panel `id` shows a close button.
+/// Returns `true` if panel `id` shows a close button.
 ///
 /// The welcome panel and a decompiler with an unsaved edit have no close button.
 fn closable(id: PanelId) -> bool {

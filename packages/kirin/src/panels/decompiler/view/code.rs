@@ -1,6 +1,6 @@
-//! The code view of the decompiler, an editor over the model's document.
+//! The code view of the decompiler is an editor over the document of the model.
 //!
-//! The view adds the panel's keys, pointer handling, marks, and context menu to the editor.
+//! The view adds the keys, pointer handling, marks, and context menu of the panel to the editor.
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -26,7 +26,8 @@ use crate::panels::decompiler::type_completion::Completion;
 use crate::panels::decompiler::view::completion::CompletionPopupProps;
 use crate::panels::decompiler::view::theme_colors::ThemeColorsProps;
 
-/// Places `range` (head at its start when `reversed`) as the editor's only selection.
+/// Places `range` as the only selection of the editor. If `reversed` is true, the head is at its
+/// start.
 pub(crate) fn place_selection(
     handle: &EditorHandle,
     writing: &Rc<Cell<bool>>,
@@ -46,7 +47,7 @@ pub(crate) fn place_selection(
     writing.set(before);
 }
 
-/// Returns the primary selection as a range, and whether its head lies before its anchor.
+/// Returns the primary selection as a range and whether its head is before its anchor.
 fn primary(handle: &EditorHandle) -> (Range<usize>, bool) {
     handle.query(|snapshot| {
         let selection = snapshot.selections().primary();
@@ -54,8 +55,8 @@ fn primary(handle: &EditorHandle) -> (Range<usize>, bool) {
     })
 }
 
-/// Returns true if the platform's command key is the only modifier held. That key is Cmd on macOS
-/// and Ctrl elsewhere.
+/// Returns `true` if the command key of the platform is the only modifier held. That key is Cmd on
+/// macOS and Ctrl elsewhere.
 pub(crate) fn command_only(modifiers: Modifiers) -> bool {
     let command = if cfg!(target_os = "macos") {
         modifiers.meta()
@@ -65,7 +66,8 @@ pub(crate) fn command_only(modifiers: Modifiers) -> bool {
     command && !modifiers.alt() && !modifiers.shift()
 }
 
-/// Returns true if the platform's command key is held, whatever other modifiers are held too.
+/// Returns `true` if the command key of the platform is held, whatever other modifiers are also
+/// held.
 fn command_held(modifiers: Modifiers) -> bool {
     if cfg!(target_os = "macos") {
         modifiers.meta()
@@ -75,10 +77,10 @@ fn command_held(modifiers: Modifiers) -> bool {
 }
 
 impl Decompiler {
-    /// Takes an edit that the editor reported into the draft, or starts a draft for it.
+    /// Adds an edit that the editor reported to the draft, or starts a draft for it.
     ///
-    /// An edit outside the draft's field, or one that the draft refuses, is undone by restoring
-    /// the previous text in the editor.
+    /// An edit outside the field of the draft, or one that the draft refuses, is undone by
+    /// restoring the previous text in the editor.
     fn edited(self) {
         let Some(handle) = self.editor.get_untracked() else {
             return;
@@ -121,7 +123,7 @@ impl Decompiler {
         self.text_version.update(|version| *version += 1);
     }
 
-    /// Handles the editor's selection moving without an edit.
+    /// Handles a selection move in the editor without an edit.
     fn selection_moved(self) {
         let Some(handle) = self.editor.get_untracked() else {
             return;
@@ -189,7 +191,7 @@ impl Decompiler {
             return;
         };
         self.completion.set(None);
-        // Rows found for text that changed since are stale.
+        // Rows found for text that has changed since then are stale.
         if self.text().get(open.replaces.clone()) != Some(open.word.as_str()) {
             return;
         }
@@ -199,9 +201,9 @@ impl Decompiler {
         }
     }
 
-    /// Handles a key before the editor reads it. Returns true if the key was taken.
+    /// Handles a key before the editor reads it. Returns `true` if the key was handled.
     fn key(self, event: &KeyEvent, modifiers: Modifiers) -> bool {
-        // The completion popup has first claim on the keys that drive it.
+        // The completion popup handles the keys that drive it first.
         if let Some(open) = self.completion.get_untracked() {
             match &event.key {
                 Key::Named(NamedKey::ArrowDown) => {
@@ -282,7 +284,7 @@ impl Decompiler {
                 }
                 commits
             }
-            // Escape closes completion (above), then search, then the draft.
+            // Escape closes completion (above), then search, and then the draft.
             Key::Named(NamedKey::Escape) => {
                 if self.search_open.get_untracked() {
                     self.close_search();
@@ -298,11 +300,13 @@ impl Decompiler {
         }
     }
 
-    /// Returns the text offset under a window point, when it is on a character of the code.
+    /// Returns the text offset under a window point, or `None` if the point is not on a character
+    /// of the code.
     fn offset_at(self, x: f32, y: f32) -> Option<usize> {
         let handle = self.editor.get_untracked()?;
         let offset = handle.byte_for_point(x, y)?;
-        // The hit is the nearest place a caret could go; a point past a line's end is not on it.
+        // The hit is the nearest place where a caret could go. A point past the end of a line is
+        // not on the line.
         let start = handle.point_for_byte(offset)?;
         let end = self
             .text()
@@ -319,7 +323,7 @@ impl Decompiler {
 #[component]
 pub(crate) fn Code(model: Decompiler) -> impl IntoView {
     let writing = model.writing.get_value();
-    // The theme's colours for the semantic styles, read off the computed style.
+    // Colours of the theme for the semantic styles, read from the computed style.
     let colors = RwSignal::new_local(None::<Vec<Option<zgui::canvas::zgui_color::Color>>>);
     let on_ready: Box<dyn Fn(EditorHandle)> = Box::new(move |handle: EditorHandle| {
         model.editor.set(Some(handle));
@@ -467,8 +471,8 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
         let Some(offset) = model.offset_at(cx.position.x.0, cx.position.y.0) else {
             return;
         };
-        // Consume the press before the editor starts a selection, so the editor does not move
-        // the selection before the link is followed.
+        // The press is consumed before the editor starts a selection so that the editor does not
+        // move the selection before the link is followed.
         if model.follow_reference(offset) {
             cx.prevent_default();
             cx.stop_propagation();
@@ -556,9 +560,9 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
 impl Decompiler {
     /// Returns the background marks for the selection.
     ///
-    /// When this panel made the selection, the editor's own selection is marked while the editor is
-    /// unfocused, since the editor hides it then. Otherwise the program's selection is marked,
-    /// mapped onto the code.
+    /// When this panel made the selection, the selection of the editor is marked while the editor
+    /// is unfocused, since the editor hides it then. Otherwise, the selection of the program is
+    /// marked, mapped onto the code.
     fn selection_marks(self) -> Vec<Decoration> {
         let app = App::get();
         let current = self.is_current();
@@ -598,7 +602,8 @@ impl Decompiler {
             .collect()
     }
 
-    /// Returns the marks of the open draft's field and of the other places its name is printed.
+    /// Returns the marks of the field of the open draft and of the other places where its name is
+    /// printed.
     fn draft_marks(self) -> Vec<Decoration> {
         self.edit.with(|edit| {
             let Some(edit) = edit else {

@@ -1,4 +1,4 @@
-//! The welcome screen, shown instead of the dock while a window has no program view.
+//! The welcome screen is shown instead of the dock while a window has no program view.
 //!
 //! It offers import and open, lists recent projects, and shows a few shortcuts.
 
@@ -18,7 +18,7 @@ use crate::workspace::workspaces::Workspaces;
 
 mod sky;
 
-/// The label of the menu item that reveals a file, named after the file manager of this platform.
+/// Label of the menu item that reveals a file. It is named after the file manager of this platform.
 const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in Finder"
 } else if cfg!(target_os = "windows") {
@@ -27,7 +27,7 @@ const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in file manager"
 };
 
-/// The commands whose shortcuts the welcome screen teaches, each with its description.
+/// Commands whose shortcuts the welcome screen teaches and the description of each.
 const TIPS: &[(&Command, &str)] = &[
     (&commands::FIND, "Go to or find in program"),
     (&commands::FOLLOW_TARGET, "Follow the selected reference"),
@@ -36,7 +36,7 @@ const TIPS: &[(&Command, &str)] = &[
     (&commands::COMMANDS, "Run a command"),
 ];
 
-/// Shows the welcome screen of `workspace`'s window.
+/// Shows the welcome screen of the window of `workspace`.
 #[component]
 pub fn Welcome(workspace: Workspace) -> impl IntoView {
     let (sky, handle) = sky::sky();
@@ -86,7 +86,7 @@ pub fn Welcome(workspace: Workspace) -> impl IntoView {
     }
 }
 
-/// Returns the welcome screen as the view of the `kirin.welcome` panel, for the focused window.
+/// Returns the welcome screen as the view of the `kirin.welcome` panel for the focused window.
 ///
 /// Returns an empty view when no window is focused.
 pub fn panel_view() -> AnyView {

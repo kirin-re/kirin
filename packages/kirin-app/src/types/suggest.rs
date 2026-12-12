@@ -1,9 +1,9 @@
-//! Offers the records that the engine recovers (`struct_N`) as types to adopt.
+//! Kirin offers the records that the engine recovers (`struct_N`) as types for the user to adopt.
 //!
-//! The engine numbers these records anew in every run. A name such as `struct_0` therefore has
-//! meaning only within one result, and a suggestion belongs to the result it was made from.
-//! When a project type already contains every field of a recovered record, adopting the
-//! suggestion applies that type instead of creating one.
+//! The engine numbers these records anew in every run. A name such as `struct_0` is therefore
+//! meaningful only within one result, and a suggestion belongs to the result it was made from. When
+//! a project type already contains every field of a recovered record, adopting the suggestion
+//! applies that type instead of creating one.
 use super::c;
 use crate::decompile::fields::local_fields;
 use kirin_core::{
@@ -12,13 +12,13 @@ use kirin_core::{
     types::{Field, Provenance, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable},
 };
 
-/// Record recovered by the engine, offered as a project type.
+/// Record that the engine recovered, offered as a project type.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Suggestion {
-    /// Engine name of the record in this result, such as `struct_0`.
+    /// Engine name of the record in this result (for example, `struct_0`).
     pub engine_name: String,
 
-    /// Record as a project type under a proposed name, or the existing type it matches.
+    /// Record as a project type under a proposed name, or the existing type that it matches.
     pub def: TypeDef,
 
     /// Size of `def` in bytes, or 0 if it cannot be computed.
@@ -27,16 +27,16 @@ pub struct Suggestion {
     /// Printed names of the locals in the result that use the record.
     pub users: Vec<String>,
 
-    /// Project type that already contains every field the engine found.
+    /// Project type that already contains every field that the engine found.
     ///
     /// When set, adopting the suggestion applies this type instead of creating one.
     pub existing: Option<TypeId>,
 }
 
-/// Returns a suggestion for each record that the engine synthesized in `result`, except records
-/// whose fields cannot be translated into project types.
+/// Returns a suggestion for each record that the engine synthesized in `result`.
 ///
-/// A record that an existing project type already covers is offered as that type.
+/// Records whose fields cannot be translated into project types are left out. A record that an
+/// existing project type already covers is offered as that type.
 pub fn suggestions(
     result: &DecompilerOutput,
     table: &TypeTable,
@@ -54,7 +54,7 @@ pub fn suggestions(
             continue;
         };
 
-        // Chooses the smallest project type that contains every field the engine found.
+        // Chooses the smallest project type that contains every field that the engine found.
         let existing = table
             .iter()
             .filter(|(_, existing)| contains(existing, &def, table, layout))
@@ -101,8 +101,8 @@ pub fn suggestions(
 
 /// Computes the changes that adopting `suggestion` makes to the locals of `baseline`.
 ///
-/// Returns the identity of the type to create or reuse and the locals to retype. Each local
-/// comes with its printed selector and its new type.
+/// Returns the identity of the type to create or reuse and the locals to retype. Each local is
+/// given as its printed selector and its new type.
 pub fn adoption(
     baseline: &DecompilerOutput,
     suggestion: &Suggestion,
@@ -180,7 +180,7 @@ fn synthesized(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
-// Returns true if the printed type `ty` contains `name` as a whole word.
+// Returns `true` if the printed type `ty` contains `name` as a whole word.
 fn names(ty: &str, name: &str) -> bool {
     ty.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .any(|word| word == name)
@@ -255,9 +255,9 @@ fn adopted(
 
 // Translates an engine type into project terms:
 //
-// - the adopted record itself becomes `new`;
-// - other records with a same-named project type use that project type;
-// - remaining records become `void` behind a pointer, or a byte array by value.
+// - The adopted record itself becomes `new`.
+// - Another record with a project type of the same name uses that project type.
+// - Any other record becomes `void` behind a pointer, or a byte array by value.
 fn map(
     ty: &TypeExpr,
     engine: &TypeTable,
@@ -309,9 +309,9 @@ fn table_with(table: &TypeTable, id: TypeId, def: &TypeDef) -> TypeTable {
     table
 }
 
-// Returns true if `outer` is at least as large as `inner` and has every field of `inner` at
-// the same offset and size. In that case, the engine measured only part of a record that the
-// project already describes.
+// Returns `true` if `outer` is at least as large as `inner` and has every field of `inner` at the
+// same offset and size. In that case, the engine measured only part of a record that the project
+// already describes.
 //
 // `inner` needs at least two fields. With one field, the check would match too many unrelated
 // types.
@@ -329,8 +329,8 @@ fn contains(outer: &TypeDef, inner: &TypeDef, table: &TypeTable, layout: DataLay
                 .map(|f| {
                     (
                         f.offset,
-                        // Pointers compare by pointer size whatever they point to. This lets a
-                        // self pointer match.
+                        // Pointers are compared by size, whatever they point to, so that a self
+                        // pointer matches.
                         if matches!(f.ty, TypeExpr::Pointer(_)) {
                             u64::from(layout.pointer_bytes)
                         } else {

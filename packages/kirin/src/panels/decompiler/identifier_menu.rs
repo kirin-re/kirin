@@ -1,8 +1,8 @@
-//! The context menu of the code.
+//! The code has a context menu.
 //!
 //! The menu starts with the actions for the clicked token, which may be a name, a local, a
-//! constant, a union field, or a call. Items for where the token leads come next. The signature
-//! items follow, and the clipboard items come last.
+//! constant, a union field, or a call. The items for the places where the token leads come next.
+//! The signature items follow, and the clipboard items come last.
 
 use crate::state::App;
 use kirin_app::decompile::references::Target;
@@ -72,7 +72,8 @@ impl Decompiler {
             });
         }
         if let Some((edge, forced)) = self.union_edge_at(offset) {
-            // A field is checked when it is forced, or when its name is the one the code prints.
+            // A field is checked when it is forced, or when its name is the one that the code
+            // prints.
             let printed = self.token_text(offset).unwrap_or_default();
             let mut fields = vec![
                 Entry::check("Automatic", forced.is_none(), move || {
@@ -95,7 +96,7 @@ impl Decompiler {
             });
         }
         entries.push(Entry::Separator);
-        // Where Ctrl+click leads from the token.
+        // The places to which Ctrl+click leads from the token.
         let context = self.context.get_untracked();
         let knowledge = context
             .as_ref()
@@ -124,7 +125,7 @@ impl Decompiler {
             }
             _ => {}
         }
-        // The function to edit is the callee of a call. Otherwise it is the shown function.
+        // The function to edit is the callee of a call, or the shown function otherwise.
         if self.can_edit_knowledge() {
             let callee = self.callee_at(offset);
             let callee_name = callee.zip(context.as_ref()).map(|(callee, context)| {
@@ -201,7 +202,7 @@ impl Decompiler {
             Entry::check("Character", current == character, choose(character))
                 .disabled_if(!constant.has_character(language) && current != character),
         );
-        // The enumerations whose members name the value.
+        // Enumerations whose members name the value.
         let types = self
             .context
             .with_untracked(|c| {
@@ -240,7 +241,7 @@ impl Decompiler {
         entries
     }
 
-    /// Returns the window the panel is shown in, for toasts and forms.
+    /// Returns the window in which the panel is shown. Toasts and forms use it.
     pub(crate) fn here(self) -> Option<WindowHandle> {
         self.here.get_value().or_else(|| {
             let _app = App::get();

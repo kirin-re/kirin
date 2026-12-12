@@ -1,8 +1,7 @@
-//! Renders the linear listing with the arrow gutter, the sticky heading, the minimap or scrollbar,
-//! the hover card, and the context menu.
+//! The linear listing is rendered with the arrow gutter, the sticky heading, the minimap or
+//! scrollbar, the hover card, and the context menu.
 //!
-//! The listing hit-tests presses against the viewport and columns. Rows therefore need no
-//! listeners.
+//! The listing hit-tests presses against the viewport and columns, so rows need no listeners.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -30,14 +29,14 @@ use super::viewport::{Position, drag_rows};
 use crate::panels::program::menu::ListingMenuProps;
 use crate::panels::program::model::{Geometry, ProgramModel};
 
-/// A drag scrolls the listing when the pointer is within this many CSS pixels of its top or bottom
-/// edge.
+/// Distance in CSS pixels from the top or bottom edge of the listing within which a drag scrolls
+/// the listing.
 const EDGE: f32 = 24.0;
 
 /// Returns the address that a press at content `x` on row `data` selects.
 ///
-/// On a row of raw bytes, this is the byte under the pointer. On any other row, it is the row's
-/// address.
+/// On a row of raw bytes, this is the byte under the pointer. On any other row, it is the address
+/// of the row.
 fn address_at(listing: Listing, data: &RowData, x: f32) -> u64 {
     let columns = listing.columns.get_untracked();
     if let Shape::Raw { start, end } = data.shape {
@@ -61,7 +60,7 @@ fn part(listing: Listing, data: &RowData, x: f32) -> Part {
     } else {
         columns.part(x)
     };
-    // Only a row that folds has a chevron. On other rows that place belongs to the gutter, or to
+    // Only a row that folds has a chevron. On other rows, that place belongs to the gutter, or to
     // the address when the gutter is hidden.
     if part == Part::Fold && data.fold.is_none() {
         if columns.gutter {
@@ -106,10 +105,10 @@ fn drag_to(listing: Listing, x: f32, y: f32) {
     }
 }
 
-/// Scrolls the listing one row toward the edge that a drag is held near or past.
+/// Scrolls the listing one row toward the edge near or past which a drag is held.
 ///
-/// The drag's 50 ms timer calls this on each tick. The selection extends to the row at the edge
-/// being scrolled toward.
+/// The 50 ms timer of the drag calls this on each tick. The selection extends to the row at the
+/// edge toward which the listing scrolls.
 fn autoscroll(listing: Listing, pointer: (f32, f32)) {
     let model = listing.model;
     let Some((top_edge, height)) = listing.vertical_bounds() else {
@@ -161,7 +160,7 @@ fn autoscroll(listing: Listing, pointer: (f32, f32)) {
 
 /// Handles a primary press on row `data` at content `x`.
 ///
-/// Returns true if a drag from the press may extend the selection.
+/// Returns `true` if a drag from the press may extend the selection.
 fn press(listing: Listing, data: &RowData, x: f32, shift: bool) -> bool {
     let model = listing.model;
     if data.shape == Shape::Blank {
@@ -246,7 +245,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
     let node = NodeRef::new();
     let listing = Listing::new(model, node);
     let size = node.observe_border_size();
-    // Each probe holds one hundred characters. Its width divided by 100 gives one advance.
+    // Each probe contains one hundred characters, so its width divided by 100 is one advance.
     let (small_probe, body_probe) = (NodeRef::new(), NodeRef::new());
     let (small_size, body_size) = (
         small_probe.observe_border_size(),
@@ -262,20 +261,21 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
             listing.chars.set(chars);
         }
     });
-    // Forms open at the cursor row. While the cursor is out of view, they open near the
-    // listing's top.
+    // Forms open at the cursor row. While the cursor is out of view, they open near the top of the
+    // listing.
     if let Some(root) = model.root.get_value() {
         crate::widgets::dialogs::provide_anchor(root, move || form_anchor(listing));
     }
     let timers = Timers::current();
-    // Motions run on this window's frame clock, and stop when the listing goes.
+    // Motions run on the frame clock of this window and stop when the listing is removed.
     model.timers.set_value(timers.clone());
     on_cleanup_local(move || {
         model.scroll_motion.stop();
         model.settle_zoom();
     });
 
-    // Measures the listing's size and scale, which every conversion from pixels to rows needs.
+    // The size and scale of the listing are measured here, because every conversion from pixels to
+    // rows needs them.
     let measured = RenderEffect::new(move |_| {
         let Some(size) = size.get() else {
             return;
@@ -290,16 +290,15 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
             model.geometry.set(geometry);
         }
     });
-    // A restore that is waiting for its row is retried whenever the listing changes.
+    // A restore that waits for its row is retried whenever the listing changes.
     let waiting = RenderEffect::new(move |_| {
         model.listing.track();
         if model.scroll.with_untracked(|s| s.pending()) {
             model.restore_scroll();
         }
     });
-    // After a presentation change or a linked selection, the cursor is brought into view
-    // once the listing has a size. The saved horizontal offset is applied once the content width
-    // is known.
+    // After a presentation change or a linked selection, the cursor is brought into view once the
+    // listing has a size. The saved horizontal offset is applied once the content width is known.
     let reveal = RenderEffect::new(move |_| {
         let geometry = model.geometry.get();
         if geometry.height <= 0.0 {
@@ -330,8 +329,8 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
             model.left_pending.set(false);
         }
     });
-    // The text selection belongs to the rows' text, so it is cleared when the source changes. A new
-    // program, new knowledge, or a changed comments setting each change the source.
+    // The text selection belongs to the text of the rows, so it is cleared when the source changes.
+    // A new program, new knowledge, or a changed comments setting each change the source.
     let reset = RenderEffect::new(move |previous: Option<()>| {
         listing.source.track();
         if previous.is_some() {
@@ -374,7 +373,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         let begin_drag = begin_drag.clone();
         move |ev: &mut EventCx<'_, events::PointerDown>| {
             hover::dismiss(model);
-            // A press stops a scroll that is still moving, such as a coast.
+            // A press stops a scroll that is still moving (a coast, for example).
             model.scroll_motion.stop();
             // The pinned heading handles its own presses, so the listing ignores them.
             if listing.sticky.contains(ev.target) {
@@ -402,8 +401,8 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
                 Some(PointerButton::Primary)
                     if press(listing, &data, content_x, ev.modifiers.shift()) =>
                 {
-                    // Captured so that the drag keeps selecting and scrolling with the pointer
-                    // past the listing's edges, until the release.
+                    // The pointer is captured so that the drag keeps selecting and scrolling with
+                    // the pointer past the edges of the listing until the release.
                     ev.capture_pointer();
                     begin_drag((x, y));
                 }
@@ -419,9 +418,8 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         pointer.set_value(position);
         drag_to(listing, position.0, position.1);
     };
-    // The selection drag holds the pointer capture. Its release therefore reaches the listing even
-    // outside it. A text drag does not hold the capture, and the pointer leaving the listing ends
-    // the drag.
+    // The selection drag holds the pointer capture, so its release reaches the listing even outside
+    // it. A text drag does not hold the capture, and the pointer leaving the listing ends the drag.
     let on_pointer_up = move |_: &mut EventCx<'_, events::PointerUp>| {
         model.text.end_drag();
         end_drag();
@@ -464,7 +462,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         let line = viewport.row_height * crate::widgets::wheel::ROWS_PER_LINE;
         let delta = ev.delta.to_pixels(zgui::geom::CssPx(line));
         let (mut dx, mut dy) = (delta.width.0, delta.height.0);
-        // A wheel's steps ease. A touchpad's movement follows the fingers 1:1.
+        // The steps of a wheel ease. The movement of a touchpad follows the fingers 1:1.
         let stepped = crate::panels::program::graph::motion::stepped(&ev.delta, (**ev).phase);
         if ev.modifiers.primary() {
             let anchor = node.window_bounds().map(|b| {
@@ -538,14 +536,14 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
                 ) {
                     box(
                         class = "kl-content",
-                        // The rows are laid out at the layout zoom and scaled to the zoom shown.
-                        // The box fills the listing once scaled. The horizontal scroll is in
+                        // The rows are laid out at the layout zoom and scaled to the zoom shown, so
+                        // that the box fills the listing once scaled. The horizontal scroll is in
                         // on-screen pixels.
                         style:transform = move || {
                             let scale = listing.scale.get();
                             // A horizontal shift off the device pixel grid makes zgui restyle the
-                            // rows and raster their text again. That happens in every frame where
-                            // the shift changes.
+                            // rows and raster their text again in every frame where the shift
+                            // changes.
                             let device = model.geometry.with(|g| g.scale).max(0.1);
                             let left = (model.left.get() * device).round() / device;
                             Some(format!("scale({scale}) translateX({}px)", -left / scale))
@@ -587,7 +585,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
     }
 }
 
-/// Returns the width of the rows area, which excludes the minimap while it shows.
+/// Returns the width of the rows area, which excludes the minimap while it is shown.
 fn viewport_width(model: ProgramModel) -> f32 {
     let geometry = model.geometry.get_untracked();
     let minimap = App::get().prefs.values.with_untracked(|p| p.linear_minimap);

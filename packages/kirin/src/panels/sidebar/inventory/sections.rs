@@ -1,5 +1,5 @@
-//! Shows the groups at the heights the layout gives them, animating opening and closing frame by
-//! frame.
+//! The Inventory shows its groups at the heights that the layout gives them. Opening and closing a
+//! group is animated frame by frame.
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
@@ -14,7 +14,7 @@ use super::view::Context;
 pub fn Sections(context: Context) -> impl IntoView {
     let inventory = context.inventory;
     let area = NodeRef::new();
-    // Measure the space the groups share; the layout follows it.
+    // The layout follows the size of the space that the groups share.
     let size = area.observe_content_size();
     let measure = RenderEffect::new(move |_| {
         let scale = area.scale();
@@ -23,7 +23,7 @@ pub fn Sections(context: Context) -> impl IntoView {
             inventory.available.set(height);
         }
     });
-    // While a group moves, advance the layout every frame.
+    // While a group moves, the layout advances every frame.
     let timers = Timers::current();
     let frame = StoredValue::new_local(None::<FrameHandle>);
     let motion = RenderEffect::new(move |_| {
@@ -52,7 +52,7 @@ pub fn Sections(context: Context) -> impl IntoView {
 
 /// Requests the next frame, unless one is already requested.
 ///
-/// Each frame advances the layout and requests another while a group still moves.
+/// Each frame advances the layout and requests another frame while a group still moves.
 fn animate(
     timers: Timers,
     inventory: Inventory,

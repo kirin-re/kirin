@@ -1,4 +1,5 @@
-//! Decides what to decompile as the bound program view moves, and keeps the shown text current.
+//! The decompiler decides what to decompile as the bound program view moves, and keeps the shown
+//! text current.
 
 use kirin_app::commands;
 use std::sync::Arc;
@@ -35,7 +36,7 @@ pub(crate) fn publish_signature(result: &DecompilerOutput) {
 }
 
 impl Decompiler {
-    /// Decompiles again even when nothing changed. The toolbar's Refresh button calls this.
+    /// Decompiles again even when nothing changed. The Refresh button of the toolbar calls this.
     pub(crate) fn retry(self) {
         self.retry.update(|n| *n += 1);
     }
@@ -122,8 +123,8 @@ impl Decompiler {
             let run = preview.as_ref()?;
             Some((c.program.image.clone(), c.program.revision, run.start))
         });
-        // Without a function, the message depends on what the selection is. It changes as
-        // analysis decodes more code.
+        // Without a function, the message depends on what the selection is. It changes as analysis
+        // decodes more code.
         let empty = key.is_none().then(|| {
             let unclassified = context
                 .as_ref()
@@ -176,8 +177,8 @@ impl Decompiler {
                     Some(run) => Some(decompile::preview_inputs(&c.program, run)),
                     None => decompile::inputs(&c.program, *entry),
                 });
-        // Only the program revision moved. The result or the pending one is rebased to the new
-        // revision, so that it stays current and its references stay followable.
+        // Only the program revision moved. The result or the pending result is rebased to the new
+        // revision so that it stays current and its references can still be followed.
         let same_inputs = self
             .inner
             .with_value(|inner| inputs.is_some() && inputs == inner.inputs);
@@ -300,7 +301,7 @@ impl Decompiler {
                 return;
             }
         };
-        // The program may have moved on while this ran, with the same inputs. The result is
+        // The program may have moved on with the same inputs while this ran, so the result is
         // rebased to the revision of the current key.
         if let Some((_, revision, _)) = self.key.get_untracked() {
             decompile::rebase(&mut result.baseline, revision);
@@ -310,7 +311,7 @@ impl Decompiler {
         self.fields.set(Arc::new(
             decompile::fields::local_fields(&display).unwrap_or_default(),
         ));
-        // Keep the reader's place when the same function comes back.
+        // The place of the reader is kept when the same function comes back.
         let cursor = self.cursor();
         let retained = self.result.with_untracked(|previous| {
             previous
@@ -355,7 +356,7 @@ impl Decompiler {
         }
     }
 
-    /// Shows the program view's selection in the editor, when it changed there.
+    /// Shows the selection of the program view in the editor when it changed there.
     pub(crate) fn sync_from_program(self) {
         let app = App::get();
         let current = self.is_current();
@@ -400,7 +401,8 @@ impl Decompiler {
         self.select_text(position..position, false, false);
     }
 
-    /// Tells the program view that the editor's selection moved, when the editor owns the gesture.
+    /// Tells the program view that the selection of the editor moved when the editor owns the
+    /// gesture.
     pub(crate) fn sync_to_program(self, text_selection: std::ops::Range<usize>) {
         let app = App::get();
         if self.edit.with_untracked(Option::is_some)
@@ -411,7 +413,7 @@ impl Decompiler {
         {
             return;
         }
-        // Resolves again, because a source may have changed since the last refresh.
+        // The context is resolved again, because a source may have changed since the last refresh.
         let window = self.window.get_untracked().unwrap_or_default();
         let context = app.hub.sources.with_untracked(|sources| {
             app.hub.contexts.with_untracked(|contexts| {

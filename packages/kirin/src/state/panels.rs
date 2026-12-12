@@ -1,9 +1,9 @@
-//! Keeps the state of every open panel.
+//! Kirin keeps the state of every open panel in its model.
 //!
-//! A panel's view is rebuilt every time it is mounted, which happens when its tab moves to another
-//! group, when the panel is detached, or when a layout is restored. Anything a panel needs to keep
-//! therefore lives in its model. This module creates each model under its own reactive owner and
-//! disposes of it when the panel closes.
+//! The view of a panel is rebuilt every time it is mounted, which happens when its tab moves to
+//! another group, when the panel is detached, or when a layout is restored. Anything that a panel
+//! needs to keep is therefore stored in its model. This module creates each model under its own
+//! reactive owner and disposes of it when the panel closes.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -13,27 +13,30 @@ use kirin_app::navigation::PanelId;
 use zgui::prelude::*;
 use zgui::reactive::{Mounted, Scope};
 
-/// Name of a panel kind, as the dock and the session record it.
+/// Name of a panel kind as the dock and the session record it.
 pub type PanelKind = &'static str;
 
-/// Describes how the workspace shows and saves panels of one kind.
+/// Specification of how the workspace shows and saves panels of one kind.
 ///
 /// Each screen module registers its kinds with [`Panels::register_kind`].
 #[derive(Clone)]
 pub struct KindSpec {
-    /// Returns the tab title.
+    /// Function that returns the tab title.
     pub title: Rc<dyn Fn(PanelId) -> String>,
-    /// Returns the tab tooltip.
+    /// Function that returns the tab tooltip.
     pub tooltip: Rc<dyn Fn(PanelId) -> Option<String>>,
-    /// Builds the panel's view. Called on every mount, so the view must not keep any state.
+    /// Function that builds the view of the panel. It is called on every mount, so the view must
+    /// not keep any state.
     pub view: Rc<dyn Fn(PanelId) -> AnyView>,
-    /// Extra items for the panel's ⋯ menu.
+    /// Extra items for the ⋯ menu of the panel.
     pub menu: Option<Rc<dyn Fn(PanelId) -> AnyView>>,
-    /// Returns the state to save for the session, or `None` if the panel is not restored.
+    /// Function that returns the state to save for the session, or `None` if the panel is not
+    /// restored.
     pub save: Rc<dyn Fn(PanelId) -> Option<serde_json::Value>>,
-    /// Creates the model of panel `id` from saved state, and inserts it into [`Panels`].
+    /// Function that creates the model of panel `id` from saved state and inserts it into
+    /// [`Panels`].
     pub restore: Rc<dyn Fn(PanelId, serde_json::Value) -> Result<(), String>>,
-    /// Called when the panel is added to a window or moved to another one.
+    /// Callback called when the panel is added to a window or moved to another one.
     pub placed: Option<Rc<dyn Fn(PanelId, crate::state::hub::WindowKey)>>,
 }
 
@@ -68,24 +71,24 @@ impl Panels {
         }
     }
 
-    /// Registers how panels of `kind` are shown and saved, replacing any earlier spec.
+    /// Registers how panels of `kind` are shown and saved, and replaces any earlier specification.
     pub fn register_kind(self, kind: PanelKind, spec: KindSpec) {
         self.kinds.update_value(|k| {
             k.insert(kind, spec);
         });
     }
 
-    /// Returns the description of panels of `kind`.
+    /// Returns the specification of panels of `kind`.
     pub fn spec(self, kind: PanelKind) -> Option<KindSpec> {
         self.kinds.with_value(|k| k.get(kind).cloned())
     }
 
-    /// Returns the description of the kind of panel `id`.
+    /// Returns the specification of the kind of panel `id`.
     pub fn spec_of(self, id: PanelId) -> Option<KindSpec> {
         self.spec(self.kind(id)?)
     }
 
-    /// Creates the model of panel `id`, built by `build` under the panel's own owner.
+    /// Creates the model of panel `id` with `build` under the reactive owner of the panel.
     ///
     /// Replaces the model of a panel that already has one.
     pub fn insert<M: Clone + 'static>(
@@ -122,7 +125,7 @@ impl Panels {
             .flatten()
     }
 
-    /// Returns every panel of `kind` in the order they were created.
+    /// Returns every panel of `kind` in the order in which they were created.
     pub fn of_kind(self, kind: PanelKind) -> Vec<PanelId> {
         self.open.with(|o| {
             o.iter()
@@ -132,7 +135,7 @@ impl Panels {
         })
     }
 
-    /// Disposes of panel `id`'s model and everything it owns.
+    /// Disposes of the model of panel `id` and everything that it owns.
     pub fn remove(self, id: PanelId) {
         let entry = self.entries.try_update_value(|e| e.remove(&id)).flatten();
         if let Some(entry) = entry {

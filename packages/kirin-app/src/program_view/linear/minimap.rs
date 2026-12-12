@@ -1,11 +1,11 @@
-//! Overview of the listing that the scrollbar minimap draws.
+//! The scrollbar minimap draws an overview of the listing.
 //!
-//! The overview bins the listing rows by kind and places labels for the mapped regions. The
-//! functions here also compute the scrollbar thumb and the row that a dragged thumb selects.
+//! Kirin bins the listing rows by kind for the overview and places labels for the mapped regions.
+//! The functions here also compute the scrollbar thumb and the row that a dragged thumb selects.
 
 use crate::program_view::linear::{Listing, ListingKind};
 
-/// The kinds of listing rows that fall into one minimap bin.
+/// Kinds of the listing rows in one minimap bin.
 #[derive(Clone, Copy, Default)]
 pub struct Bin {
     /// If true, the bin contains a function heading.
@@ -32,11 +32,11 @@ pub struct Overview {
     /// Number of listing rows.
     pub rows: u64,
 
-    /// First listing row and name of each mapped region in order of row.
+    /// First listing row and name of each mapped region sorted by row.
     pub regions: Vec<(u64, String)>,
 
-    /// Indexes into `regions`, ordered by how many listing rows each region covers.
-    /// The largest region comes first.
+    /// Indexes into `regions` sorted by the number of listing rows in each region. The largest
+    /// region comes first.
     label_priority: Vec<usize>,
 }
 
@@ -92,14 +92,14 @@ impl Overview {
         }
     }
 
-    /// Returns the region labels that fit a minimap of `height`, with their y positions.
+    /// Returns the region labels that fit a minimap of `height` and their y positions.
     ///
-    /// `content_height` is the height the overview is drawn at, and each label's y position is
+    /// `content_height` is the height at which the overview is drawn, and the y positions are
     /// scaled to it. When labels collide, the label of the larger region is kept, and a tiny
     /// neighboring fragment loses its label instead.
     ///
-    /// Each label is 14 pixels high and occupies 18 pixels, so neighboring labels are at least
-    /// 18 pixels apart.
+    /// Each label is 14 pixels high and takes up 18 pixels, so neighboring labels are at least 18
+    /// pixels apart.
     pub fn labels(&self, content_height: f32, height: f32) -> Vec<(f32, &str)> {
         if self.rows == 0
             || !height.is_finite()
@@ -138,9 +138,9 @@ impl Overview {
 
 /// Returns the offset and length of the scrollbar thumb in a track of `height` pixels.
 ///
-/// The thumb covers the `visible_rows` on screen. It reaches the bottom of the track at the
-/// last top row. That is the first top row that shows the final row. The thumb is at least 18
-/// pixels long, unless the track is shorter.
+/// The length of the thumb corresponds to the `visible_rows` on screen. The thumb reaches the
+/// bottom of the track at the last top row, which is the first top row that shows the final row.
+/// The thumb is at least 18 pixels long, unless the track is shorter.
 pub fn thumb(height: f32, total_rows: u64, visible_rows: f32, top_row: f32) -> (f32, f32) {
     let rows = total_rows as f32;
     let size = (height * visible_rows / rows.max(1.))
@@ -156,7 +156,7 @@ pub fn thumb(height: f32, total_rows: u64, visible_rows: f32, top_row: f32) -> (
     ((height - size).max(0.) * fraction, size)
 }
 
-/// Returns the top row to show when a dragged thumb's grab point is at `pointer`.
+/// Returns the top row to show when the grab point of a dragged thumb is at `pointer`.
 ///
 /// `grab` is the distance in pixels from the top of the thumb to the point where it was grabbed.
 pub fn scroll_row(
@@ -227,7 +227,8 @@ mod tests {
         assert_eq!(scroll_row(-20., 0., 600., size, 100, 25.), 0);
         assert_eq!(scroll_row(600., size, 600., size, 100, 25.), 75);
 
-        // The thumb spans the rows on screen and reaches the bottom of the track.
+        // The length of the thumb matches the rows on screen, and the thumb reaches the bottom of
+        // the track.
         assert_eq!(thumb(400., 100, 25., 0.), (0., 100.));
         assert_eq!(thumb(400., 100, 25., 75.), (300., 100.));
         assert_eq!(thumb(400., 100, 25., 99.), (300., 100.));

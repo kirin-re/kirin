@@ -1,4 +1,4 @@
-//! Imports a static library.
+//! The user can import a static library.
 //!
 //! The user chooses which members to import. The chosen members are imported as the programs of one
 //! project, each with its own program view.
@@ -20,8 +20,8 @@ use crate::widgets::filter::FilterProps;
 
 /// Asks which members of the static library at `path` to import.
 ///
-/// `on_import` is called with the selectors of the chosen members. It is not called on Cancel
-/// or when no member is chosen.
+/// `on_import` is called with the selectors of the chosen members. It is not called on Cancel or
+/// when no member is chosen.
 pub fn pick(
     window: Option<WindowId>,
     path: PathBuf,
@@ -36,22 +36,22 @@ pub fn pick(
     });
 }
 
-/// The result of [`import_members`], which the caller shows as program views.
+/// Result of [`import_members`]. The caller shows it as program views.
 pub struct Imported {
-    /// The knowledge of the new untitled project, or `None` when the members are added to an
-    /// existing project.
+    /// Knowledge of the new untitled project, or `None` if the members are added to an existing
+    /// project.
     pub knowledge: Option<Knowledge>,
-    /// The programs to show, one for each member that was imported.
+    /// Programs to show, one for each member that was imported.
     pub programs: Vec<PreparedProgram>,
 }
 
-/// Imports the members named by `selectors` from the static library at `path`.
+/// Imports the members selected by `selectors` from the static library at `path`.
 ///
 /// Without `adding`, the imported members form one new untitled project. With `adding`, they are
 /// only loaded, and the caller adds them to its project. Members that are already open in a project
 /// are skipped.
 ///
-/// This runs the engine. Call it on a worker. If the import has been superseded, the caller
+/// This runs the engine, so call it on a worker. If the import has been superseded, the caller
 /// discards the knowledge with `project::discard`.
 pub fn import_members(
     request: &OpenRequest,
@@ -98,11 +98,11 @@ pub fn import_members(
     })
 }
 
-/// Returns how a new project records programs imported from a static library.
+/// Returns the project records of programs imported from a static library.
 ///
-/// Archive members keep the member's name. Other programs, such as the files of a thin archive,
-/// are named by `project::distinct_names`, so that files with one name in different folders stay
-/// apart.
+/// Archive members keep the name of the member. Other programs (the files of a thin archive, for
+/// example) are named by `project::distinct_names` so that files with the same name in different
+/// folders are kept apart.
 pub fn project_programs(programs: &[PreparedProgram]) -> Vec<ProjectProgram> {
     let names = project::distinct_names(
         &programs
@@ -129,9 +129,9 @@ type Chosen = Rc<dyn Fn(Vec<String>)>;
 struct Picker {
     path: StoredValue<PathBuf, LocalStorage>,
     members: StoredValue<Vec<Member>, LocalStorage>,
-    /// The filter text as typed. Matching ignores case.
+    /// Filter text as typed. Matching ignores case.
     filter: RwSignal<String, LocalStorage>,
-    /// The indices into `members` of the chosen members.
+    /// Indices into `members` of the chosen members.
     chosen: RwSignal<BTreeSet<usize>, LocalStorage>,
     error: RwSignal<Option<String>, LocalStorage>,
     modal: Modal,
@@ -145,7 +145,7 @@ impl Picker {
         modal: Modal,
         on_import: impl Fn(Vec<String>) + 'static,
     ) -> Self {
-        // Every object starts chosen. The whole library is imported unless members are cleared.
+        // Every object starts chosen, so the whole library is imported unless members are cleared.
         let chosen = (0..members.len()).filter(|&i| members[i].object).collect();
         Self {
             path: StoredValue::new_local(path),

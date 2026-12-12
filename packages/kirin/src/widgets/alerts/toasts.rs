@@ -1,11 +1,11 @@
-//! Toasts, each shown in the window it concerns.
+//! Kirin shows each toast in the window that it concerns.
 
 use zgui::prelude::*;
 use zgui_ui::toast::{Toast, ToastQueue};
 
 use super::Tone;
 
-/// Routes toasts to the window they concern.
+/// Router that sends toasts to the windows they concern.
 ///
 /// Each window registers its toast queue under its zgui window ID. Toasts without a window go to
 /// the window that registered last.
@@ -39,7 +39,8 @@ impl Toasts {
         });
     }
 
-    /// Shows `message` in `window`, or in the window that registered last when `window` is `None`.
+    /// Shows `message` in `window`. If `window` is `None`, shows it in the window that registered
+    /// last.
     ///
     /// Warnings and errors are also logged.
     pub fn show(self, window: Option<WindowId>, tone: Tone, message: impl Into<String>) {

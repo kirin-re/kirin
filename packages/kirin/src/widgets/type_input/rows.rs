@@ -1,4 +1,4 @@
-//! The list of suggestions that a `TypeInput` shows under its field.
+//! A `TypeInput` shows a list of suggestions under its field.
 
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
@@ -10,7 +10,7 @@ use zgui_ui_primitives::{Align, Placement, Side};
 use super::TypeCompletion;
 
 const ROW: f32 = 24.0;
-/// Rows shown before the list scrolls.
+/// Number of rows shown before the list scrolls.
 const VISIBLE: usize = 10;
 
 #[component]
@@ -42,7 +42,7 @@ fn RowList(state: TypeCompletion, on_pick: UnsyncCallback<usize>) -> impl IntoVi
             .with(|f| f.as_ref().map_or(0, |c| c.items.len()))
     });
     let viewport = NodeRef::new();
-    // Keep the chosen row in view as Up and Down walk past the edge.
+    // The chosen row is kept in view as Up and Down move past the edge.
     let follow = RenderEffect::new(move |_| {
         if let Some(index) = state.chosen.get() {
             crate::widgets::scroll::reveal_row(viewport, index, ROW);

@@ -18,7 +18,7 @@ use object::{Object, ObjectSection as _, ObjectSegment};
 
 /// Returns the load facts of `prog`, the program that `load` loaded.
 ///
-/// A memory map has no file metadata, so it lists no fixups or pointers.
+/// A memory map has no file metadata, so the facts of a memory map contain no fixups or pointers.
 pub fn of(prog: &ConsoleProgram, load: &Load, memory_map: bool) -> LoadFacts {
     let mut facts = LoadFacts {
         noreturn: noreturn(prog),
@@ -57,7 +57,7 @@ pub fn of(prog: &ConsoleProgram, load: &Load, memory_map: bool) -> LoadFacts {
                 let in_file = file
                     .segments()
                     .find_map(|segment| segment.data_range(site.vma, width as u64).ok().flatten());
-                // Bytes past the segment's file content load as zeroes.
+                // Bytes past the file content of the segment load as zeroes.
                 let changed =
                     in_file.map_or(image.iter().any(|&b| b != 0), |file| file != &image[..]);
                 changed.then_some(LoadFixup {

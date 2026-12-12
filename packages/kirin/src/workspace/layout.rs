@@ -1,9 +1,9 @@
-//! Builds the default layout and implements Reset layout, Restore previous layout, and the opening
-//! of panels in their default roles.
+//! Kirin builds the default layout here and implements Reset layout, Restore previous layout, and
+//! the opening of panels in their default roles.
 //!
 //! The default layout has three columns. The Inventory is on the left at 240 px, and the program
 //! views (or the welcome panel) are in the middle. The Decompiler and Context panels share a tab
-//! group on the right at 400 px, with the Decompiler first, and any References panel joins them.
+//! group on the right at 400 px with the Decompiler first, and any References panel joins them.
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
@@ -17,7 +17,7 @@ use crate::workspace::frame::Workspace;
 use crate::workspace::panel_kinds::{CONTEXT, DECOMPILER, INVENTORY, PROGRAM, REFERENCES, WELCOME};
 use crate::workspace::session::Layout;
 
-/// The panels a layout has a home for.
+/// Panels for which a layout has a default place.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Role {
     Inventory,
@@ -27,9 +27,10 @@ pub enum Role {
     Welcome,
 }
 
-/// A column of the default layout, which a panel goes to based on its role.
+/// Column of the default layout. A panel goes to a column based on its role.
 ///
-/// The variants are declared in the order the columns are built, so the middle comes first.
+/// The variants are declared in the order in which the columns are built, so the middle comes
+/// first.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Column {
     Middle,
@@ -46,7 +47,7 @@ impl Column {
         }
     }
 
-    /// Returns where the first panel of this column goes, beside the first panel of the middle.
+    /// Returns the place of the first panel of this column beside the first panel of the middle.
     fn start(self, middle: Option<PanelId>) -> Place {
         match (self, middle) {
             (Self::Left, Some(middle)) => Place::Split(middle, Edge::Left),
@@ -55,7 +56,8 @@ impl Column {
         }
     }
 
-    /// Returns the column's width in CSS pixels, or `None` for the middle, which takes the rest.
+    /// Returns the width of the column in CSS pixels, or `None` for the middle, which takes the
+    /// rest.
     fn width(self) -> Option<f64> {
         match self {
             Self::Left => Some(240.0),
@@ -65,7 +67,7 @@ impl Column {
     }
 }
 
-/// Returns the role of an existing panel.
+/// Returns the role of an existing panel, or `None` if the panel has no default role.
 pub fn role_of(id: PanelId) -> Option<Role> {
     match App::get().panels.kind(id)? {
         WELCOME => Some(Role::Welcome),
@@ -77,12 +79,11 @@ pub fn role_of(id: PanelId) -> Option<Role> {
     }
 }
 
-/// Adds a new panel of `role` to the dock of `workspace` and returns its id.
+/// Adds a new panel of `role` to the dock of `workspace` and returns its ID.
 ///
 /// The panel joins a panel of the same kind, or the focused tab group (see
-/// [`crate::workspace::shell::add_panel`]).
-///
-/// The new panel follows the active program view of the window.
+/// [`crate::workspace::shell::add_panel`]). The new panel follows the active program view of the
+/// window.
 pub fn add(workspace: Workspace, role: Role) -> Option<PanelId> {
     let app = App::get();
     let id = match role {
@@ -108,7 +109,7 @@ pub fn add(workspace: Workspace, role: Role) -> Option<PanelId> {
     app.panels.kind(id).map(|_| id)
 }
 
-/// Lays out a new window's dock: the welcome panel between the default panels.
+/// Lays out the dock of a new window with the welcome panel between the default panels.
 pub fn default_layout(workspace: Workspace) {
     workspace
         .dock()
@@ -117,7 +118,7 @@ pub fn default_layout(workspace: Workspace) {
     lay_out_home(workspace);
 }
 
-/// Removes the welcome panels from the center, which the first program view replaces.
+/// Removes the welcome panels from the center, where the first program view replaces them.
 pub fn remove_welcome(workspace: Workspace) {
     let app = App::get();
     for panel in workspace.dock().panels() {
@@ -142,8 +143,8 @@ pub fn reset(workspace: Workspace) {
 
 /// Creates the missing default roles and puts every panel in its column of the default layout.
 ///
-/// The Inventory goes to the left column, the Decompiler, Context, and References to the right one,
-/// and everything else to the middle.
+/// The Inventory goes to the left column, the Decompiler, Context, and References go to the right
+/// column, and everything else goes to the middle.
 fn lay_out_home(workspace: Workspace) {
     let dock = workspace.dock();
     let has_views = workspace.has_views();
@@ -165,7 +166,8 @@ fn lay_out_home(workspace: Workspace) {
         .into_iter()
         .map(|id| (id, role_of(id)))
         .collect();
-    // Within each column, program views and decompilers sort first, so they become its first panel.
+    // Within each column, program views and decompilers sort first so that one of them is the first
+    // panel of the column.
     panels.sort_by_key(|(id, role)| {
         let first = match role {
             Some(Role::Decompiler) => true,
@@ -175,7 +177,7 @@ fn lay_out_home(workspace: Workspace) {
         (Column::of(*role), !first)
     });
     let mut state = DockState::new();
-    // The first panel of each column, which the others join.
+    // First panel of each column, which the others join.
     let mut firsts: BTreeMap<Column, PanelId> = BTreeMap::new();
     for (id, role) in &panels {
         if *role == Some(Role::Welcome) && has_views {
@@ -212,7 +214,7 @@ fn lay_out_home(workspace: Workspace) {
     }
 }
 
-/// Restores the layout from before the last reset, keeping only the panels that are still open.
+/// Restores the layout from before the last reset and keeps only the panels that are still open.
 ///
 /// Panels that the reset created are closed again.
 pub fn restore(workspace: Workspace) {
