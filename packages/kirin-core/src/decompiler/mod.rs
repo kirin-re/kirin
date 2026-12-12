@@ -38,7 +38,9 @@ pub struct DecompilerOutput {
     pub types: Vec<EngineType>,
 
     /// Requested type knowledge that the engine declined to apply.
-    #[serde(default)]
+    ///
+    /// Only a live decompile fills it, so it is never read from or written to text.
+    #[serde(skip)]
     pub rejected: Vec<Rejection>,
 
     /// Pieces of `code` in order, each with what it stands for as the engine printed it.
@@ -265,13 +267,6 @@ pub struct Split {
     pub size: u32,
 }
 
-impl Split {
-    /// Returns the text that names this split in a [`Rejection`] when the engine declines it.
-    pub fn directive(&self) -> String {
-        format!("split at 0x{:x}", self.address)
-    }
-}
-
 /// Place where code reads a union through one field that another field can replace.
 ///
 /// Forcing a field here is Ghidra's "Force Union Field".
@@ -319,11 +314,6 @@ impl UnionField {
     /// Returns `true` if this forces a field at `edge`.
     pub fn at(&self, edge: &UnionEdge) -> bool {
         self.address == edge.address && self.hash == edge.hash
-    }
-
-    /// Returns the text that names this field in a [`Rejection`] when the engine declines it.
-    pub fn directive(&self) -> String {
-        format!("union field of {} at 0x{:x}", self.union, self.address)
     }
 }
 
@@ -475,13 +465,22 @@ pub struct EngineType {
 }
 
 /// Type knowledge the engine declined, with its reason.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rejection {
-    /// Directive text naming the declined knowledge, such as `Split::directive` returns.
-    pub directive: String,
+    pub subject: Declined,
 
     /// Reason given by the engine.
     pub detail: String,
+}
+
+/// Knowledge that the engine declined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Declined {
+    /// Annotation that was sent with the decompile request.
+    Annotation(Annotation),
+
+    /// Type that the engine refused when it loaded the program, by the name it declares.
+    Type(String),
 }
 
 /// Instructions that contribute to one line of decompiler output.
@@ -542,6 +541,13 @@ impl DecompilerOutput {
     //
     // MARK: Output queries
     //
+    /// Returns `true` if the engine declined `annotation` in this decompile.
+    pub fn declined(&self, annotation: &Annotation) -> bool {
+        self.rejected
+            .iter()
+            .any(|r| matches!(&r.subject, Declined::Annotation(a) if a == annotation))
+    }
+
     /// Returns `true` if `address` belongs to the decompiled function.
     ///
     /// Uses the body ranges reported by the engine, or the line mappings if there are none.

@@ -576,7 +576,7 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
 fn user_types_are_accepted_and_name_fields() {
     use kirin_core::{
         data::{DataLayout, Scalar},
-        decompiler::Annotation,
+        decompiler::{Annotation, Declined},
         types::*,
     };
     let unique = std::time::SystemTime::now()
@@ -785,7 +785,7 @@ fn user_types_are_accepted_and_name_fields() {
         refused
             .rejected
             .iter()
-            .any(|r| r.directive == "typedef no_such_t alias_t;"),
+            .any(|r| r.subject == Declined::Type("alias_t".into())),
         "{:?}",
         refused.rejected
     );

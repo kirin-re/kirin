@@ -12,7 +12,10 @@ use super::{
     selection::unclassified_warning,
     symbols,
 };
-use kirin_core::{decompiler::DecompilerOutput, program::Program};
+use kirin_core::{
+    decompiler::{Annotation, DecompilerOutput},
+    program::Program,
+};
 use std::path::Path;
 
 /// Declaration edited as text in the decompiler (see [`declarations`]).
@@ -380,7 +383,6 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: CommentEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        use kirin_core::decompiler::Annotation;
         if edit.baseline.function.image != program.image
             || edit.baseline.function.address_space != program.address_space
             || edit.baseline.revision != program.revision
@@ -525,8 +527,7 @@ impl DecompileRequest {
         let before = this.run_split(source, program, function, &splits)?;
         splits.push(edit.split);
         let after = this.run_split(source, program, function, &splits)?;
-        let directive = edit.split.directive();
-        if after.rejected.iter().any(|r| r.directive == directive) {
+        if after.declined(&Annotation::Split(edit.split)) {
             return Err("The decompiler cannot split this variable here".into());
         }
         if self.cancellation.is_cancelled() {
@@ -560,7 +561,6 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: UnionFieldEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        use kirin_core::decompiler::Annotation;
         let this = self.like(edit.baseline);
         let location = &edit.baseline.function;
         let function = location.virtual_address;
@@ -577,12 +577,12 @@ impl DecompileRequest {
             let (mut annotations, _) = prepare_annotations(program, knowledge, &baseline)?;
             annotations
                 .retain(|a| !matches!(a, Annotation::UnionField(field) if field.at(edit.edge)));
-            annotations.push(Annotation::UnionField(forced.clone()));
+            let sent = Annotation::UnionField(forced.clone());
+            annotations.push(sent.clone());
             let (types, _) = display_types(program, knowledge);
             let display =
                 this.run_with_annotations(source, program, function, &types, &annotations)?;
-            let directive = forced.directive();
-            if display.rejected.iter().any(|r| r.directive == directive) {
+            if display.declined(&sent) {
                 return Err("The decompiler cannot read the union through that field here".into());
             }
             if self.cancellation.is_cancelled() {
@@ -616,7 +616,6 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: ConstantDisplayEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        use kirin_core::decompiler::Annotation;
         let this = self.like(edit.baseline);
         let location = &edit.baseline.function;
         let function = location.virtual_address;
@@ -631,12 +630,12 @@ impl DecompileRequest {
             annotations.retain(
                 |a| !matches!(a, Annotation::DisplayAs { constant: c, .. } if *c == constant),
             );
-            let directive = constant.directive(&display);
-            annotations.push(Annotation::DisplayAs { constant, display });
+            let sent = Annotation::DisplayAs { constant, display };
+            annotations.push(sent.clone());
             let (types, _) = display_types(program, knowledge);
             let display =
                 this.run_with_annotations(source, program, function, &types, &annotations)?;
-            if display.rejected.iter().any(|r| r.directive == directive) {
+            if display.declined(&sent) {
                 return Err("The decompiler cannot print this constant that way".into());
             }
             if self.cancellation.is_cancelled() {

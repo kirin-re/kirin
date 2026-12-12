@@ -258,8 +258,8 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
             (Ok(old), Ok(new)) => {
                 for rejection in &new.rejected {
                     tally.refused.push(format!(
-                        "{} {}: {}",
-                        function.name, rejection.directive, rejection.detail
+                        "{} {:?}: {}",
+                        function.name, rejection.subject, rejection.detail
                     ));
                 }
                 if old.code == new.code {

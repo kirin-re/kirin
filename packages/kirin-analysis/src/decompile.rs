@@ -7,7 +7,7 @@
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
     Location,
-    decompiler::{Annotation, DecompilerOutput, OutputLanguage, Rejection},
+    decompiler::{Annotation, Declined, DecompilerOutput, OutputLanguage, Rejection},
     program::Program,
     types::EngineTypes,
 };
@@ -126,11 +126,10 @@ fn declaration(text: &str) -> Result<()> {
 
 // Confirms that every requested directive was answered.
 //
-// A directive marked in `soft` may be declined, and its reason is returned instead of
-// failing the request.
+// `requested` pairs each annotation with the directive text sent for it. A soft annotation
+// may be declined, and its reason is returned instead of failing the request.
 fn check_assertions(
-    requested: &[String],
-    soft: &[bool],
+    requested: &[(&Annotation, String)],
     reported: &[DirectiveOutcome],
 ) -> Result<Vec<Rejection>> {
     let mut rejected = Vec::new();
@@ -141,7 +140,7 @@ fn check_assertions(
     }
     let mut remaining: Vec<_> = reported.iter().collect();
 
-    for (position, directive) in requested.iter().enumerate() {
+    for (annotation, directive) in requested {
         let Some(index) = remaining
             .iter()
             .position(|result| &result.directive == directive)
@@ -157,9 +156,9 @@ fn check_assertions(
                 .detail
                 .clone()
                 .unwrap_or_else(|| result.status.clone());
-            if soft.get(position).copied().unwrap_or(false) {
+            if annotation.soft() {
                 rejected.push(Rejection {
-                    directive: directive.clone(),
+                    subject: Declined::Annotation((*annotation).clone()),
                     detail,
                 });
                 continue;
@@ -327,7 +326,6 @@ impl Engine {
             .iter()
             .map(|annotation| directive(annotation).map(|text| text.replace("{function}", &target)))
             .collect::<Result<Vec<_>>>()?;
-        let soft: Vec<_> = ordered.iter().map(|a| a.soft()).collect();
 
         for text in &types.declarations {
             declaration(text)?;
@@ -351,7 +349,12 @@ impl Engine {
             crate::engine::server::decompile(&key, request, cancel, Duration::from_secs(120))?;
         verify()?;
 
-        let mut rejected = check_assertions(&directives, &soft, &decompiled.directives)?;
+        let requested: Vec<(&Annotation, String)> = ordered
+            .iter()
+            .copied()
+            .zip(directives.iter().cloned())
+            .collect();
+        let mut rejected = check_assertions(&requested, &decompiled.directives)?;
 
         // A split whose value is gone, or that the engine merged back anyway.
         rejected.extend(
@@ -360,7 +363,7 @@ impl Engine {
                 .zip(&decompiled.splits)
                 .filter(|(_, applied)| !**applied)
                 .map(|(split, _)| Rejection {
-                    directive: split.directive(),
+                    subject: Declined::Annotation(Annotation::Split(*split)),
                     detail: "the variable could not be split there".into(),
                 }),
         );
@@ -372,20 +375,17 @@ impl Engine {
                 .zip(&decompiled.facets)
                 .filter(|(_, applied)| !**applied)
                 .map(|(field, _)| Rejection {
-                    directive: field.directive(),
+                    subject: Declined::Annotation(Annotation::UnionField(field.clone())),
                     detail: "the union field could not be forced there".into(),
                 }),
         );
 
         // An advisory retype whose local is gone is expected, not news.
-        let advisory: Vec<&String> = ordered
-            .iter()
-            .zip(&directives)
-            .filter(|(a, _)| matches!(a, Annotation::Retype { advisory: true, .. }))
-            .map(|(_, d)| d)
-            .collect();
         rejected.retain(|r| {
-            !(advisory.contains(&&r.directive) && r.detail.starts_with("nothing is declared as"))
+            !(matches!(
+                r.subject,
+                Declined::Annotation(Annotation::Retype { advisory: true, .. })
+            ) && r.detail.starts_with("nothing is declared as"))
         });
 
         let mut function = decompiled.function.map_err(Error::Engine)?;
@@ -419,9 +419,10 @@ impl Engine {
         rejected.extend(
             refused
                 .iter()
-                .filter(|(text, _)| mentions(declared_name(text)))
-                .map(|(text, detail)| Rejection {
-                    directive: text.clone(),
+                .map(|(text, detail)| (declared_name(text), detail))
+                .filter(|(name, _)| mentions(name))
+                .map(|(name, detail)| Rejection {
+                    subject: Declined::Type(name.to_owned()),
                     detail: detail.clone(),
                 }),
         );
@@ -486,40 +487,49 @@ mod tests {
 
     #[test]
     fn annotation_results_must_match_every_request_and_confirm_application() {
-        let requested = vec!["name v1 result".to_owned()];
-        let hard = [false];
+        let rename = Annotation::RenameLocal {
+            selector: "v1".into(),
+            name: "result".into(),
+        };
+        let hard = [(&rename, "name v1 result".to_owned())];
         let mut reported = vec![DirectiveOutcome {
-            directive: requested[0].clone(),
+            directive: hard[0].1.clone(),
             status: "applied".into(),
             detail: None,
             fatal: false,
         }];
-        assert!(check_assertions(&requested, &hard, &reported).is_ok());
-        assert!(check_assertions(&requested, &hard, &[]).is_err());
+        assert!(check_assertions(&hard, &reported).is_ok());
+        assert!(check_assertions(&hard, &[]).is_err());
         reported[0].status = "rejected".into();
         reported[0].detail = Some("ambiguous local".into());
         assert!(
-            check_assertions(&requested, &hard, &reported)
+            check_assertions(&hard, &reported)
                 .unwrap_err()
                 .to_string()
                 .contains("ambiguous local")
         );
 
         // Type knowledge is soft: declined, reported, and not an error.
+        let retype = Annotation::Retype {
+            selector: "v1".into(),
+            declaration: "int v1".into(),
+            advisory: false,
+        };
+        let soft = [(&retype, hard[0].1.clone())];
         assert_eq!(
-            check_assertions(&requested, &[true], &reported).unwrap(),
+            check_assertions(&soft, &reported).unwrap(),
             [Rejection {
-                directive: requested[0].clone(),
+                subject: Declined::Annotation(retype.clone()),
                 detail: "ambiguous local".into()
             }]
         );
         reported[0].status = "applied".into();
         reported[0].fatal = true;
-        assert!(check_assertions(&requested, &hard, &reported).is_err());
+        assert!(check_assertions(&hard, &reported).is_err());
         reported[0].fatal = false;
         reported[0].directive = "name v2 other".into();
-        assert!(check_assertions(&requested, &hard, &reported).is_err());
-        assert!(check_assertions(&[], &[], &reported).is_err());
+        assert!(check_assertions(&hard, &reported).is_err());
+        assert!(check_assertions(&[], &reported).is_err());
     }
 
     #[test]

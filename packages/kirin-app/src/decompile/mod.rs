@@ -26,7 +26,10 @@ pub use edits::{
 pub use selection::{function_for_address, manually_unclassified, selection_for_text};
 
 use annotations::{debug_baseline, display_types, prepare_annotations};
-use kirin_core::{decompiler::DecompilerOutput, program::Program};
+use kirin_core::{
+    decompiler::{Annotation, Declined, DecompilerOutput, Display},
+    program::Program,
+};
 use selection::unclassified_warning;
 use std::path::Path;
 
@@ -376,8 +379,8 @@ impl DecompileRequest {
             .iter()
             .map(|r| {
                 format!(
-                    "The decompiler did not apply “{}”: {}",
-                    r.directive,
+                    "The decompiler did not apply {}: {}",
+                    declined(&r.subject),
                     r.detail.lines().next().unwrap_or_default()
                 )
             })
@@ -701,6 +704,57 @@ fn fixture(json: &str, program: &kirin_core::program::Program) -> DecompilerOutp
 // Parameters bind to argument rows by position and locals to rows by name, as the engine
 // binds them. A spelling that names two rows stays unbound. A local's declaration covers
 // its type and name, a name after `->` or `.` is a field and a name before `(` is a call.
+/// Describes knowledge the engine declined, for a warning shown under the decompiler output.
+fn declined(subject: &Declined) -> String {
+    let annotation = match subject {
+        Declined::Type(name) => return format!("the type {name}"),
+        Declined::Annotation(annotation) => annotation,
+    };
+    match annotation {
+        Annotation::RenameLocal { selector, name } => format!("the name {name} for {selector}"),
+        Annotation::Comment { address, .. } => format!("the comment at 0x{address:x}"),
+        Annotation::Retype {
+            selector,
+            declaration,
+            ..
+        } => format!("the type “{declaration}” for {selector}"),
+        Annotation::Prototype { declaration } => format!("the signature “{declaration}”"),
+        Annotation::PrototypeAt {
+            address,
+            declaration,
+        } => format!("the signature “{declaration}” at 0x{address:x}"),
+        Annotation::GlobalType {
+            address,
+            declaration,
+        } => format!("the type “{declaration}” at 0x{address:x}"),
+        Annotation::Split(split) => format!("the split at 0x{:x}", split.address),
+        Annotation::UnionField(field) => {
+            format!(
+                "the field of {} forced at 0x{:x}",
+                field.union, field.address
+            )
+        }
+        Annotation::DisplayAs { constant, display } => {
+            let format = match display {
+                Display::Hex => "hexadecimal".to_owned(),
+                Display::Decimal => "decimal".to_owned(),
+                Display::Octal => "octal".to_owned(),
+                Display::Binary => "binary".to_owned(),
+                Display::Character => "a character".to_owned(),
+                Display::Names(names) => names.clone(),
+            };
+            format!(
+                "showing the constant at 0x{:x} as {format}",
+                constant.address
+            )
+        }
+        Annotation::CallSignature {
+            address,
+            declaration,
+        } => format!("the call signature “{declaration}” at 0x{address:x}"),
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn c_tokens(mut result: DecompilerOutput) -> DecompilerOutput {
     use kirin_core::decompiler::{Declaration, Token, TokenKind};
