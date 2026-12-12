@@ -4,11 +4,13 @@
 //! meaningful only within one result, and a suggestion belongs to the result it was made from. When
 //! a project type already contains every field of a recovered record, adopting the suggestion
 //! applies that type instead of creating one.
+use std::ops::Range;
+
 use super::c;
 use crate::decompile::fields::local_fields;
 use kirin_core::{
     data::{DataLayout, Scalar},
-    decompiler::{DecompilerOutput, Variable},
+    decompiler::{DecompilerOutput, TokenKind, Variable},
     types::{Field, Provenance, TypeDef, TypeExpr, TypeId, TypeKind, TypeTable},
 };
 
@@ -31,6 +33,114 @@ pub struct Suggestion {
     ///
     /// When set, adopting the suggestion applies this type instead of creating one.
     pub existing: Option<TypeId>,
+}
+
+/// Field name in the shown code that belongs to a record the engine recovered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveredMember {
+    /// Byte range of the field name in the shown code.
+    pub range: Range<usize>,
+
+    /// Engine name of the record (e.g. `struct_0`).
+    pub engine_name: String,
+
+    /// Position of the field among the fields of the definition of the suggestion.
+    pub index: usize,
+}
+
+/// Returns the field names in `display` that belong to the records of `suggestions`.
+///
+/// The suggestions are made from `baseline`. `display` comes from a separate engine run, which may
+/// number its records differently, so a record is matched only when both outputs define it with
+/// the same text.
+///
+/// The token of a field of a recovered record contains its position in the engine definition,
+/// which counts filler fields that the suggestion drops. The field is therefore found by its name
+/// in the engine definition. When the suggestion creates a type, the field keeps that name. When
+/// it uses an existing type, the field of that type at the same offset is matched.
+pub fn recovered_members(
+    display: &DecompilerOutput,
+    baseline: &DecompilerOutput,
+    suggestions: &[Suggestion],
+    layout: DataLayout,
+) -> Vec<RecoveredMember> {
+    let Some((engine, ids)) = engine_table(baseline, layout) else {
+        return Vec::new();
+    };
+    display
+        .tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::Field)
+        .filter_map(|token| {
+            let name = token.ty.as_deref()?;
+            let suggestion = suggestions.iter().find(|s| s.engine_name == name)?;
+            if !same_record(display, baseline, name) {
+                return None;
+            }
+            let text = display.code.get(token.range.clone())?;
+            let engine_id = ids.iter().find(|(engine_name, _)| engine_name == name)?.1;
+            let engine_field = engine
+                .get(engine_id)?
+                .kind
+                .fields()
+                .iter()
+                .find(|field| field.name == text)?;
+            let index = suggestion.def.kind.fields().iter().position(|field| {
+                if suggestion.existing.is_some() {
+                    field.offset == engine_field.offset && field.bits == engine_field.bits
+                } else {
+                    field.name == text
+                }
+            })?;
+            Some(RecoveredMember {
+                range: token.range.clone(),
+                engine_name: name.to_owned(),
+                index,
+            })
+        })
+        .collect()
+}
+
+/// Returns the suggestion for the record whose name or field name `display` shows at `offset`.
+///
+/// The token of a type name contains the whole printed type, such as `struct_0 *`, so the record
+/// is found as a word of it. As in [`recovered_members`], the record must have the same definition
+/// in both outputs.
+pub fn recovered_at<'a>(
+    display: &DecompilerOutput,
+    baseline: &DecompilerOutput,
+    suggestions: &'a [Suggestion],
+    offset: usize,
+) -> Option<&'a Suggestion> {
+    let token = display
+        .tokens
+        .iter()
+        .find(|token| token.range.contains(&offset))?;
+    let suggestion = match token.kind {
+        TokenKind::Field => {
+            let name = token.ty.as_deref()?;
+            suggestions.iter().find(|s| s.engine_name == name)?
+        }
+        TokenKind::Type => {
+            let text = display.code.get(token.range.clone())?;
+            suggestions.iter().find(|s| names(text, &s.engine_name))?
+        }
+        _ => return None,
+    };
+    same_record(display, baseline, &suggestion.engine_name).then_some(suggestion)
+}
+
+// Returns `true` if `display` and `baseline` define the record `name` with the same text. The
+// engine numbers records anew in each run, so only then is `name` the same record in both.
+fn same_record(display: &DecompilerOutput, baseline: &DecompilerOutput, name: &str) -> bool {
+    let definition = |result: &DecompilerOutput| {
+        result
+            .types
+            .iter()
+            .find(|t| t.name == name)
+            .map(|t| t.definition.clone())
+    };
+    definition(display).is_some_and(|shown| definition(baseline) == Some(shown))
 }
 
 /// Returns a suggestion for each record that the engine synthesized in `result`.

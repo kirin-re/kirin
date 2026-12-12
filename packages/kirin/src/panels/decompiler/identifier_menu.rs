@@ -67,6 +67,11 @@ impl Decompiler {
                 ),
             });
         }
+        if self.can_edit_knowledge()
+            && let Some(entry) = self.adopt_entry(offset)
+        {
+            entries.push(entry);
+        }
         let member = self.member_at(offset);
         if let Some(member) = &member
             && let Some(context) = self.context.get_untracked()

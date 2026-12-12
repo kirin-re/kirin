@@ -86,47 +86,31 @@ impl Decompiler {
     pub(crate) fn suggestions_menu(self, suggestions: Vec<Suggestion>) -> Vec<Entry> {
         let mut entries = vec![Entry::Label(tr!("decompiler-recovered-by-decompiler"))];
         for suggestion in suggestions {
-            let size = format!("{:#x}", suggestion.size);
-            let (ours, engine) = (
-                suggestion.def.name.as_str(),
-                suggestion.engine_name.as_str(),
-            );
-            let users = suggestion.users.join(", ");
-            let label = match (suggestion.existing.is_some(), users.is_empty()) {
-                (true, true) => {
-                    tr!(
-                        "decompiler-use-type",
-                        ours = ours,
-                        engine = engine,
-                        size = size
-                    )
-                }
-                (true, false) => tr!(
-                    "decompiler-use-type-users",
-                    ours = ours,
-                    engine = engine,
-                    size = size,
-                    users = users,
-                ),
-                (false, true) => {
-                    tr!(
-                        "decompiler-adopt-type",
-                        ours = ours,
-                        engine = engine,
-                        size = size
-                    )
-                }
-                (false, false) => tr!(
-                    "decompiler-adopt-type-users",
-                    ours = ours,
-                    engine = engine,
-                    size = size,
-                    users = users,
-                ),
-            };
-            entries.push(Entry::item(label, move || self.adopt(suggestion.clone())));
+            entries.push(Entry::item(label(&suggestion), move || {
+                self.adopt(suggestion.clone())
+            }));
         }
         entries
+    }
+
+    /// Returns the entry that adopts the recovered record at `offset`, if there is one.
+    ///
+    /// The record is at `offset` when the code shows its name, one of its field names, or a local
+    /// that uses it there.
+    pub(crate) fn adopt_entry(self, offset: usize) -> Option<Entry> {
+        let (result, baseline) = (self.result.get_untracked()?, self.baseline.get_untracked()?);
+        let suggestions = self.suggestions_untracked();
+        let suggestion = suggest::recovered_at(&result, &baseline, &suggestions, offset)
+            .or_else(|| {
+                let local = self.local_at(offset)?;
+                suggestions
+                    .iter()
+                    .find(|s| s.users.contains(&local.selector))
+            })?
+            .clone();
+        Some(Entry::item(label(&suggestion), move || {
+            self.adopt(suggestion.clone())
+        }))
     }
 
     /// Gives the type of the record of the suggestion to the locals that used the record.
@@ -164,5 +148,47 @@ impl Decompiler {
                 ),
             }
         });
+    }
+}
+
+/// Returns the menu label that offers to adopt the record of `suggestion` or to use its match.
+fn label(suggestion: &Suggestion) -> String {
+    let size = format!("{:#x}", suggestion.size);
+    let (ours, engine) = (
+        suggestion.def.name.as_str(),
+        suggestion.engine_name.as_str(),
+    );
+    let users = suggestion.users.join(", ");
+    match (suggestion.existing.is_some(), users.is_empty()) {
+        (true, true) => {
+            tr!(
+                "decompiler-use-type",
+                ours = ours,
+                engine = engine,
+                size = size
+            )
+        }
+        (true, false) => tr!(
+            "decompiler-use-type-users",
+            ours = ours,
+            engine = engine,
+            size = size,
+            users = users,
+        ),
+        (false, true) => {
+            tr!(
+                "decompiler-adopt-type",
+                ours = ours,
+                engine = engine,
+                size = size
+            )
+        }
+        (false, false) => tr!(
+            "decompiler-adopt-type-users",
+            ours = ours,
+            engine = engine,
+            size = size,
+            users = users,
+        ),
     }
 }

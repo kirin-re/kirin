@@ -134,6 +134,24 @@ pub struct MemberRename<'a> {
     pub name: &'a str,
 }
 
+/// Field of a record that the engine recovered, renamed while the record is adopted.
+pub struct RecoveredRename<'a> {
+    /// Baseline output of the panel. The suggestion was made from it.
+    pub baseline: &'a DecompilerOutput,
+
+    /// Result shown in the panel. It is returned if the engine fails after the save.
+    pub display: &'a DecompilerOutput,
+
+    /// Record to adopt.
+    pub suggestion: &'a crate::types::suggest::Suggestion,
+
+    /// Position of the field among the fields of the definition of `suggestion`.
+    pub index: usize,
+
+    /// New name for the field. It is checked before the type is saved.
+    pub name: &'a str,
+}
+
 /// Comment at an instruction address that is mapped in decompiled code.
 pub struct CommentEdit<'a> {
     /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
@@ -559,6 +577,71 @@ impl DecompileRequest {
             },
             &[crate::knowledge::types::TypeEdit::Set(owner, def)],
         )?;
+        let function = baseline.function.virtual_address;
+        let output = self
+            .run_with_knowledge(source, program, function, Some(&saved))
+            .unwrap_or_else(|_| Decompilation {
+                baseline: baseline.clone(),
+                display: display.clone(),
+            });
+        Ok((saved, output))
+    }
+
+    /// Adopts a record that the engine recovered and renames one of its fields in the same step.
+    ///
+    /// The adoption is the same as the one that the suggestion offers: it creates the type or uses
+    /// the existing type that matches, and gives the type to the locals that used the record. Then
+    /// the function is decompiled again.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message in these cases:
+    ///
+    /// - The program has changed since the baseline was decompiled.
+    /// - The name is invalid or another field already has it.
+    /// - The adoption fails, for example because the project changed.
+    /// - The request is cancelled before saving.
+    ///
+    /// Nothing is saved on error.
+    pub fn adopt_member(
+        &self,
+        source: &Path,
+        program: &Program,
+        knowledge: &crate::knowledge::Knowledge,
+        edit: RecoveredRename<'_>,
+    ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
+        let RecoveredRename {
+            baseline,
+            display,
+            suggestion,
+            index,
+            name,
+        } = edit;
+        if baseline.function.image != program.image
+            || baseline.function.address_space != program.address_space
+            || baseline.revision != program.revision
+        {
+            return Err(tr!("decompiled-function-changed"));
+        }
+        let table = knowledge.types(program);
+        let (id, locals) =
+            crate::types::suggest::adoption(baseline, suggestion, &table, program.layout);
+        let mut def = suggestion.def.clone();
+        // The field is checked against a table that already contains the adopted type.
+        let mut adopted = (*table).clone();
+        adopted.insert(id, def.clone());
+        members::validate_rename(&adopted, id, index, name)?;
+        let (kirin_core::types::TypeKind::Struct { fields, .. }
+        | kirin_core::types::TypeKind::Union { fields, .. }) = &mut def.kind
+        else {
+            return Err(tr!("decompile-type-not-structure"));
+        };
+        fields[index].name = name.to_owned();
+        if self.cancellation.is_cancelled() {
+            return Err(tr!("edit-cancelled"));
+        }
+        let saved =
+            knowledge.adopt_type(knowledge.revision(), program, baseline, id, def, &locals)?;
         let function = baseline.function.virtual_address;
         let output = self
             .run_with_knowledge(source, program, function, Some(&saved))

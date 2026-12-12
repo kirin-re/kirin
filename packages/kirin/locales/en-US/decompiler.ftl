@@ -77,6 +77,9 @@ decompiler-editing-prototype = Editing prototype
 decompiler-editing-declaration = Editing { $declaration }
 # $structure is the name of a structure. $field is the name of one of its fields.
 decompiler-renaming-field = Renaming field { $structure }.{ $field }
+# $engine is the name of a structure that the decompiler recovered, such as struct_2. $structure
+# is the name of the project type that adopting it creates or uses.
+decompiler-adopting-field = Renaming field { $engine }.{ $field }, which adopts { $engine } as { $structure }
 decompiler-renaming = Renaming { $name }
 decompiler-saving-declaration = Saving declaration…
 decompiler-saving-comment = Saving comment…

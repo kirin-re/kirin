@@ -13,6 +13,7 @@ use std::sync::Arc;
 use kirin_app::context::ProgramContext;
 use kirin_app::decompile::{self, declarations::Region, draft::Draft, draft::FieldKind};
 use kirin_app::knowledge::{Knowledge, Property};
+use kirin_app::types::suggest::{self, Suggestion};
 use kirin_core::decompiler::{CommentKind, DecompilerOutput, Variable};
 use kirin_core::types::TypeId;
 use zgui::prelude::*;
@@ -66,6 +67,14 @@ enum EditTarget {
         owner_name: String,
         display: Box<DecompilerOutput>,
     },
+    /// Field of a record that the engine recovered. Saving adopts the record with the field
+    /// renamed.
+    Recovered {
+        suggestion: Box<Suggestion>,
+        /// Position of the field among the fields of the definition of `suggestion`.
+        index: usize,
+        display: Box<DecompilerOutput>,
+    },
     /// Comment on a statement, on a function, or on a local.
     Comment {
         address: u64,
@@ -88,14 +97,6 @@ impl EditState {
         matches!(self.target, EditTarget::Comment { .. })
     }
 
-    /// Returns the name of the type that declares the member of a structure member draft.
-    pub(crate) fn member_owner(&self) -> Option<String> {
-        match &self.target {
-            EditTarget::Member { owner_name, .. } => Some(owner_name.clone()),
-            _ => None,
-        }
-    }
-
     /// Returns `Some(true)` for a prototype draft, `Some(false)` for a local declaration, and
     /// `None` for other drafts.
     pub(crate) fn declaration(&self) -> Option<bool> {
@@ -116,14 +117,21 @@ impl EditState {
             } else {
                 tr!("decompiler-editing-declaration", declaration = original)
             }
-        } else if let Some(owner) = self.member_owner() {
-            tr!(
-                "decompiler-renaming-field",
-                structure = owner,
-                field = original
-            )
         } else {
-            tr!("decompiler-renaming", name = original)
+            match &self.target {
+                EditTarget::Member { owner_name, .. } => tr!(
+                    "decompiler-renaming-field",
+                    structure = owner_name.as_str(),
+                    field = original
+                ),
+                EditTarget::Recovered { suggestion, .. } => tr!(
+                    "decompiler-adopting-field",
+                    engine = suggestion.engine_name.as_str(),
+                    structure = suggestion.def.name.as_str(),
+                    field = original
+                ),
+                _ => tr!("decompiler-renaming", name = original),
+            }
         }
     }
 }
@@ -325,6 +333,39 @@ impl Decompiler {
                 Vec::new()
             };
         let member = members.iter().find(|member| within(&member.range));
+        // A field of a record that the engine recovered is renamed by adopting the record. The
+        // tuple holds the field, its suggestion, and the other places where the field is printed.
+        let recovered = if comment.is_none()
+            && local.is_none()
+            && function.is_none()
+            && symbol.is_none()
+            && member.is_none()
+        {
+            let baseline = self.baseline.get_untracked()?;
+            let suggestions = self.suggestions_untracked();
+            let all =
+                suggest::recovered_members(result, &baseline, &suggestions, context.program.layout);
+            all.iter()
+                .find(|field| within(&field.range))
+                .and_then(|field| {
+                    let suggestion = suggestions
+                        .iter()
+                        .find(|s| s.engine_name == field.engine_name)?
+                        .clone();
+                    let others = all
+                        .iter()
+                        .filter(|other| {
+                            other.engine_name == field.engine_name
+                                && other.index == field.index
+                                && other.range != field.range
+                        })
+                        .map(|other| other.range.clone())
+                        .collect::<Vec<_>>();
+                    Some((field.clone(), suggestion, others))
+                })
+        } else {
+            None
+        };
         let new_function =
             decompile::fields::starts_function_comment(result, selected.clone(), text);
         let new_local = decompile::fields::starts_local_comment(result, selected.clone(), text);
@@ -364,6 +405,8 @@ impl Decompiler {
             (symbol.range.clone(), FieldKind::Label)
         } else if let Some(member) = member {
             (member.range.clone(), FieldKind::Name)
+        } else if let Some((field, ..)) = &recovered {
+            (field.range.clone(), FieldKind::Name)
         } else if new_address.is_some() {
             (selected.clone(), FieldKind::Comment)
         } else {
@@ -474,6 +517,12 @@ impl Decompiler {
                     .unwrap_or_default(),
                 display: Box::new(result.clone()),
             }
+        } else if let Some((field, suggestion, _)) = &recovered {
+            EditTarget::Recovered {
+                suggestion: Box::new(suggestion.clone()),
+                index: field.index,
+                display: Box::new(result.clone()),
+            }
         } else {
             let field = local?;
             let (variable, selector) =
@@ -511,6 +560,8 @@ impl Decompiler {
                 })
                 .map(|other| other.range.clone())
                 .collect()
+        } else if let Some((_, _, others)) = recovered {
+            others
         } else if let Some(symbol) = symbol {
             symbol_fields
                 .iter()

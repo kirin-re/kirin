@@ -7,7 +7,7 @@ use kirin_analysis::{Cancellation, Engine};
 use kirin_app::knowledge::action::Action;
 use kirin_app::{
     classification::ClassificationRequest,
-    decompile::DecompileRequest,
+    decompile::{DecompileRequest, RecoveredRename},
     knowledge::{Knowledge, Prototype, types::TypeEdit},
     types::{c, suggest},
 };
@@ -289,12 +289,9 @@ fn local_types_and_signatures_name_fields() {
 // MARK: Recovered records
 //
 
-#[test]
-#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
-fn recovered_records_adopt_and_rename_fields() {
-    let fixture =
-        Fixture(std::env::temp_dir().join(format!("kirin-adopt-{}", kirin_app::scratch::unique())));
-    std::fs::create_dir(&fixture.0).unwrap();
+// Compiles a program whose functions `score` and `weigh` read a record through a pointer, so that
+// the engine recovers the record. Returns the path of the binary.
+fn compile_records(fixture: &Fixture) -> PathBuf {
     let source = fixture.0.join("rec.c");
 
     // The reads are straight-line code, because the engine declines a pointer that reaches a phi.
@@ -323,6 +320,16 @@ fn recovered_records_adopt_and_rename_fields() {
             .unwrap()
             .success()
     );
+    binary
+}
+
+#[test]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
+fn recovered_records_adopt_and_rename_fields() {
+    let fixture =
+        Fixture(std::env::temp_dir().join(format!("kirin-adopt-{}", kirin_app::scratch::unique())));
+    std::fs::create_dir(&fixture.0).unwrap();
+    let binary = compile_records(&fixture);
 
     let analysis = Engine::discover()
         .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
@@ -437,6 +444,86 @@ fn recovered_records_adopt_and_rename_fields() {
             .code;
         assert!(code.contains("->kind") && code.contains("->size"), "{code}");
     }
+}
+
+#[test]
+#[ignore = "requires kirin-engine and an x86-64 C toolchain"]
+fn typing_a_recovered_field_name_adopts_the_record() {
+    let fixture = Fixture(std::env::temp_dir().join(format!(
+        "kirin-adopt-field-{}",
+        kirin_app::scratch::unique()
+    )));
+    std::fs::create_dir(&fixture.0).unwrap();
+    let binary = compile_records(&fixture);
+    let analysis = Engine::discover()
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
+        .unwrap();
+    let program = &analysis.program;
+    let score = program
+        .functions
+        .iter()
+        .find(|f| f.name == "score")
+        .unwrap()
+        .start;
+    let knowledge = Knowledge::load_at(program, Some(&binary), fixture.0.join("p.kirin")).unwrap();
+    let request = DecompileRequest::default();
+    let before = request
+        .run_with_knowledge(&binary, program, score, Some(&knowledge))
+        .unwrap();
+    let table = knowledge.types(program);
+    let offered = suggest::suggestions(&before.baseline, &table, program.layout);
+    let found =
+        suggest::recovered_members(&before.display, &before.baseline, &offered, program.layout);
+    let code = &before.display.code;
+    let field = found
+        .iter()
+        .find(|m| &code[m.range.clone()] == "field_0x10")
+        .unwrap_or_else(|| panic!("field_0x10 resolved in:\n{code}\n{found:?}"));
+    let suggestion = offered
+        .iter()
+        .find(|s| s.engine_name == field.engine_name)
+        .unwrap();
+    assert_eq!(
+        suggest::recovered_at(
+            &before.display,
+            &before.baseline,
+            &offered,
+            field.range.start
+        ),
+        Some(suggestion)
+    );
+    let type_name = code.find("struct_0").unwrap();
+    assert_eq!(
+        suggest::recovered_at(&before.display, &before.baseline, &offered, type_name),
+        Some(suggestion),
+        "the type name offers its record"
+    );
+
+    let (saved, after) = request
+        .adopt_member(
+            &binary,
+            program,
+            &knowledge,
+            RecoveredRename {
+                baseline: &before.baseline,
+                display: &before.display,
+                suggestion,
+                index: field.index,
+                name: "size",
+            },
+        )
+        .unwrap();
+    let renamed = &after.display.code;
+
+    // One edit adopts the record, retypes the local that used it, and renames the field.
+    assert!(
+        renamed.contains("score_rec0 *") && renamed.contains("->size"),
+        "renamed:\n{renamed}\n{:?}",
+        after.display.warnings
+    );
+    assert_eq!(saved.undo_label().as_deref(), Some("adopt type score_rec0"));
+    let undone = saved.undo(saved.revision()).unwrap();
+    assert!(undone.types(program).by_name("score_rec0").is_none());
 }
 
 /// Adopts a recovered record from an installed binary and renames two of its fields.

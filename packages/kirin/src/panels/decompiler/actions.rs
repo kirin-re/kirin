@@ -18,7 +18,7 @@ use kirin_app::decompile::{
     references::{Reference, Target},
 };
 use kirin_app::knowledge::Knowledge;
-use kirin_app::types::c;
+use kirin_app::types::{c, suggest};
 use kirin_core::data::DataType;
 use kirin_core::decompiler::{
     CallSite, Constant, DisplayAs, Split, TokenKind, UnionEdge, UnionField, Variable,
@@ -219,12 +219,14 @@ impl Decompiler {
         let document = knowledge::snapshot(&context.program.image)?;
         let table = document.types(&context.program);
         let member = self.member_at(offset).map(|member| member.owner);
+        // The token of a type name contains the whole printed type, such as `Node *`.
         let named = || {
-            self.token_at(offset, |token, code| {
+            let text = self.token_at(offset, |token, code| {
                 (token.kind == TokenKind::Type)
-                    .then(|| table.by_name(code.get(token.range.clone())?))
+                    .then(|| code.get(token.range.clone()).map(str::to_owned))
                     .flatten()
-            })
+            })?;
+            innermost(c::parse_type(&text, &table, context.program.layout).ok()?)
         };
         let global = || {
             let address = self.token_at(offset, |token, _| token.global)?;
@@ -237,7 +239,7 @@ impl Decompiler {
             let local = self.local_at(offset)?;
             // Without a saved type, the engine's spelling of the type is parsed. It names types of
             // the table, such as `Node *`.
-            let mut ty = self.saved_local_type(&local.variable).or_else(|| {
+            let ty = self.saved_local_type(&local.variable).or_else(|| {
                 c::parse_type(
                     local.variable.ty.as_deref()?,
                     &table,
@@ -245,13 +247,7 @@ impl Decompiler {
                 )
                 .ok()
             })?;
-            loop {
-                match ty {
-                    TypeExpr::Pointer(inner) | TypeExpr::Array(inner, _) => ty = *inner,
-                    TypeExpr::Named(id) => return Some(id),
-                    _ => return None,
-                }
-            }
+            innermost(ty)
         };
         let id = member.or_else(named).or_else(global).or_else(local)?;
         Some((id, table.get(id)?.name.clone()))
@@ -300,6 +296,14 @@ impl Decompiler {
             .or_else(|| {
                 let knowledge = crate::project::knowledge::snapshot(&context.program.image)?;
                 decompile::members::members(&result, &knowledge.types(&context.program))
+                    .into_iter()
+                    .find(|member| member.range.contains(&offset))
+                    .map(|member| member.range)
+            })
+            .or_else(|| {
+                let baseline = self.baseline.get_untracked()?;
+                let suggestions = self.suggestions_untracked();
+                suggest::recovered_members(&result, &baseline, &suggestions, context.program.layout)
                     .into_iter()
                     .find(|member| member.range.contains(&offset))
                     .map(|member| member.range)
@@ -606,5 +610,16 @@ impl Decompiler {
                     .map(|(knowledge, _)| knowledge)
             },
         );
+    }
+}
+
+/// Returns the type in the type table that `ty` refers to behind any pointers and arrays.
+fn innermost(mut ty: TypeExpr) -> Option<TypeId> {
+    loop {
+        match ty {
+            TypeExpr::Pointer(inner) | TypeExpr::Array(inner, _) => ty = *inner,
+            TypeExpr::Named(id) => return Some(id),
+            _ => return None,
+        }
     }
 }

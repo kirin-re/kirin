@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::state::App;
 use kirin_app::decompile::{
     self, CommentEdit, DeclarationEdit, DecompileRequest, LocalCommentEdit, LocalRename,
-    MemberRename, SymbolRename,
+    MemberRename, RecoveredRename, SymbolRename,
 };
 use kirin_core::decompiler::CommentKind;
 use zgui::prelude::*;
@@ -55,8 +55,17 @@ impl Decompiler {
             EditTarget::Symbol { address } => Some(address),
             _ => None,
         };
-        let member_field = match target {
-            EditTarget::Member { owner, index, .. } => Some((owner, index)),
+        // An adopted record becomes the type of the existing match, or the next new type.
+        let member_field = match &target {
+            EditTarget::Member { owner, index, .. } => Some((*owner, *index)),
+            EditTarget::Recovered {
+                suggestion, index, ..
+            } => Some((
+                suggestion
+                    .existing
+                    .unwrap_or_else(|| knowledge.types(&program).next_id()),
+                *index,
+            )),
             _ => None,
         };
         let comment_address = match target {
@@ -168,6 +177,22 @@ impl Decompiler {
                         baseline: &baseline,
                         display: &display,
                         owner,
+                        index,
+                        name: &name,
+                    },
+                ),
+                EditTarget::Recovered {
+                    suggestion,
+                    index,
+                    display,
+                } => request.adopt_member(
+                    &source,
+                    &program,
+                    &knowledge,
+                    RecoveredRename {
+                        baseline: &baseline,
+                        display: &display,
+                        suggestion: &suggestion,
                         index,
                         name: &name,
                     },
