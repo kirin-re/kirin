@@ -635,15 +635,7 @@ impl Model {
             return;
         };
         let base = def.name.clone();
-        def.name = (1..)
-            .map(|n| {
-                format!(
-                    "{base}_copy{}",
-                    if n == 1 { String::new() } else { n.to_string() }
-                )
-            })
-            .find(|name| table.by_name(name).is_none())
-            .unwrap_or_default();
+        def.name = table.unused_name(&format!("{base}_copy"));
         def.provenance = Provenance::User;
         let id = table.next_id();
         self.save(
@@ -816,10 +808,7 @@ pub(crate) fn new_type(table: &TypeTable, kind: NewKind) -> (TypeId, TypeDef) {
         NewKind::Enum => "NewEnum",
         NewKind::Typedef => "NewType",
     };
-    let name = (1..)
-        .map(|n| format!("{stem}{n}"))
-        .find(|name| table.by_name(name).is_none())
-        .unwrap_or_default();
+    let name = table.unused_name(stem);
     let kind = match kind {
         NewKind::Struct => TypeKind::Struct {
             size: 1,
@@ -878,10 +867,10 @@ mod tests {
     fn new_types_are_numbered_past_names_in_use() {
         let mut table = TypeTable::default();
         let (id, def) = new_type(&table, NewKind::Struct);
-        assert_eq!(def.name, "NewStruct1");
+        assert_eq!(def.name, "NewStruct");
         table.insert(id, def);
-        assert_eq!(new_type(&table, NewKind::Struct).1.name, "NewStruct2");
-        assert_eq!(new_type(&table, NewKind::Typedef).1.name, "NewType1");
+        assert_eq!(new_type(&table, NewKind::Struct).1.name, "NewStruct_2");
+        assert_eq!(new_type(&table, NewKind::Typedef).1.name, "NewType");
     }
 
     #[core::prelude::v1::test]

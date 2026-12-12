@@ -73,16 +73,7 @@ impl Decompiler {
         } else {
             format!("rec_{:x}_{selector}", baseline.function.virtual_address)
         };
-        let name = (1..)
-            .map(|n| {
-                if n == 1 {
-                    stem.clone()
-                } else {
-                    format!("{stem}_{n}")
-                }
-            })
-            .find(|name| table.by_name(name).is_none())
-            .expect("an unused name");
+        let name = table.unused_name(&stem);
         let here = self.here();
         let edit = knowledge::edit(&image, move || {
             let request = DecompileRequest::default();

@@ -122,20 +122,6 @@ fn structure_length(context: &ProgramContext) -> Option<u64> {
     }
 }
 
-/// Returns `struct_<start>`, numbered past the names `types` uses.
-fn structure_name(types: &TypeTable, start: u64) -> String {
-    (1..)
-        .map(|n| {
-            if n == 1 {
-                format!("struct_{start:x}")
-            } else {
-                format!("struct_{start:x}_{n}")
-            }
-        })
-        .find(|name| types.by_name(name).is_none())
-        .expect("an unused name")
-}
-
 #[component]
 fn TypeForm(
     context: ProgramContext,
@@ -198,7 +184,7 @@ fn TypeForm(
             };
             let range = ranges[0].clone();
             let types = &context.program.types;
-            let name = structure_name(types, range.start);
+            let name = types.unused_name(&format!("struct_{:x}", range.start));
             let id = types.next_id();
             let def = TypeDef {
                 name: name.clone(),
@@ -298,29 +284,5 @@ fn TypeForm(
                 )
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn structures_are_named_after_their_start() {
-        let mut types = TypeTable::default();
-        assert_eq!(structure_name(&types, 0x4010), "struct_4010");
-        types.insert(
-            kirin_core::types::TypeId(1),
-            TypeDef {
-                name: "struct_4010".into(),
-                kind: TypeKind::Struct {
-                    size: 8,
-                    fields: Vec::new(),
-                },
-                comment: String::new(),
-                provenance: Provenance::User,
-            },
-        );
-        assert_eq!(structure_name(&types, 0x4010), "struct_4010_2");
     }
 }

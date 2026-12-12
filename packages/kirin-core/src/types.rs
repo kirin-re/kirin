@@ -384,6 +384,17 @@ impl TypeTable {
             .map(|(id, _)| *id)
     }
 
+    /// Returns `stem`, or `stem_2`, `stem_3` and so on, whichever is the first name no type uses.
+    pub fn unused_name(&self, stem: &str) -> String {
+        if self.by_name(stem).is_none() {
+            return stem.to_owned();
+        }
+        (2..)
+            .map(|n| format!("{stem}_{n}"))
+            .find(|name| self.by_name(name).is_none())
+            .expect("a table holds finitely many names")
+    }
+
     /// Returns the next identity for a user type.
     ///
     /// Derived identities, [`DERIVED_BASE`] and above, are never handed out.
@@ -1962,6 +1973,21 @@ pub fn scalar_name(scalar: Scalar, spelling: Spelling) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unused_names_are_numbered_past_names_in_use() {
+        let mut table = TypeTable::default();
+        assert_eq!(table.unused_name("node"), "node");
+        let empty = || TypeKind::Struct {
+            size: 1,
+            fields: Vec::new(),
+        };
+        table.insert(TypeId(1), def("node", empty()));
+        assert_eq!(table.unused_name("node"), "node_2");
+        table.insert(TypeId(2), def("node_2", empty()));
+        assert_eq!(table.unused_name("node"), "node_3");
+    }
+
     #[test]
     fn listing_paths_name_their_declaring_field() {
         let mut table = table();
