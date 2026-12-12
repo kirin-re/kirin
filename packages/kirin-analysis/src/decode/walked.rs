@@ -1,10 +1,10 @@
-//! Keeps the code of a range that the engine's reference walk decoded.
+//! A decoding job keeps the code that the engine's reference walk decoded in its range.
 //!
-//! The walk follows control flow and reads jump tables across the whole program. A job
-//! lifts the instructions that the walk found. Lifting gives them their text and fields. Each
-//! run of contiguous walked code is lifted as a window of its own, so that a lift stays in step
-//! with the walk even where code and data mix. The gaps between runs are lifted with the run
-//! before them, because the listing shows the padding and unreached code in those gaps.
+//! The walk follows control flow and reads jump tables across the whole program. A job lifts the
+//! instructions that the walk found, which gives them their text and fields. Each run of contiguous
+//! walked code is lifted as a window of its own, so that a lift stays in step with the walk even
+//! where code and data mix. Each gap between runs is lifted with the run before it, because the
+//! listing shows the padding and unreached code in those gaps.
 
 use super::flow;
 use crate::references::WalkedCode;
@@ -15,18 +15,18 @@ use std::{
     sync::Arc,
 };
 
-/// The code that a job keeps from the walked code of its range.
+/// Code that a job keeps from the walked code of its range.
 pub(super) struct Reach {
-    /// Kept instructions, in address order.
+    /// Kept instructions in address order.
     pub(super) instructions: Vec<Instruction>,
 
-    /// The flow of each kept instruction, by address.
+    /// Flow of each kept instruction keyed by address.
     pub(super) flows: BTreeMap<u64, flow::Flow>,
 
-    /// Functions whose end the flow decides, each as its start and that end.
+    /// Start and end of each function whose end is found from its flow.
     ///
-    /// In an object, a function is listed only when nothing but filler follows its reachable
-    /// code within its extent.
+    /// In an object, a function is listed only when nothing but filler follows its reachable code
+    /// within its extent.
     pub(super) extents: Vec<(u64, u64)>,
     pub(super) notes: Vec<String>,
 }
@@ -40,21 +40,21 @@ struct Segment {
     function: bool,
 }
 
-// What keeping the walked code of a segment found.
+// Result of keeping the walked code of a segment.
 struct Walk {
     // End of the reachable code, padding excluded.
     reach_end: u64,
     taken: BTreeSet<u64>,
-    // Data that the walked code of the segment reads, such as a literal pool. Each start maps
-    // to the end of its longest read. Addresses that the code only forms are not listed,
-    // because they may be code, such as the base of a computed jump.
+    // Start and end of the data that the walked code of the segment reads (a literal pool, for
+    // example). The end is that of the longest read from the start. Addresses that code only forms
+    // are left out, because they may be code (the base of a computed jump, for example).
     data: BTreeMap<u64, u64>,
 }
 
 impl Walk {
     // Returns `true` if `start..end` overlaps data that the walked code refers to.
     fn is_data(&self, start: u64, end: u64) -> bool {
-        // A reference covers at most `u8::MAX` bytes. Only a reference that starts within that
+        // A reference is at most `u8::MAX` bytes long. Only a reference that starts within that
         // distance can reach into the range.
         self.data
             .range(start.saturating_sub(u64::from(u8::MAX))..end)
@@ -64,17 +64,17 @@ impl Walk {
 
 // Adds what the walk found from a walked instruction to the instruction and its flow.
 //
-// Decoding reads only the addresses that an instruction names itself. The walk also follows
-// the values that earlier instructions set. It therefore adds the addresses that code forms
-// in registers, what literal pool words point at, and the target of a computed call or jump.
+// Decoding reads only the addresses in the instruction's own operands. The walk also follows the
+// values that earlier instructions set. It therefore adds the addresses that code forms in
+// registers, the targets of literal pool words, and the target of a computed call or jump.
 fn walked_references(
     program: &Program,
     instruction: &mut Instruction,
     flow: &mut flow::Flow,
     references: &[(u64, ReferenceKind)],
 ) {
-    // Bit 0 of an ARM code address selects Thumb, so the instruction sits at the address with
-    // that bit cleared.
+    // Bit 0 of an ARM code address is set for Thumb, so the instruction is at the address with that
+    // bit cleared.
     let code = |target: u64| {
         let target = if program.arm32() { target & !1 } else { target };
         program.mapped_end(target, true).map(|_| target)
@@ -101,8 +101,8 @@ fn walked_references(
                 instruction.target = Some(target);
                 instruction.reference_kind = ReferenceKind::Branch;
             }
-            // A jump to an address outside the code, such as a PLT entry's jump through its
-            // import slot, leaves the function as a return does.
+            // A jump to an address outside the code is treated as a return. The jump of a PLT entry
+            // through its import slot is one example.
             None => *flow = flow::Flow::Stop,
         },
         _ => {}
@@ -141,12 +141,11 @@ fn overlaps(kept: &Lifted, start: u64, end: u64) -> bool {
         .is_some_and(|(_, (i, _))| i.address + i.bytes.len() as u64 > start)
 }
 
-/// Returns the windows a job lifts for `range`.
+/// Returns the windows that a job lifts for `range`.
 ///
-/// Each run of contiguous instructions in `code` starts a window, and the window
-/// runs up to the start of the next one. A window that runs past its run lifts the padding
-/// and unreached code after that run. A window also starts at a function whose instruction
-/// set mode differs from the code before it.
+/// Each run of contiguous instructions in `code` starts a window, which ends where the next window
+/// starts. The part of a window after its run contains padding and unreached code. A window also
+/// starts at a function whose instruction-set mode differs from the code before it.
 pub(super) fn windows(program: &Program, range: Range<u64>, code: &WalkedCode) -> Vec<Range<u64>> {
     let mut starts = BTreeSet::from([range.start]);
     starts.extend(program.functions.iter().map(|f| f.start).filter(|start| {
@@ -168,12 +167,12 @@ pub(super) fn windows(program: &Program, range: Range<u64>, code: &WalkedCode) -
         .collect()
 }
 
-/// Returns the instructions of `range` that the job keeps, with their flows and extents.
+/// Returns the instructions, flows, and function extents that the job keeps for `range`.
 ///
-/// The walked code comes from `code`, and `linear` contains the lifted windows of the range. In
-/// an object, the linear decode is kept for any function or other stretch that the walk did not
-/// reach, including code outside every function extent. In a raw image, only the code that the
-/// walk decoded is kept.
+/// The walked code comes from `code`, and `linear` contains the lifted windows of the range. In an
+/// object, the linear decode is kept for any function or other stretch that the walk did not reach.
+/// This includes code outside every function extent. In a raw image, only the code that the walk
+/// decoded is kept.
 pub(super) fn select(
     program: &Program,
     range: Range<u64>,
@@ -213,9 +212,8 @@ pub(super) fn select(
         }
         let mut walk = selection.keep_walked(&segment);
 
-        // A function with a computed jump that the walk did not resolve keeps the linear
-        // decode of its extent around the code the walk decoded, since the walk may not have
-        // reached every case.
+        // For a function with a computed jump that the walk did not resolve, the linear decode of
+        // its extent is kept around the walked code. The walk may not have reached every case.
         let unresolved = selection
             .kept
             .range(segment.start..segment.end)
@@ -260,8 +258,8 @@ pub(super) fn select(
 
 // Splits `range` into function extents and the stretches between them.
 //
-// In a raw image, the functions are the entries of the walk. Each function segment runs up to
-// the next entry, and flow then decides where the function ends.
+// In a raw image, the functions are the entries of the walk. Each function segment extends to the
+// next entry, and the end of the function is then found from its flow.
 fn segments(program: &Program, range: &Range<u64>) -> Vec<Segment> {
     let mut segments = Vec::new();
     if program.raw_image.is_some() {
@@ -320,7 +318,7 @@ fn segments(program: &Program, range: &Range<u64>) -> Vec<Segment> {
     segments
 }
 
-// State of a single `select` call, shared by its segments.
+// State of a single `select` call. All of its segments use the same state.
 struct Selection<'a> {
     program: &'a Program,
     linear: &'a [(Instruction, flow::Flow)],
@@ -342,7 +340,7 @@ impl<'a> Selection<'a> {
             .take_while(move |(i, _)| i.address + i.bytes.len() as u64 <= end)
     }
 
-    // Keeps the instructions the walk decoded in `segment`.
+    // Keeps the instructions that the walk decoded in `segment`.
     fn keep_walked(&mut self, segment: &Segment) -> Walk {
         let mut walk = Walk {
             reach_end: segment.start,
@@ -363,7 +361,7 @@ impl<'a> Selection<'a> {
             }
             let mut instruction = instruction.clone();
             let flow = match (flow, self.code.table(address)) {
-                // A table without cases resolves nothing.
+                // A table without cases does not resolve the jump.
                 (flow::Flow::Indirect, Some(cases)) if !cases.is_empty() => {
                     flow::Flow::Table(Arc::new(flow::Table {
                         targets: cases.to_vec(),
@@ -423,11 +421,11 @@ impl<'a> Selection<'a> {
         }
     }
 
-    // Keeps the padding in `segment` that falls to the end of the segment or into kept code.
+    // Keeps the padding in `segment` that extends to the end of the segment or into kept code.
     // Returns `true` if only filler follows the reachable code.
     //
-    // Padding that the walk never reaches still shows in the listing. Padding that leads into
-    // unreached code stays undecoded with that code.
+    // Padding that the walk never reaches is still shown in the listing. Padding that leads into
+    // unreached code is left undecoded with that code.
     fn keep_padding(&mut self, segment: &Segment, walk: &Walk) -> bool {
         let mut trailing_padding = true;
         let candidates: Vec<_> = self
@@ -439,7 +437,8 @@ impl<'a> Selection<'a> {
             if overlaps(&self.kept, instruction.address, next) {
                 continue;
             }
-            // Zero words show as padding but may be data. They keep the function's extent.
+            // Zero words are shown as padding but may be data. They do not count as filler, so the
+            // function keeps its whole extent.
             if !instruction.filler
                 && instruction.address >= walk.reach_end
                 && !walk.is_data(instruction.address, next)
@@ -471,8 +470,8 @@ mod tests {
             references: vec![],
             complete: false,
             entries: vec![],
-            // A run across the second function start, which is in the same mode, then a run
-            // after a gap of two bytes.
+            // One run crosses the second function start, which is in the same mode. A second run
+            // follows after a gap of two bytes.
             instructions: vec![
                 walked(second - 2, 2),
                 walked(second, 1),

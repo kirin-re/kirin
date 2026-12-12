@@ -1,5 +1,5 @@
-//! Reads the debug info of a program. The info is DWARF in the program or in a separate debug
-//! file, or a PDB file for a PE program.
+//! Kirin reads the debug info of a program from DWARF sections in the program, from a separate
+//! debug file, or from the PDB file of a PE program.
 //!
 //! - `dwarf` reads declarations from DWARF sections.
 //! - `pdb` reads declarations from a PDB file and finds the PDB of a PE program.

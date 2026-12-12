@@ -1,13 +1,13 @@
-//! Opens input files, identifies them by content hash, and re-verifies them cheaply.
+//! Kirin identifies input files by the hash of their content.
 //!
-//! Each file is read or mapped once and hashed once. Later checks compare file metadata
-//! instead of hashing the file again.
+//! Each file is read or mapped once and hashed once. Later checks compare file metadata instead of
+//! hashing the file again.
 //!
-//! Large inputs are memory-mapped. Their bytes are paged in on demand and shared by every
-//! memory block without copies. Small inputs are read into memory. Later changes to the file
-//! do not affect them. A mapping cannot protect against a file that is truncated in place
-//! while it is open. Replacing the file leaves an existing mapping intact on Unix. Most tools
-//! write output that way.
+//! Large inputs are memory-mapped. Their bytes are paged in on demand and shared by every memory
+//! block without copies. Small inputs are read into memory, and later changes to the file do not
+//! affect them. Nothing protects a mapping against a file that is truncated in place while it is
+//! open. On Unix, replacing the file leaves an existing mapping intact, and most tools write their
+//! output that way.
 
 use crate::{Cancellation, Error, Result};
 use kirin_core::bytes::Bytes;
@@ -22,13 +22,14 @@ use std::{
 /// Size in bytes from which files are mapped instead of read.
 const MAP_THRESHOLD: u64 = 64 << 20;
 
-/// Size in bytes of each hashed piece, which keeps cancellation responsive on large inputs.
+/// Size in bytes of each piece that is hashed at a time. Cancellation is checked between pieces, so
+/// it stays responsive on large inputs.
 const HASH_CHUNK: usize = 16 << 20;
 
-/// File metadata taken when a file is read, used to tell whether the file has changed since.
+/// File metadata recorded when a file is read.
 ///
-/// Comparing stamps is a cheap check that a file is unchanged since it was hashed. A write to
-/// the file, or its replacement, changes the stamp.
+/// Comparing stamps is a cheap way to check that a file is unchanged since it was hashed. Writing
+/// or replacing the file changes the stamp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Stamp {
     length: u64,
@@ -60,9 +61,9 @@ impl Stamp {
     }
 }
 
-/// An input file that has been opened and hashed.
+/// Input file that has been opened and hashed.
 pub struct Source {
-    /// The file's bytes, memory-mapped when the file is large and read into memory otherwise.
+    /// Bytes of the file. A large file is memory-mapped, and a small one is read into memory.
     pub bytes: Bytes,
     pub(crate) stamp: Stamp,
 
@@ -70,7 +71,7 @@ pub struct Source {
     pub identity: String,
 }
 
-/// Identities already computed, keyed by path and valid while the stamp matches.
+/// Identities already computed keyed by path. An identity is valid while the stamp still matches.
 static VERIFIED: Mutex<Option<HashMap<PathBuf, (Stamp, String)>>> = Mutex::new(None);
 
 fn remember(path: &Path, stamp: Stamp, identity: &str) {
@@ -91,15 +92,15 @@ fn recall(path: &Path, stamp: Stamp) -> Option<String> {
         .map(|(_, identity)| identity.clone())
 }
 
-/// Paths where the bytes of each known content identity can be read, keyed by identity.
+/// Paths of files with known content identities keyed by identity.
 ///
-/// Because an identity is a content hash, the bytes can be read from any registered path that
-/// still verifies, whichever project registered it. Projects register every file they embed.
+/// Because an identity is a content hash, the bytes can be read from any registered path that still
+/// verifies, whichever project registered it. Projects register every file that they embed.
 static LOCATIONS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
 
-/// Registers `path` as a file with the bytes of `identity`.
+/// Registers `path` as a file with the content identity `identity`.
 ///
-/// The claim is not checked here. Readers verify the hash when they open the file.
+/// The path is not checked here. Readers verify the hash when they open the file.
 pub fn register(identity: &str, path: &Path) {
     LOCATIONS
         .lock()
@@ -108,7 +109,7 @@ pub fn register(identity: &str, path: &Path) {
         .insert(identity.to_owned(), path.to_path_buf());
 }
 
-/// Returns the path registered for `identity`, if any.
+/// Returns the path registered for `identity`, or `None` if no path is registered.
 pub fn location(identity: &str) -> Option<PathBuf> {
     LOCATIONS.lock().unwrap().as_ref()?.get(identity).cloned()
 }
@@ -130,7 +131,9 @@ pub fn by_identity(identity: &str, cancel: &Cancellation) -> Result<Source> {
     verified(&path, identity, cancel)
 }
 
-/// Returns the length of the file registered for `identity`, if it exists.
+/// Returns the length of the file registered for `identity`.
+///
+/// Returns `None` if no file is registered or its metadata cannot be read.
 pub fn registered_length(identity: &str) -> Option<u64> {
     std::fs::metadata(location(identity)?).ok().map(|m| m.len())
 }
@@ -140,10 +143,10 @@ fn short(identity: &str) -> &str {
     &hash[..hash.len().min(12)]
 }
 
-/// Reads `path` without hashing it, memory-mapping it when large.
+/// Reads `path` without hashing it. A large file is memory-mapped.
 ///
-/// Use this for files that are checked another way, such as a debug file matched by its
-/// build ID.
+/// Use this for files that are checked another way (for example, a debug file matched by its build
+/// ID).
 pub fn read(path: &Path) -> Result<Bytes> {
     load(path).map(|(bytes, _)| bytes)
 }

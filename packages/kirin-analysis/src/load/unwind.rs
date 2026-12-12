@@ -1,9 +1,9 @@
-//! Joins engine functions that belong to the same source function.
+//! The engine can split one source function into several functions. Kirin joins them again with the
+//! extents of the program's unwind data.
 //!
-//! The extents come from the unwind tables of the program, `.eh_frame` on ELF and `.pdata` on
-//! PE, or from the Go function table. The engine reads them while loading
-//! (`functions --load-facts`). Each extent covers a single function or a separately placed
-//! fragment.
+//! The extents come from the unwind tables of the program (`.eh_frame` on ELF and `.pdata` on PE)
+//! or from the Go function table. The engine reads them while loading (`functions --load-facts`).
+//! Each extent is the address range of a single function or of a separately placed fragment.
 
 use kirin_core::program::Program;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 ///   next named function inside it.
 /// - The joined starts are inner entries (`Program::inner_entries`), since jumps from other code
 ///   reach them.
-/// - Named functions inside an extent are kept. They bound the extended function.
+/// - Named functions inside an extent are kept, and the extended function ends before them.
 pub(crate) fn join_fragments(program: &mut Program, extents: &[(u64, u64)]) {
     if extents.is_empty() {
         return;
@@ -115,7 +115,7 @@ mod tests {
             function("sub_1000", 0x1000, 0x1008),
             function("sub_1008", 0x1008, 0x1010),
             function("sub_1010", 0x1010, 0x1020),
-            // A named function inside an extent is kept and bounds it.
+            // A named function inside an extent is kept, and the extended function ends before it.
             function("sub_1020", 0x1020, 0x1028),
             function("alias", 0x1030, 0x1040),
             function("sub_1038", 0x1038, 0x1040),

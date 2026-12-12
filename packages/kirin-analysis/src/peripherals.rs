@@ -1,6 +1,6 @@
-//! Reads the peripheral registers from the SVD file in the analysis options.
+//! Kirin reads the peripheral registers of a program from the SVD file in its analysis options.
 //!
-//! The engine parses the file. A decompile server that loads the same file uses the same
+//! The engine parses the file, so a decompile server that loads the same file uses the same
 //! register names.
 
 use crate::{Cancellation, Engine, Error, Result};
@@ -29,12 +29,13 @@ impl Engine {
         Ok(())
     }
 
-    /// Returns the registers of the SVD file with the content identity `svd` in address order.
+    /// Returns the registers of the SVD file whose content identity is `svd`. The registers are
+    /// sorted by address.
     ///
     /// # Errors
     ///
-    /// Returns an error if the file is unavailable or changed, or if the engine cannot read
-    /// it as a CMSIS-SVD device description.
+    /// Returns an error if the file is unavailable or changed, or if the engine cannot read it as a
+    /// CMSIS-SVD device description.
     pub fn peripheral_registers(
         &self,
         svd: &str,

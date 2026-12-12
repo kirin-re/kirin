@@ -1,12 +1,11 @@
-//! Runs Kirin's engine, `kirin-engine`, and talks to it.
+//! Kirin runs its analysis engine, `kirin-engine`, as a separate process and exchanges
+//! `kirin-engine-protocol` messages with it.
 //!
 //! - `process` runs one bounded, cancellable engine process per query.
 //! - `memory` sets the memory cap of each run and watches the process that runs under it.
 //! - `gate` limits how many engines run at once.
-//! - `server` loads programs into resident servers that answer requests.
+//! - `server` keeps programs loaded in resident server processes that handle repeated requests.
 //! - `input` and `memory_map` choose what the engine reads.
-//!
-//! The messages are those of `kirin-engine-protocol`.
 
 pub mod server;
 
@@ -79,7 +78,7 @@ impl Engine {
         Self::new(EXECUTABLE)
     }
 
-    /// Answers `query` in a one-off engine process.
+    /// Runs `query` in a one-off engine process and returns the engine's answer.
     ///
     /// If `background` is true, the run waits for a background engine slot.
     pub(crate) fn query(
@@ -97,11 +96,11 @@ impl Engine {
         )
     }
 
-    /// Runs function discovery on `input`, with the load facts of the program.
+    /// Runs function discovery on `input` and returns the load facts of the program with it.
     ///
-    /// `lanes` is the number of decode lanes, or `None` for the engine to choose. When
-    /// discovery finds no function, the returned [`Discovery`] still carries the load facts,
-    /// and its `error` field gives the reason.
+    /// `lanes` is the number of decode lanes, or `None` for the engine to choose. When discovery
+    /// finds no function, the returned [`Discovery`] still contains the load facts, and its `error`
+    /// field contains the reason.
     pub(crate) fn discovery(
         &self,
         input: Input,
@@ -115,14 +114,13 @@ impl Engine {
         }
     }
 
-    // Gives loader names in `program` the spelling the engine uses for function names.
+    // Changes loader names in `program` to the spelling that the engine uses for function names.
     //
     // Container names are linker names, so the engine turns `__ZNSt3__14coutE` into
-    // `std::__1::cout`. Mach-O prefixes every symbol with `_`. The engine also drops that
-    // prefix from names it does not demangle, so `_printf` becomes `printf`. Imports and
-    // exports keep their link names and get a `demangled` spelling. Labels are only
-    // displayed, so their names are replaced. The engine demangles all the names in one run
-    // that loads no program.
+    // `std::__1::cout`. Mach-O prefixes every symbol with `_`. The engine also drops that prefix
+    // from names that it does not demangle, so `_printf` becomes `printf`. Imports and exports keep
+    // their link names and get a `demangled` spelling. Labels are only displayed, so their names
+    // are replaced. The engine demangles all the names in one run that loads no program.
     pub(crate) fn demangle_names(
         &self,
         program: &mut Program,
@@ -185,15 +183,14 @@ impl Engine {
     }
 }
 
-/// Reads the engine's first frame and checks that it speaks this build's protocol.
+/// Reads the engine's first frame and checks that the engine uses the protocol of this build.
 ///
 /// # Errors
 ///
 /// Returns an error in these cases:
 ///
 /// - `Error::Protocol` if the stream does not start with a hello.
-/// - `Error::Unsupported` if the engine speaks another protocol or was built on another Kuna
-///   tag.
+/// - `Error::Unsupported` if the engine uses another protocol or was built on another Kuna tag.
 pub(crate) fn greeted(stream: &mut impl std::io::Read) -> Result<()> {
     let hello: Hello = frame::read(stream)
         .ok()
@@ -206,8 +203,8 @@ pub(crate) fn greeted(stream: &mut impl std::io::Read) -> Result<()> {
             hello.protocol
         )));
     }
-    // Analysis caches are tied to the Kuna build, so an engine built on another one would label
-    // its results wrongly.
+    // Analysis caches are tied to the Kuna build. An engine built on another one would label its
+    // results wrongly.
     if hello.engine != ENGINE {
         return Err(Error::Unsupported(format!(
             "The engine is built on Kuna {}, but this Kirin expects {ENGINE}. \
@@ -220,7 +217,7 @@ pub(crate) fn greeted(stream: &mut impl std::io::Read) -> Result<()> {
 
 /// Returns the error for an engine failure.
 ///
-/// `limit` is the memory cap that the run ran under, which an out-of-memory failure reports.
+/// `limit` is the memory cap of the run. The error for an out-of-memory failure includes it.
 pub(crate) fn failure(failure: Failure, limit: Option<u64>) -> Error {
     match failure {
         Failure::Engine(message) => Error::Engine(message),
@@ -232,7 +229,7 @@ pub(crate) fn failure(failure: Failure, limit: Option<u64>) -> Error {
     }
 }
 
-/// Returns the error for an answer of another kind than its request.
+/// Returns the error for a response of another kind than its request.
 pub(crate) fn unexpected() -> Error {
     Error::Protocol("The engine answered another kind of request".into())
 }

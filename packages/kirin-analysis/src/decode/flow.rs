@@ -1,4 +1,4 @@
-//! Builds basic blocks from the control flow of decoded p-code.
+//! Kirin builds the basic blocks of a function from the control flow of its decoded p-code.
 
 use kirin_core::program::{Block, Edge, Function, Program};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,13 +18,13 @@ pub enum Flow {
     /// Jumps to the target or continues to the next instruction.
     Conditional(u64),
 
-    /// Ends the flow, as a return does.
+    /// Ends the flow. A return is the usual case.
     Stop,
 
     /// Predicated return that either returns or continues to the next instruction.
     ConditionalReturn,
 
-    /// Computed jump with unknown successors, such as an unresolved switch dispatch.
+    /// Computed jump with unknown successors (for example, an unresolved switch dispatch).
     Indirect,
 
     /// Computed jump through a table whose targets are known.
@@ -40,16 +40,15 @@ pub struct Table {
 
 /// Builds the basic blocks of `function` in `program` from `flows`.
 ///
-/// Blocks cover the decoded instructions of a function, which may leave gaps such as
-/// literal pools that no flow reaches. The function gets no blocks in these cases:
+/// The decoded instructions of a function can have gaps between them. A literal pool that no flow
+/// reaches is one example. Returns no blocks in these cases:
 ///
-/// - A flow falls through to an undecoded address inside the function. A call does not
-///   count, since a call followed by data does not return.
-/// - A jump, branch, or table target inside the function is not the start of a decoded
-///   instruction.
+/// - A flow falls through to an undecoded address inside the function. A call does not count, since
+///   a call followed by data does not return.
+/// - A jump, branch, or table target inside the function is not the start of a decoded instruction.
 ///
-/// A block of only filler that no edge or entry reaches is dropped. The listing still
-/// shows its instructions.
+/// A block of only filler that no edge or entry reaches is dropped. The listing still shows its
+/// instructions.
 pub fn blocks(program: &Program, function: &Function, flows: &BTreeMap<u64, Flow>) -> Vec<Block> {
     let start = program
         .instructions
@@ -191,10 +190,10 @@ pub fn blocks(program: &Program, function: &Function, flows: &BTreeMap<u64, Flow
     blocks
 }
 
-// Removes blocks that hold only filler and that neither an entry nor an edge reaches.
+// Removes blocks that contain only filler and that neither an entry nor an edge reaches.
 //
-// Removing such a block removes its edges, and the next filler block may then be
-// unreached. The removal repeats until nothing changes.
+// Removing such a block removes its edges, and the next filler block may then be unreached. The
+// removal repeats until nothing changes.
 fn drop_unreached_filler(
     blocks: &mut Vec<Block>,
     entries: &BTreeSet<u64>,

@@ -1,16 +1,17 @@
-//! Reads a file the way its loader lays it out, before any analysis.
+//! The loader reads a file into memory the way the operating system or the device would lay it out,
+//! before any analysis.
 //!
 //! Each submodule handles one kind of input:
 //!
-//! - `container` maps the segments of an ELF, PE, or Mach-O file, and `segment_memory` does the
-//!   ELF and Mach-O mapping. `linkage` and `data_evidence` read the imports, exports, and data
-//!   symbols of the same file.
-//! - `relocatable` reads an ELF or COFF object at the addresses that the engine placed it.
-//! - `archive` reads the members of a static library, and `raw_image` builds the regions of a
-//!   raw image.
-//! - `unwind` joins the engine functions that unwind extents describe as one source function.
-//! - `fixups` applies the bytes that the loader writes over a program's file, relocations
-//!   included.
+//! - `container` maps the segments of an ELF, PE, or Mach-O file. `segment_memory` does the ELF and
+//!   Mach-O mapping. `linkage` and `data_evidence` read the imports, exports, and data symbols of
+//!   the same file.
+//! - `relocatable` reads an ELF or COFF object at the addresses where the engine placed it.
+//! - `archive` reads the members of a static library, and `raw_image` builds the regions of a raw
+//!   image.
+//! - `unwind` joins engine functions that lie in one unwind extent into one function.
+//! - `fixups` applies the bytes that the loader writes over a program's file, including
+//!   relocations.
 
 pub mod archive;
 
@@ -41,7 +42,9 @@ impl Engine {
         }))
     }
 
-    /// Returns the identity of the raw image `raw`, computed from its source and every setting.
+    /// Returns the content identity of the raw image `raw`.
+    ///
+    /// The identity is computed from the source file and every setting of the import.
     pub fn raw_image_identity(raw: &kirin_core::raw_image::RawImage) -> Result<String> {
         raw_image::identity(raw)
     }
@@ -61,7 +64,7 @@ impl Engine {
 
     /// Returns the bytes of the whole source file after checking its hash.
     ///
-    /// Large files are memory-mapped, so their bytes are shared without copies.
+    /// Large files are memory-mapped, so their bytes are not copied.
     pub fn verified_image_bytes(
         input: &Path,
         expected_image: &str,
@@ -88,8 +91,8 @@ impl Engine {
             program.member.as_ref().map(|m| m.selector.as_str()),
         )?;
 
-        // The memory of an object depends only on where its sections are placed, which the
-        // program records.
+        // The memory of an object depends only on where its sections are placed, and the program
+        // records those places.
         let layout = ObjectLayout {
             sections: program.object_sections.clone(),
             ..ObjectLayout::default()
@@ -116,13 +119,13 @@ impl Engine {
         container::has_header(input)
     }
 
-    /// Returns the content hash of the file at `input`, in the form `sha256:<hex>`.
+    /// Returns the content hash of the file at `input` in the form `sha256:<hex>`.
     pub fn image_identity(input: &Path) -> Result<String> {
         source::identity(input, &Cancellation::default())
     }
 }
 
-/// Object file or archive member, read from its source but not yet loaded.
+/// Object file or archive member that has been read from its source but not yet loaded.
 pub(crate) struct Object {
     bytes: Bytes,
 
@@ -210,13 +213,14 @@ fn parse(bytes: &Bytes) -> Result<object::File<'_>> {
         .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))
 }
 
-// Returns the name of each symbol, keyed by the address of the symbol.
+// Returns the name of each symbol keyed by the address of the symbol.
 //
-// Section and file symbols are skipped, and so are names that start with `$`, such as the ARM
-// mapping symbols. Where several symbols share an address, a global one wins over a local one.
-// On ARM, the mode bit of a Thumb function address is cleared.
+// Section and file symbols are skipped, and so are names that start with `$` (the ARM mapping
+// symbols, for example). If several symbols have the same address, a global one is preferred over a
+// local one. On ARM, the mode bit of a Thumb function address is cleared.
 //
-// `sections` places the sections of a relocatable object, and is empty for other objects.
+// `sections` contains the placement of the sections of a relocatable object. It is empty for other
+// objects.
 fn labels(
     object: &object::File,
     sections: &[ObjectSection],

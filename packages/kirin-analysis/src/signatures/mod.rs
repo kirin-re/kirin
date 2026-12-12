@@ -1,11 +1,11 @@
-//! Names library functions by matching signature files against a program.
+//! Kirin names library functions by matching signature files against a program.
 //!
 //! The engine runs its FLIRT and function-ID matchers through the `Identify` request of the
-//! decompile server. Kirin passes the server its own function starts, rather than relying on
-//! the engine's discovery passes, for two reasons:
+//! decompile server. Kirin sends the server its own function starts, rather than relying on the
+//! engine's discovery passes, for two reasons:
 //!
-//! - The engine's passes match only the starts that its discovery finds. Raw images, objects,
-//!   and functions found later by background decoding would be missed.
+//! - The engine's passes match only the starts that its discovery finds. They would miss raw
+//!   images, objects, and functions found later by background decoding.
 //! - The engine's passes need the full engine listing, which costs several times the work of a
 //!   function inventory. A decompile server already has the program loaded.
 //!
@@ -29,7 +29,7 @@ use std::{
 // of seconds.
 const TIMEOUT: Duration = Duration::from_secs(900);
 
-/// Result of matching signature files against a program, as returned by `Engine::identify`.
+/// Result of matching signature files against a program. `Engine::identify` returns it.
 #[derive(Default, Debug)]
 pub struct Identified {
     /// Matches by function start.
@@ -42,15 +42,14 @@ pub struct Identified {
 impl Engine {
     /// Matches the signature files from the analysis options of `program` against its functions.
     ///
-    /// Matching covers every function start of `program` and the starts in `created`. The starts
-    /// in `created` belong to functions that the user created and that the baseline `program`
-    /// lacks.
+    /// Matching covers every function start of `program` and the starts in `created`. The starts in
+    /// `created` belong to functions that the user created and that the baseline `program` lacks.
     ///
-    /// - Every start is matched. A name that the program already uses for one function is not
-    ///   given to another.
-    /// - A name claimed by two starts is given to neither.
-    /// - The caller applies names only to functions that still carry a placeholder, with
-    ///   [`apply`].
+    /// - Every start is matched. A name that the program already uses for one function is not given
+    ///   to another.
+    /// - A name that matches two starts is given to neither.
+    /// - The caller applies names with [`apply`], only to functions that still have a placeholder
+    ///   name.
     /// - `types` are the user types that the decompile servers install for the program.
     /// - If `background` is true, the request waits for a background engine slot.
     pub fn identify(
@@ -163,9 +162,9 @@ impl Engine {
             }
             let starts: BTreeSet<u64> = starts.into_iter().collect();
 
-            // FLIRT names are the original symbols. The server demangles them for C++, Rust, MSVC,
-            // and Swift. They take precedence over function-ID names, which the database
-            // stores in the shorter form it was built with.
+            // FLIRT names are the original symbols, and the server demangles them for C++, Rust,
+            // MSVC, and Swift. They take precedence over function-ID names. A function-ID database
+            // contains names in the shorter form that it was built with.
             let mut names = answer.names;
             names.sort_by_key(|name| name.by != Matcher::Flirt);
 
@@ -190,8 +189,8 @@ impl Engine {
             }
         }
 
-        // A name claimed by two starts goes to neither.
-        // A name the program already uses is not given out again.
+        // A name that matches two starts is given to neither. A name that the program already uses
+        // is not given out again.
         let used: std::collections::HashSet<&str> =
             program.functions.iter().map(|f| f.name.as_str()).collect();
         identified.names = found
@@ -210,10 +209,10 @@ impl Engine {
 
 /// Applies the matches in `identified` to `program` and returns how many were kept.
 ///
-/// A function that still has a placeholder name takes the matched name and becomes a library
-/// function. A match is recorded in `program.library_functions` unless its function already has
-/// a name. Matches at starts without a function are recorded too. Those starts belong to
-/// functions the user created, and their names are read from `library_functions`.
+/// A function that still has a placeholder name is given the matched name and becomes a library
+/// function. A match is recorded in `program.library_functions` unless its function already has a
+/// name. Matches at starts without a function are recorded too. Those starts belong to functions
+/// the user created, and their names are read from `library_functions`.
 pub fn apply(program: &mut Program, identified: &Identified) -> usize {
     let mut applied = 0;
 
@@ -233,9 +232,9 @@ pub fn apply(program: &mut Program, identified: &Identified) -> usize {
     applied
 }
 
-/// Returns where the engine's name for the function at `start` came from.
+/// Returns the source of the engine's name for the function at `start`.
 ///
-/// A name shaped like a placeholder counts as a symbol only when the binary has a symbol at
+/// A name in the form of a placeholder counts as a symbol only when the binary has a symbol at
 /// `start` with the same text. Otherwise it is generated. A binary renamed from another tool's
 /// output can have symbols such as `sub_401000`.
 pub fn engine_name_source(

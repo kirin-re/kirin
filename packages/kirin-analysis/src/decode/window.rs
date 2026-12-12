@@ -1,4 +1,5 @@
-//! Lifts ranges on a decode server as windows, and converts the listings into instructions.
+//! Kirin decodes code on a decode server one window at a time and converts the listings of the
+//! windows into instructions.
 
 use super::{Linear, convert::convert_instructions, pcode::Listing};
 use crate::{
@@ -34,7 +35,7 @@ impl Engine {
 
     /// Decodes each of `ranges` linearly on `decoder` in a single engine request.
     ///
-    /// Returns the instructions of each range in order, with the notes for that range.
+    /// Returns the instructions and notes of each range in order.
     ///
     /// The notes include the address where decoding stopped early, if it did.
     pub(super) fn linear(
@@ -73,7 +74,7 @@ impl Engine {
     /// instructions in order.
     ///
     /// Each window ends at the first code unit that does not decode. Walked decoding reads
-    /// gaps that may hold data, so the engine does not report such a stop as a note.
+    /// gaps that may contain data, so the engine does not report such a stop as a note.
     pub(super) fn windows(
         &self,
         decoder: &server::Key,
@@ -111,8 +112,9 @@ const FOREGROUND_TIME: Duration = Duration::from_secs(120);
 ///
 /// # Errors
 ///
-/// Returns the engine's failure, such as a window that does not start in mapped memory.
-/// Returns `Error::Protocol` if the engine lifts another number of windows than requested.
+/// - Returns the engine's error if the engine fails. A window that does not start in mapped memory
+///   is one cause.
+/// - Returns `Error::Protocol` if the engine lifts another number of windows than requested.
 pub(crate) fn lift(
     decoder: &server::Key,
     windows: &[Range<u64>],

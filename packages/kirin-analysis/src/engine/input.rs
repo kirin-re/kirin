@@ -1,9 +1,8 @@
-//! Chooses what the engine reads for a program.
+//! Kirin chooses for each run what the engine reads for a program.
 //!
 //! - Most programs are read from their own file.
 //! - A raw image is read through its memory map.
-//! - Decoding of a linked program reads a memory map of its executable memory
-//!   (`decode_input`).
+//! - Decoding of a linked program reads a memory map of its executable memory (`decode_input`).
 
 use super::memory_map;
 use crate::{Cancellation, Error, Result};
@@ -88,8 +87,8 @@ pub(crate) fn decode_input(
     Ok(input)
 }
 
-// Returns the executable memory of `program` that its own file backs, as regions at their
-// addresses and file offsets.
+// Returns the executable memory of `program` that its own file backs. Each region is placed at its
+// address and file offset.
 fn executable_regions(program: &kirin_core::program::Program) -> Vec<RawRegion> {
     let mut regions = Vec::new();
 

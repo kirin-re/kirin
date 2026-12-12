@@ -1,7 +1,7 @@
-//! Converts the engine listing into instructions and their flow.
+//! Kirin converts the engine listing into instructions and their flow.
 //!
-//! Conversion sets the operands of each instruction and the references in its own operands.
-//! It also splits delay-slot branches from their slots. The references that follow from earlier
+//! Conversion sets the operands of each instruction and the references in its own operands. It also
+//! splits delay-slot branches from their slots. The references that follow from earlier
 //! instructions come from the reference walk (`walked`).
 
 use super::{flow, pcode};
@@ -75,9 +75,8 @@ pub(crate) fn convert(
 impl Engine {
     /// Splits each branch that p-code bundles with its delay slot into two instructions.
     ///
-    /// The split follows what plain disassembly on `decoder` shows (`split_bundles`).
-    /// Instruction sets without delay slots are returned unchanged without an engine
-    /// request.
+    /// The split points come from plain disassembly on `decoder` (`split_bundles`). Instruction
+    /// sets without delay slots are returned unchanged without an engine request.
     pub(crate) fn unbundle(
         &self,
         decoder: &server::Key,
@@ -132,9 +131,9 @@ pub(super) fn convert_instructions(
         let (mut instruction, flow) =
             convert(instruction, &program.architecture, requested.clone())?;
 
-        // Outside position-independent code, an immediate inside the mapped image is how
-        // code names its data. The size of an indexed access at such an immediate is the
-        // element width of the table.
+        // Outside position-independent code, data addresses appear in code as immediates inside the
+        // mapped image. The size of an indexed access at such an immediate is the element width of
+        // the table.
         let mapped = |address: u64| {
             address >= MIN_CONSTANT_ADDRESS
                 && address
@@ -202,11 +201,11 @@ pub(crate) fn has_delay_slots(architecture: &str) -> bool {
         .any(|prefix| architecture.starts_with(prefix))
 }
 
-/// Splits each bundle in `decoded` where `plain` shows a branch followed by its delay slot.
+/// Splits each bundle in `decoded` where `plain` has a branch followed by its delay slot.
 ///
-/// `plain` is the disassembly of the same bytes. The control transfer happens after the slot.
-/// The slot is given the flow of the bundle. The branch falls through to the slot and keeps
-/// its target, text, and references.
+/// `plain` is the disassembly of the same bytes. The control transfer happens after the slot. The
+/// slot is given the flow of the bundle. The branch falls through to the slot and keeps its target,
+/// text, and references.
 pub(crate) fn split_bundles(
     decoded: Vec<(Instruction, flow::Flow)>,
     plain: &[PlainInstruction],

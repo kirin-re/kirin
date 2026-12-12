@@ -1,15 +1,15 @@
-//! Decodes instructions through the engine, keeping the code that the engine's reference walk
+//! Kirin decodes instructions with the engine and keeps the code that the engine's reference walk
 //! reaches.
 //!
-//! - `window`: lifts ranges on a decode server as windows.
-//! - `pcode`: the raw p-code of the instructions that a lift returns.
-//! - `convert`: turns lifted instructions into instructions.
-//! - `filler`: recognizes padding instructions from their p-code.
-//! - `walked`: selects the code that the reference walk decoded, along with the references and
+//! - `window` lifts ranges on a decode server, one window at a time.
+//! - `pcode` reads the raw p-code of the instructions that a lift returns.
+//! - `convert` turns lifted instructions into Kirin instructions.
+//! - `filler` recognizes padding instructions from their p-code.
+//! - `walked` selects the code that the reference walk decoded, together with the references and
 //!   jump tables that the walk found.
-//! - `flow`: builds basic blocks from the control flow of decoded instructions.
-//! - `session`: the engine session that background jobs use.
-//! - `isa`: instruction-set modes, such as ARM and Thumb.
+//! - `flow` builds basic blocks from the control flow of decoded instructions.
+//! - `session` runs the engine for background decoding jobs.
+//! - `isa` chooses the instruction-set mode (ARM or Thumb, for example) of the code to decode.
 
 pub mod isa;
 
@@ -36,14 +36,13 @@ use std::{
 };
 
 impl Engine {
-    /// Returns the half-open code ranges reachable from `start` through fall-through, jumps,
-    /// and jump tables.
+    /// Returns the half-open code ranges that can be reached from `start` through fall-through,
+    /// jumps, and jump tables.
     ///
-    /// The linear decode ends at the first data item or function start after `start`, at the
-    /// end of the mapped memory, or 16 KiB after `start`. If `into_code` is false, it also
-    /// ends at the next decoded instruction. A path ends at a return or at a computed jump
-    /// without a known table. A call continues at the next instruction. The "Disassemble here"
-    /// command uses this.
+    /// The "Disassemble here" command uses this. The linear decode stops at the first data item or
+    /// function start after `start`, at the end of the mapped memory, or 16 KiB after `start`. If
+    /// `into_code` is false, it also stops at the next decoded instruction. A path ends at a return
+    /// or at a computed jump without a known table. A call continues at the next instruction.
     pub fn reachable_code(
         &self,
         input: &Path,
@@ -100,18 +99,17 @@ impl Engine {
         Ok(ranges)
     }
 
-    /// Decodes each of `ranges` linearly into `program`, without inferring function
-    /// boundaries.
+    /// Decodes each of `ranges` linearly into `program` without inferring function boundaries.
     ///
-    /// The ranges of each instruction set are lifted in a single engine request, and the
-    /// program is checked once afterwards. Returns notes for the user. On an error, the
-    /// caller discards `program`.
+    /// The ranges of each instruction set are lifted in a single engine request, and the program is
+    /// checked once afterwards. Returns notes for the user. On an error, the caller discards
+    /// `program`.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Protocol` if a range is unmapped, overlaps defined data or another
-    /// range, or splits an existing instruction, and `Error::Unsupported` if it overlaps
-    /// changed mappings.
+    /// - `Error::Protocol` if a range is unmapped, overlaps defined data or another range, or
+    ///   splits an existing instruction.
+    /// - `Error::Unsupported` if a range overlaps changed mappings.
     pub fn decode_ranges(
         &self,
         input: &Path,
@@ -132,15 +130,16 @@ impl Engine {
         Ok(notes)
     }
 
-    /// Decodes `requested` into `program` in place, using the strategy in `mode`.
+    /// Decodes `requested` into `program` in place with the strategy in `mode`.
     ///
-    /// If `verified` is true, the caller has already checked the source hash. Decoding then
-    /// runs as background work, and the final program check is skipped.
+    /// If `verified` is true, the caller has already checked the source hash. Decoding then runs as
+    /// background work, and the final program check is skipped.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Protocol` if the range is unmapped, overlaps defined data or splits
-    /// an existing instruction, and `Error::Unsupported` if it overlaps changed mappings.
+    /// - `Error::Protocol` if the range is unmapped, overlaps defined data, or splits an existing
+    ///   instruction.
+    /// - `Error::Unsupported` if the range overlaps changed mappings.
     pub(crate) fn decode_range_mut(
         &self,
         input: &Path,
@@ -165,15 +164,16 @@ impl Engine {
         Ok(notes)
     }
 
-    /// Decodes `requested` from `program` without changing it, using the strategy in `mode`.
+    /// Decodes `requested` from `program` with the strategy in `mode` and leaves `program`
+    /// unchanged.
     ///
-    /// [`apply`] adds the result to `program`. The caller removes data items in `requested`
-    /// first. If `verified` is true, the caller has already checked the source hash.
+    /// [`apply`] adds the result to `program`. The caller removes data items in `requested` first.
+    /// If `verified` is true, the caller has already checked the source hash.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Protocol` if the range is unmapped or splits an existing instruction,
-    /// and `Error::Unsupported` if it overlaps changed mappings.
+    /// - `Error::Protocol` if the range is unmapped or splits an existing instruction.
+    /// - `Error::Unsupported` if the range overlaps changed mappings.
     pub(crate) fn decode(
         &self,
         input: &Path,
@@ -181,8 +181,8 @@ impl Engine {
         requested: Range<u64>,
         cancel: &Cancellation,
         verified: bool,
-        // Automatic decoding keeps the code the reference walk decoded. Explicit user
-        // ranges are decoded linearly.
+        // Automatic decoding keeps the code that the reference walk decoded. Ranges that the user
+        // chose are decoded linearly.
         mode: Decoding<'_>,
     ) -> Result<Decoded> {
         match mode {
@@ -202,8 +202,8 @@ impl Engine {
         }
     }
 
-    // Decodes each of `ranges` linearly from `program` without changing it. The ranges of
-    // each instruction set share one engine request, because each request runs in a forked
+    // Decodes each of `ranges` linearly from `program` and leaves `program` unchanged. All ranges
+    // of one instruction set go in a single engine request, because each request runs in a forked
     // child of the decode server.
     fn decode_linear(
         &self,
@@ -258,8 +258,8 @@ impl Engine {
         Ok(decoded)
     }
 
-    // Decodes `requested` from `program` without changing it, keeping the code that the
-    // reference walk decoded.
+    // Decodes `requested` from `program` and leaves `program` unchanged. Only the code that the
+    // reference walk decoded is kept.
     fn decode_walked(
         &self,
         input: &Path,
@@ -276,7 +276,7 @@ impl Engine {
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
 
-        // Only the code that the walk decoded and the padding after it are kept for a raw image.
+        // For a raw image, only the code that the walk decoded and the padding after it are kept.
         // The window therefore ends at the alignment gap after that code instead of running over
         // data.
         let window = if program.raw_image.is_some() {
@@ -317,7 +317,7 @@ impl Engine {
     }
 }
 
-// Checks that `program` can take code decoded in `requested`.
+// Checks that code decoded in `requested` can be added to `program`.
 fn admit(program: &Program, requested: &Range<u64>) -> Result<()> {
     if program
         .analysis_exclusions
@@ -357,7 +357,7 @@ fn finish(program: &Program, requested: &Range<u64>, decoded: Decoded) -> Result
     Ok(decoded)
 }
 
-// Returns true if an instruction of `program` covers `boundary` without starting there.
+// Returns `true` if an instruction of `program` contains `boundary` but does not start there.
 fn splits_instruction(program: &Program, boundary: u64) -> bool {
     let index = program
         .instructions
@@ -382,9 +382,9 @@ fn verify(input: &Path, program: &Program, cancel: &Cancellation) -> Result<()> 
 }
 
 impl Engine {
-    // Lifts the windows that `walked::windows` splits `range` into, each on the decode server
-    // for the mode of its code. Returns the instructions of the windows in address order,
-    // along with the engine notes.
+    // Splits `range` into windows with `walked::windows` and lifts each window on the decode server
+    // for the mode of its code. Returns the instructions of the windows in address order and the
+    // engine notes.
     fn lift_walked(
         &self,
         program: &Program,
@@ -412,36 +412,36 @@ impl Engine {
     }
 }
 
-/// Instructions and their flow, in address order, as decoding lifts them.
+/// Lifted instructions and their flows in address order.
 type Linear = Vec<(kirin_core::program::Instruction, flow::Flow)>;
 
 /// Code decoded from a range of a program, ready to be applied to that program.
 pub struct Decoded {
-    /// Range whose instructions the decoded code replaces.
+    /// Range whose instructions are replaced by the decoded code.
     replaced: Range<u64>,
 
-    /// Decoded instructions, in address order.
+    /// Decoded instructions in address order.
     instructions: Vec<kirin_core::program::Instruction>,
 
-    /// The flow of each decoded instruction, by address.
+    /// Flow of each decoded instruction keyed by address.
     flows: BTreeMap<u64, flow::Flow>,
 
-    /// Functions whose end the flow decided, with that end.
+    /// Start and end of each function whose end was found from its flow.
     extents: Vec<(u64, u64)>,
 
     /// Notes that the engine recorded while decoding.
     notes: Vec<String>,
 }
 
-/// Adds the code of `decoded`, all decoded from `program`, in a single pass over its
-/// instructions.
+/// Adds the code of `decoded` to `program` in a single pass over its instructions. All of `decoded`
+/// must have been decoded from `program`.
 ///
 /// Returns the notes of the decoded code.
 ///
 /// # Errors
 ///
-/// Returns `Error::Protocol` if two decoded ranges overlap, and an `OutOfMemory` I/O error
-/// if the instructions do not fit in memory. `program` is unchanged after an error.
+/// Returns `Error::Protocol` if two decoded ranges overlap, and an `OutOfMemory` I/O error if the
+/// instructions do not fit in memory. `program` is unchanged after an error.
 pub(crate) fn apply(program: &mut Program, mut decoded: Vec<Decoded>) -> Result<Vec<String>> {
     decoded.sort_by_key(|d| d.replaced.start);
     if decoded
@@ -472,10 +472,10 @@ pub(crate) fn apply(program: &mut Program, mut decoded: Vec<Decoded>) -> Result<
             ))
         })?;
 
-    // A raw image has no object extents to trust over the flow. In an object, the flow can
-    // move a function's end before trailing alignment padding, and that padding then belongs
-    // to no function. A function's blocks are rebuilt only when every instruction in it has a
-    // flow. Otherwise its blocks are cleared.
+    // A raw image has no object extents that are more reliable than the flow. In an object, the
+    // flow can end a function before its trailing alignment padding, and that padding is then
+    // outside every function. The blocks of a function are rebuilt only when every instruction in
+    // it has a flow. Otherwise its blocks are cleared.
     let touched = |start: u64, end: u64| {
         let index = replaced.partition_point(|range| range.end <= start);
         replaced.get(index).is_some_and(|range| range.start < end)
@@ -518,7 +518,7 @@ pub(crate) fn apply(program: &mut Program, mut decoded: Vec<Decoded>) -> Result<
     Ok(notes)
 }
 
-/// Returns the instructions of a linear pass reachable from `start`, merged into ranges.
+/// Returns the instructions of a linear pass that can be reached from `start`, merged into ranges.
 fn reachable(
     linear: &[(kirin_core::program::Instruction, flow::Flow)],
     start: u64,
@@ -579,7 +579,7 @@ pub(crate) enum Decoding<'a> {
 
 /// Returns the user seeds that lie outside the extent of every function.
 ///
-/// Code decoded from such a seed belongs to no function. A seed inside a function extent is
+/// Code decoded from such a seed is not part of any function. A seed inside a function extent is
 /// decoded as part of that function instead.
 pub fn free_seeds(program: &Program) -> Vec<u64> {
     program
@@ -590,11 +590,11 @@ pub fn free_seeds(program: &Program) -> Vec<u64> {
         .collect()
 }
 
-/// Largest alignment gap that a job of a raw image reads after the code the walk decoded.
+/// Largest alignment gap that a job of a raw image reads after the code that the walk decoded.
 ///
-/// The gap holds padding only when filler fills it up to the next function. The limit assumes
-/// that code is aligned to at most a 64-byte cache line. A longer gap may hold data or code
-/// that the walk never reached.
+/// The gap is padding only if filler fills it up to the next function. The limit assumes that code
+/// is aligned to at most a 64-byte cache line. A longer gap may contain data or code that the walk
+/// never reached.
 const ALIGNMENT_GAP: u64 = 64;
 
 #[cfg(test)]

@@ -1,9 +1,10 @@
-//! Reads the raw p-code of lifted instructions and classifies the address space of each varnode.
+//! Kirin reads the raw p-code of lifted instructions and classifies the address space of each
+//! varnode.
 //!
-//! The engine refers to the space of a varnode by its index in the space names of the window,
-//! and it lists the operations of a whole window in one list. Here, each instruction has its
-//! own operations with the kind of each space, so that the instruction can be read outside
-//! its window.
+//! In the engine's output, the space of a varnode is an index into the space names of the window,
+//! and the operations of a whole window are in one list. Kirin splits them up so that each
+//! instruction has its own operations with the kind of each space. An instruction can then be read
+//! outside its window.
 
 use kirin_engine_protocol::{Lifted, Opcode};
 use smallvec::SmallVec;
@@ -18,7 +19,8 @@ pub(crate) struct Instruction {
     pub operands: String,
     pub ops: Vec<Op>,
 
-    /// Number of context writes the instruction committed, such as a Thumb `it`.
+    /// Number of decoding context writes that the instruction committed (for example, by a Thumb
+    /// `it`).
     pub context_commits: u32,
 }
 
@@ -28,7 +30,8 @@ pub(crate) struct Op {
     pub opcode: Opcode,
     pub output: Option<Varnode>,
 
-    // Nearly every operation takes at most three inputs, which then need no allocation.
+    // Nearly every operation has at most three inputs, and up to three inputs are stored without an
+    // allocation.
     pub inputs: SmallVec<[Varnode; 3]>,
 }
 
@@ -52,7 +55,7 @@ pub(crate) enum Space {
     /// The `ram` space, where code and data have their addresses.
     Ram,
 
-    /// Any other space, such as the separate code or I/O spaces of some processors.
+    /// Any other space (for example, the separate code or I/O space of some processors).
     Other,
 }
 
@@ -69,12 +72,13 @@ impl Space {
     }
 }
 
-/// Window of instructions the engine lifted, as decoding reads it.
+/// Window of instructions that the engine lifted, converted for decoding.
 pub(crate) struct Listing {
-    /// The instructions that the window lists.
+    /// Instructions of the window.
     pub instructions: Vec<Instruction>,
 
-    /// The address and message of the decode failure that stopped the window early, if any.
+    /// Address and message of the decode failure that stopped the window early. It is `None` if no
+    /// failure stopped the window.
     pub error: Option<(u64, String)>,
 
     /// If true, the window ended before it reached the bounds of the request.
@@ -85,12 +89,12 @@ pub(crate) struct Listing {
 }
 
 impl Listing {
-    /// Converts a lifted window, giving each instruction its operations.
+    /// Converts a lifted window and gives each instruction its own operations.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Protocol` if a varnode uses a space the window does not list, or if
-    /// the window lists more or fewer operations or inputs than its instructions need.
+    /// Returns `Error::Protocol` if a varnode has a space index outside the space names of the
+    /// window, or if the window has more or fewer operations or inputs than its instructions need.
     pub fn of(lifted: Lifted) -> crate::Result<Self> {
         let malformed = |message: &str| crate::Error::Protocol(message.into());
         let spaces: Vec<Space> = lifted
@@ -215,12 +219,13 @@ impl Instruction {
         references
     }
 
-    /// Returns the constant inputs that may be absolute addresses, sorted and deduplicated.
+    /// Returns the constant inputs that may be absolute addresses. The result is sorted and has no
+    /// duplicates.
     ///
-    /// Constants matter in code that is not position independent, such as a string address
-    /// loaded as an immediate or the base of a table. Branch and call targets are excluded.
-    /// The address of the next instruction is excluded too, because a call pushes it as its
-    /// return address.
+    /// In code that is not position independent, constants can be addresses (for example, a string
+    /// address loaded as an immediate, or the base of a table). Branch and call targets are
+    /// excluded. The address of the next instruction is excluded too, because a call pushes it as
+    /// its return address.
     pub fn constant_addresses(&self) -> Vec<u64> {
         let next = self.address.saturating_add(self.size);
         let mut constants: Vec<u64> = self
@@ -228,7 +233,7 @@ impl Instruction {
             .iter()
             .filter(|op| !matches!(op.opcode, Opcode::Branch | Opcode::Cbranch | Opcode::Call))
             .flat_map(|op| {
-                // LOAD and STORE name their address space with a constant.
+                // The first input of LOAD and STORE is a constant that selects the address space.
                 let skip = usize::from(matches!(op.opcode, Opcode::Load | Opcode::Store));
                 op.inputs.iter().skip(skip)
             })
@@ -241,10 +246,11 @@ impl Instruction {
         constants
     }
 
-    /// Returns loads and stores at a constant plus a computed offset, such as `[table + i*4]`.
+    /// Returns loads and stores at a constant plus a computed offset (for example, `[table +
+    /// i*4]`).
     ///
-    /// Each entry is `(constant, is_write, access_size)`. A field access off a base register
-    /// has the same shape. Callers must therefore check that the constant is a mapped address.
+    /// Each entry is `(constant, is_write, access_size)`. A field access off a base register has
+    /// the same shape. Callers must therefore check that the constant is a mapped address.
     pub fn indexed_accesses(&self) -> Vec<(u64, bool, u64)> {
         let mut sums = std::collections::BTreeMap::new();
         let mut accesses = Vec::new();
@@ -252,8 +258,8 @@ impl Instruction {
         for op in &self.ops {
             match (op.opcode, op.inputs.as_slice(), &op.output) {
                 (Opcode::IntAdd, [a, b], Some(out)) if out.space == Space::Unique => {
-                    // Tracks a constant plus a computed offset, or such a sum plus more
-                    // computed offset, as in `[base + i + i*1]`.
+                    // Tracks a constant plus a computed offset. More computed offsets may be added
+                    // to the sum, as in `[base + i + i*1]`.
                     let carried = |v: &Varnode| {
                         (v.space == Space::Unique)
                             .then(|| sums.get(&v.offset).copied())
@@ -298,11 +304,11 @@ impl Instruction {
     pub fn flow(&self) -> crate::decode::flow::Flow {
         use crate::decode::flow::Flow;
 
-        // A p-code-local branch skips part of the instruction. That is either a predicated
-        // body, such as ARM condition codes or Thumb IT blocks, or a repeat loop. Either way,
-        // the instruction can continue to the next one. A return or branch in its body is
-        // therefore conditional, never an unconditional edge. Lifters express the skip as a
-        // p-code-relative branch, or as a branch to the address after the instruction.
+        // A p-code-local branch skips part of the instruction. The skipped part is either a
+        // predicated body (ARM condition codes or Thumb IT blocks) or a repeat loop. Either way,
+        // the instruction can continue to the next one. A return or branch in its body is therefore
+        // conditional, never an unconditional edge. Lifters express the skip as a p-code-relative
+        // branch or as a branch to the address after the instruction.
         let next = self.address.saturating_add(self.size);
         let local = self.ops.iter().any(|op| {
             matches!(op.opcode, Opcode::Branch | Opcode::Cbranch)
@@ -359,7 +365,7 @@ mod tests {
             4096,
             8,
             vec![
-                // value = [0x8108 + rdx + rdx*1]; the base is added first.
+                // Reads value = [0x8108 + rdx + rdx*1]. The base is added first.
                 op(
                     "INT_ADD",
                     Some(v("unique", 1, 8)),
@@ -375,7 +381,7 @@ mod tests {
                     Some(v("register", 0, 2)),
                     vec![v("const", 0x5555, 8), v("unique", 2, 8)],
                 ),
-                // [rbx + 0x20] has the same shape; callers filter by mapping.
+                // [rbx + 0x20] has the same shape. Callers filter it out by checking the mapping.
                 op(
                     "INT_ADD",
                     Some(v("unique", 3, 8)),
@@ -485,7 +491,7 @@ mod tests {
             Flow::Call(8192)
         ));
 
-        // Skipping to the next instruction's address is the same predicate.
+        // A branch to the address of the next instruction is also a predicate.
         assert!(matches!(
             predicated(vec![
                 op("CBRANCH", None, vec![v("ram", 4100, 0)]),
@@ -569,7 +575,7 @@ mod tests {
         }
     }
 
-    // Returns an op with the SLEIGH opcode `opcode`, such as `INT_ADD`.
+    // Returns an op with the SLEIGH opcode `opcode` (for example, `INT_ADD`).
     fn op(opcode: &str, output: Option<Varnode>, inputs: Vec<Varnode>) -> Op {
         Op {
             opcode: Opcode::from_name(opcode).expect("a p-code opcode"),

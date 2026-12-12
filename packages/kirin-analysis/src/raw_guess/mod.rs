@@ -1,7 +1,7 @@
-//! Guesses the settings of a raw image import from the file itself.
+//! Kirin guesses the settings of a raw image import from the file itself.
 //!
-//! The import wizard offers these guesses as defaults. They cover where the image loads and
-//! which ARM instruction set its code starts in.
+//! The import wizard offers these guesses as defaults. They are the load address of the image and
+//! the ARM instruction set in which its code starts.
 
 mod address;
 
@@ -15,9 +15,9 @@ use std::{
 
 /// Guesses whether the raw image at `path` starts in ARM (`"arm"`) or Thumb (`"thumb"`) code.
 ///
-/// The guess reads at most 64 bytes, from the lowest-addressed executable region of the
-/// imported file. Without a clear sign in those bytes, it falls back to the default of the
-/// target. Analysis works out the mode of each function later. This guess sets only the start.
+/// The guess reads at most 64 bytes from the lowest-addressed executable region of the imported
+/// file. If those bytes show no clear sign, the default of the target is returned. Analysis works
+/// out the mode of each function later. This guess sets only the start.
 pub fn arm_mode(path: &Path, raw: &RawImage) -> &'static str {
     let code = raw
         .regions

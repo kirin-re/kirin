@@ -1,9 +1,9 @@
-//! Runs one-off engine queries with a time limit, an output limit, a memory cap, and
+//! Kirin runs one-off engine queries under a time limit, an output limit, a memory cap, and
 //! cancellation.
 //!
-//! A query is one frame on the engine's standard input. The engine answers with its
-//! [`Hello`] and one reply frame, then exits. Every function here blocks until the engine
-//! exits, so callers run them on worker threads.
+//! A query is one frame on the engine's standard input. The engine answers with its [`Hello`] and
+//! one reply frame, then exits. Every function here blocks until the engine exits, so callers run
+//! them on worker threads.
 
 use super::{
     gate::{Permit, acquire, acquire_slot},
@@ -26,7 +26,7 @@ use std::{
 
 /// Shared flag for stopping running engine work.
 ///
-/// Clones share the same flag. Cancelled runs return `Error::Cancelled`.
+/// All clones refer to the same flag. Cancelled runs return `Error::Cancelled`.
 #[derive(Clone, Default)]
 pub struct Cancellation(Arc<AtomicBool>);
 
@@ -44,17 +44,17 @@ impl Cancellation {
 
 const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
 
-// A string inventory grows with its input and cannot be read in parts the way a code window
-// is. A large Rust program has strings that total several times its own size.
+// A string inventory grows with its input, and it cannot be read in parts the way a code window is.
+// The strings of a large Rust program total several times the size of the program.
 const STRINGS_OUTPUT_LIMIT: u64 = 1024 * 1024 * 1024;
 
-/// Error message for a run stopped for taking longer than its time limit.
+/// Error message for a run that was stopped because it exceeded its time limit.
 pub(crate) const TIMED_OUT: &str = "Engine query timed out";
 
-/// Error message for a run whose output passed its size limit.
+/// Error message for a run whose output exceeded its size limit.
 const OUTPUT_OVERFLOW: &str = "Engine output exceeded the query limit";
 
-// Reads at most `limit` bytes of `stream` and sets `overflow` if the stream holds more.
+// Reads at most `limit` bytes of `stream`. Sets `overflow` if the stream contains more.
 fn drain(mut stream: impl Read, limit: u64, overflow: Arc<AtomicBool>) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     stream.by_ref().take(limit + 1).read_to_end(&mut bytes)?;
@@ -64,15 +64,17 @@ fn drain(mut stream: impl Read, limit: u64, overflow: Arc<AtomicBool>) -> std::i
     Ok(bytes)
 }
 
-/// Answers `query` in a one-off engine process.
+/// Runs `query` in a one-off engine process and returns the engine's answer.
 ///
 /// If `background` is true, the run waits for a background engine slot and runs at a lower
 /// priority.
 ///
 /// # Errors
 ///
-/// Returns `Error::Cancelled`, `Error::Memory` at the memory cap, the engine's own failure as
-/// `Error::Engine`, and `Error::Unsupported` for an engine of another protocol.
+/// - `Error::Cancelled` if the run is cancelled.
+/// - `Error::Memory` if the engine reaches its memory cap.
+/// - `Error::Engine` with the engine's message if the engine fails.
+/// - `Error::Unsupported` if the engine uses another protocol.
 pub(crate) fn query(
     executable: &Path,
     query: &Query,
@@ -89,8 +91,8 @@ pub(crate) fn query(
     let permit = acquire(cancel, background)?;
     let shared = permit.shared;
     let result = match run(permit) {
-        // A background engine that outgrew its share of the budget runs again alone, under
-        // the whole budget.
+        // A background engine that exceeded its share of the budget runs again alone under the
+        // whole budget.
         Err(Error::Memory { .. }) if shared => run(acquire_slot(cancel, true, true)?),
         result => result,
     };
@@ -122,16 +124,15 @@ fn reply(output: std::process::Output) -> Result<Reply> {
     }
 }
 
-/// Creates an engine command in its own process group, with a memory backstop and no core file.
+/// Creates an engine command in its own process group with a memory backstop and no core file.
 ///
-/// On Windows the engine gets no console window.
+/// On Windows, the engine gets no console window.
 ///
-/// `limit` is the memory cap the engine runs under. The resident-memory watchdog enforces
-/// the cap on every platform. On Unix other than macOS, a data rlimit 50% above the cap
-/// backs the watchdog up.
+/// `limit` is the memory cap of the engine. The resident-memory watchdog enforces the cap on every
+/// platform. On Unix other than macOS, a data rlimit 50% above the cap backs the watchdog up.
 ///
-/// macOS gets no data rlimit. Its allocator maps memory that `RLIMIT_DATA` does not count,
-/// and setting the limit there fails every capped start with `EINVAL`.
+/// macOS gets no data rlimit. Its allocator maps memory that `RLIMIT_DATA` does not count, and
+/// setting the limit there makes every capped start fail with `EINVAL`.
 pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
     let mut command = Command::new(executable);
     #[cfg(windows)]
@@ -145,7 +146,7 @@ pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
         unsafe {
-            // Only async-signal-safe calls between fork and exec.
+            // Only async-signal-safe calls are allowed between fork and exec.
             command.pre_exec(move || {
                 #[cfg(not(target_os = "macos"))]
                 if let Some(limit) = limit {
@@ -175,14 +176,14 @@ pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
     command
 }
 
-// Background engines run at a lower scheduling priority. The interface and foreground
-// engines then keep their cores while several engines decode at once.
+// Background engines run at a lower scheduling priority, so that the interface and foreground
+// engines keep their cores while several engines decode at once.
 fn yield_to_foreground(command: &mut Command) {
     #[cfg(unix)]
     unsafe {
         use std::os::unix::process::CommandExt;
 
-        // Only async-signal-safe calls between fork and exec.
+        // Only async-signal-safe calls are allowed between fork and exec.
         command.pre_exec(|| {
             libc::setpriority(
                 libc::PRIO_PROCESS,
@@ -199,8 +200,8 @@ fn yield_to_foreground(command: &mut Command) {
 
 /// Lowers the scheduling priority of the calling thread to that of background engines.
 ///
-/// Only Linux applies a priority to one thread, because it schedules threads individually.
-/// Other platforms leave the thread unchanged.
+/// Only Linux can set the priority of one thread, because it schedules threads individually. On
+/// other platforms, the thread is left unchanged.
 pub fn yield_thread_to_foreground() {
     #[cfg(target_os = "linux")]
     unsafe {
@@ -214,8 +215,8 @@ pub fn yield_thread_to_foreground() {
 
 // Logs engine runs that went wrong in a way worth knowing later.
 //
-// These are runs stopped for memory or time, runs with too much output, and runs killed by a
-// signal (usually a crash). Ordinary failures are left to their callers.
+// These are runs stopped for memory or time, runs with too much output, and runs killed by a signal
+// (usually a crash). Ordinary failures are left to the callers.
 fn log_outcome(query: &Query, result: &Result<std::process::Output>) {
     let command = match query {
         Query::Discover { .. } => "discovery",
@@ -274,14 +275,15 @@ fn run(
         .spawn()
         .map_err(|e| Error::Engine(format!("Cannot start {}: {e}", executable.display())))?;
 
-    // Input is written from a thread, so an engine that answers as it reads cannot fill its
-    // output pipe while this thread waits to write. Dropping the pipe ends the input.
+    // Input is written from a separate thread. An engine that answers while it reads therefore
+    // cannot fill its output pipe while this thread waits to write. Dropping the pipe ends the
+    // input.
     let mut stdin = child.stdin.take().expect("piped stdin");
     let input = input.to_vec();
     thread::spawn(move || {
         use std::io::Write;
-        // A failed write means the engine exited before reading its query. Its exit status,
-        // collected by the run loop, shows why.
+        // A failed write means that the engine exited before reading its query. The exit status,
+        // which the run loop collects, shows why.
         let _ = stdin.write_all(&input);
     });
     let overflow = Arc::new(AtomicBool::new(false));
@@ -372,7 +374,7 @@ fn run(
 pub(crate) fn terminate(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
-        // The child owns a new process group; descendants must not keep output pipes alive.
+        // The child leads a new process group. Its descendants must not keep the output pipes open.
         unsafe {
             libc::kill(-(child.id() as i32), libc::SIGKILL);
         }
@@ -385,7 +387,7 @@ mod tests {
     use super::*;
     use crate::engine::memory::{MINIMUM_LIMIT, MemoryPolicy, memory_limit, set_memory_policy};
 
-    // Returns an executable shell script that runs `body`, standing in for the engine.
+    // Returns an executable shell script that runs `body` in place of the engine.
     fn script(directory: &tempfile::TempDir, body: &str) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let path = directory.path().join("engine");
@@ -432,7 +434,8 @@ mod tests {
         let limits = script(&directory, "ulimit -d; ulimit -c");
         let output = run_script(&limits, &cancel, Duration::from_secs(5)).unwrap();
 
-        // Checks the data backstop, 50% above the cap (none on macOS), and the core file limit.
+        // Checks the core file limit and the data backstop, which is 50% above the cap. macOS has
+        // no data backstop.
         let limits = String::from_utf8_lossy(&output.stdout);
         if cfg!(target_os = "macos") {
             assert!(limits.ends_with("\n0\n"), "{limits}");
@@ -440,8 +443,8 @@ mod tests {
             assert_eq!(limits, format!("{}\n0\n", MINIMUM_LIMIT / 2048 * 3));
         }
 
-        // The watchdog, not the backstop, stops a process resident above the cap. The 20-second
-        // bound below is generous enough for a slow Python start on a busy CI runner.
+        // The watchdog, not the backstop, stops a process whose resident memory is above the cap.
+        // The 20-second bound below leaves room for a slow Python start on a busy CI runner.
         if Path::new("/usr/bin/python3").exists() {
             let started = Instant::now();
             let resident = script(

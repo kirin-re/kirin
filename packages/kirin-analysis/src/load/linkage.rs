@@ -1,4 +1,4 @@
-//! Reads imports and exports from the loader metadata of a container.
+//! The loader reads the imports and exports of a program from the metadata of its container.
 
 use kirin_core::linkage::{Export, Import, Linkage, SymbolKind};
 use object::{
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 /// Reads the imports and exports of `object`.
 ///
-/// If a table cannot be read, the result records a note for it instead of an error.
+/// If a table cannot be read, a note is added to the result instead of returning an error.
 pub fn collect(object: &object::File) -> Linkage {
     let mut linkage = Linkage::default();
     let imports = match object {
@@ -95,8 +95,8 @@ fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
         .collect())
 }
 
-// Returns one import for each thunk of every import descriptor, named or by ordinal. The slot is
-// the entry of the import address table that the loader fills.
+// Returns one import for each thunk of every import descriptor. An import is either named or by
+// ordinal. The slot is the entry of the import address table that the loader fills.
 fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     file: &PeFile<'data, Pe, R>,
 ) -> object::Result<Vec<Import>> {
@@ -285,7 +285,7 @@ fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
     Ok(imports)
 }
 
-// Returns imports for other formats, with names and libraries only.
+// Returns the imports of other formats. Only their names and libraries are read.
 fn other_imports<'data>(object: &impl Object<'data>) -> object::Result<Vec<Import>> {
     Ok(object
         .imports()?
@@ -304,7 +304,7 @@ fn other_imports<'data>(object: &impl Object<'data>) -> object::Result<Vec<Impor
 }
 
 fn exports(object: &object::File) -> object::Result<Vec<Export>> {
-    // Symbol kinds come from the symbol tables, where the format has them.
+    // Symbol kinds are read from the symbol tables of formats that have them.
     let kinds: HashMap<(u64, String), SymbolKind> = object
         .dynamic_symbols()
         .chain(object.symbols())

@@ -1,7 +1,7 @@
-//! Matches native symbol names against the identifiers Kuna prints in decompiler output.
+//! Kuna prints identifiers in decompiler output in its own spelling. The functions here check
+//! whether a printed identifier is the spelling of a native symbol name.
 //!
-//! Callers pair a match with address evidence, so this module only decides whether a
-//! printed name is the expected spelling of a native name.
+//! Callers pair a match with address evidence. This module checks only the spelling.
 
 // The spelling rules follow the Kuna printers in
 // `decompiler/crates/kuna-decomp/src/p9_emit` (`printc`, `kuna_rusttypes`, `kuna_langgo`).

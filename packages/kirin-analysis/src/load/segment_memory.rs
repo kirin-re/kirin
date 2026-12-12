@@ -1,8 +1,8 @@
-//! Maps segments and their sections into virtual memory.
+//! The loader maps the segments of a program and their sections into virtual memory.
 //!
-//! For ELF, this covers the `PT_LOAD` segments and the allocated sections. For Mach-O, it covers
-//! the segments and their sections. A view that maps other file bytes than the primary mapping
-//! becomes an overlay.
+//! For ELF, these are the `PT_LOAD` segments and the allocated sections. For Mach-O, they are the
+//! segments and their sections. A view that maps other file bytes than the primary mapping is
+//! stored as an overlay.
 
 use crate::{Error, Result};
 use kirin_core::bytes::Bytes;
@@ -27,10 +27,10 @@ struct Mapping {
     permissions: Permissions,
     segment: bool,
 
-    /// If true, the permissions of the section narrow the permissions of its segment.
+    /// If true, the permissions of the segment are narrowed to those of this mapping.
     ///
-    /// This holds for sections. For example, Mach-O `__cstring` in an executable `__TEXT`, and
-    /// ELF `.rodata` in an executable `PT_LOAD`, are not executable.
+    /// This is true for sections. For example, Mach-O `__cstring` in an executable `__TEXT` and ELF
+    /// `.rodata` in an executable `PT_LOAD` are not executable.
     narrows: bool,
 }
 
@@ -289,8 +289,8 @@ fn resolve_mappings(
         };
 
         let Some(&backing) = segments.last() else {
-            // No segment covers this range, so only sections describe it. Those views become
-            // overlays, not part of the primary mapping.
+            // No segment contains this range, so only sections map it. Those views are stored as
+            // overlays, not as part of the primary mapping.
             let mut seen = BTreeSet::new();
 
             for &index in sections.iter().rev() {
@@ -320,8 +320,8 @@ fn resolve_mappings(
         let backing_map = &mappings[backing];
         let file_at = backing_map.file_at(start);
 
-        // The owner of this range is a section only if that section maps the same file bytes as
-        // the segment. Other views become overlays and never replace the primary bytes.
+        // The owner of this range is a section only if that section maps the same file bytes as the
+        // segment. Other views are stored as overlays and never replace the primary bytes.
         let owner = sections
             .iter()
             .rev()
@@ -386,7 +386,8 @@ fn resolve_mappings(
     Ok((regions, memory, overlays))
 }
 
-// Returns the permissions of `segment`, narrowed by those of `owner` when `owner` narrows.
+// Returns the permissions of `segment`. If `owner.narrows` is true, they are narrowed to the
+// permissions of `owner`.
 fn narrowed(segment: Permissions, owner: &Mapping) -> Permissions {
     if !owner.narrows {
         return segment;

@@ -1,8 +1,8 @@
-//! Runs decompile requests on the engine and converts the replies.
+//! Kirin sends decompile requests to the engine and converts the replies.
 //!
-//! Each request contains the function entry, the user's annotations, and the output language.
-//! Each reply is converted to a [`DecompilerOutput`]. The output contains the decompiled text,
-//! its line and token maps, and a rejection for each annotation that the engine declined.
+//! Each request contains the function entry, the user's annotations, and the output language. Each
+//! reply is converted to a [`DecompilerOutput`]. The output contains the decompiled text, its line
+//! and token maps, and a rejection for each annotation that the engine declined.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
@@ -102,10 +102,10 @@ fn directive(annotation: &Annotation) -> Result<String> {
     }
 }
 
-// Returns the name that a refused type declaration introduces.
+// Returns the name that a refused type declaration declares.
 //
-// A bare name such as `Node` is returned as it is. In `typedef enum Color …` the name is
-// `Color`, and in `typedef int count_t;` it is `count_t`.
+// A bare name such as `Node` is returned as it is. In `typedef enum Color …` the name is `Color`,
+// and in `typedef int count_t;` it is `count_t`.
 fn declared_name(text: &str) -> &str {
     let words: Vec<&str> = text
         .split(|c: char| !(c == '_' || c.is_alphanumeric()))
@@ -140,8 +140,9 @@ fn declaration(text: &str) -> Result<()> {
 
 // Checks that the engine answered every requested directive and applied each hard annotation.
 //
-// `requested` pairs each annotation with the directive text sent for it. A soft annotation
-// that the engine declined becomes a rejection, and the request still succeeds.
+// Each entry of `requested` is an annotation and the directive that Kirin sent for it. If the
+// engine declined a soft annotation, the annotation is reported as a rejection, and the request
+// still succeeds.
 fn check_assertions(
     requested: &[(&Annotation, String)],
     reported: &[DirectiveOutcome],
@@ -239,10 +240,10 @@ impl Engine {
         // Kirin shows.
         engine.options.push(("structdefs".into(), "on".into()));
 
-        // Debug info that Kirin supplies reaches the engine as Kirin's types, so the engine's
-        // DWARF reader is turned off. Decompile servers install Kirin's types before the
-        // load-time passes so that debug info can adopt them. The reader is also off when DWARF
-        // is off in the analysis options.
+        // Kirin sends the debug info that it supplies as Kirin's types, so the engine's DWARF
+        // reader is turned off. Decompile servers install Kirin's types before the load-time passes
+        // so that debug info can adopt them. The reader is also off when DWARF is off in the
+        // analysis options.
         if program.debug.from_kirin() || program.analysis.as_ref().is_some_and(|o| !o.dwarf) {
             engine.options.push(("dwarf".into(), "off".into()));
         }
@@ -295,8 +296,9 @@ impl Engine {
         verify()?;
         let target = format!("0x{address:x}");
 
-        // Prototypes and global types describe the program, so they go in `Decompile::program`.
-        // That field applies to this request only, and the rest go in `Decompile::function`.
+        // Prototypes and global types apply to the whole program, so they go in
+        // `Decompile::program`. The engine applies that field to this request only. The other
+        // annotations go in `Decompile::function`.
         let program_scoped = |a: &Annotation| {
             matches!(
                 a,

@@ -1,14 +1,14 @@
-//! Builds the memory maps that the engine reads a raw image and the code of a program through.
+//! The engine reads a raw image, and the code of a linked program, through a memory map that Kirin
+//! builds.
 //!
-//! A memory map contains the target language and, for 32-bit ARM, the instruction set to decode
-//! in. Each region has an address, permissions, and a backing. The backing is either bytes read
-//! from a file or zero-filled memory that may be volatile. The engine reads the bytes from the
-//! files themselves, so Kirin verifies each file against its content hash before it adds the file
-//! to a map.
+//! A memory map contains the target language and, for 32-bit ARM, the instruction set to decode in.
+//! Each region has an address, permissions, and a backing. The backing is either bytes read from a
+//! file or zero-filled memory that may be volatile. The engine reads the bytes from the files
+//! itself, so Kirin verifies each file against its content hash before it adds the file to a map.
 //!
-//! A memory map has no functions of its own. The engine discovers functions only from those an
-//! input declares (`Input::functions`), so a run without declared functions reads the image
-//! without the cost of discovery.
+//! A memory map has no functions of its own. The engine discovers functions only from the ones that
+//! an input declares (`Input::functions`). A run without declared functions therefore reads the
+//! image without the cost of discovery.
 
 use crate::{Cancellation, Error, Result};
 use kirin_core::raw_image::{RawImage, RawRegion};
@@ -17,13 +17,12 @@ use std::path::{Path, PathBuf};
 
 /// Returns the memory map of the raw image `raw` and its ARM/Thumb mode.
 ///
-/// `primary` is the file that `raw` was imported from. A region that reads fewer bytes than it
-/// holds becomes a file-backed region followed by a zero-filled one.
+/// `primary` is the file that `raw` was imported from. A region with fewer file bytes than its
+/// length becomes a file-backed region followed by a zero-filled one.
 ///
 /// # Errors
 ///
-/// Returns an error if a file that a region reads is unavailable or no longer has its content
-/// hash.
+/// Returns an error if the file of a region is unavailable or no longer has its content hash.
 pub(super) fn raw_image(
     raw: &RawImage,
     primary: &Path,
@@ -68,7 +67,8 @@ pub(super) fn code(target: &str, regions: &[RawRegion], file: &Path) -> MemoryMa
     }
 }
 
-/// Returns the absolute path of `path`, after checking that it still holds `identity`.
+/// Returns the absolute path of `path` after checking that the file still has the content identity
+/// `identity`.
 ///
 /// # Errors
 ///

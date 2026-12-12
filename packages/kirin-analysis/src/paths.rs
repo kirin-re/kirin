@@ -1,7 +1,5 @@
-//! Resolves the folders where Kirin keeps its files.
-//!
-//! Each function returns a `kirin` folder inside the matching platform folder from the
-//! `dirs` crate.
+//! Kirin keeps its files in `kirin` folders inside the platform folders that the `dirs` crate
+//! returns.
 //!
 //! - On Linux, the folders follow the XDG specification, such as `$XDG_CACHE_HOME` or `~/.cache`.
 //! - On macOS, the folders are `~/Library/Caches` and `~/Library/Application Support`.
@@ -33,7 +31,7 @@ pub fn config() -> PathBuf {
         .join(NAME)
 }
 
-/// Returns the folder for files the user keeps, such as signatures.
+/// Returns the folder for signature files and other files that the user keeps.
 pub fn data() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
@@ -42,13 +40,13 @@ pub fn data() -> PathBuf {
 
 /// Returns the folder for machine-local state such as working copies, logs, and the session.
 ///
-/// On Linux this is the XDG state folder. macOS and Windows have no state folder, so the
-/// local application data folder is used instead.
+/// On Linux this is the XDG state folder. macOS and Windows have no state folder, so the local
+/// application data folder is used instead.
 ///
 /// # Returns
 ///
-/// Returns `None` without a home folder. Working copies must not go to the temporary
-/// folder, where the system may clear them.
+/// Returns `None` if there is no home folder. Working copies must not go to the temporary folder,
+/// where the system may clear them.
 pub fn state() -> Option<PathBuf> {
     dirs::state_dir()
         .or_else(dirs::data_local_dir)

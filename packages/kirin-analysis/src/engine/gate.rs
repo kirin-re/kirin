@@ -1,8 +1,8 @@
-//! Decides which engine runs may start.
+//! Kirin limits how many engine runs can start at once.
 //!
-//! At most two foreground engines run at once. Background engines run only while no
-//! foreground engine runs or waits. The user setting and the available memory cap how many
-//! of them run at once.
+//! At most two foreground engines run at once. Background engines run only while no foreground
+//! engine runs or waits. The user setting and the available memory limit the number of background
+//! engines.
 
 use super::{
     memory::{background_limit, memory_fit, memory_limit},
@@ -11,7 +11,7 @@ use super::{
 use crate::{Error, Result};
 use std::{sync::Condvar, thread, time::Duration};
 
-/// Counts the engine runs that hold a slot or wait for one.
+/// Engine runs that hold a slot or wait for one.
 #[derive(Default)]
 struct Slots {
     foreground: usize,
@@ -145,11 +145,11 @@ pub(super) fn acquire_slot(
 /// User setting for how many background engines run at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EngineCount {
-    /// Every core but one, as memory allows.
+    /// One engine for every core but one. Fewer run if memory is short.
     #[default]
     Automatic,
 
-    /// At most this many engines, as memory allows.
+    /// At most this many engines. Fewer run if memory is short.
     Fixed(usize),
 }
 
@@ -160,9 +160,9 @@ pub fn set_engine_count(count: EngineCount) {
     *COUNT.write().unwrap() = count;
 }
 
-/// Returns the most background engines that automatic analysis uses.
+/// Returns the largest number of background engines that automatic analysis uses.
 ///
-/// This is every core but one, which stays free for the interface.
+/// This is every core but one. The remaining core is left for the interface.
 pub fn engine_ceiling() -> usize {
     thread::available_parallelism()
         .map_or(1, |cores| cores.get())
@@ -172,8 +172,8 @@ pub fn engine_ceiling() -> usize {
 
 /// Returns how many background engines may run at once.
 ///
-/// The count comes from the user setting or from the automatic count. It is lowered to fit
-/// the memory that engines need, as `memory_fit` estimates it.
+/// The count comes from the user setting or from the automatic count. It is lowered to fit the
+/// memory that engines need. `memory_fit` estimates that memory.
 pub fn background_parallelism() -> usize {
     let wanted = match *COUNT.read().unwrap() {
         EngineCount::Fixed(count) => count.max(1),

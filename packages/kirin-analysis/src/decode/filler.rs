@@ -1,30 +1,31 @@
-//! Recognizes filler instructions from their p-code, on any instruction set.
+//! Kirin recognizes filler instructions from their p-code on any instruction set.
 //!
-//! Filler is what an assembler or linker puts into alignment gaps: instructions that do
-//! nothing, and traps that stop execution. The check reads only p-code, so no instruction set
-//! needs a list of its padding instructions.
+//! Filler is what an assembler or linker puts into alignment gaps. It consists of instructions that
+//! do nothing and traps that stop execution. Because the check reads only p-code, no instruction
+//! set needs a list of its padding instructions.
 
 use super::pcode::{Instruction, Op, Space, Varnode};
 use kirin_engine_protocol::Opcode;
 
 /// Returns `true` if `instruction` only fills space, judged from its p-code.
 ///
-/// An instruction that writes decoding context is never filler, even with no p-code, such
-/// as a Thumb `it`. Otherwise two kinds of instruction count:
+/// An instruction that writes decoding context (a Thumb `it`, for example) is never filler, even if
+/// it has no p-code. Otherwise two kinds of instruction count:
 ///
-/// - One that changes no register, flag or memory: `nop`, RISC-V `c.nop`, a register
-///   moved to itself (`mov r0,r0`), or a register combined with an identity constant
+/// - An instruction that changes no register, flag, or memory. Examples are `nop`, RISC-V `c.nop`,
+///   a register moved to itself (`mov r0,r0`), and a register combined with an identity constant
 ///   (PowerPC `ori r0,r0,0`).
-/// - A trap that does not continue: x86 `int3` and `ud2`, ARM `udf`, AArch64 `brk`.
+/// - A trap after which execution does not continue (x86 `int3` and `ud2`, ARM `udf`, and AArch64
+///   `brk`).
 ///
-/// Hints such as `yield` or a prefetch go through a user-defined operation and are not
-/// filler. A system call is not filler either, because execution continues after it.
+/// Hints such as `yield` or a prefetch go through a user-defined operation and are not filler. A
+/// system call is not filler either, because execution continues after it.
 pub(super) fn fills(instruction: &Instruction) -> bool {
     instruction.context_commits == 0
         && (changes_nothing(&instruction.ops) || traps(&instruction.ops))
 }
 
-/// Value a varnode holds while the ops of a single instruction run.
+/// Symbolic value of a varnode while the ops of a single instruction run.
 #[derive(Clone, Copy, PartialEq)]
 enum Value {
     /// The value the varnode had before the instruction.
@@ -33,7 +34,7 @@ enum Value {
     Unknown,
 }
 
-/// Key of the storage that a varnode refers to. Varnodes with equal keys share storage.
+/// Storage location of a varnode. Varnodes with equal keys are the same storage.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
     space: SpaceKind,
@@ -43,7 +44,7 @@ struct Key {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum SpaceKind {
-    // Temporaries of the instruction, which do not outlive it.
+    // Temporaries of the instruction. They are discarded when the instruction ends.
     Unique,
     Register,
     Memory,
@@ -65,13 +66,13 @@ impl Key {
     }
 }
 
-// Runs the ops symbolically and checks that each register or memory location they write
-// ends up holding its own original value.
+// Runs the ops symbolically and checks that each register or memory location that they write ends
+// up with its original value.
 //
-// Only a copy, or arithmetic with an identity constant such as `x | 0` or `x << 0`, keeps a
-// value unchanged. Any other write to a register or memory counts as a change. A store, a
-// branch, a load, and a user-defined operation also count, even when the result goes to a
-// temporary. A load can reach memory-mapped I/O, and a user-defined operation can do anything.
+// Only a copy, or arithmetic with an identity constant such as `x | 0` or `x << 0`, leaves a value
+// unchanged. Any other write to a register or memory counts as a change. A store, a branch, a load,
+// and a user-defined operation also count, even when the result goes to a temporary. A load can
+// reach memory-mapped I/O, and a user-defined operation can do anything.
 fn changes_nothing(ops: &[Op]) -> bool {
     let mut written: Vec<(Key, Value)> = Vec::new();
     let value_at = |written: &[(Key, Value)], key: Key| {
@@ -186,8 +187,8 @@ mod tests {
         }
     }
 
-    // Parses ops written as `out=OPCODE(in, ...)`, with varnodes as `space:offset:size`,
-    // the way `kuna raw-pcode` lifts them.
+    // Parses ops in the text form that `kuna raw-pcode` prints. An op is written `out=OPCODE(in,
+    // ...)`, and a varnode `space:offset:size`.
     fn ops(text: &str) -> Vec<Op> {
         let varnode = |text: &str| {
             let mut parts = text.trim().split(':');
@@ -304,7 +305,8 @@ mod tests {
 
     #[test]
     fn an_instruction_that_writes_decoding_context_is_not_filler() {
-        // Thumb `it` lifts to no p-code and sets the conditions of what follows.
+        // Thumb `it` lifts to no p-code but writes decoding context for the instructions that
+        // follow it.
         assert!(fills(&lifted(Vec::new(), 0)));
         assert!(!fills(&lifted(Vec::new(), 1)));
     }

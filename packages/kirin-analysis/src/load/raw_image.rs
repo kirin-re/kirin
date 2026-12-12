@@ -1,6 +1,6 @@
-//! Builds the program for a raw image from its regions and the bytes that back them.
-//!
-//! The module also computes the identity of an image.
+//! Kirin builds the program for a raw image from its regions and the file bytes behind them. It
+//! also computes the content identity of a raw image and lists the targets that the engine offers
+//! for raw images.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
-// Raw-image targets of one engine build, stored in the cache folder.
+// Raw-image targets of one engine build. They are cached in the cache folder.
 //
 // Listing the targets loads every language of the engine, which takes seconds. The list changes
 // only with the engine, so it is reused for the same build.
@@ -24,7 +24,7 @@ struct CachedTargets {
 }
 
 impl Engine {
-    /// Returns the targets this engine offers for raw images.
+    /// Returns the targets that this engine offers for raw images.
     ///
     /// The list is cached on disk for each engine build.
     ///
@@ -44,8 +44,8 @@ impl Engine {
         let Reply::Targets(targets) = self.query(&Query::Targets, cancel, false)? else {
             return Err(crate::engine::unexpected());
         };
-        // A bare `kirin-engine` from the search path cannot be measured. It has no build to key
-        // the cache with, so it lists its targets each time.
+        // A bare `kirin-engine` from the search path cannot be measured. Without a build to key the
+        // cache with, its targets are listed each time.
         if let Some(build) = build {
             let cached = CachedTargets { build, targets };
             if let Err(error) = write_cache(&path, &cached) {
@@ -56,9 +56,8 @@ impl Engine {
         Ok(Targets::new(targets))
     }
 
-    // Returns a string that identifies the engine build, from the protocol version and the size
-    // and modification time of the executable. The size and modification time change when the
-    // engine is rebuilt.
+    // Returns a string that identifies the engine build. It is made from the protocol version and
+    // the size and modification time of the executable, which change when the engine is rebuilt.
     fn build(&self) -> Option<String> {
         let metadata = std::fs::metadata(&self.executable).ok()?;
         let modified = metadata
@@ -126,8 +125,8 @@ pub(crate) fn inspect(
         object_sections: vec![],
         position_independent: false,
         labels: Default::default(),
-        // A raw image is only loaded, like any other import. Analysis follows when the user
-        // chooses it (`Engine::analyze_raw`).
+        // A raw image is only loaded, like any other import. Analysis runs when the user chooses it
+        // (`Engine::analyze_raw`).
         analysis: None,
         library_functions: Default::default(),
         identified: Default::default(),
@@ -149,7 +148,7 @@ pub(crate) fn inspect(
         architecture: architecture.into(),
         entry,
         language: None,
-        // Language identifiers are `processor:endian:bits:variant:compiler`.
+        // Language identifiers have the form `processor:endian:bits:variant:compiler`.
         layout: kirin_core::data::DataLayout {
             pointer_bytes: match raw.address_bits() {
                 Some(bits) if bits > 32 => 8,
@@ -183,10 +182,10 @@ pub(crate) fn inspect(
     })
 }
 
-/// Adds a function named `entry` at `entry` to a loaded raw image, if `entry` is set and mapped.
+/// Adds a function named `entry` at `entry` to a loaded raw image if `entry` is set and mapped.
 ///
-/// The function is the only one known until background decoding finds more functions from it
-/// and from the seeds.
+/// The function is the only one known until background decoding finds more functions from it and
+/// from the seeds.
 pub(crate) fn add_entry(program: &mut Program, raw: &RawImage, entry: Option<u64>) {
     if let Some(entry) = entry
         && let Some(end) = program.mapped_end(entry, true)
@@ -203,7 +202,7 @@ pub(crate) fn add_entry(program: &mut Program, raw: &RawImage, entry: Option<u64
     }
 }
 
-/// Returns the bytes of every file other than the imported file that a region reads.
+/// Returns the bytes of every file other than the imported file that the regions read.
 ///
 /// Each file is verified against its content hash.
 fn other_files(raw: &RawImage) -> Result<BTreeMap<String, Bytes>> {
@@ -216,9 +215,11 @@ fn other_files(raw: &RawImage) -> Result<BTreeMap<String, Bytes>> {
         .collect()
 }
 
-// Returns the memory blocks of the regions. Each block is a window into its source file, and it
-// reads as zero beyond the file bytes. Regions that continue each other in memory and in the
-// file share one block, so that a file split into regions is mapped once.
+// Returns the memory blocks of the regions. Each block is a window into its source file and reads
+// as zero beyond the file bytes.
+//
+// Regions that are contiguous both in memory and in the file are merged into one block, so that a
+// file split into regions is mapped once.
 fn memory(
     raw: &RawImage,
     regions: &[RawRegion],
@@ -272,9 +273,9 @@ fn memory(
     Ok(blocks)
 }
 
-/// Returns the identity of `raw`, the SHA-256 hash of its serialized form.
+/// Returns the content identity of `raw`. It is the SHA-256 hash of the serialized form.
 ///
-/// A change to its source or to any setting therefore changes the identity.
+/// A change to the source or to any setting therefore changes the identity.
 pub(crate) fn identity(raw: &RawImage) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"kirin.raw-image.v1\0");
@@ -372,7 +373,7 @@ mod tests {
         same_file.regions[1].source = None;
         assert_ne!(identity(&same_file).unwrap(), identity(&raw).unwrap());
 
-        // Bytes past the second file's end are refused.
+        // Bytes past the end of the second file are refused.
         let mut beyond = raw.clone();
         beyond.regions[1].length = 8;
         assert!(inspect(Path::new("fw"), &bytes, &raw.source_identity, &beyond).is_err());

@@ -1,10 +1,11 @@
-//! Reads relocatable objects (ELF `.o`, COFF `.obj`), standalone or in a static library.
+//! Kirin reads relocatable objects (ELF `.o` and COFF `.obj`), alone or as members of a static
+//! library.
 //!
-//! A relocatable object has no addresses of its own. When the engine loads the object, it
-//! places the sections and the external symbols that the relocations reference. The engine
-//! reports those addresses in its load facts, as an `ObjectLayout`. Kirin then reads the
-//! sections, symbols, and bytes from the file at those addresses. The relocations that the
-//! engine applied are reported as load fixups (`load::fixups`).
+//! A relocatable object has no addresses of its own. When the engine loads the object, it places
+//! the sections and the external symbols that the relocations reference. The engine reports those
+//! addresses in an `ObjectLayout` in its load facts. Kirin then reads the sections, symbols, and
+//! bytes from the file at those addresses. The relocations that the engine applied are reported as
+//! load fixups (`load::fixups`).
 //!
 //! Only ELF and COFF objects are read.
 
@@ -38,7 +39,9 @@ pub(crate) fn check_format(object: &object::File) -> Result<()> {
     }
 }
 
-/// Returns the start address of the section with object index `index`, if the engine placed it.
+/// Returns the start address of the section with object index `index`.
+///
+/// Returns `None` if the engine did not place the section.
 pub(crate) fn start_of(sections: &[ObjectSection], index: usize) -> Option<u64> {
     sections
         .iter()

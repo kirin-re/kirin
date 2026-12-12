@@ -1,4 +1,4 @@
-//! Runs the engine for background decoding jobs on one verified source file.
+//! Kirin runs background decoding jobs in a decode session on one verified source file.
 
 use super::{Decoded, Decoding, LARGEST_FUNCTION, free_seeds};
 use crate::{Cancellation, Engine, Error, Result, engine::process, references::WalkedCode};
@@ -6,15 +6,15 @@ use kirin_core::program::Program;
 use kirin_engine_protocol::{Query, Reply};
 use std::{ops::Range, path::Path, time::Duration};
 
-/// Engine session over a verified source file, used by bounded background jobs.
+/// Engine session for bounded background jobs on one verified source file.
 ///
-/// The session checks the source when it opens, instead of once per function. Each query
-/// checks the file stamp again. Results for changed bytes are never published.
+/// The source is hashed once when the session opens, instead of once per function. Each query
+/// checks the file stamp again, so results for changed bytes are never published.
 pub struct DecodeSession {
     engine: Engine,
     source: std::path::PathBuf,
 
-    /// Stamp of the source file when the session checked it.
+    /// Stamp of the source file at the time the session was opened.
     stamp: crate::source::Stamp,
     image: String,
 }
@@ -83,9 +83,9 @@ impl DecodeSession {
 
     /// Runs discovery again with `seeds` as declared entries, and adds the functions it finds.
     ///
-    /// The seeds are passed to discovery unchanged. An ARM code pointer keeps its Thumb bit.
-    /// A function is added only if it starts in executable memory outside every known function,
-    /// and `accept` may refuse it too. Each extent is the size that discovery reports, cut short
+    /// The seeds are passed to discovery unchanged, so an ARM code pointer keeps its Thumb bit. A
+    /// function is added only if it starts in executable memory outside every known function, and
+    /// `accept` may refuse it too. Each extent has the size that discovery reports. It ends early
     /// at the end of the mapped memory or at the next function or free seed.
     ///
     /// Returns the starts of the added functions.
@@ -187,7 +187,7 @@ impl DecodeSession {
         self.unchanged()
     }
 
-    /// Decodes `range` linearly, without inferring function boundaries.
+    /// Decodes `range` linearly. Function boundaries are not inferred.
     ///
     /// # Errors
     ///
@@ -217,20 +217,20 @@ impl DecodeSession {
         Ok(notes)
     }
 
-    /// Decodes the adjacent known functions in `range`, or the code of a seed, as a single
-    /// job from the code the reference walk decoded there.
+    /// Decodes the adjacent known functions in `range`, or the code of a seed, as a single job. The
+    /// job uses the code that the reference walk decoded there.
     ///
-    /// Leaves `program` unchanged. Pass the result to [`DecodeSession::apply`] to add it,
-    /// together with the other jobs decoded from the same program.
+    /// Leaves `program` unchanged. Pass the result to [`DecodeSession::apply`] to add it, together
+    /// with the other jobs decoded from the same program.
     ///
-    /// On a raw image, the caller adds the walk's entries as functions first. Flow then
-    /// decides where each function ends. The walk must be ready for every function and seed
-    /// in `range`, as [`WalkedCode::ready`] reports.
+    /// On a raw image, the caller adds the walk's entries as functions first. The end of each
+    /// function is then found from its flow. [`WalkedCode::ready`] must report the walk as ready
+    /// for every function and seed in `range`.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Unsupported` if `range` is larger than `LARGEST_FUNCTION`, or larger
-    /// than 64 KiB while holding several functions.
+    /// Returns `Error::Unsupported` if `range` is larger than `LARGEST_FUNCTION`, or larger than 64
+    /// KiB when it contains several functions.
     pub fn decode_walked(
         &self,
         program: &Program,
@@ -264,15 +264,15 @@ impl DecodeSession {
         )
     }
 
-    /// Adds the code of `decoded` to `program`, which the code was decoded from.
+    /// Adds the code of `decoded` to `program`. The code must have been decoded from `program`.
     ///
     /// Returns the notes of the decoded code.
     ///
     /// # Errors
     ///
-    /// Returns an error if `program` is not from this session's image, or if the source file
-    /// changed since the code was decoded. Returns an `OutOfMemory` I/O error if the
-    /// instructions do not fit in memory. `program` is unchanged after an error.
+    /// Returns an error if `program` is not from the image of this session, or if the source file
+    /// changed since the code was decoded. Returns an `OutOfMemory` I/O error if the instructions
+    /// do not fit in memory. `program` is unchanged after an error.
     pub fn apply(&self, program: &mut Program, decoded: Vec<Decoded>) -> Result<Vec<String>> {
         self.verify(program)?;
         crate::decode::apply(program, decoded)

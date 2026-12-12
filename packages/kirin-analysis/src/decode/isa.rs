@@ -1,19 +1,20 @@
-//! Tracks instruction-set modes on targets that switch between several, such as ARM and Thumb.
+//! On some targets, code can switch between several instruction sets (ARM and Thumb, for example).
+//! On these targets, Kirin decodes each function in its own instruction-set mode.
 //!
-//! A 32-bit ARM raw image has one default mode for the whole image. Analysis therefore
-//! records the mode of each function, and each decode server request is sent with the mode of
-//! the code it decodes.
+//! A 32-bit ARM raw image has one default mode for the whole image. Analysis therefore records the
+//! mode of each function, and each decode server request is sent with the mode of the code it
+//! decodes.
 
 use kirin_core::program::{Instruction, Program, ReferenceKind};
 
-/// Returns `true` if the functions of `program` carry a mode chosen by analysis.
+/// Returns `true` if analysis chooses an instruction-set mode for each function of `program`.
 ///
 /// Only 32-bit ARM raw images qualify.
 pub fn modal(program: &Program) -> bool {
     program.raw_image.is_some() && program.arm32()
 }
 
-// Returns the mode of the image, which is the mode its entry was imported in.
+// Returns the mode of the image. This is the mode in which its entry was imported.
 fn image(program: &Program) -> String {
     program
         .raw_image
@@ -101,11 +102,11 @@ pub fn call_target(program: &Program, call: &Instruction) -> Option<String> {
 /// on the functions that discovery finds.
 pub(crate) fn without_discovery(program: &Program, input: &mut kirin_engine_protocol::Input) {
     if !program.arm32() {
-        // The engine loads a windowed program in its windowed form only when the window
-        // starts at a named entry. Elsewhere, including any window of a container without
-        // symbols, it loads the whole inventory with its discovery walk, which takes seconds
-        // on a large binary. These options are the only difference between the two loads.
-        // Setting them lets every window take the windowed form, with the same output.
+        // The engine loads a windowed program in its windowed form only when the window starts at a
+        // named entry. Elsewhere it loads the whole inventory with its discovery walk, which takes
+        // seconds on a large binary. Any window of a container without symbols is loaded that way.
+        // These options are the only difference between the two loads. With them set, every window
+        // is loaded in the windowed form, and the output is the same.
         input.mode = Some("fast".into());
         input.options.extend(
             [("listing", "off"), ("fast_funcdisc", "off")]
@@ -147,7 +148,7 @@ mod tests {
         assert_eq!(at(&program, 0x1000).as_deref(), Some("thumb"));
         assert_eq!(seed(&program, &[0x2001], 0x2000).as_deref(), Some("thumb"));
 
-        // ARM words carry the "always" condition; Thumb halfwords seldom do.
+        // ARM words have the "always" condition. Thumb halfwords seldom do.
         let arm = [0xe92d_4010u32, 0xe1a0_4000, 0xe8bd_8010, 0xe12f_ff1e];
         let thumb = [0x4604_b510u32, 0xbd10_2000, 0x4770_4608, 0x2101_6800];
         let words = |words: &[u32]| {

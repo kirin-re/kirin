@@ -1,19 +1,19 @@
-//! Decides which functions never return, from their blocks and the calls in them.
+//! Kirin infers which functions never return from their blocks and the calls in them.
 
 use kirin_core::program::{Function, Program, ReferenceKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Marks the functions of `program` that never return, and clears the mark on the others.
 ///
-/// A function never returns when every path from its start ends in a loop, or in a call or
-/// tail jump to a function that never returns.
+/// A function never returns when every path from its start ends in a loop, or in a call or tail
+/// jump to a function that never returns.
 ///
-/// The engine reports the functions in `Linkage::noreturn`. They start the set of
-/// non-returning functions. The set grows until no more functions join it. The result
-/// therefore depends only on the program, not on the order in which code was decoded.
+/// The set of non-returning functions starts with the ones that the engine reports in
+/// `Linkage::noreturn`. Functions are added until no more qualify. The result therefore depends
+/// only on the program, not on the order in which code was decoded.
 ///
-/// A function without blocks counts as returning, and so does a path that leaves its function
-/// in another way. Examples are a computed jump and running into the next function.
+/// A function without blocks counts as returning. So does a path that leaves its function in
+/// another way (through a computed jump or by running into the next function).
 pub fn infer(program: &mut Program) {
     let exits: Vec<Vec<BlockExit>> = program
         .functions
@@ -53,7 +53,7 @@ pub fn infer(program: &mut Program) {
     }
 }
 
-// How control leaves a basic block, as far as returning is concerned.
+// Ways in which control leaves a basic block. Only the ones that matter for returning are recorded.
 struct BlockExit {
     start: u64,
 
@@ -63,7 +63,8 @@ struct BlockExit {
     // Target of a jump out of the function at the end of the block.
     tail: Option<u64>,
 
-    // If true, the block ends the function another way, such as by returning.
+    // If true, control leaves the function at the end of the block in another way (by returning,
+    // for example).
     leaves: bool,
     successors: Vec<u64>,
 }

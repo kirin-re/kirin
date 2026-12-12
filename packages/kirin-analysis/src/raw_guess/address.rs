@@ -1,31 +1,32 @@
-//! Guesses the load address of a raw image from the absolute addresses found in the image.
+//! Kirin guesses the load address of a raw image from the absolute addresses in the image.
 //!
-//! Code and data contain absolute addresses, which make sense only at the right base. Examples
-//! are pointers to strings and calls to functions. For each candidate base, the guess counts
-//! the addresses that land on plausible targets. The right base stands out from the others by
-//! more than chance would give.
+//! Code and data contain absolute addresses that make sense only at the right base. Pointers to
+//! strings and calls to functions are examples. For each candidate base, Kirin counts the addresses
+//! that land on plausible targets. At the right base, the count is much higher than chance would
+//! give.
 //!
-//! A guess is offered only when one base clearly beats every other. Images whose code
-//! addresses itself relatively get no guess.
+//! A guess is offered only when one base clearly beats every other. Images whose code uses only
+//! relative addresses get no guess.
 
 use std::{collections::HashMap, io::Read, path::Path};
 
-/// The kind of evidence that a load-address guess is based on.
+/// Kind of evidence that a load-address guess is based on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evidence {
     /// Pointer-sized words that point at the start of a string.
     Strings,
 
-    /// Absolute call targets that land just after a return instruction, where functions start.
+    /// Absolute call targets that land just after a return instruction. Functions usually start
+    /// there.
     Calls,
 
-    /// Cortex-M vector table handlers that land on an instruction a handler starts with.
+    /// Cortex-M vector table handlers that land on an instruction that handlers usually start with.
     ///
-    /// `handlers` counts the distinct handler addresses in the table.
+    /// `handlers` is the number of distinct handler addresses in the table.
     VectorTable { handlers: usize },
 }
 
-/// Guessed load address of a raw image, with the evidence behind it.
+/// Guessed load address of a raw image and the evidence for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoadAddressGuess {
     /// Address where the first byte of the file is loaded.
@@ -34,34 +35,37 @@ pub struct LoadAddressGuess {
     /// Number of addresses that land on plausible targets at this base.
     pub matches: usize,
 
-    /// The kind of evidence the guess rests on.
+    /// Kind of evidence that the guess is based on.
     pub evidence: Evidence,
 }
 
 // Maximum number of bytes read from a file when guessing its load address.
 const READ_LIMIT: u64 = 64 << 20;
 
-// Fewest matches beyond chance that make a guess.
+// Smallest number of matches above chance for which a guess is offered.
 const MIN_EXCESS: f64 = 8.0;
 
 // Factor by which the best base must beat the next one.
 const MARGIN: f64 = 1.5;
 
-// Upper bound on the candidate-base votes counted, so that a guess does bounded work.
+// Counting stops at this many candidate-base votes so that a guess does bounded work.
 const VOTES: u64 = 4 << 20;
 
-// Number of top-ranked bases offered to `keep` before the margin is judged.
+// Number of top-ranked bases passed to `keep` before the margin is checked.
 const RANKED: usize = 64;
 
 /// Guesses where the raw image at `path` is loaded for `target`.
 ///
-/// `target` is a target id of the form `processor:endian:size:variant:compiler`. Reads at
-/// most the first 64 MiB of the file.
+/// `target` is a target id of the form `processor:endian:size:variant:compiler`. Reads at most the
+/// first 64 MiB of the file.
 ///
 /// # Returns
 ///
-/// Returns `None` if the file cannot be read, when no base clearly beats every other base,
-/// or when the target has no supported heuristic.
+/// Returns `None` in these cases:
+///
+/// - The file cannot be read.
+/// - No base clearly beats every other base.
+/// - Kirin has no heuristic for the target.
 pub fn load_address(path: &Path, target: &str) -> Option<LoadAddressGuess> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)
@@ -72,8 +76,8 @@ pub fn load_address(path: &Path, target: &str) -> Option<LoadAddressGuess> {
     guess(&bytes, target)
 }
 
-// Guesses where the file holding `bytes` is loaded for `target`, a target id of the form
-// `processor:endian:size:variant:compiler`.
+// Guesses where the file with the contents `bytes` is loaded for `target`. `target` is a target id
+// of the form `processor:endian:size:variant:compiler`.
 fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     let mut parts = target.split(':');
     let processor = parts.next()?;
@@ -92,9 +96,9 @@ fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
         return Some(found);
     }
 
-    // Processors whose code calls absolute 16-bit addresses are placed by those calls. This
-    // holds whatever address size their target declares. CIP-51 and MX51 are 24-bit targets
-    // that still call with a 16-bit `LCALL`.
+    // For processors whose code calls absolute 16-bit addresses, the base is guessed from those
+    // calls, whatever address size the target declares. CIP-51 and MX51 are 24-bit targets that
+    // still call with a 16-bit `LCALL`.
     if let Some(calls) = calls(processor) {
         return by_calls(bytes, &calls);
     }
@@ -112,7 +116,7 @@ fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     }
 }
 
-// Encodings of a processor's call and return instructions, as `by_calls` searches for them.
+// Encodings of the call and return instructions of a processor that `by_calls` searches for.
 struct Calls {
     opcode: &'static [u8],
     little: bool,
@@ -233,15 +237,15 @@ fn by_strings(
     values.sort_unstable();
     values.dedup();
 
-    // The highest base at which the whole file stays inside the address space.
+    // Highest base at which the whole file fits in the address space.
     let limit = if width == 8 {
         u64::MAX - (n - 1)
     } else {
         (1u64 << 32).checked_sub(n)?
     };
 
-    // Firmware bases are aligned to at least 0x100. A large image doubles the alignment until
-    // the vote work fits within `VOTES`. Only bases with that alignment get votes.
+    // Firmware bases are aligned to at least 0x100. For a large image, the alignment is doubled
+    // until the vote work fits within `VOTES`. Only bases with that alignment are counted.
     let mut align = 0x100u64;
     let buckets = loop {
         let mut buckets: HashMap<u64, Vec<u64>> = HashMap::new();
@@ -270,9 +274,9 @@ fn by_strings(
         }
     }
 
-    // An instruction that takes an address's low half as an immediate (ARM `movw`, MIPS
-    // `addiu`, PowerPC `li`) reaches strings only within one 64 KiB window. When the strings
-    // span several windows, a base needs hits in at least two of them.
+    // An instruction that takes the low half of an address as an immediate (ARM `movw`, MIPS
+    // `addiu`, PowerPC `li`) can address strings only within one 64 KiB window. When the strings
+    // are spread over several windows, a base needs hits in at least two of them.
     fn windows(mut starts: impl Iterator<Item = u64>) -> bool {
         let mut first = None;
         starts.any(|start| *first.get_or_insert(start >> 16) != start >> 16)
@@ -295,10 +299,10 @@ fn by_strings(
     })
 }
 
-// A Cortex-M image starts with its vector table: the initial stack pointer, then the reset
-// handler and the other exception and interrupt handlers. Each handler is a Thumb address
-// (odd) or zero. At the right base, each handler lands past the table and inside the file,
-// on an instruction that a handler starts with.
+// A Cortex-M image starts with its vector table. The table contains the initial stack pointer, then
+// the reset handler and the other exception and interrupt handlers. Each handler is a Thumb address
+// (odd) or zero. At the right base, each handler lands past the table and inside the file, on an
+// instruction that handlers usually start with.
 fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
     // 16 system entries plus up to 496 interrupts.
     const MOST: usize = 512;
@@ -318,8 +322,8 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
         return None;
     }
 
-    // The table runs up to the first entry that is neither empty nor a handler within a file's
-    // length of the reset handler. It must have at least the 16 system entries.
+    // The table ends at the first entry that is neither empty nor a handler within one file length
+    // of the reset handler. It must have at least the 16 system entries.
     let entries = (1..MOST)
         .take_while(|&i| word(i).is_some_and(|w| w == 0 || (w % 2 == 1 && w.abs_diff(reset) < n)))
         .count()
@@ -365,7 +369,8 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
             || value >> 11 == 0x09 // ldr rN, [pc, #…]
     };
 
-    // Chance is the share of the file's halfwords that look like an instruction start.
+    // The chance of a hit is the share of halfwords in the file that look like the start of an
+    // instruction.
     let plausible = (0..n / 2)
         .filter(|i| halfword(i * 2).is_some_and(starts))
         .count();
@@ -427,12 +432,13 @@ fn string_starts(bytes: &[u8]) -> Vec<u64> {
     starts
 }
 
-// Returns the base among `votes` that beats chance by the most, with its vote count.
+// Returns the base among `votes` that beats chance by the most, and its vote count.
 //
-// Each entry of `votes` is one address that lands where it should. Chance at a base is
-// the number of addresses in `values` (sorted) that fall inside the file there, times
-// `density`, the share of file offsets that are plausible targets. `keep` rejects a
-// candidate. The winner must beat the next kept base by `MARGIN`.
+// Each entry of `votes` is one address that lands where it should. The chance count at a base is
+// the number of addresses in `values` (sorted) that fall inside the file at that base, multiplied
+// by `density`. `density` is the share of file offsets that are plausible targets. Only candidates
+// for which `keep` returns true are considered. The winner must beat the next kept base by
+// `MARGIN`.
 fn pick(
     mut votes: Vec<u64>,
     values: &[u64],
@@ -484,7 +490,7 @@ mod tests {
         let base = 0x0800_4000u64;
         let mut image = noise(0x30000, 7);
 
-        // Strings in two 64 KiB windows, and a table of pointers to them.
+        // Strings in two 64 KiB windows and a table of pointers to them.
         let mut starts = Vec::new();
 
         for i in 0..40usize {
@@ -540,8 +546,8 @@ mod tests {
         }
     }
 
-    // Builds a Cortex-M image at `base`: a vector table whose handlers start with `b .`,
-    // `bx lr` or `push {…, lr}`, then filler.
+    // Builds a Cortex-M image at `base`. The image has a vector table whose handlers start with `b
+    // .`, `bx lr`, or `push {…, lr}`, followed by filler.
     fn cortex_m(base: u64) -> Vec<u8> {
         let mut image = noise(0x4000, 9);
         let handlers = [0x100u64, 0x102, 0x104, 0x106, 0x300, 0x1240, 0x2a00];
@@ -581,7 +587,7 @@ mod tests {
             Some(0x0800_0000)
         );
 
-        // Cortex-A images start with code, not a table: never read as one.
+        // Cortex-A images start with code, not a vector table, so they are never read as one.
         assert_eq!(guess(&image, "ARM:LE:32:v7:default"), None);
         assert_eq!(guess(&image, "ARM:LE:32:v8:default"), None);
     }

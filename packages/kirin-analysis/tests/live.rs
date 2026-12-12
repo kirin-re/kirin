@@ -1,4 +1,4 @@
-//! Tests that run the `kirin-engine` executable on binaries built by a local C toolchain.
+//! These tests run the `kirin-engine` executable on binaries built by a local C toolchain.
 //!
 //! The file compiles only on Linux x86-64, and every test in it is ignored by default because it
 //! needs the engine. Run them with `KIRIN_ENGINE=/path/to/kirin-engine cargo test -p kirin-analysis
@@ -99,10 +99,9 @@ fn decompiler_annotations_round_trip_and_report_rejections() {
         .find(|v| v.kind == "arg")
         .expect("parameter metadata");
 
-    // Kuna's inventory can name a parameter with an internal name, while C prints it as a0.
-    // The assertions check the displayed selector, a0, because annotations use that name.
-    // Consumers must resolve such aliases rather than assume that `inventory.name` is editable
-    // text.
+    // In Kuna's inventory, a parameter can have an internal name while the C output prints it as
+    // a0. The assertions check the displayed selector, a0, because annotations use that name.
+    // Callers must resolve such aliases rather than assume that `inventory.name` is editable text.
     assert_eq!(parameter.arg_index, Some(0));
     assert!(original.code.contains("int a0"));
     let code = engine
@@ -497,7 +496,7 @@ fn raw_targets_are_the_byte_addressed_languages_of_the_engine() {
     assert!(offered("6502:LE:16:default:default").is_some());
     assert!(offered("RISCV:LE:64:RV64GC:gcc").is_some_and(|riscv| riscv.deprecated));
 
-    // Word-addressed processors, test processors and x86 real mode are left out.
+    // Word-addressed processors, test processors, and x86 real mode are left out.
     for language in [
         "PIC-16:LE:16:PIC-16",
         "CP1600:BE:16:default",
@@ -866,7 +865,7 @@ fn user_types_are_accepted_and_name_fields() {
 //
 /// Builds a static library whose two members are both named `util.o`.
 ///
-/// Returns the fixture containing the files, and the path of the library.
+/// Returns the fixture that contains the files and the path of the library.
 fn archive() -> (Fixture, PathBuf) {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1063,7 +1062,7 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
             .0;
     }
     // Each function ends after its last reachable instruction. The alignment filler up to the
-    // next function is decoded, but it belongs to no function.
+    // next function is decoded, but it is not part of any function.
     for (name, next) in [("_start", "helper"), ("helper", "table")] {
         let function = program.function_at(start(&program, name)).unwrap();
         let last = program
@@ -1386,8 +1385,8 @@ int main(int argc, char **argv) { return work(argc, argc - 1, argc - 2); }
         .expect("GCC places the error paths in work.cold")
         .address();
 
-    // Stripped, no function starts inside the fragment. Each jump into it is kept as an inner
-    // entry of the fragment.
+    // In the stripped binary, no function starts inside the fragment. Each jump into it is kept as
+    // an inner entry of the fragment.
     assert!(
         Command::new("strip")
             .arg(&binary)
@@ -1670,7 +1669,7 @@ fn object_without_function_symbols_decodes_its_first_label() {
     );
 
     // The object's code refers to its data by the absolute address that the engine assigns. Its
-    // call reaches the external at the address the engine placed it.
+    // call reaches the external at the address where the engine placed it.
     assert!(!program.object_sections.is_empty());
     assert!(program.instructions.iter().any(|i| {
         i.memory_references

@@ -1,25 +1,25 @@
-//! Manages resident engines that keep a program loaded between requests.
+//! Kirin keeps programs loaded in resident engine servers between requests.
 //!
-//! `kirin-engine serve` loads one program and answers requests about it. Loading takes most
-//! of the time of a single decompile or decode, so a server loads the program once and
-//! every later request costs only its own work. A decompile server loads with the project
-//! types installed as exact layouts. A decode server loads the program for lifting code only.
+//! `kirin-engine serve` loads one program and answers requests about it. Loading takes most of the
+//! time of a single decompile or decode. A server therefore loads the program once, and every later
+//! request costs only its own work. A decompile server loads with the project types installed as
+//! exact layouts. A decode server loads the program for lifting code only.
 //!
-//! On Unix the server runs each request in a forked copy of the loaded program. As a result:
+//! On Unix, the server runs each request in a forked copy of the loaded program. As a result:
 //!
-//! - Answers match what a fresh load gives.
+//! - The answer is the same as after a fresh load.
 //! - A crash or allocation failure ends only that request.
 //! - Cancelling a request kills only its copy.
 //!
-//! Elsewhere the server answers one request at a time, and cancelling one stops the server.
-//! A reference server answers one request at a time on every platform, because its walk
+//! On other platforms, the server answers one request at a time, and cancelling a request stops the
+//! server. A reference server answers one request at a time on every platform, because its walk
 //! runs on a thread that a fork would not copy.
 //!
-//! Servers are pooled by everything their load depends on (`Key`): the engine, the input, and
-//! the purpose. A type edit therefore starts a new server, and the least recently used server
-//! of the same purpose is evicted once the pool is full. Requests take an engine slot like any
-//! other engine run (`gate::acquire`). The foreground and background limits therefore still
-//! hold, and the server process runs under the same memory cap.
+//! Servers are pooled by `Key`, which contains everything that the load depends on: the engine, the
+//! input, and the purpose. A type edit therefore starts a new server, and the least recently used
+//! server of the same purpose is evicted once the pool is full. Requests take an engine slot like
+//! any other engine run (`gate::acquire`). The foreground and background limits therefore still
+//! apply, and the server process runs under the same memory cap.
 
 use super::{gate, memory, process};
 use crate::{Cancellation, Error, Result};
@@ -60,7 +60,7 @@ const STDERR_TAIL: usize = 64 * 1024;
 /// Cache key identifying a loaded program configuration on a server.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Key {
-    /// Identity of the served program, which `stop_images` matches when a program closes.
+    /// Content identity of the served program. `stop_images` compares it when a program closes.
     pub image: String,
     pub executable: PathBuf,
     pub input: Input,
@@ -68,12 +68,13 @@ pub(crate) struct Key {
 }
 
 impl Key {
-    // Returns the pool a server belongs to, so that servers of one purpose evict each other.
+    // Returns the pool of the server. Servers of the same purpose share a pool and evict each
+    // other.
     fn pool(&self) -> std::mem::Discriminant<Purpose> {
         std::mem::discriminant(&self.purpose)
     }
 
-    // Returns true if the server runs each request in a forked child that `Cancel` stops.
+    // Returns `true` if the server runs each request in a forked child that `Cancel` stops.
     fn forks(&self) -> bool {
         cfg!(unix) && !matches!(self.purpose, Purpose::References { .. })
     }
@@ -87,18 +88,18 @@ struct Server {
     child: Mutex<Child>,
     stdin: Mutex<ChildStdin>,
 
-    /// Senders of the requests that wait for an answer, by request id.
+    /// Senders of the requests that wait for an answer keyed by request id.
     waiting: Waiting,
     next: AtomicU64,
 
-    /// Set once the server stops answering, so that the pool does not hand it out again.
+    /// If true, the server has stopped answering, and the pool does not hand it out again.
     dead: Arc<AtomicBool>,
     stderr: Arc<Mutex<Vec<u8>>>,
 
-    /// Types the engine refused at load, as `(name, reason)` pairs.
+    /// Types that the engine refused at load as `(name, reason)` pairs.
     refused: Vec<(String, String)>,
 
-    /// Time of the last request, used to order the servers for eviction.
+    /// Time of the last request. The server with the oldest time is evicted first.
     used: Mutex<Instant>,
 
     /// Memory cap of the server process, or `None` if it is uncapped.
@@ -135,20 +136,20 @@ pub(crate) fn stop(key: &Key) {
     SERVERS.lock().unwrap().retain(|server| server.key != *key);
 }
 
-/// Decompile answer with the types the server refused at load, as `(name, reason)` pairs.
+/// Decompile answer and the types that the server refused at load as `(name, reason)` pairs.
 pub(crate) type Reply = (Decompiled, Vec<(String, String)>);
 
 /// Recent decompile replies. The newest reply is last.
 ///
-/// A reply depends only on the server key and the request, because each request runs in a
-/// fresh copy of the loaded program. Repeated requests are answered from here. An edit that
-/// changes only Kirin's rendering, such as renaming a local, sends no request to the engine. A
-/// type edit changes the server key, so its requests go to the engine again.
+/// A reply depends only on the server key and the request, because each request runs in a fresh
+/// copy of the loaded program. Repeated requests are answered from here. An edit that changes only
+/// Kirin's rendering (renaming a local, for example) needs no engine request. A type edit changes
+/// the server key, so its requests go to the engine again.
 static REPLIES: Mutex<VecDeque<(Key, Decompile, Reply)>> = Mutex::new(VecDeque::new());
 
 /// Number of replies kept in `REPLIES`.
 ///
-/// This covers results for a few functions, each with and without the user annotations.
+/// That is enough for the results of a few functions, each with and without the user annotations.
 const REPLIES_KEPT: usize = 32;
 
 /// Decompiles a function on the server for `key`, starting one if needed.
@@ -186,7 +187,7 @@ pub(crate) fn decompile(
     };
     let reply = (*decompiled, refused);
 
-    // An engine error may be transient, such as memory or time, so it is not cached.
+    // An engine error may be transient (a memory or time limit, for example), so it is not cached.
     if reply.0.function.is_ok() {
         let mut replies = REPLIES.lock().unwrap();
         if kept(&replies).is_none() {
@@ -201,13 +202,13 @@ pub(crate) fn decompile(
 
 /// Sends `request` to the server for `key`, starting a server if needed.
 ///
-/// Returns the answer and the types the server refused at load. If `background` is true,
-/// the request waits for a background engine slot.
+/// Returns the answer and the types that the server refused at load. If `background` is true, the
+/// request waits for a background engine slot.
 ///
 /// # Errors
 ///
-/// Returns the failure an answer reports, and the errors of a server that could not start
-/// or stopped twice in a row.
+/// Returns the failure reported in the answer. Also returns the errors of a server that could not
+/// start or stopped twice in a row.
 pub(crate) fn ask(
     key: &Key,
     request: Request,
@@ -215,9 +216,9 @@ pub(crate) fn ask(
     timeout: Duration,
     background: bool,
 ) -> Result<(Answer, Vec<(String, String)>)> {
-    // A server that died or was stopped since the last request is replaced once. A reference
-    // walk is never replaced, because a new server would walk from the start again and repeat
-    // the references that the earlier walk already answered.
+    // A server that died or was stopped since the last request is replaced once. A reference walk
+    // is never replaced, because a new server would walk from the start again and repeat the
+    // references that the earlier walk already reported.
     let attempts = if matches!(key.purpose, Purpose::References { .. }) {
         1
     } else {
@@ -390,8 +391,8 @@ fn keep_tail(mut stderr: impl Read, tail: &Mutex<Vec<u8>>) {
 }
 
 impl Server {
-    // Sends one request and waits for its answer under an engine slot. Cancellation, the
-    // timeout and the memory cap all apply.
+    // Sends one request and waits for its answer under an engine slot. Cancellation, the timeout,
+    // and the memory cap all apply.
     fn ask(
         &self,
         request: &Request,
@@ -438,8 +439,8 @@ impl Server {
         }
     }
 
-    // Waits for the server to send on `answers`, watching cancellation, the timeout, and the
-    // resident memory of the server. `stop` runs when the wait is cancelled or times out.
+    // Waits for the server to send on `answers`. While waiting, checks cancellation, the timeout,
+    // and the resident memory of the server. `stop` runs when the wait is cancelled or times out.
     fn wait<T>(
         &self,
         answers: &mpsc::Receiver<T>,

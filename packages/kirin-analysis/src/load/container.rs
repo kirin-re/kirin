@@ -1,4 +1,4 @@
-//! Reads a linked container (ELF, PE, or Mach-O) into a program before engine analysis.
+//! The loader reads a linked container (ELF, PE, or Mach-O) into a program before engine analysis.
 
 use crate::{Error, Result};
 use kirin_core::bytes::Bytes;
@@ -89,7 +89,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
     let pointer_bytes = if object.is_64() { 8 } else { 4 };
     let evidence = crate::load::data_evidence::collect(&object);
     let linkage = crate::load::linkage::collect(&object);
-    // Thumb mode is in bit 0 of the entry address, as it is in function symbols.
+    // Thumb mode is encoded in bit 0 of the entry address. Function symbols use the same encoding.
     let entry = match object.architecture() {
         object::Architecture::Arm => object.entry() & !1,
         _ => object.entry(),
@@ -187,8 +187,8 @@ pub fn add_strings(
             continue;
         }
 
-        // Bytes come from program memory, which also includes the relocated bytes of objects and
-        // the regions of raw images.
+        // Program memory also contains the relocated bytes of objects and the regions of raw
+        // images, so the bytes are read from it.
         if let Some(raw) = program.read(string.address..end) {
             let raw = &raw[..];
             let kind = kirin_core::data::DataType::String(encoding);

@@ -1,12 +1,13 @@
-//! Applies the bytes that the loader writes over a linked program's file at load time.
+//! At load time, the loader writes some bytes over the file of a linked program. Function discovery
+//! reports these bytes (`functions --load-facts`), and Kirin applies them to its memory blocks.
 //!
-//! Function discovery reports these bytes (`functions --load-facts`). They cover three cases:
+//! There are three kinds of these bytes:
 //!
 //! - Relocated pointers that the linker left zero in the file.
 //! - Mach-O chained-fixup rebases and binds.
 //! - The zero that the engine reads for an import slot.
 //!
-//! Applying them makes memory match the bytes that the decompiler reads.
+//! With them applied, memory matches the bytes that the decompiler reads.
 
 use kirin_core::program::{LoadFixup, MemoryBlock};
 

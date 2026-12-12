@@ -1,9 +1,9 @@
-//! Writes signature files from the named functions of a program.
+//! Kirin writes signature files from the named functions of a program.
 //!
-//! This is the reverse of [`crate::signatures`]. A decompile server fingerprints each function
-//! with the code that the matcher uses (`SignatureRecords`), and then writes a FLIRT `.sig` or
-//! a function-ID `.fid` file (`WriteSignatures`). A signature file can then name the same
-//! functions in other programs built from the same code.
+//! This is the reverse of [`crate::signatures`]. A decompile server fingerprints each function with
+//! the code that the matcher uses (`SignatureRecords`), and then writes a FLIRT `.sig` or a
+//! function-ID `.fid` file (`WriteSignatures`). With the file, the same functions can be named in
+//! other programs built from the same code.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{analysis::SignatureKind, program::Program};
@@ -15,10 +15,10 @@ use std::{collections::BTreeMap, path::Path, time::Duration};
 // as matching.
 const TIMEOUT: Duration = Duration::from_secs(900);
 
-/// The result of writing a signature file with `Engine::export_signatures`.
+/// Result of writing a signature file with `Engine::export_signatures`.
 #[derive(Debug, Default)]
 pub struct Exported {
-    /// Number of FLIRT modules for a FLIRT file, or of function-ID records for a `.fid` file.
+    /// Number of FLIRT modules or function-ID records written to the file.
     pub written: usize,
 
     /// Names of functions left out of the file.
@@ -27,7 +27,8 @@ pub struct Exported {
     /// a function with too few fixed leading bytes.
     pub skipped: Vec<String>,
 
-    /// Groups of FLIRT names left out because nothing in the file tells their functions apart.
+    /// Groups of FLIRT names left out because the file contains nothing that tells their functions
+    /// apart.
     pub collisions: Vec<Vec<String>>,
 }
 

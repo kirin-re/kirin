@@ -1,7 +1,8 @@
-//! Reads static libraries (`ar` archives) and their members.
+//! A static library is an `ar` archive of object files. Kirin lists its members with the engine and
+//! imports one member at a time.
 //!
-//! The engine loads a member as an object file by its selector. A selector is the member name,
-//! or `name#K` for the K-th of several members with the same name.
+//! The engine loads a member as an object file by its selector. A selector is the member name, or
+//! `name#K` for the K-th of several members with the same name.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{bytes::Bytes, program::ArchiveMember};
@@ -9,10 +10,10 @@ use kirin_engine_protocol::{Query, Reply};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-/// A member of a static library, as the engine lists it.
+/// Member of a static library as the engine lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
-    /// Engine selector for the member, `name` or `name#K`.
+    /// Engine selector of the member (`name` or `name#K`).
     pub selector: String,
 
     /// Size of the member in bytes.
@@ -22,11 +23,11 @@ pub struct Member {
     pub object: bool,
 }
 
-/// Returns the identity of an archive member.
+/// Returns the content identity of an archive member.
 ///
-/// The identity is built from the archive's identity and the member selector. Two members have
-/// different identities when they come from different archives or have different selectors.
-/// Caches and project knowledge therefore keep such members separate.
+/// The identity is built from the archive's identity and the member selector. Members of different
+/// archives, or with different selectors, therefore get different identities, and caches and
+/// project knowledge never mix them up.
 pub fn identity(member: &ArchiveMember) -> String {
     let mut hash = Sha256::new();
     hash.update(b"kirin archive member\0");
@@ -36,17 +37,17 @@ pub fn identity(member: &ArchiveMember) -> String {
     format!("sha256:{:x}", hash.finalize())
 }
 
-/// Returns `true` if `bytes` start like an `ar` archive, including thin archives.
+/// Returns `true` if `bytes` start like an `ar` archive.
 ///
-/// This covers GNU, BSD, and COFF `.lib` archives.
+/// GNU, BSD, and COFF `.lib` archives qualify, and so do thin archives.
 pub fn is_archive(bytes: &[u8]) -> bool {
     bytes.starts_with(b"!<arch>\n") || bytes.starts_with(b"!<thin>\n")
 }
 
 /// Returns the file that a member of a thin archive refers to.
 ///
-/// A thin archive stores paths instead of members. The engine loads such a member exactly like
-/// its own file, so the import uses that file in its place.
+/// A thin archive contains paths instead of members. The engine loads such a member exactly as
+/// it loads the file itself, so the import uses the file in its place.
 ///
 /// A relative path is resolved against the archive directory. `ar` does the same. Only a
 /// regular file is accepted.
@@ -55,7 +56,7 @@ pub fn is_archive(bytes: &[u8]) -> bool {
 ///
 /// # Returns
 ///
-/// Returns `Ok(None)` if `archive` is not a thin archive and holds its members itself.
+/// Returns `Ok(None)` if `archive` is not a thin archive.
 ///
 /// # Errors
 ///
@@ -85,7 +86,7 @@ pub fn thin_member(archive: &Path, selector: &str) -> Result<Option<std::path::P
     Ok(Some(path))
 }
 
-/// Returns the member name from `selector`, without any `#K` suffix.
+/// Returns the member name in `selector` without the `#K` suffix.
 pub fn member_name(selector: &str) -> &str {
     match selector.rsplit_once('#') {
         Some((name, k)) if !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()) => name,
@@ -94,7 +95,7 @@ pub fn member_name(selector: &str) -> &str {
 }
 
 impl Engine {
-    /// Lists the members of `archive` in archive order, as the engine reports them.
+    /// Lists the members of `archive` in archive order as the engine reports them.
     pub fn archive_members(&self, archive: &Path, cancel: &Cancellation) -> Result<Vec<Member>> {
         let query = Query::ArchiveMembers {
             path: archive.to_owned(),
@@ -115,8 +116,8 @@ impl Engine {
 
 /// Returns the bytes of the member `selector` and their offset in the archive file.
 ///
-/// The bytes are a window into `archive`, not a copy. A name shared by several members needs
-/// its `#K` occurrence.
+/// The bytes are a window into `archive`, not a copy. If several members have the same name,
+/// `selector` must include the `#K` suffix.
 ///
 /// # Errors
 ///

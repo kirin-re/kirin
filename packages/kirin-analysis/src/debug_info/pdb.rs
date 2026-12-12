@@ -1,25 +1,25 @@
-//! Reads types from the PDB of a PE program.
+//! Kirin reads types from the PDB of a PE program.
 //!
-//! The program database is translated into the same entry graph that the DWARF reader
-//! builds ([`super::dwarf`]). The shared writer then spells both as C. The debug-info layer,
-//! the decompiler directives, and the Types window all consume the result.
+//! The program database is translated into the same entry graph that the DWARF reader builds
+//! ([`super::dwarf`]), and the shared writer spells both as C. The debug-info layer, the decompiler
+//! directives, and the Types window all use the result.
 //!
-//! The engine reads only names and procedure extents from a PDB, never its types. The
-//! decompiler therefore uses the types read here for every source language.
+//! The engine reads only names and procedure extents from a PDB, never its types. The decompiler
+//! therefore uses the types read here for every source language.
 //!
-//! The shared writer spells C++ classes as C. Base classes become `_base` members, and a
-//! record whose name is not a C identifier becomes a byte array.
+//! The shared writer spells C++ classes as C. Base classes become `_base` members, and a record
+//! whose name is not a C identifier becomes a byte array.
 //!
-//! Kirin searches these places for a PDB, and stops at the first one whose GUID and age match:
+//! Kirin searches these places for a PDB and stops at the first one whose GUID and age match the
+//! CodeView record:
 //!
-//! - the path in the CodeView record;
-//! - the file name from that path, beside the program;
-//! - `<program>.pdb` beside the program;
-//! - the PDBs registered by GUID and age.
+//! - The path in the CodeView record.
+//! - The file name from that path, beside the program.
+//! - `<program>.pdb` beside the program.
+//! - The PDBs registered by GUID and age.
 //!
-//! Only a PDB whose GUID and age match the record is used. A project embeds the PDB that its
-//! program read. When the project opens, its embedded PDBs are registered by GUID and age
-//! ([`register`]). Registration lets them be found after the program moves.
+//! A project embeds the PDB that its program read. When the project opens, its embedded PDBs are
+//! registered by GUID and age ([`register`]), so they are still found after the program moves.
 
 use super::dwarf::{Declarations, Die, Tag};
 use object::{Object, ObjectKind};
@@ -30,7 +30,8 @@ use std::{
     sync::Mutex,
 };
 
-/// CodeView record of a PE, naming the PDB it was linked with.
+/// CodeView record of a PE file. It contains the GUID, age, and path of the PDB that the PE was
+/// linked with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     /// GUID bytes in the mixed-endian Microsoft layout stored in the record.
@@ -39,7 +40,7 @@ pub struct Record {
     /// Age that the linker stored with the GUID. A PDB must match both values.
     pub age: u32,
 
-    /// PDB path written by the linker, often a Windows path.
+    /// PDB path that the linker wrote. It is often a Windows path.
     pub path: String,
 }
 
@@ -59,17 +60,17 @@ pub fn record(object: &[u8]) -> Option<Record> {
     })
 }
 
-// GUID and age of a PDB, in CodeView record byte order.
+// GUID and age of a PDB in the byte order of the CodeView record.
 type Fingerprint = ([u8; 16], u32);
 
-// Registered PDBs, keyed by fingerprint. Entries come from PDBs embedded in open projects
-// or chosen by the user.
+// Registered PDBs keyed by fingerprint. They are registered from PDBs embedded in open projects and
+// from PDBs chosen by the user.
 static REGISTERED: Mutex<Option<HashMap<Fingerprint, PathBuf>>> = Mutex::new(None);
 
-/// Registers the PDB at `path` so [`locate`] finds it by GUID and age.
+/// Registers the PDB at `path` so that [`locate`] finds it by GUID and age.
 ///
-/// The PDB is then found wherever its program is read from. Files that cannot be read
-/// as a PDB are ignored.
+/// The PDB is then found wherever its program is read from. Files that cannot be read as a PDB are
+/// ignored.
 pub fn register(path: &Path) {
     let Some(key) = std::fs::read(path)
         .ok()
@@ -90,11 +91,11 @@ fn fingerprint(bytes: &[u8]) -> Option<Fingerprint> {
     Some((info.guid.to_bytes_le(), info.age))
 }
 
-/// Registers the PDB at `path`, chosen by the user, as the PDB for the PE `object`.
+/// Registers `path`, chosen by the user, as the PDB for the PE `object`.
 ///
 /// # Errors
 ///
-/// Returns a user-facing message if the program names no PDB, or if `path` cannot be
+/// Returns a user-facing message if the program does not refer to a PDB, or if `path` cannot be
 /// read, is not a PDB, or does not match the GUID and age in the CodeView record.
 pub fn choose(object: &[u8], path: &Path) -> Result<(), String> {
     let name = path
@@ -136,12 +137,12 @@ pub fn is_pdb(bytes: &[u8]) -> bool {
 
 /// Finds the PDB that the PE `object`, read from `source`, was linked with.
 ///
-/// Returns the path and bytes of the first candidate whose GUID and age match. The
-/// candidates are listed in the module docs.
+/// Returns the path and bytes of the first candidate whose GUID and age match. The candidates are
+/// listed in the module docs.
 ///
 /// # Returns
 ///
-/// Returns `None` if the program names no PDB or no candidate matches.
+/// Returns `None` if the program does not refer to a PDB or no candidate matches.
 pub fn locate(object: &[u8], source: &Path) -> Option<(PathBuf, Vec<u8>)> {
     let record = record(object)?;
     let named = record
@@ -201,8 +202,8 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
         offset.to_rva(&map).map(|rva| base + u64::from(rva.0))
     };
 
-    // Typedefs and globals come from the global symbol stream. Procedures, statics, and
-    // locals come from the symbol stream of each module.
+    // Typedefs and globals are read from the global symbol stream. Procedures, statics, and locals
+    // are read from the symbol stream of each module.
     let globals = pdb.global_symbols().map_err(error)?;
     let mut symbols = globals.iter();
 
@@ -359,11 +360,11 @@ struct Frame {
     size: u32,
     // Bytes of callee-saved registers pushed at entry.
     saved: u32,
-    // Base registers that locals and parameters are addressed from:
+    // Base registers from which locals and parameters are addressed:
     //
-    // - 1: the stack pointer after the prologue;
-    // - 2: the frame pointer;
-    // - 3: VFRAME on x86 (below the saved registers), or R13 on x64.
+    // - 1 is the stack pointer after the prologue.
+    // - 2 is the frame pointer.
+    // - 3 is VFRAME on x86 (below the saved registers), or R13 on x64.
     locals: u32,
     parameters: u32,
 }
@@ -384,7 +385,7 @@ impl Frame {
 enum Home {
     // Offset from the local base register of the frame.
     Frame(i32),
-    // Offset from a register, given by its CodeView number.
+    // Offset from the register with the given CodeView number.
     Register(u16, i32),
 }
 
@@ -413,12 +414,14 @@ struct Procedure {
 struct Graph<'t> {
     dies: HashMap<usize, Die>,
     records: HashMap<TypeIndex, TypeData<'t>>,
-    // Complete record definitions, keyed by unique name, or by plain name without one.
+    // Complete record definitions keyed by unique name. A record without a unique name is keyed by
+    // its plain name.
     complete: HashMap<String, TypeIndex>,
     next: usize,
     pointer: u64,
     x86: bool,
-    // Decodes primitive type indices, which are not records in the type stream.
+    // Type finder that decodes primitive type indices. Primitive types are not records in the type
+    // stream.
     finder: Option<pdb::TypeFinder<'t>>,
 }
 
@@ -468,7 +471,8 @@ impl<'t> Graph<'t> {
             self.records.insert(item.index(), data);
         }
 
-        // Translates every record. The writer then also sees types that no symbol names.
+        // Every record is translated so that the writer also gets the types that no symbol refers
+        // to.
         let mut indices: Vec<TypeIndex> = self.records.keys().copied().collect();
         indices.sort_unstable_by_key(|index| index.0);
 
@@ -491,7 +495,8 @@ impl<'t> Graph<'t> {
         key
     }
 
-    // Resolves a forward reference to its complete definition, if the PDB contains one.
+    // Resolves a forward reference to its complete definition. Returns `index` unchanged if the PDB
+    // has no complete definition.
     fn resolve(&self, index: TypeIndex) -> TypeIndex {
         let unique = |name: pdb::RawString<'_>, unique: Option<pdb::RawString<'_>>| {
             self.complete
@@ -513,8 +518,8 @@ impl<'t> Graph<'t> {
         found.unwrap_or(index)
     }
 
-    // Returns the entry for type `index`, creating it on first use.
-    // Returns `None` for no type, such as a `void` return or the end of a variadic list.
+    // Returns the entry for type `index` and creates it on first use. Returns `None` for the
+    // absence of a type (a `void` return or the end of a variadic list).
     fn ty(&mut self, index: TypeIndex, depth: usize) -> Option<usize> {
         if index.0 == 0 || depth > DEPTH {
             return None;
@@ -532,8 +537,8 @@ impl<'t> Graph<'t> {
 
         let data = self.records.get(&index)?.clone();
 
-        // The entry is inserted before its parts are translated. A member that refers back to its
-        // own record then finds this entry.
+        // The entry is inserted before its parts are translated. A member whose type is its own
+        // record then gets this entry.
         self.dies.insert(key, Die::default());
 
         let die = match data {
@@ -707,7 +712,7 @@ impl<'t> Graph<'t> {
             }
             let ty = self.ty(argument, depth + 1);
 
-            // `f(void)` lists one `void` argument.
+            // `f(void)` has a single `void` argument in its list.
             if ty.is_some_and(|t| self.dies[&t].tag == Tag::Other) {
                 continue;
             }
@@ -916,7 +921,8 @@ impl<'t> Graph<'t> {
     }
 
     fn procedure(&mut self, procedure: Procedure) {
-        // The signature comes from the function type, parameter names from its locals.
+        // The signature is read from the function type, and the parameter names from the locals of
+        // the procedure.
         let Some(function) = self.ty(procedure.ty, 0) else {
             return;
         };
