@@ -129,18 +129,18 @@ pub(crate) fn Header(model: Model) -> impl IntoView {
 #[component]
 fn More(model: Model) -> impl IntoView {
     view! {
-        DropdownMenu {
-            Tooltip {
-                TooltipTrigger {
+        Tooltip {
+            TooltipTrigger {
+                DropdownMenu {
                     DropdownMenuTrigger(variant = ButtonVariant::Ghost, size = ButtonSize::IconSm, a11y:label = tr!("more")) {
                         Icon(icon = icons::ELLIPSIS)
                     }
+                    DropdownMenuContent {
+                        MoreItems(model = model)
+                    }
                 }
-                TooltipContent {{tr!("more")}}
             }
-            DropdownMenuContent {
-                MoreItems(model = model)
-            }
+            TooltipContent {{tr!("more")}}
         }
     }
 }
