@@ -1,10 +1,12 @@
-//! Shared immutable bytes. A value is either an owned buffer or a window into a larger
-//! backing, such as a memory-mapped source file. Cloning and slicing never copy.
+//! [`Bytes`] is an immutable byte buffer that can be shared between threads.
+//!
+//! The bytes are either an owned buffer or a range of a larger backing. A memory-mapped source file
+//! is the usual backing. Cloning or slicing a `Bytes` value never copies the bytes.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{fmt, ops::Range, sync::Arc};
 
-/// Shared owner of the bytes that a [`Bytes`] value refers to.
+/// Shared owner of the bytes behind a [`Bytes`] value.
 ///
 /// The owner must return the same slice for as long as it lives.
 pub type Backing = Arc<dyn AsRef<[u8]> + Send + Sync>;
@@ -26,7 +28,9 @@ impl Bytes {
         }
     }
 
-    /// Returns a subslice sharing the same backing, or `None` if `range` is out of bounds.
+    /// Returns the bytes in `range` as a value with the same backing.
+    ///
+    /// Returns `None` if `range` is out of bounds.
     pub fn slice(&self, range: Range<usize>) -> Option<Self> {
         if range.start > range.end || range.end > self.len() {
             return None;

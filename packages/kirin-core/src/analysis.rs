@@ -1,8 +1,8 @@
-//! Settings that control automatic analysis.
+//! [`AnalysisOptions`] are the settings that control automatic analysis of a program.
 //!
-//! Importing a binary loads only its bytes and headers. The user picks these options in the
-//! Analysis dialog. The project stores them with the program so that reopening or
-//! reanalyzing behaves identically.
+//! Importing a binary loads only its bytes and headers. The user then picks these options in the
+//! Analysis options dialog. The project stores them with the program so that reopening or analyzing
+//! again gives the same result.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -16,16 +16,17 @@ pub struct AnalysisOptions {
     /// If true, read types, prototypes, and locals from a matching PDB.
     pub pdb: bool,
 
-    /// Number of discovery lanes the engine's function inventory walks in parallel.
+    /// Number of discovery lanes that the engine runs in parallel while it finds functions.
     pub lanes: Lanes,
 
     /// Controls whether signature files from the user's signature folder are matched.
     pub folder: bool,
 
-    /// Signature files that identify library functions (FLIRT `.sig`, Kuna `.fid`).
+    /// Signature files (FLIRT `.sig` and Kuna `.fid`) that the engine matches to name library
+    /// functions.
     ///
-    /// Resolved when analysis is configured. The result combines files from the signature
-    /// folder (when `folder` is enabled) with files chosen for this program alone.
+    /// The list is built when analysis is configured. It contains the files in the signature folder
+    /// (when `folder` is true) and the files chosen for this program alone.
     pub signatures: Vec<PathBuf>,
 
     /// Optional entry point for a raw image.
@@ -34,11 +35,11 @@ pub struct AnalysisOptions {
     /// If unset, analysis only starts from addresses the user explicitly disassembles.
     pub entry: Option<u64>,
 
-    /// Content identity of the CMSIS-SVD file, used for peripheral register names and types.
+    /// Content identity of the CMSIS-SVD file with the device's peripheral registers.
     ///
-    /// The registers become `Program::peripheral_registers`. The decompiler reads the file
-    /// itself. Neither step needs discovery, so changing the file takes effect without
-    /// analyzing again. The project embeds the file.
+    /// Kirin reads the registers into `Program::peripheral_registers`, and the decompiler reads the
+    /// file itself. Neither step needs discovery, so a new file takes effect without analyzing
+    /// again. The project embeds the file.
     pub svd: Option<String>,
 }
 
@@ -57,7 +58,7 @@ impl Default for AnalysisOptions {
 }
 
 impl AnalysisOptions {
-    /// Yields signature file paths of `kind` in configured order.
+    /// Returns the paths of the signature files of `kind` in the order they were configured.
     pub fn signatures_of(&self, kind: SignatureKind) -> impl Iterator<Item = &PathBuf> {
         self.signatures
             .iter()
@@ -65,7 +66,7 @@ impl AnalysisOptions {
     }
 }
 
-/// Function discovery concurrency inside the engine.
+/// Number of lanes that the engine uses to discover functions in parallel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Lanes {
@@ -77,7 +78,7 @@ pub enum Lanes {
     Fixed(usize),
 }
 
-/// Signature file format matched by the engine.
+/// Format of a signature file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SignatureKind {
@@ -89,9 +90,9 @@ pub enum SignatureKind {
 }
 
 impl SignatureKind {
-    /// Infers the signature format from `path`'s file extension.
+    /// Infers the signature format from the file extension of `path`.
     ///
-    /// The comparison ignores case, and any other extension gives `None`.
+    /// The extension is compared without regard to case. Returns `None` for any other extension.
     pub fn of(path: &Path) -> Option<Self> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "sig" => Some(Self::Flirt),
@@ -118,17 +119,17 @@ pub struct LibraryMatch {
     /// Format of the signature file or database that matched.
     pub by: SignatureKind,
 
-    /// Signature file or database that matched, if the engine reported it.
+    /// Signature file or database that matched. It is `None` if the engine did not report one.
     #[serde(default)]
     pub file: Option<PathBuf>,
 
-    /// Library named in the header of a matching FLIRT file.
+    /// Library name from the header of the matching FLIRT file.
     #[serde(default)]
     pub library: Option<String>,
 }
 
 impl LibraryMatch {
-    /// Returns the matching signature file name, or the format label if no file is recorded.
+    /// Returns the name of the matching signature file, or the format label if no file is recorded.
     pub fn source(&self) -> String {
         self.file
             .as_deref()
@@ -137,7 +138,7 @@ impl LibraryMatch {
             .unwrap_or_else(|| self.by.label().to_owned())
     }
 
-    /// Returns a lowercase phrase for headings and titles, such as `matched by libc.sig`.
+    /// Returns a lowercase phrase such as `matched by libc.sig` for headings and titles.
     pub fn describe(&self) -> String {
         format!("matched by {}", self.source())
     }

@@ -1,8 +1,10 @@
-//! Core domain types and immutable analysis snapshots.
+//! This crate contains the domain types that the other Kirin crates share.
 //!
-//! These modules define the data models that the other Kirin crates share, such as programs,
-//! memory blocks, types, locations, and decompiler output. The crate does no I/O and depends
-//! on no engine or UI code.
+//! The central type is [`program::Program`], an immutable snapshot of one analysis of a program.
+//! Each new analysis result is a new snapshot. Locations and selections, memory blocks, data types,
+//! and decompiler output each have a module of their own.
+//!
+//! The crate does no I/O and does not depend on the engine or on UI code.
 
 pub mod analysis;
 pub mod bytes;

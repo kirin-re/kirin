@@ -1,19 +1,24 @@
-//! Locations within a program image, and the selections built from them.
+//! A [`Location`] is an address in one program image and one address space.
+//!
+//! A [`Selection`] is the cursor or the byte ranges that the user has selected. Every selection
+//! starts at a location.
 
 use serde::{Deserialize, Serialize};
 
 /// Address within a specific program image and address space.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Location {
-    /// Content identity of the program image, such as `sha256:<hex>`.
+    /// Content identity of the program image. It has the form `sha256:<hex>`.
     pub image: String,
-    /// Name of the address space that `virtual_address` belongs to, such as `ram`.
+    /// Name of the address space that contains `virtual_address`.
+    ///
+    /// Loaded programs use the space `ram`.
     pub address_space: String,
     /// Address within `address_space`.
     pub virtual_address: u64,
 }
 
-/// Cursor or byte-range selection anchored to a [`Location`].
+/// Cursor or set of selected byte ranges, starting at a [`Location`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Selection {
     /// Cursor on the item at a single address.
@@ -28,7 +33,7 @@ pub enum Selection {
     Ranges {
         /// Location of the first range.
         start: Location,
-        /// Sorted, non-overlapping byte ranges as addresses.
+        /// Selected byte ranges as addresses. They are sorted and do not overlap.
         ranges: Vec<std::ops::Range<u64>>,
     },
 }
@@ -42,7 +47,7 @@ impl Selection {
         }
     }
 
-    /// Returns `true` if the selection covers byte ranges rather than a single object.
+    /// Returns `true` if the selection contains byte ranges rather than a single object.
     pub fn is_range(&self) -> bool {
         !matches!(self, Self::Object(_))
     }

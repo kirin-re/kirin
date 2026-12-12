@@ -1,21 +1,26 @@
-//! Describes how headerless (raw) binaries are imported, including their memory map.
+//! A [`RawImage`] is the import description of a binary without headers, which Kirin calls a raw
+//! image.
+//!
+//! The description contains the target, the instruction set, and the memory regions into which the
+//! file is loaded. The user fills it in with the raw import wizard. [`Targets`] is the catalog of
+//! languages that a raw image can be imported for.
 
 use serde::{Deserialize, Serialize};
 
-/// Describes how a headerless (raw) binary is loaded, from its target to its memory regions.
+/// Settings for loading a binary without headers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawImage {
-    /// Target id, `processor:endian:size:variant:compiler`, as [`Target::id`] spells it.
+    /// Id of the [`Target`] in the form `processor:endian:size:variant:compiler`.
     pub target: String,
 
-    /// Instruction set chosen from [`Target::instruction_sets`], required where the target
-    /// has any.
+    /// Instruction set chosen from [`Target::instruction_sets`]. It is required if the target has
+    /// instruction sets.
     pub isa: Option<String>,
 
     /// Content identity of the imported file.
     pub source_identity: String,
 
-    /// Memory regions describing how file bytes or zero-fill are mapped.
+    /// Memory regions into which file bytes or zeros are loaded.
     ///
     /// The initial entry point is stored separately in `AnalysisOptions::entry`.
     pub regions: Vec<RawRegion>,
@@ -38,37 +43,37 @@ pub struct RawRegion {
     pub readable: bool,
     /// If true, the region can be written.
     pub writable: bool,
-    /// If true, the region can hold code. An image needs at least one executable region.
+    /// If true, the region can contain code. An image needs at least one executable region.
     pub executable: bool,
 
     /// Load address of the first byte of the region.
     pub address: u64,
 
-    /// Number of bytes read from `offset`, with the rest of the region zero-filled.
+    /// Number of bytes read from `offset`. The rest of the region is filled with zeros.
     ///
-    /// If `None`, the whole region reads from the file.
+    /// If `None`, the whole region is read from the file.
     #[serde(default)]
     pub initialized: Option<u64>,
 
-    /// Content identity (`sha256:<hex>`) of the file that the region reads from.
+    /// Content identity (`sha256:<hex>`) of the file that the region's bytes come from.
     ///
     /// `None` means the imported file.
     #[serde(default)]
     pub source: Option<String>,
 
-    /// If true, the region is device memory whose reads and writes all take effect.
+    /// If true, the region is device memory in which every read and write has an effect.
     ///
-    /// The decompiler does not fold repeated reads of a volatile region, or drop writes that are
-    /// never read back. Only a zero-filled region, which
-    /// reads no file bytes, can be volatile.
+    /// The decompiler does not fold repeated reads of a volatile region or drop writes that are
+    /// never read back. Only a zero-filled region can be volatile, because it has no bytes from a
+    /// file.
     #[serde(default)]
     pub volatile: bool,
 }
 
 impl RawRegion {
-    /// Creates a readable, executable region loading `length` bytes of the imported file.
+    /// Creates a readable and executable region with `length` bytes of the imported file.
     ///
-    /// The bytes start at file `offset` and load at `address`.
+    /// The bytes start at file `offset` and are loaded at `address`.
     pub fn file(name: &str, offset: u64, length: u64, address: u64) -> Self {
         Self {
             name: name.into(),
@@ -84,12 +89,13 @@ impl RawRegion {
         }
     }
 
-    /// Returns the number of bytes this region reads from its file.
+    /// Returns the number of bytes of this region that come from its file.
     pub fn file_length(&self) -> u64 {
         self.initialized.unwrap_or(self.length)
     }
 
-    /// Returns the identity of the file this region reads, if it is not the imported file.
+    /// Returns the identity of the file that this region's bytes come from. Returns `None` if that
+    /// is the imported file.
     pub fn other_source<'a>(&'a self, raw: &RawImage) -> Option<&'a str> {
         self.source
             .as_deref()
@@ -100,7 +106,7 @@ impl RawRegion {
 impl RawImage {
     /// Creates an image that loads the whole imported file at `address`.
     ///
-    /// The single region is named `image` and covers `length` bytes.
+    /// The single region is named `image` and is `length` bytes long.
     pub fn whole_file(target: &str, source_identity: &str, address: u64, length: u64) -> Self {
         Self {
             target: target.into(),
@@ -111,41 +117,44 @@ impl RawImage {
     }
 }
 
-/// Language that a raw image can be imported for, as the engine reports it.
+/// Language that the engine supports for importing a raw image.
 ///
 /// ARM and Thumb share a language. The instruction set is chosen separately.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target {
-    /// Language id with its compiler, `processor:endian:size:variant:compiler`.
+    /// Language id including the compiler, in the form `processor:endian:size:variant:compiler`.
     pub id: String,
 
-    /// Name of the processor, such as `ARM Cortex 32 little endian`.
+    /// Name of the processor as the engine describes it (for example, `ARM Cortex 32 little
+    /// endian`).
     pub description: String,
 
     /// If true, the language definition is deprecated in favor of another one.
     pub deprecated: bool,
 
-    /// Instruction sets the target switches between, such as `arm` and `thumb`.
+    /// Instruction sets that code for this target can switch between (for example, `arm` and
+    /// `thumb`).
     ///
-    /// A raw import of such a target must name one of them.
+    /// A raw import of such a target must choose one of them.
     pub instruction_sets: Vec<String>,
 }
 
 impl Target {
-    /// Returns the language id without the compiler, `processor:endian:size:variant`.
+    /// Returns the language id without its compiler part. The result has the form
+    /// `processor:endian:size:variant`.
     pub fn language(&self) -> &str {
         language(&self.id)
     }
 }
 
-// Returns `processor:endian:size:variant`, without the compiler specification.
+// Returns `target` without its compiler specification.
 fn language(target: &str) -> &str {
     target
         .rsplit_once(':')
         .map_or(target, |(language, _)| language)
 }
 
-/// Targets for raw images in order of description.
+/// Catalog of the targets for raw images. The targets are sorted by description.
 #[derive(Clone, Debug, Default)]
 pub struct Targets(Vec<Target>);
 
@@ -170,17 +179,17 @@ impl Targets {
 
     /// Returns indices of the targets matching `query`, best match first.
     ///
-    /// Every word of the query must match the start of a word in the description or
-    /// language id of an entry, such as `v7` or `LE` in `ARM:LE:32:v7`. Word order does not
-    /// matter. Endianness may be abbreviated or spelled out, and common names such as
-    /// `x86-64` or `arm64` stand for their processors.
+    /// Every word of the query must match the start of a word in the description or language id of
+    /// an entry. For `ARM:LE:32:v7`, the words are `ARM`, `LE`, `32`, and `v7`. Word order does not
+    /// matter. Endianness may be abbreviated or spelled out, and common names such as `x86-64` or
+    /// `arm64` stand for their processors.
     ///
     /// Matches are ranked by:
     ///
     /// - More whole-word matches first.
     /// - Current languages before deprecated ones.
-    /// - Plainer entries with fewer words come first, so that `x86-64` lists the default
-    ///   variant before compatibility modes.
+    /// - Plainer entries with fewer words come first, so that a search for `x86-64` lists
+    ///   the default variant before compatibility modes.
     pub fn search(&self, query: &str) -> Vec<usize> {
         fn words(text: &str) -> Vec<String> {
             text.split(|c: char| !(c.is_alphanumeric() || c == '.' || c == '_'))
@@ -215,7 +224,7 @@ impl Targets {
 
                 match alternatives(&word).as_slice() {
                     [only] if only.len() == 1 && only[0] == word => {
-                        // `ARM:LE:32:v7` splits into four words, the same way the entries split it.
+                        // `ARM:LE:32:v7` is split into four words, the same way as the entries.
                         words(&word).iter().flat_map(|w| alternatives(w)).collect()
                     }
                     _ => alternatives(&word),
@@ -238,7 +247,7 @@ impl Targets {
                 let mut score = 0;
 
                 for spellings in &query {
-                    // The spelling typed (listed first) outranks its synonyms.
+                    // The typed spelling (listed first) ranks above its synonyms.
                     let best = spellings
                         .iter()
                         .enumerate()
@@ -278,7 +287,8 @@ impl RawImage {
         self.target.split(':').nth(2)?.parse().ok()
     }
 
-    /// Returns the sorted, unique identities of the other files that regions read.
+    /// Returns the identities of the other files that the regions' bytes come from. The result is
+    /// sorted and unique.
     pub fn other_sources(&self) -> Vec<&str> {
         let mut sources: Vec<&str> = self
             .regions
@@ -292,8 +302,8 @@ impl RawImage {
 
     /// Checks the image against the `length` of the imported file and of other files.
     ///
-    /// `lengths` returns the length of each other file, or `None` if the file is unavailable.
-    /// A region that reads no bytes may name an unavailable file.
+    /// `lengths` returns the length of each other file, or `None` if the file is unavailable. A
+    /// region with no file bytes may have an unavailable file as its source.
     ///
     /// # Errors
     ///
@@ -302,8 +312,8 @@ impl RawImage {
     /// - The target id has no address width, or the imported file is empty.
     /// - The image has no regions.
     /// - No region is executable.
-    /// - A region is unnamed or empty, or reads a file that is unavailable.
-    /// - A volatile region reads file bytes.
+    /// - A region is unnamed or empty, or its file is unavailable.
+    /// - A volatile region has bytes from a file.
     /// - A region lies outside its file or the address space.
     /// - Regions overlap.
     pub fn validate_with(
@@ -436,7 +446,7 @@ mod tests {
             Err("Region bytes must lie within the file")
         );
 
-        // Naming the imported file is the same as naming none.
+        // Setting the imported file as the source is the same as setting no source.
         raw.regions[1].source = Some("sha256:own".into());
         assert!(raw.other_sources().is_empty());
         assert_eq!(
@@ -454,7 +464,7 @@ mod tests {
         });
         assert!(raw.validate_with(0x40, &|_| None).is_ok());
 
-        // Parts of the file may stay unmapped.
+        // Parts of the file may be left unmapped.
         assert!(raw.validate_with(0x41, &|_| None).is_ok());
         assert!(
             raw.validate_with(0x3f, &|_| None).is_err(),

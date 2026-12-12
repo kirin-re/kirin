@@ -1,8 +1,9 @@
-//! Immutable analysis snapshots (`Program`) built from loader metadata and Kuna output.
+//! A [`Program`] is an immutable snapshot of one analysis of a program. Kirin builds it from the
+//! loader's metadata and the engine's analysis results.
 //!
-//! Snapshots share their large parts, such as the instruction list and the function index so
-//! that cloning a program is cheap. The `instructions` and `references` submodules contain the
-//! shared storage for those parts.
+//! The instruction list, the function index, and the other large parts of a snapshot are shared
+//! between clones, so that cloning a program is cheap. The `instructions` and `references`
+//! submodules contain the shared storage for those parts.
 
 mod instructions;
 mod peripherals;
@@ -22,16 +23,16 @@ use std::ops::Range;
 //
 // MARK: Image model
 //
-/// Loader memory region with its permissions.
+/// Memory region of the loaded image.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Region {
-    /// Name of the region, such as the section name `.text`.
+    /// Name of the region. For a section, this is the section name (for example, `.text`).
     pub name: String,
     /// Address of the first byte.
     pub start: u64,
     /// Length in bytes.
     pub length: u64,
-    /// If true, the region can be read. Defaults to true when the field is absent.
+    /// If true, the region can be read. A deserialized region without this field is readable.
     #[serde(default = "default_readable")]
     pub readable: bool,
     /// If true, the region can be written.
@@ -57,7 +58,7 @@ impl Region {
     }
 }
 
-/// Section of a relocatable object at the address the engine placed it.
+/// Section of a relocatable object and the address at which the engine placed it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectSection {
     /// Index of the section in the object file.
@@ -65,19 +66,21 @@ pub struct ObjectSection {
     /// Address where the engine placed the section.
     pub start: u64,
 
-    /// Length of the section in memory. The engine caps it for a section the file lacks.
+    /// Length of the section in memory. The engine limits the length of a section that has no bytes
+    /// in the file.
     pub length: u64,
 }
 
-/// Loaded virtual memory, made of file-backed bytes and an implicit zero-filled tail.
+/// Block of loaded memory. It consists of bytes from a file followed by an implicit zero-filled
+/// tail.
 ///
-/// Addresses that no block covers are unavailable, not zero.
+/// An address outside every block is unavailable, not zero.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MemoryBlock {
     /// Address of the first byte of the block.
     pub start: u64,
 
-    /// Length of the block in memory, including the zero-filled tail beyond `bytes`.
+    /// Length of the block in memory. It includes the zero-filled tail after `bytes`.
     pub length: u64,
     /// Offset in the source file that `start` maps to.
     pub file_offset: u64,
@@ -88,11 +91,13 @@ pub struct MemoryBlock {
     #[serde(default)]
     pub source: Option<String>,
 
-    /// Usually a zero-copy window into the mapped source file.
+    /// Bytes of the block from the file. They are usually a range of the memory-mapped source file,
+    /// so no bytes are copied.
     pub bytes: crate::bytes::Bytes,
 }
 
-/// Bytes the loader writes over the file's at load time, such as a relocated pointer.
+/// Bytes that the loader writes over the file's bytes at load time. A relocated pointer is one
+/// example.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoadFixup {
     /// Address the loader writes `bytes` to.
@@ -101,7 +106,7 @@ pub struct LoadFixup {
     pub bytes: Vec<u8>,
 }
 
-/// Kind of access an instruction or data item makes to an address.
+/// Kind of access to an address by an instruction or a data item.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReferenceKind {
@@ -131,10 +136,11 @@ pub enum ReferenceKind {
 pub struct MemoryReference {
     /// Address of the memory the instruction accesses.
     pub address: u64,
-    /// Kind of access, such as `Read` or `Write`.
+    /// Kind of access.
     pub kind: ReferenceKind,
 
-    /// Number of bytes accessed, or zero when unknown or when only an address is formed.
+    /// Number of bytes accessed. It is zero if the size is unknown or if the instruction only forms
+    /// an address.
     #[serde(default)]
     pub size: u8,
 }
@@ -146,38 +152,39 @@ pub struct Instruction {
     pub address: u64,
     /// Encoded bytes of the instruction.
     pub bytes: crate::encoding::InstructionBytes,
-    /// Mnemonic, such as `mov`.
+    /// Mnemonic such as `mov`.
     ///
-    /// Stored as `Arc<str>`, so cloned snapshots and their listing rows share the text.
+    /// It is stored as an `Arc<str>` so that cloned snapshots and their listing rows share the
+    /// text.
     pub mnemonic: std::sync::Arc<str>,
-    /// Operand text, such as `rbp, rsp`.
+    /// Operand text such as `rbp, rsp`.
     pub operands: std::sync::Arc<str>,
 
-    /// Address the instruction refers to, such as a branch or call destination.
+    /// Address that the instruction refers to. For a branch or a call, this is the destination.
     pub target: Option<u64>,
 
-    /// Kind of reference `target` is.
+    /// Kind of reference that `target` is.
     ///
-    /// A `Call` without a `target` is a computed call, such as a call through a pointer in
-    /// memory or in a register.
+    /// A `Call` without a `target` is a computed call, which goes through a pointer in memory or in
+    /// a register.
     #[serde(default)]
     pub reference_kind: ReferenceKind,
     /// Memory accesses the instruction makes.
     #[serde(default)]
     pub memory_references: crate::encoding::References,
 
-    /// If true, the instruction only fills space, as alignment padding does.
+    /// If true, the instruction only fills space. Alignment padding is one example.
     ///
-    /// Analysis decides this from the instruction's p-code, so the same rule applies to every
-    /// instruction set. An instruction counts as filler if it changes no register, flag, or
-    /// memory, such as `nop`. It also counts if it only raises a trap and does not continue,
-    /// such as x86 `int3` or ARM `udf`.
+    /// Analysis decides this from the instruction's p-code, so that the same rule applies to every
+    /// instruction set. An instruction is filler if it changes no register, flag, or memory, as
+    /// `nop` does. It is also filler if it only raises a trap and execution does not continue after
+    /// it, as with x86 `int3` and ARM `udf`.
     #[serde(default)]
     pub filler: bool,
 }
 
 impl Instruction {
-    /// Returns `true` if the instruction calls an address it computes, such as `call [slot]`.
+    /// Returns `true` if the instruction calls an address that it computes, as `call [slot]` does.
     pub fn computed_call(&self) -> bool {
         self.reference_kind == ReferenceKind::Call && self.target.is_none()
     }
@@ -186,7 +193,7 @@ impl Instruction {
 /// Function found by analysis.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Function {
-    /// Name of the function. `name_source` records where the name came from.
+    /// Name of the function. `name_source` is the origin of the name.
     pub name: String,
     /// Address of the first instruction of the function.
     pub start: u64,
@@ -196,32 +203,32 @@ pub struct Function {
     /// Basic blocks of the function.
     pub blocks: Vec<Block>,
 
-    /// Instruction set chosen by analysis on a target that has several.
+    /// Instruction set that analysis chose for the function.
     ///
-    /// An example is a Thumb function in an ARM raw image (`"arm"` or `"thumb"`).
-    /// `None` follows the image.
+    /// This is set on a target with several instruction sets. On ARM, it is `"arm"` or `"thumb"`.
+    /// If `None`, the function uses the default instruction set of the image.
     #[serde(default)]
     pub isa: Option<String>,
 
-    /// If true, the function never returns, so a call to it does not fall through.
+    /// If true, the function never returns. A call to it therefore does not fall through.
     ///
-    /// The engine reports the functions that never return, such as the import stub of
-    /// `exit`. Analysis infers the others from their blocks.
+    /// The engine reports some of these functions, for example the import stub of `exit`. Analysis
+    /// infers the others from their blocks.
     #[serde(default)]
     pub noreturn: bool,
 
-    /// Where `name` came from.
+    /// Origin of `name`.
     ///
     /// User renames are stored in project knowledge and override this name.
     #[serde(default)]
     pub name_source: NameSource,
 }
 
-/// Where the name of a function came from.
+/// Origin of the name of a function.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NameSource {
-    /// Name made up by analysis, such as `sub_401000` or `entry` in a raw image.
+    /// Name that analysis generated (`sub_401000`, or `entry` in a raw image).
     ///
     /// The function has no name of its own.
     #[default]
@@ -229,14 +236,14 @@ pub enum NameSource {
 
     /// Name from the symbols of the program.
     ///
-    /// Covers symbol tables, exports, loader labels, and names the engine reads from
-    /// metadata such as the Go function table.
+    /// The symbols come from symbol tables, exports, loader labels, and metadata that the engine
+    /// reads. The Go function table is one such source of metadata.
     Symbol,
 
     /// Name from the debug info of the program.
     Debug,
 
-    /// Name from a signature file match, recorded in `Program::library_functions`.
+    /// Name from a signature file match. The match is stored in `Program::library_functions`.
     Library,
 }
 
@@ -247,7 +254,7 @@ impl NameSource {
     }
 }
 
-/// Basic block of a function, covering `start..end`.
+/// Basic block of a function. The block spans `start..end`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Block {
     /// Address of the first instruction of the block.
@@ -257,10 +264,10 @@ pub struct Block {
     /// Edges that leave the block.
     pub edges: Vec<Edge>,
 
-    /// If true, the block ends in a predicated return, such as ARM `popeq {r4,pc}`.
+    /// If true, the block ends in a predicated return such as ARM `popeq {r4,pc}`.
     ///
-    /// Such a block still has an edge to the next block. Checking the edges alone therefore does
-    /// not show that it can leave the function.
+    /// Such a block still has an edge to the next block, so its edges alone do not show that it can
+    /// leave the function.
     pub predicated_return: bool,
 }
 
@@ -270,7 +277,7 @@ pub struct Edge {
     /// Start of the destination block.
     pub destination: u64,
 
-    /// Kind of flow, such as `jump`, `true`, or `false`.
+    /// Kind of flow along the edge. Examples are `jump`, `true`, and `false`.
     pub label: String,
 }
 
@@ -281,7 +288,7 @@ pub struct DefinedData {
     pub address: u64,
     /// Bytes of the item.
     pub bytes: Vec<u8>,
-    /// Name of the item, such as `greeting`.
+    /// Label of the item.
     pub label: String,
 
     /// Listing text of the value.
@@ -291,13 +298,13 @@ pub struct DefinedData {
     pub kind: DataType,
 }
 
-/// Alternative loader description of memory in another address space.
+/// Alternative mapping of memory that the loader reported in another address space.
 ///
-/// Analysis facts in `Program` apply only to its primary address space. The bytes of an overlay
-/// can be inspected without being rebound to the primary space.
+/// Analysis facts in `Program` apply only to its primary address space. The bytes of an overlay can
+/// be inspected without being rebound to the primary space.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MemoryOverlay {
-    /// Name of the mapping that the overlay describes.
+    /// Name of the mapping.
     pub name: String,
     /// Address space of the overlay.
     pub address_space: String,
@@ -315,7 +322,7 @@ pub struct ArchiveMember {
     /// Content identity of the containing archive.
     pub archive: String,
 
-    /// Member as the engine selects it.
+    /// Selector that the engine uses to find the member.
     ///
     /// This is the member name, or `name#K` for the K-th of several members with one name.
     pub selector: String,
@@ -324,21 +331,22 @@ pub struct ArchiveMember {
 /// Immutable snapshot of a loaded and analyzed program.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Program {
-    /// Loader configuration of a headerless image, or `None` for a recognized format.
+    /// Loader configuration of a raw image. It is `None` for a recognized format.
     #[serde(default)]
     pub raw_image: Option<crate::raw_image::RawImage>,
 
-    /// Set for a member of a static library.
+    /// Archive member that the program was loaded from. It is set only for a member of a static
+    /// library.
     #[serde(default)]
     pub member: Option<ArchiveMember>,
 
-    /// Content identity of the program, such as `sha256:<hex>`.
+    /// Content identity of the program in the form `sha256:<hex>`.
     pub image: String,
     /// Name of the loaded file.
     pub name: String,
-    /// Address space of the program's addresses, such as `ram`.
+    /// Name of the address space of the program's addresses (`ram` for a loaded program).
     pub address_space: String,
-    /// Architecture name that the loader reports, such as `Arm`.
+    /// Architecture name from the loader (`Arm` for 32-bit ARM).
     pub architecture: String,
 
     /// Address the program view selects when the program first opens.
@@ -347,10 +355,11 @@ pub struct Program {
     /// or a raw image, or the entry set in the analysis options for a raw image.
     pub entry: u64,
 
-    /// Engine language that decodes the program, as `processor:endian:size:variant:compiler`.
+    /// Engine language used to decode the program, in the form
+    /// `processor:endian:size:variant:compiler`.
     ///
-    /// Engine discovery reports it. It is `None` before analysis, for a raw image (where the
-    /// target comes from the memory map), and when discovery found no functions.
+    /// Engine discovery reports it. It is `None` before analysis and when discovery found no
+    /// functions. It is also `None` for a raw image, whose target comes from the memory map.
     #[serde(default)]
     pub language: Option<String>,
 
@@ -368,20 +377,20 @@ pub struct Program {
     pub analysis_exclusions: Vec<Range<u64>>,
     /// Regions of the primary address space.
     pub regions: Vec<Region>,
-    /// Overlays that describe other address spaces, such as alternative ELF mappings.
+    /// Overlays of other address spaces. Alternative ELF mappings are stored as overlays.
     #[serde(default)]
     pub overlays: Vec<MemoryOverlay>,
-    /// Mapped bytes, rebuilt from the source file when a cached analysis is restored.
+    /// Mapped bytes of the program.
     ///
-    /// Blocks are windows into the source file mapping. The analysis cache therefore leaves
-    /// them out.
+    /// The blocks are ranges of the memory-mapped source file, so they are not stored in the
+    /// analysis cache. They are rebuilt from the source file when a cached analysis is restored.
     #[serde(skip)]
     pub memory: Vec<MemoryBlock>,
 
-    /// Load-time fixups (bytes that differ from the file) in address order.
+    /// Load-time fixups, which are bytes that differ from the file. They are sorted by address.
     ///
-    /// `memory` already contains them. They are also stored here because `memory` is rebuilt
-    /// from the source file when a cached analysis is restored.
+    /// `memory` already contains them. They are also stored here because `memory` is rebuilt from
+    /// the source file when a cached analysis is restored.
     #[serde(default)]
     pub load_fixups: Vec<LoadFixup>,
     /// Loader facts about data, from which analysis rebuilds the automatic data.
@@ -391,82 +400,86 @@ pub struct Program {
     /// Imports and exports from the loader's metadata.
     #[serde(default)]
     pub linkage: crate::linkage::Linkage,
-    /// Functions found by analysis, with an index for [`Program::function_at`].
+    /// Functions that analysis found. They are indexed for [`Program::function_at`].
     pub functions: Functions,
-    /// Decoded instructions in address order. Lookups such as [`Program::byte_at`] rely on
-    /// that order.
+    /// Decoded instructions sorted by address. [`Program::byte_at`] and other lookups depend on
+    /// this order.
     pub instructions: Instructions,
 
-    /// References of the instructions, as the engine's reference walk finds them.
+    /// References of the instructions that the engine's reference walk found.
     #[serde(default)]
     pub references: InstructionReferences,
 
-    /// Defined data items in address order.
+    /// Defined data items sorted by address.
     ///
-    /// Shared between clones of the program. Writers copy it first with [`Arc::make_mut`].
+    /// The list is shared between clones of the program. Code that changes it copies it first with
+    /// [`Arc::make_mut`].
     ///
     /// [`Arc::make_mut`]: std::sync::Arc::make_mut
     pub data: std::sync::Arc<Vec<DefinedData>>,
 
     /// Types of the program, taken from the debug info by [`Program::set_debug`].
     ///
-    /// Classification composes the user types from project knowledge over them. The field is
-    /// never cached with analysis, because it derives from `debug` and the project database.
+    /// Classification adds the user types from project knowledge on top of them. The field is never
+    /// stored in the analysis cache, because it is derived from `debug` and the project database.
     #[serde(skip)]
     pub types: std::sync::Arc<crate::types::TypeTable>,
 
     /// Debug info of the program (types, signatures, globals, and locals).
     ///
-    /// `Knowledge::types` composes debug and user types. Analysis caches and rebuilds this field.
+    /// `Knowledge::types` combines debug and user types. Analysis caches this field and rebuilds
+    /// it.
     #[serde(default)]
     pub debug: std::sync::Arc<crate::types::DebugInfo>,
 
-    /// User analysis seeds that this analysis grew from, as `Knowledge::seeds` lists them.
+    /// User analysis seeds from which this analysis started, in the form of `Knowledge::seeds`.
     ///
-    /// Each seed is an address with an optional instruction set. This is derived state. An
-    /// analysis whose seeds the project no longer has is rebuilt.
+    /// Each seed is an address with an optional instruction set. The field is derived state. If the
+    /// project no longer has the same seeds, the analysis is rebuilt.
     #[serde(default)]
     pub seeds: std::collections::BTreeMap<u64, Option<String>>,
 
-    /// Flow roots inside functions, besides their starts.
+    /// Addresses inside functions, other than their starts, where control flow enters.
     ///
-    /// Other code jumps to these places inside the unwind extent of a function. A hot function
-    /// does so into its compiler-split cold fragment (`name.cold`). The engine makes each such
-    /// target a function. Kirin joins each target to the function of the unwind entry and also
-    /// decodes from each target. The loader derives these, and analysis rebuilds them.
+    /// Other code jumps to these addresses inside the unwind extent of a function. For example, a
+    /// hot function jumps into the cold fragment (`name.cold`) that the compiler split off. The
+    /// engine makes each such target a function. Kirin joins each target to the function of the
+    /// unwind entry and also decodes from each target. The loader finds these addresses, and
+    /// analysis rebuilds them.
     #[serde(default)]
     pub inner_entries: std::collections::BTreeSet<u64>,
 
     /// Loader symbol names keyed by address.
     ///
-    /// Includes plain labels, such as the untyped labels of an assembly file, besides the
-    /// names that functions and data carry.
+    /// Besides the names of functions and data, the map contains plain labels (for example, the
+    /// untyped labels of an assembly file).
     #[serde(default)]
     pub labels: std::collections::BTreeMap<u64, String>,
 
-    /// Placement of each section of a relocatable object in address order.
+    /// Placement of each section of a relocatable object. The sections are sorted by address.
     ///
-    /// A relocatable object has no addresses of its own. Its memory is read from the file at
-    /// these places. Empty for every other program.
+    /// A relocatable object has no addresses of its own. Its memory is read from the file at these
+    /// places. The list is empty for every other program.
     #[serde(default)]
     pub object_sections: Vec<ObjectSection>,
 
-    /// If true, code reaches its data only through PC-relative addresses.
+    /// If true, code refers to its data only through PC-relative addresses.
     ///
-    /// This holds for an ELF shared object or PIE. In other programs, such as a raw image, a
-    /// laid-out object, a fixed-address ELF executable, or a PE image, an immediate inside the
-    /// mapped image is an address.
+    /// This is true for an ELF shared object or PIE. In other programs, an immediate inside the
+    /// mapped image is an address. These include raw images, laid-out objects, fixed-address ELF
+    /// executables, and PE images.
     #[serde(default)]
     pub position_independent: bool,
 
-    /// Options that automatic analysis ran with.
+    /// Options of the automatic analysis that produced this snapshot.
     ///
-    /// `None` while the program is only loaded and no discovery has run yet. A loaded program
-    /// has its bytes, regions, and loader symbols.
+    /// It is `None` while the program is only loaded and discovery has not run yet. A loaded
+    /// program has its bytes, regions, and loader symbols.
     #[serde(default)]
     pub analysis: Option<crate::analysis::AnalysisOptions>,
 
-    /// Functions named by a signature match rather than the loader, keyed by start.
+    /// Functions whose names come from a signature match rather than the loader. The map is keyed
+    /// by start address.
     #[serde(default)]
     pub library_functions: std::collections::BTreeMap<u64, crate::analysis::LibraryMatch>,
 
@@ -483,18 +496,17 @@ pub struct Program {
     #[serde(skip)]
     pub user_labels: std::collections::BTreeSet<u64>,
 
-    /// Peripheral registers from the SVD file of the analysis options in address order.
+    /// Peripheral registers from the SVD file of the analysis options. They are sorted by address.
     ///
-    /// Each one is a data symbol whose size is the register width. The decompiler reads the
-    /// same file and gives the registers the same names.
+    /// Each one is a data symbol whose size is the register width. The decompiler reads the same
+    /// file and gives the registers the same names.
     #[serde(default)]
     pub peripheral_registers: std::sync::Arc<Vec<crate::data::DataSymbol>>,
 }
 
-/// Instruction or data item of a program, as [`Program::objects`] yields them.
+/// Instruction or data item of a program. [`Program::objects`] returns these.
 ///
-/// Sorting a list of these objects copies no instruction or data text, because each one borrows
-/// its item.
+/// Each object borrows its item, so sorting a list of objects copies no instruction or data text.
 #[derive(Clone, Copy, Debug)]
 pub enum AnalysisObject<'a> {
     /// Instruction at an index of the instruction list of the program.
@@ -512,7 +524,7 @@ impl AnalysisObject<'_> {
         }
     }
 
-    /// Returns the number of bytes the object covers.
+    /// Returns the length of the object in bytes.
     pub fn length(&self) -> u64 {
         match self {
             Self::Instruction(_, value) => value.bytes.len() as u64,
@@ -537,10 +549,10 @@ impl Program {
     //
     // MARK: Image queries
     //
-    /// Reads a byte from the loaded image, including loader-defined zero fill.
+    /// Reads the byte at `address` from the loaded image.
     ///
-    /// When the address has no memory backing, falls back to the bytes stored in a
-    /// decoded instruction or data item.
+    /// Zero fill defined by the loader counts as part of the image. When no memory block contains
+    /// the address, the byte is read from a decoded instruction or data item instead.
     pub fn byte_at(&self, address: u64) -> Option<u8> {
         if !self.regions.iter().any(|region| region.contains(address)) {
             return None;
@@ -589,7 +601,7 @@ impl Program {
             })
     }
 
-    /// Returns where a raw image's analysis started, from its analysis options.
+    /// Returns the entry point that the analysis options set for a raw image.
     pub fn raw_entry(&self) -> Option<u64> {
         self.raw_image.as_ref()?;
         self.analysis.as_ref()?.entry
@@ -597,8 +609,8 @@ impl Program {
 
     /// Returns `true` for 32-bit ARM.
     ///
-    /// The architecture is a Sleigh language ID, such as `ARM:LE:32:v8`, in a raw image. In
-    /// other programs it is the loader architecture, such as `Arm`.
+    /// In a raw image, the architecture is a Sleigh language ID such as `ARM:LE:32:v8`. In
+    /// other programs, it is the loader architecture `Arm`.
     pub fn arm32(&self) -> bool {
         self.architecture.starts_with("ARM") || self.architecture == "Arm"
     }
@@ -609,9 +621,10 @@ impl Program {
         self.data.get(index).filter(|d| d.address == address)
     }
 
-    /// Returns the bytes in `range`, borrowing them when one memory block covers the range.
+    /// Returns the bytes in `range`.
     ///
-    /// Otherwise the bytes are copied with `Program::read`.
+    /// The bytes are borrowed when one memory block contains the whole range. Otherwise they are
+    /// copied with `Program::read`.
     pub fn bytes(&self, range: Range<u64>) -> Option<std::borrow::Cow<'_, [u8]>> {
         let index = self
             .memory
@@ -626,9 +639,9 @@ impl Program {
         self.read(range).map(std::borrow::Cow::Owned)
     }
 
-    /// Copies a mapped range, including loader-defined zero fill.
+    /// Copies the bytes of a mapped range. Zero fill defined by the loader is included.
     ///
-    /// Returns `None` when any byte of the range lies outside every memory block.
+    /// Returns `None` if any byte of the range lies outside every memory block.
     pub fn read(&self, range: Range<u64>) -> Option<Vec<u8>> {
         let mut result =
             Vec::with_capacity(usize::try_from(range.end.checked_sub(range.start)?).ok()?);
@@ -662,7 +675,7 @@ impl Program {
 
     /// Sets the debug-info layer and copies its types into `types`.
     ///
-    /// Classification composes user types over these types.
+    /// Classification adds user types on top of these types.
     pub fn set_debug(&mut self, debug: std::sync::Arc<crate::types::DebugInfo>) {
         self.types = std::sync::Arc::new(debug.types.clone());
         self.debug = debug;
@@ -677,7 +690,7 @@ impl Program {
         }
     }
 
-    /// Returns the function containing `address`, using the function index.
+    /// Looks up the function containing `address` in the function index.
     ///
     /// When function extents overlap, the function with the latest start address is returned.
     pub fn function_at(&self, address: u64) -> Option<&Function> {
@@ -1231,11 +1244,11 @@ mod tests {
 //
 // MARK: Function index
 //
-/// The functions of a program, with an index for [`Program::function_at`].
+/// Functions of a program and the index that [`Program::function_at`] uses.
 ///
 /// The list and its index are shared between clones, so cloning a program does not copy its
-/// functions. Mutable access copies the list if a clone shares it. It also drops the index so that
-/// no edit can leave it stale. The next lookup rebuilds the index.
+/// functions. Mutable access copies the list if a clone shares it and drops the index, so that no
+/// edit can leave the index stale. The next lookup rebuilds the index.
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Functions {
@@ -1244,10 +1257,10 @@ pub struct Functions {
     index: std::sync::OnceLock<std::sync::Arc<FunctionIndex>>,
 }
 
-/// Function extents ordered by start, with a tree of maximum ends.
+/// Index of function extents sorted by start. A tree of their maximum ends is stored with them.
 ///
-/// With this tree, a lookup can skip extents that have already ended, even inside a much
-/// longer outer function.
+/// With the tree, a lookup can skip extents that have already ended, even inside a much longer
+/// outer function.
 struct FunctionIndex {
     /// Start, end, and list position of each function in order of start. Functions with the same
     /// start appear in list order.
@@ -1289,7 +1302,7 @@ impl Functions {
 
     /// Returns the function containing `address` with the latest start address.
     ///
-    /// Ties at the same start address resolve to the last matching entry in the list.
+    /// If several functions start at that address, the last one in the list is returned.
     pub fn at(&self, address: u64) -> Option<&Function> {
         let index = self.index();
         let limit = index.extents.partition_point(|e| e.0 <= address);

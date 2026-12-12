@@ -1,7 +1,8 @@
-//! Output of decompiling one function, and the engine mappings that tie its text to the program.
+//! [`DecompilerOutput`] is the result of decompiling one function. It contains the text and the
+//! engine's mappings from parts of the text to instructions, variables, and types.
 //!
-//! Offsets into the text are UTF-8 byte offsets. The `identifiers` submodule describes the spans
-//! of the names that Kirin resolves in the text.
+//! Offsets into the text are UTF-8 byte offsets. The `identifiers` submodule contains the spans of
+//! the names that Kirin resolves in the text.
 
 pub mod identifiers;
 
@@ -9,7 +10,7 @@ use crate::Location;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
-/// Result of decompiling one function, with its text tied to the program by engine mappings.
+/// Result of decompiling one function.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DecompilerOutput {
     /// Entry point of the decompiled function.
@@ -19,21 +20,21 @@ pub struct DecompilerOutput {
     pub revision: u64,
     /// Name the engine prints for the function.
     pub name: String,
-    /// Decompiled source text. Byte ranges of tokens and comments index into it.
+    /// Decompiled source text. The byte ranges of tokens and comments are offsets into this text.
     pub code: String,
 
-    /// Output language id, as returned by `OutputLanguage::id`.
+    /// Id of the output language in the form that `OutputLanguage::id` returns.
     #[serde(default = "default_language")]
     pub language: String,
-    /// Source lines of `code`, each with the instructions that contribute to it.
+    /// Lines of `code` with the addresses of the instructions that each line was decompiled from.
     pub mappings: Vec<LineMapping>,
 
-    /// Address ranges of the function body, as the engine reports them.
+    /// Address ranges of the function body that the engine reported.
     ///
     /// A body can have several ranges. Code between them is not part of the body.
     #[serde(default)]
     pub body: Vec<Range<u64>>,
-    /// Variables that the engine reports for this result, such as locals and parameters.
+    /// Variables of this result that the engine reported. They include locals and parameters.
     #[serde(default)]
     pub variables: Vec<Variable>,
     /// Project comments printed in `code`.
@@ -44,23 +45,25 @@ pub struct DecompilerOutput {
 
     /// C declarations of the composite, enum, and alias types that the function uses.
     ///
-    /// Includes records the engine recovered, such as `struct_N`.
+    /// The list also contains the record types that the engine recovered, which are named
+    /// `struct_N`.
     #[serde(default)]
     pub types: Vec<EngineType>,
 
-    /// Knowledge that the engine declined to apply in the decompile that produced this output.
+    /// Knowledge that the engine declined to apply when it produced this output.
     ///
-    /// Only a live decompile fills it, and serialization skips it.
+    /// The list is filled only by a live decompile and is not serialized.
     #[serde(skip)]
     pub rejected: Vec<Rejection>,
 
-    /// Pieces of `code` in order, each with what it stands for.
+    /// Tokens of `code` in text order.
     ///
-    /// Empty when the engine gave no exact map. The text is then the only source of information.
+    /// The list is empty if the engine did not produce an exact token map. The text is then the
+    /// only source of information.
     #[serde(default)]
     pub tokens: Vec<Token>,
 
-    /// Identifier spans that Kirin resolves from `code`. Serialization skips them.
+    /// Identifier spans that Kirin resolved in `code`. They are not serialized.
     #[serde(skip)]
     pub identifiers: identifiers::Identifiers,
 }
@@ -96,7 +99,7 @@ impl DecompilerOutput {
 //
 // MARK: Tokens
 //
-/// Span of [`DecompilerOutput::code`] with what it stands for, as the engine printed it.
+/// Span of [`DecompilerOutput::code`] that the engine printed for one program element.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Token {
     /// Byte span of the token in `code`.
@@ -108,14 +111,14 @@ pub struct Token {
     #[serde(default)]
     pub address: Option<u64>,
 
-    /// Entry address of the called function, set on the token that prints its name.
+    /// Entry address of the called function. It is set on the token of the function's name.
     #[serde(default)]
     pub callee: Option<u64>,
 
     /// Index into [`DecompilerOutput::variables`].
     #[serde(default)]
     pub variable: Option<usize>,
-    /// Kind of declaration that the token belongs to, if any.
+    /// Kind of declaration that the token is part of. It is `None` outside a declaration.
     #[serde(default)]
     pub declaration: Option<Declaration>,
 
@@ -129,25 +132,26 @@ pub struct Token {
     #[serde(default)]
     pub field: Option<i64>,
 
-    /// Address of the global data object named by a variable token.
+    /// Address of the global data object that a variable token refers to.
     #[serde(default)]
     pub global: Option<u64>,
 
     /// Split that moves the value of this variable token into a variable of its own.
     ///
-    /// Set only when the variable merged values that could stand apart.
+    /// It is set only when the engine merged values into this variable that could be kept apart.
     #[serde(default)]
     pub split: Option<Split>,
 
-    /// Union access edge on a field token of a union, which a user can force to another field.
+    /// Union access edge on a field token of a union. The user can force a different field at the
+    /// edge.
     #[serde(default)]
     pub union_edge: Option<UnionEdge>,
 
-    /// Integer constant that this token prints.
+    /// Integer constant that the engine printed as this token.
     #[serde(default)]
     pub constant: Option<Constant>,
 
-    /// Call expression that this token belongs to. Every token of the call carries it.
+    /// Call expression that this token is part of. It is set on every token of the call.
     #[serde(default)]
     pub call: Option<CallSite>,
 }
@@ -158,10 +162,10 @@ pub struct CallSite {
     /// Address of the call instruction.
     pub address: u64,
 
-    /// C prototype that the decompiler reads the call with.
+    /// C prototype that the decompiler applies to the call.
     ///
-    /// The prototype is the callee's, an override, or one built from the arguments and result
-    /// of the call.
+    /// It is the callee's prototype, an override, or a prototype built from the arguments and
+    /// result of the call.
     pub prototype: String,
 }
 
@@ -182,9 +186,9 @@ pub struct Constant {
 impl Constant {
     /// Returns `true` if `language` has a valid character literal for this constant.
     ///
-    /// Follows the literals the engine prints: printable ASCII, NUL, tab, line feed, and
-    /// carriage return. In Rust, only single-byte constants qualify, because a byte literal
-    /// such as `b'A'` is a `u8`.
+    /// The engine prints character literals for printable ASCII, NUL, tab, line feed, and carriage
+    /// return. In Rust, only single-byte constants qualify, because a byte literal such as `b'A'`
+    /// is a `u8`.
     pub fn has_character(&self, language: OutputLanguage) -> bool {
         let ascii = (0x20..0x7f).contains(&self.value) || matches!(self.value, 0 | 9 | 10 | 13);
         ascii && (language != OutputLanguage::Rust || self.size == 1)
@@ -193,7 +197,8 @@ impl Constant {
 
 /// Display format the user chose for a constant (Binary Ninja's "Display As").
 ///
-/// Either a number format, or an enumeration whose member names spell the value.
+/// The format is a number base, a character literal, or an enumeration whose member names make up
+/// the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DisplayAs {
     /// Prints the value in hexadecimal.
@@ -206,7 +211,7 @@ pub enum DisplayAs {
     Binary,
     /// Prints the value as a character literal.
     Character,
-    /// Prints the names of the enumeration members that spell the value.
+    /// Prints the names of the enumeration members that make up the value.
     Enumeration(crate::types::TypeId),
 }
 
@@ -215,8 +220,8 @@ impl DisplayAs {
     ///
     /// # Returns
     ///
-    /// Returns `None` for an enumeration that no longer exists in `types` or that names
-    /// no member for the value.
+    /// Returns `None` for an enumeration that no longer exists in `types` or that has no members
+    /// for the value.
     pub fn display(&self, types: &crate::types::TypeTable, constant: &Constant) -> Option<Display> {
         Some(match self {
             Self::Hex => Display::Hex,
@@ -231,7 +236,7 @@ impl DisplayAs {
     }
 }
 
-/// Constant display format, in the form sent to the engine.
+/// Display format of a constant in the form that is sent to the engine.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Display {
     /// Prints the value in hexadecimal.
@@ -245,7 +250,7 @@ pub enum Display {
     /// Prints the value as a character literal.
     Character,
 
-    /// Enumeration member names, such as `A`, `A|B` or `~A`.
+    /// Enumeration member names in a form such as `A`, `A|B`, or `~A`.
     ///
     /// See [`crate::types::TypeTable::enum_names`].
     Names(String),
@@ -267,7 +272,7 @@ pub struct Split {
     pub size: u32,
 }
 
-/// Place where code reads a union through one field that another field can replace.
+/// Place where code reads a union through one field, which the user can replace with another field.
 ///
 /// Forcing a field here is Ghidra's "Force Union Field".
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -302,7 +307,7 @@ impl UnionEdge {
 pub struct UnionField {
     /// Address of the instruction that reads the union.
     pub address: u64,
-    /// Data-flow hash of the edge, as in [`UnionEdge::hash`].
+    /// Data-flow hash of the edge. It is the same value as [`UnionEdge::hash`].
     pub hash: u64,
 
     /// Name of the union type.
@@ -325,7 +330,7 @@ impl UnionField {
 pub enum TokenKind {
     /// Punctuation and keywords.
     Syntax,
-    /// Name of a variable, including a global.
+    /// Name of a local or global variable.
     Variable,
     /// Operator.
     Op,
@@ -358,9 +363,10 @@ pub enum Declaration {
     Function,
 }
 
-/// Printed body of a project comment in the decompiled code, without the comment delimiters.
+/// Body of a project comment as printed in the decompiled code.
 ///
-/// The address comes from the applied annotation, not from matching the text.
+/// The comment delimiters are not part of the body. The address comes from the applied annotation,
+/// not from matching the text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentSpan {
     /// Address that the comment is attached to.
@@ -398,18 +404,18 @@ pub struct Variable {
     pub name: String,
     /// Engine kind of the variable.
     pub kind: String,
-    /// Argument position, if the variable is a parameter.
+    /// Argument position of a parameter. It is `None` for other variables.
     pub arg_index: Option<u64>,
-    /// Offset of the variable on the stack, when it has one.
+    /// Offset of the variable on the stack. It is `None` for a variable that is not on the stack.
     pub stack_offset: Option<i64>,
     /// Size of the variable in bytes.
     pub size: u64,
-    /// Lines of `code` where the variable appears, one-based.
+    /// One-based numbers of the lines of `code` where the variable appears.
     pub line_numbers: Vec<usize>,
     /// Instruction addresses that use the variable.
     pub addresses: Vec<u64>,
 
-    /// Engine type of the variable, such as `struct_2 *`.
+    /// Engine type of the variable in C syntax (for example, `struct_2 *`).
     #[serde(default, rename = "type")]
     pub ty: Option<String>,
 }
@@ -422,7 +428,7 @@ pub struct Variable {
 pub enum Annotation {
     /// Renames the local identified by `selector`.
     RenameLocal {
-        /// Engine selector of the local, independent of user renames.
+        /// Engine selector of the local. User renames do not change it.
         selector: String,
         /// New name for the local.
         name: String,
@@ -435,12 +441,12 @@ pub enum Annotation {
         text: String,
     },
 
-    /// Type of a local, selected by the name the output prints it with.
+    /// Type of a local. The local is selected by its name in the printed output.
     ///
-    /// An advisory retype is one that debug info supplies. If an earlier retype merged its
-    /// local away, Kirin drops the advisory retype without reporting it.
+    /// An advisory retype is one that comes from debug info. If an earlier retype has merged the
+    /// local of an advisory retype away, Kirin drops the advisory retype without reporting it.
     Retype {
-        /// Name that the output prints the local with.
+        /// Name of the local in the printed output.
         selector: String,
         /// C declaration of the local's new type.
         declaration: String,
@@ -466,7 +472,7 @@ pub enum Annotation {
     GlobalType {
         /// Address of the global.
         address: u64,
-        /// C declaration of the global, as `T name`.
+        /// C declaration of the global in the form `T name`.
         declaration: String,
     },
 
@@ -476,7 +482,7 @@ pub enum Annotation {
     /// Union field forced at a union access edge.
     UnionField(UnionField),
 
-    /// Display format that an integer constant prints in.
+    /// Display format of an integer constant.
     DisplayAs {
         /// Constant that the format applies to.
         constant: Constant,
@@ -484,7 +490,7 @@ pub enum Annotation {
         display: Display,
     },
 
-    /// Prototype that a single call is read with (Binary Ninja's "Override Call Type").
+    /// Prototype applied to a single call (Binary Ninja's "Override Call Type").
     CallSignature {
         /// Address of the call instruction.
         address: u64,
@@ -496,14 +502,14 @@ pub enum Annotation {
 impl Annotation {
     /// Returns `true` if the engine may decline this annotation without making the result wrong.
     ///
-    /// A declined soft annotation is recorded as a rejection, and the function decompiles
+    /// A declined soft annotation is recorded as a rejection, and the function is decompiled
     /// without it.
     pub fn soft(&self) -> bool {
         !matches!(self, Self::RenameLocal { .. } | Self::Comment { .. })
     }
 }
 
-/// Type that the engine used or recovered for a function, as C.
+/// C definition of a type that the engine used or recovered for a function.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineType {
     /// Name of the type.
@@ -514,7 +520,7 @@ pub struct EngineType {
     pub size: u64,
 }
 
-/// Knowledge that the engine declined, with the reason.
+/// Record of knowledge that the engine declined to apply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rejection {
     /// Knowledge that the engine declined.
@@ -553,7 +559,7 @@ fn default_language() -> String {
 /// Language the decompiler prints a function in.
 ///
 /// When no language is chosen, the engine picks one from the binary. It picks Rust for an image
-/// that contains Rust code and C for any other image. C++ prints as C.
+/// that contains Rust code and C for any other image. C++ is printed as C.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OutputLanguage {
     /// C source.
@@ -565,7 +571,7 @@ pub enum OutputLanguage {
 }
 
 impl OutputLanguage {
-    /// Every output language, in the order the language picker lists them.
+    /// Every output language in the order of the language picker.
     pub const ALL: [Self; 3] = [Self::C, Self::Rust, Self::Go];
     /// Returns the engine name of this language. Projects and results store this name.
     pub fn id(self) -> &'static str {
@@ -585,7 +591,7 @@ impl OutputLanguage {
         }
     }
 
-    /// Returns the language with the given `id`, or `None` if no language has it.
+    /// Returns the language whose id is `id`. Returns `None` if there is no such language.
     pub fn parse(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|language| language.id() == id)
     }
@@ -615,7 +621,8 @@ impl DecompilerOutput {
         }
     }
 
-    /// Returns the byte range of one-based `line` in `code`, without its line ending.
+    /// Returns the byte range of one-based `line` in `code`. The range does not include the line
+    /// ending.
     ///
     /// Returns `None` if `code` has fewer lines.
     pub fn line_range(&self, line: usize) -> Option<Range<usize>> {
@@ -654,7 +661,7 @@ impl DecompilerOutput {
     /// Returns the byte ranges of lines and comments mapped to addresses in `selection`.
     ///
     /// Line matches come from the engine mappings, and comment matches come from the applied
-    /// comments. For a selection in another image or address space, it returns no ranges.
+    /// comments. Returns no ranges for a selection in another image or address space.
     pub fn ranges_for_selection(&self, selection: &crate::Selection) -> Vec<Range<usize>> {
         let location = selection.location();
 

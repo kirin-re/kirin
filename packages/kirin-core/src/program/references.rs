@@ -1,7 +1,8 @@
-//! References of instructions, as the engine's reference walk finds them.
+//! The engine's reference walk finds the calls, branches, memory reads and writes, and address
+//! constants of each instruction.
 //!
-//! The walk reports references one function at a time, and each report is stored as a shared
-//! chunk. Cloning a program snapshot copies only the chunk handles.
+//! The walk reports these references one function at a time. Each report is stored as a shared
+//! chunk, so that cloning a program snapshot copies only the chunk handles.
 
 use super::ReferenceKind;
 use serde::{Deserialize, Serialize};
@@ -42,7 +43,7 @@ pub struct WalkedTable {
 pub struct InstructionReferences {
     chunks: Vec<Arc<[InstructionReference]>>,
 
-    /// If true, the walk has finished, so the references are complete.
+    /// If true, the walk has finished and the references are complete.
     ///
     /// Until then, the references are provisional and cover only the functions walked so far.
     complete: bool,
@@ -61,12 +62,12 @@ impl InstructionReferences {
         }
     }
 
-    /// Returns `true` if the walk has finished, so the references are complete.
+    /// Returns `true` if the walk has finished and the references are complete.
     pub fn is_complete(&self) -> bool {
         self.complete
     }
 
-    /// Returns the functions the user created, from which the walk started.
+    /// Returns the functions that the user created. The walk started from these too.
     pub fn declared(&self) -> &[u64] {
         &self.declared
     }
@@ -80,12 +81,12 @@ impl InstructionReferences {
         }
     }
 
-    /// Returns every reference, in the order the walk reported them.
+    /// Returns every reference in the order that the walk reported it.
     pub fn iter(&self) -> impl Iterator<Item = &InstructionReference> {
         self.chunks.iter().flat_map(|chunk| chunk.iter())
     }
 
-    /// Returns the number of references, including duplicates from repeated reports.
+    /// Returns the number of references. A reference that the walk reported twice is counted twice.
     pub fn len(&self) -> usize {
         self.chunks.iter().map(|chunk| chunk.len()).sum()
     }

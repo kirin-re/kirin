@@ -1,4 +1,7 @@
-//! Finds the memory-mapped peripheral registers described by a CMSIS-SVD device file.
+//! Peripheral registers come from the CMSIS-SVD device file that the user chose for a program.
+//!
+//! [`Program::peripheral_register`](super::Program::peripheral_register) finds the register at an
+//! address.
 
 use crate::data::DataSymbol;
 

@@ -1,13 +1,14 @@
-//! Defines the user's types (structures, unions, enumerations, aliases, function signatures,
-//! and opaque declarations) together with their byte layout.
+//! A [`TypeDef`] is the definition of one structure, union, enumeration, alias, function signature,
+//! or opaque declaration. Each type has an explicit byte layout. A [`TypeTable`] contains the types
+//! of a project.
 //!
 //! Every view uses the same model. The layout editor edits [`TypeDef`]s, the C view prints and
-//! parses them, and the listing reads bytes through [`TypeTable::lines`]. The engine receives
-//! them through `kirin-engine-protocol`.
+//! parses them, and the listing reads bytes through [`TypeTable::lines`]. The engine receives them
+//! through `kirin-engine-protocol`.
 //!
-//! Offsets are explicit, because a reverse engineer often learns where a field is before
-//! learning the whole type. C packing is therefore an operation ([`TypeTable::pack`]), not the
-//! only way to place fields.
+//! Offsets are explicit, because a reverse engineer often learns where a field is before learning
+//! the whole type. C packing is therefore an operation ([`TypeTable::pack`]), not the only way to
+//! place fields.
 
 use crate::data::{DataLayout, Scalar};
 use serde::{Deserialize, Serialize};
@@ -16,11 +17,11 @@ use std::{collections::BTreeMap, fmt::Write as _};
 //
 // MARK: Type model
 //
-/// Stable identity of a type in one project; names can change.
+/// Stable identity of a type in one project. Unlike the name, it does not change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TypeId(pub u32);
 
-/// The type of a field, alias, parameter, or variable.
+/// Type of a field, alias, parameter, or variable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TypeExpr {
     /// The C `void` type, which has no size.
@@ -58,14 +59,14 @@ pub struct Signature {
 /// Parameter of a function signature.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Param {
-    /// Parameter name, which may be empty for an unnamed parameter.
+    /// Parameter name. It is empty for an unnamed parameter.
     pub name: String,
     /// Type of the parameter.
     pub ty: TypeExpr,
 }
 
-// Returns the position of `bits` in the declaration order of its unit. C fills a unit
-// from its high bit on a big-endian target.
+// Returns the position of `bits` in the declaration order of its unit. On a big-endian target, C
+// compilers fill a unit from its high bit.
 fn declared(bits: Bits, layout: DataLayout) -> u8 {
     if layout.big_endian {
         u8::MAX - bits.start
@@ -77,7 +78,7 @@ fn declared(bits: Bits, layout: DataLayout) -> u8 {
 /// Position of a bit-field within its storage unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bits {
-    /// Position of the lowest bit of the field, counted from the low bit of the unit.
+    /// Position of the lowest bit of the field. Bits are counted from the low bit of the unit.
     pub start: u8,
     /// Number of bits in the field.
     pub width: u8,
@@ -90,7 +91,7 @@ pub struct Field {
     ///
     /// For a bit-field, this is the offset of its storage unit.
     pub offset: u64,
-    /// Name of the field. Listing paths use it as the field's segment.
+    /// Name of the field. It is the field's segment in listing paths.
     pub name: String,
     /// Type of the field. For a bit-field, this is the type of its storage unit.
     pub ty: TypeExpr,
@@ -98,7 +99,7 @@ pub struct Field {
     #[serde(default)]
     pub comment: String,
 
-    /// Bit range within the storage unit at `offset`, for a bit-field.
+    /// Bit range of a bit-field within the storage unit at `offset`. It is `None` for other fields.
     #[serde(default)]
     pub bits: Option<Bits>,
 }
@@ -106,7 +107,7 @@ pub struct Field {
 /// Named value of an enumeration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnumMember {
-    /// Name of the member, which must be a C identifier.
+    /// Name of the member. It must be a C identifier.
     pub name: String,
     /// Integer value that the member stands for.
     pub value: i64,
@@ -118,9 +119,9 @@ pub struct EnumMember {
 /// Body of a type definition.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TypeKind {
-    /// Fields at explicit offsets inside `size` bytes.
+    /// Structure with fields at explicit offsets inside `size` bytes.
     ///
-    /// Bytes that no field covers are undefined.
+    /// Bytes outside every field are undefined.
     Struct {
         /// Size of the record in bytes.
         size: u64,
@@ -128,7 +129,7 @@ pub enum TypeKind {
         fields: Vec<Field>,
     },
 
-    /// Every field at offset 0, inside `size` bytes.
+    /// Union of fields that all start at offset 0, inside `size` bytes.
     Union {
         /// Size of the record in bytes.
         size: u64,
@@ -141,7 +142,7 @@ pub enum TypeKind {
         size: u8,
         /// If true, the underlying integer is signed.
         signed: bool,
-        /// If true, values combine members with `|`.
+        /// If true, a value can be a combination of members joined with `|`.
         #[serde(default)]
         flags: bool,
         /// Members in declaration order.
@@ -150,43 +151,45 @@ pub enum TypeKind {
 
     /// Another name for a type.
     Typedef(TypeExpr),
-    /// Named function type, such as `callback_t` in a `typedef` of a function.
+    /// Named function type that a `typedef` declares.
     Function(Signature),
 
-    /// A type whose name is known but whose body is not, such as `FILE`.
+    /// Type whose name is known but whose body is not (for example, `FILE`).
     Opaque {
-        /// Size in bytes, if it is known.
+        /// Size in bytes. It is `None` if the size is unknown.
         size: Option<u64>,
     },
 }
 
-/// Where a type came from.
+/// Origin of a type.
 ///
-/// The origin is shown to the user beside the type.
+/// Kirin shows the origin beside the type.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Provenance {
     /// Written by the user.
     #[default]
     User,
 
-    /// Adopted from an engine suggestion, keeping its original name.
+    /// Adopted from an engine suggestion. The string is the type's original name.
     Adopted(String),
 
-    /// Imported from the named source, such as a header file, `pasted C` or `debug info`.
+    /// Imported from a source. The string is the name of that source (for example, a header file,
+    /// `pasted C`, or `debug info`).
     Imported(String),
 }
 
 /// Definition of a type that other types refer to by its [`TypeId`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TypeDef {
-    /// Name of the type, which should be unique within its table.
+    /// Name of the type. It should be unique within its table.
     pub name: String,
-    /// Body of the type, such as its fields or enumeration members.
+    /// Body of the type. For a record, this contains the fields, and for an enumeration, the
+    /// members.
     pub kind: TypeKind,
     /// Comment shown above the type in C text.
     #[serde(default)]
     pub comment: String,
-    /// Where the type came from.
+    /// Origin of the type.
     #[serde(default)]
     pub provenance: Provenance,
 }
@@ -194,10 +197,10 @@ pub struct TypeDef {
 /// Spelling of type names produced by [`TypeTable::declare`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spelling {
-    /// Kirin's short names (`u32`, `i8`, `void *`), used in tables and the listing.
+    /// Kirin's short names (`u32`, `i8`, `void *`). They are used in tables and the listing.
     Short,
 
-    /// Standard C (`unsigned int`), used by the C view.
+    /// Standard C names (`unsigned int`). The C view uses them.
     C,
 
     /// C text for the engine. Aliases and named signatures are expanded, because Kuna accepts
@@ -205,16 +208,17 @@ pub enum Spelling {
     Engine,
 }
 
-/// Problem with a type definition, as reported by [`TypeTable::problems`].
+/// Problem with a type definition that [`TypeTable::problems`] found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
-    /// Index of the field or member the problem concerns, if any.
+    /// Index of the field or member with the problem. It is `None` for a problem with the whole
+    /// type.
     pub field: Option<usize>,
-    /// Message for the user, describing the problem.
+    /// Description of the problem for the user.
     pub message: String,
 }
 
-/// Deepest nesting followed when sizing, flattening or encoding types.
+/// Deepest nesting that Kirin follows when it sizes, flattens, or encodes types.
 ///
 /// Nesting deeper than this is treated as a cycle.
 pub const DEPTH: usize = 64;
@@ -222,7 +226,7 @@ pub const DEPTH: usize = 64;
 /// Maximum number of listing lines a single composite element expands to.
 pub const MAX_LINES: usize = 4096;
 
-/// Arrays inside a composite up to this length list one line per element.
+/// Maximum length of an array inside a composite that is listed with one line per element.
 pub const INLINE_ELEMENTS: u32 = 64;
 
 const KEYWORDS: &[&str] = &[
@@ -244,7 +248,8 @@ pub fn identifier(name: &str) -> bool {
 }
 
 impl TypeKind {
-    /// Returns the keyword shown for this kind, such as `struct` or `typedef`.
+    /// Returns the keyword shown for this kind. The keywords are `struct`, `union`, `enum`,
+    /// `typedef`, `function`, and `opaque`.
     pub fn keyword(&self) -> &'static str {
         match self {
             Self::Struct { .. } => "struct",
@@ -273,10 +278,10 @@ pub const DERIVED_BASE: u32 = 0x8000_0000;
 //
 // MARK: Debug info
 //
-/// Stack local named by debug info.
+/// Stack local that has a name in the debug info.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DebugLocal {
-    /// Name of the local, as the debug info spells it.
+    /// Name of the local in the debug info.
     pub name: String,
 
     /// Offset from the stack pointer at function entry (as the engine prints stack offsets).
@@ -287,7 +292,7 @@ pub struct DebugLocal {
 
 /// Debug info (DWARF or PDB) of a program, expressed in Kirin types.
 ///
-/// The derived layer lies beneath user knowledge, and analysis rebuilds it.
+/// This derived layer is beneath user knowledge. Analysis rebuilds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DebugInfo {
     /// Types with identities starting at [`DERIVED_BASE`].
@@ -298,29 +303,30 @@ pub struct DebugInfo {
 
     /// Function names keyed by entry address.
     ///
-    /// These name program functions that are still called `sub_…`. Such functions appear when
-    /// the engine did not find a PDB, or when the DWARF comes from a file stripped of its symbol
+    /// They are names for program functions that are still called `sub_…`. Such functions exist
+    /// when the engine did not find a PDB or when the DWARF comes from a file without a symbol
     /// table.
     #[serde(default)]
     pub names: BTreeMap<u64, String>,
 
-    /// Name and type of each variable at a fixed address, keyed by that address.
+    /// Name and type of each global variable keyed by its address.
     pub globals: BTreeMap<u64, (String, TypeExpr)>,
 
-    /// Named stack locals of functions, keyed by function entry address.
+    /// Named stack locals keyed by the entry address of their function.
     #[serde(default)]
     pub locals: BTreeMap<u64, Vec<DebugLocal>>,
 
-    /// Content identities of separate files the debug info was read from, such as a PDB.
+    /// Content identities of the separate files that the debug info was read from. A PDB is
+    /// one such file.
     ///
     /// A project embeds these files beside the program.
     #[serde(default)]
     pub files: Vec<String>,
 
-    /// Language whose debug info only the engine can model, such as C++, Rust or Go.
+    /// Language whose debug info only the engine can model. C++, Rust, and Go are such languages.
     ///
-    /// When set, the engine reads the debug info itself and these types are for
-    /// reference only. `None` means C, and the decompiler uses these types directly.
+    /// When this is set, the engine reads the debug info itself, and these types are only for
+    /// reference. `None` means C, and the decompiler uses these types directly.
     pub engine_language: Option<String>,
 }
 
@@ -330,8 +336,9 @@ impl DebugInfo {
         self.types.is_empty() && self.functions.is_empty() && self.globals.is_empty()
     }
 
-    /// Returns `true` if Kirin supplies this debug info to the decompiler rather
-    /// than letting the engine read it directly.
+    /// Returns `true` if Kirin supplies this debug info to the decompiler.
+    ///
+    /// Otherwise the engine reads the debug info itself.
     pub fn from_kirin(&self) -> bool {
         self.engine_language.is_none() && !self.is_empty()
     }
@@ -367,7 +374,7 @@ impl TypeTable {
         self.types.get(&id)
     }
 
-    /// Iterates over the definitions in identity order.
+    /// Returns the definitions in identity order.
     pub fn iter(&self) -> impl Iterator<Item = (TypeId, &TypeDef)> {
         self.types.iter().map(|(id, def)| (*id, def))
     }
@@ -380,8 +387,9 @@ impl TypeTable {
             .map(|(id, _)| *id)
     }
 
-    /// Returns `stem` if no type uses it, or else the first of `stem_2`, `stem_3`, and so on that
-    /// no type uses.
+    /// Returns `stem` if no type has that name.
+    ///
+    /// Otherwise returns the first of `stem_2`, `stem_3`, and so on that is unused.
     pub fn unused_name(&self, stem: &str) -> String {
         if self.by_name(stem).is_none() {
             return stem.to_owned();
@@ -415,9 +423,11 @@ impl TypeTable {
         self.types.remove(&id)
     }
 
-    /// Returns the spelling of a use of `id`, such as `struct Node` or `Color_t`.
+    /// Returns the spelling of a use of `id`.
     ///
-    /// A missing type is spelled `missing_type_<id>`.
+    /// A structure or opaque type is spelled `struct Name`, a union `union Name`, and an
+    /// enumeration `enum Name`. An alias or function type is spelled by its name alone. A missing
+    /// type is spelled `missing_type_<id>`.
     pub fn reference(&self, id: TypeId) -> String {
         match self.get(id) {
             None => format!("missing_type_{}", id.0),
@@ -439,7 +449,8 @@ impl TypeTable {
     ///
     /// Returns an error message for the user in these cases:
     ///
-    /// - `ty` has no size, such as `void`, a function, or an opaque type of unknown size.
+    /// - `ty` has no size. This is the case for `void`, a function, and an opaque type of unknown
+    ///   size.
     /// - `ty` refers to a type that the table does not contain.
     /// - An array is too large to size.
     /// - `ty` contains itself.
@@ -538,7 +549,7 @@ impl TypeTable {
         }
     }
 
-    // Collects every type that `ty` refers to, pointers included.
+    // Collects every type that `ty` refers to. Types behind pointers are included.
     fn named(ty: &TypeExpr, out: &mut Vec<TypeId>) {
         match ty {
             TypeExpr::Named(id) => out.push(*id),
@@ -554,7 +565,9 @@ impl TypeTable {
         }
     }
 
-    /// Returns the sorted, unique types that `def` refers to directly, pointers included.
+    /// Returns the types that `def` refers to directly.
+    ///
+    /// Types behind pointers are included. The result is sorted and unique.
     pub fn references(def: &TypeDef) -> Vec<TypeId> {
         let mut out = Vec::new();
 
@@ -767,12 +780,12 @@ impl TypeTable {
         problems
     }
 
-    /// Repacks the records that use a `changed` type, so that a structure follows a member that
-    /// grew.
+    /// Repacks the records that use a `changed` type, so that a structure is laid out again when a
+    /// member grows.
     ///
     /// Only records whose fields are laid out the way C lays them out under `before` are packed
-    /// again. Hand-placed layouts keep their offsets. Repacking a record can resize its users,
-    /// and those users are then repacked in turn.
+    /// again. Fields placed by hand are not moved. Repacking a record can resize its users, and
+    /// those users are then repacked in turn.
     ///
     /// # Returns
     ///
@@ -830,7 +843,7 @@ impl TypeTable {
 
     /// Lays out `fields` as C does and returns the record size.
     ///
-    /// Bit fields fill their unit from the low bit, or from the high bit on a big-endian
+    /// Bit fields are placed in their unit from the low bit, or from the high bit on a big-endian
     /// target. In both cases, `Bits::start` counts from the low bit.
     pub fn pack(&self, fields: &mut [Field], union: bool, layout: DataLayout) -> u64 {
         let size = self.pack_low_first(fields, union, layout);
@@ -840,8 +853,8 @@ impl TypeTable {
 
     /// Mirrors bit-field positions within their storage units on a big-endian target.
     ///
-    /// A field that occupies bits `start..start + width` of a unit of `unit` bits moves to
-    /// `unit - start - width`. On a little-endian target, nothing changes.
+    /// A field in bits `start..start + width` of a unit of `unit` bits is moved to `unit - start -
+    /// width`. On a little-endian target, nothing changes.
     pub fn storage_order(&self, fields: &mut [Field], layout: DataLayout) {
         if !layout.big_endian {
             return;
@@ -856,9 +869,9 @@ impl TypeTable {
         }
     }
 
-    // Places `fields` in order with natural C alignment and returns the record size,
-    // rounded to its alignment. Consecutive bit fields of one type share a storage unit
-    // while their bits fit, filled from the low bit.
+    // Places `fields` in order with natural C alignment and returns the record size, rounded to its
+    // alignment. Consecutive bit fields of one type share a storage unit while their bits fit. The
+    // unit is filled from the low bit.
     fn pack_low_first(&self, fields: &mut [Field], union: bool, layout: DataLayout) -> u64 {
         let mut end = 0u64;
         let mut align = 1u64;
@@ -920,7 +933,7 @@ impl TypeTable {
             if inner.is_empty() {
                 text.to_owned()
             } else if inner.starts_with('[') {
-                // An abstract array: `char[12]`, not `char [12]`.
+                // An abstract array is written `char[12]` without a space.
                 format!("{text}{inner}")
             } else {
                 format!("{text} {inner}")
@@ -994,10 +1007,10 @@ impl TypeTable {
 
     /// Returns the C text of `id` for the editor.
     ///
-    /// Bytes no field covers are spelled as `_gap_0x…` arrays. With `offsets`, each field line
-    /// gets its offset as a comment, and the record line gets the record size.
+    /// Bytes outside every field are written as `_gap_0x…` arrays. If `offsets` is true, each field
+    /// line has its offset as a comment, and the record line has the record size.
     ///
-    /// A missing type produces an empty string.
+    /// Returns an empty string for a missing type.
     pub fn to_c(&self, id: TypeId, layout: DataLayout, offsets: bool) -> String {
         let Some(def) = self.get(id) else {
             return String::new();
@@ -1133,7 +1146,9 @@ impl TypeTable {
     //
     // MARK: Dependencies
     //
-    /// Returns `roots` and every type they need (pointers included) in order of identity.
+    /// Returns `roots` and every type that they need. Types behind pointers are included.
+    ///
+    /// The result is sorted by identity.
     pub fn closure(&self, roots: &[TypeId]) -> Vec<TypeId> {
         let mut seen = std::collections::BTreeSet::new();
         let mut stack = roots.to_vec();
@@ -1152,9 +1167,9 @@ impl TypeTable {
     //
     // MARK: Field lines
     //
-    /// Returns the listing lines of one item of type `id`, flattened in byte order.
+    /// Returns the listing lines of one item of type `id` in byte order.
     ///
-    /// Stops at [`MAX_LINES`] lines.
+    /// Nested records are flattened. The result has at most [`MAX_LINES`] lines.
     pub fn lines(&self, id: TypeId, layout: DataLayout) -> Vec<FieldLine> {
         let mut lines = Vec::new();
         self.flatten(
@@ -1337,9 +1352,8 @@ impl TypeTable {
 
     /// Returns the structure or union that declares the field at a listing `path`.
     ///
-    /// `path` is relative to an item of type `ty`, such as `header.flags`, `[2].next` or
-    /// `entries[3].len`. The result is the declaring type and the index of the field in its
-    /// declaration.
+    /// `path` is relative to an item of type `ty` (for example, `header.flags`, `[2].next`, or
+    /// `entries[3].len`). Returns the declaring type and the index of the field in its declaration.
     pub fn field_owner(&self, ty: &TypeExpr, path: &str) -> Option<(TypeId, usize)> {
         let mut ty = ty;
         let mut owner = None;
@@ -1381,7 +1395,7 @@ impl TypeTable {
         }
     }
 
-    /// Follows typedefs to the type they name, for at most [`DEPTH`] steps.
+    /// Follows typedefs to the type that they stand for. At most [`DEPTH`] typedefs are followed.
     pub fn resolve<'a>(&'a self, mut ty: &'a TypeExpr) -> &'a TypeExpr {
         for _ in 0..DEPTH {
             match ty {
@@ -1410,7 +1424,7 @@ impl TypeTable {
     //
     // MARK: Values
     //
-    /// Returns the value text of `line`, read from the bytes of its item.
+    /// Reads the value of `line` from the bytes of its item and returns it as text.
     ///
     /// `bytes[0]` is the first byte of the item. Returns `?` when `bytes` is too short.
     pub fn value_text(&self, line: &FieldLine, bytes: &[u8], layout: DataLayout) -> String {
@@ -1484,8 +1498,8 @@ impl TypeTable {
     /// The spelling is one of these:
     ///
     /// - A single member name.
-    /// - Members joined by `|`, for flags whose members cover every set bit.
-    /// - Either form after `~`, when the members cover the complement of `value`.
+    /// - Members joined by `|`, if the enumeration is flags and its members cover every set bit.
+    /// - Either form after `~`, if the members cover the complement of `value`.
     ///
     /// # Returns
     ///
@@ -1572,23 +1586,24 @@ impl TypeTable {
     }
 }
 
-/// One line of the listing of a composite item, showing a field, an array element, or a gap.
+/// One line of the listing of a composite item. A line shows a field, an array element, or a gap.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldLine {
     /// Byte offset from the start of the item.
     pub offset: u64,
-    /// Number of bytes that the line covers.
+    /// Number of bytes shown on the line.
     pub size: u64,
 
     /// Nesting level. The fields of the item itself are at level 0.
     pub depth: u8,
 
-    /// Field path, such as `name`, `header.flags`, or `entries[3].next`. It is empty for a gap.
+    /// Field path (for example, `name`, `header.flags`, or `entries[3].next`). It is empty for a
+    /// gap.
     pub path: String,
 
-    /// Type in short spelling, such as `u32`, `struct Node *` or `char[16]`.
+    /// Type in short spelling (for example, `u32`, `struct Node *`, or `char[16]`).
     pub type_text: String,
-    /// How the bytes of the line are read.
+    /// Interpretation of the bytes of the line.
     pub value: Value,
 
     /// Field comment from the type definition.
@@ -1598,18 +1613,18 @@ pub struct FieldLine {
 /// Interpretation of the bytes of a [`FieldLine`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
-    /// Nested record or array whose members follow, one level deeper.
+    /// Nested record or array. Its members follow on the next level.
     Open,
     /// A number with the given scalar type.
     Scalar(Scalar),
 
     /// Bit-field read from a storage unit of this scalar type.
     Bits(Scalar, Bits),
-    /// Enumeration value, read as `scalar` and named by the enumeration `id`.
+    /// Enumeration value, read as `scalar` and shown with the member names of the enumeration `id`.
     Enum {
-        /// Identity of the enumeration that provides the value's name.
+        /// Identity of the enumeration whose members are shown.
         id: TypeId,
-        /// Scalar type that the value is read with.
+        /// Scalar type that the value is read as.
         scalar: Scalar,
         /// If true, the value is spelled as a combination of flags.
         flags: bool,
@@ -1618,10 +1633,10 @@ pub enum Value {
     /// Character array shown as text.
     Text,
 
-    /// Bytes without a value interpretation, shown in hex.
+    /// Bytes without a value interpretation. They are shown in hex.
     Bytes,
 
-    /// Bytes no field covers.
+    /// Bytes outside every field.
     Gap,
 }
 
@@ -1643,13 +1658,14 @@ impl FieldLine {
         self.value == Value::Scalar(Scalar::Pointer)
     }
 
-    /// Returns the last part of the path, such as `flags` for `header.flags`.
+    /// Returns the last part of the path (`flags` for `header.flags`).
     pub fn name(&self) -> &str {
         path_name(&self.path)
     }
 }
 
-/// Returns the last part of a field path: `flags` for `header.flags`, or `[3]` for `entries[3]`.
+/// Returns the last part of a field path. This is `flags` for `header.flags` and `[3]` for
+/// `entries[3]`.
 pub fn path_name(path: &str) -> &str {
     match path.rfind(['.', '[']) {
         Some(index) if path.as_bytes()[index] == b'.' => &path[index + 1..],
@@ -1924,8 +1940,8 @@ mod tests {
         assert_eq!(table.pack(&mut bits, false, LP64), 4);
         assert_eq!(bits[1].bits.unwrap().start, 3);
 
-        // A big-endian target fills the unit from its high bit, and C text keeps
-        // the declaration order.
+        // On a big-endian target, the unit is filled from its high bit. The C text is still in
+        // declaration order.
         let big = DataLayout {
             big_endian: true,
             ..LP64

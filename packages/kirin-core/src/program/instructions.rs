@@ -1,7 +1,7 @@
-//! Sorted instruction lists that program snapshots share.
+//! [`Instructions`] is the sorted list of a program's instructions.
 //!
-//! A list that another snapshot still shares is copied before it is mutated, so that the other
-//! snapshot still sees its own instructions.
+//! Program snapshots share one list. The list is copied before the first change, so that the other
+//! snapshots still see their own instructions.
 
 use super::Instruction;
 use crate::program::ReferenceKind;
@@ -12,14 +12,15 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-/// Sorted instruction list shared between snapshots, copied on the first mutation.
+/// Sorted instruction list that can be shared between snapshots. It is copied before the first
+/// mutation.
 ///
-/// Facts derived from all instructions are cached with the list. A mutation drops them.
+/// Facts derived from all instructions are cached with the list. They are dropped on a mutation.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Instructions {
     list: Arc<Vec<Instruction>>,
-    /// Indices where consecutive instructions stop being contiguous.
+    /// Indices of the instructions that do not start where the previous instruction ends.
     #[serde(skip)]
     breaks: OnceLock<Arc<Vec<usize>>>,
     /// Sorted, distinct targets of branches.
@@ -28,7 +29,8 @@ pub struct Instructions {
 }
 
 impl Instructions {
-    /// Computes the cached contiguity breaks, so a published UI snapshot does not pay for them.
+    /// Computes the cached contiguity breaks ahead of time, so that they are ready before the
+    /// snapshot is published to the UI.
     pub fn prepare_coverage(&self) {
         self.breaks();
     }
@@ -75,9 +77,8 @@ impl Instructions {
 
     /// Returns `true` if the sorted instructions cover the half-open `range` exactly.
     ///
-    /// Both ends must be instruction boundaries. A gap or an overlap between instructions
-    /// inside `range` returns `false`. A range whose ends are equal returns `true`, and a
-    /// reversed range returns `false`.
+    /// Both ends must be instruction boundaries, and the instructions inside `range` must have no
+    /// gap or overlap between them. An empty range is covered, and a reversed range is not.
     pub fn covers(&self, range: Range<u64>) -> bool {
         if range.start >= range.end {
             return range.start == range.end;
@@ -127,7 +128,7 @@ impl Instructions {
         merged.try_reserve_exact(self.len() - removed + added)?;
 
         // The instructions of an unshared list are moved without copying. A shared list is cloned
-        // so that the snapshots that share it keep their instructions.
+        // so that the other snapshots that share it still see their instructions.
         let old: Box<dyn Iterator<Item = Instruction>> =
             match Arc::try_unwrap(std::mem::take(&mut self.list)) {
                 Ok(owned) => Box::new(owned.into_iter()),

@@ -1,10 +1,12 @@
-//! Stores instruction bytes and memory references so that cloning an instruction is cheap.
+//! Instruction bytes and memory references are stored so that cloning an instruction is cheap.
 //!
-//! A large program has many instructions, and cloning a program clones each of them. With a
-//! heap buffer per instruction, that clone and freeing the previous snapshot would be mostly
-//! allocator work. Sequences of up to `INLINE` bytes are stored inline, which is enough for every
-//! x86 instruction (at most 15 bytes). Longer instructions go on the heap. The memory references
-//! of an instruction are shared through an `Arc`. Cloning them copies no list.
+//! A large program has many instructions, and cloning a program clones each of them. With a heap
+//! buffer per instruction, cloning a snapshot and freeing the previous one would be mostly
+//! allocator work. [`InstructionBytes`] therefore stores up to `INLINE` bytes inline, which is
+//! enough for every x86 instruction (at most 15 bytes). Longer instructions go on the heap.
+//!
+//! The memory references of an instruction are kept in an `Arc` inside [`References`]. Cloning them
+//! copies no list.
 
 use crate::program::MemoryReference;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -128,7 +130,7 @@ impl<const N: usize> PartialEq<[u8; N]> for InstructionBytes {
     }
 }
 
-// Serializes as a `Vec<u8>` does, as a sequence of numbers.
+// Serializes the bytes as a sequence of numbers, the same way as a `Vec<u8>`.
 impl Serialize for InstructionBytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.as_slice())
@@ -141,10 +143,10 @@ impl<'de> Deserialize<'de> for InstructionBytes {
     }
 }
 
-/// Memory references of an instruction, shared by every clone.
+/// Memory references of an instruction. The list is shared between all clones of the instruction.
 ///
-/// An empty list does not allocate. [`References::push`] copies the list into a new allocation.
-/// To avoid that, build a list of more than one reference in a `Vec` and convert it with `From`.
+/// An empty list does not allocate. [`References::push`] copies the list into a new allocation. To
+/// avoid that, build a list of more than one reference in a `Vec` and convert it with `From`.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct References(Option<Arc<[MemoryReference]>>);
 
@@ -154,7 +156,7 @@ impl References {
         self.0.as_deref().unwrap_or(&[])
     }
 
-    /// Appends `reference`, copying the shared list into a new allocation.
+    /// Appends `reference` by copying the shared list into a new allocation.
     pub fn push(&mut self, reference: MemoryReference) {
         let mut references = self.as_slice().to_vec();
         references.push(reference);

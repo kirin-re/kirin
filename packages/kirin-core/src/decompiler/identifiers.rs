@@ -1,4 +1,8 @@
-//! Resolves the identifiers in a single decompiler output to their targets.
+//! Kirin resolves the identifiers in each decompiler output to the functions, globals,
+//! declarations, and variables that they stand for.
+//!
+//! The types here contain the results. Each identifier is located by its byte span in the output
+//! text.
 
 use std::ops::Range;
 
@@ -17,14 +21,15 @@ pub enum Target {
 pub struct Reference {
     /// Byte span of the identifier text in the output.
     pub range: Range<usize>,
-    /// What the identifier refers to.
+    /// Function, global, or declaration that the identifier refers to.
     pub target: Target,
 }
 
 /// Occurrence of a local variable or parameter in decompiler output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalField {
-    /// Byte span of the declaration that introduces the variable, if the output has one.
+    /// Byte span of the declaration that introduces the variable. It is `None` if the output does
+    /// not declare the variable.
     pub declaration: Option<Range<usize>>,
     /// Byte span of this occurrence in the output.
     pub range: Range<usize>,
@@ -32,11 +37,11 @@ pub struct LocalField {
     /// Index into the decompiler output's variable list.
     pub variable: usize,
 
-    /// Underlying engine variable selector, independent of user renames.
+    /// Selector of the variable in the engine. User renames do not change it.
     pub selector: String,
 }
 
-/// Identifiers that Kirin resolves in a decompiler output, located by byte span.
+/// Identifiers that Kirin has resolved in one decompiler output.
 ///
 /// Each field is `None` until it has been resolved.
 #[derive(Clone, Debug, Default)]
