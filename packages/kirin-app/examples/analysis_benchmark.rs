@@ -1,6 +1,9 @@
 //! Reproducible startup/background benchmark, with the real adapter and view indexes.
 
-use kirin_app::analysis::{decode::background::BackgroundAnalysis, open::OpenRequest};
+use kirin_app::analysis::{
+    decode::background::BackgroundAnalysis,
+    open::{OpenRequest, Target},
+};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -39,10 +42,18 @@ fn main() {
                 ..Default::default()
             };
             OpenRequest::default()
-                .run_raw(path, &raw, Some(&options))
+                .open(
+                    Target::Raw {
+                        file: path,
+                        raw: &raw,
+                    },
+                    &options,
+                )
                 .unwrap()
         }
-        Err(_) => OpenRequest::default().run(Path::new(&args[1])).unwrap(),
+        Err(_) => OpenRequest::default()
+            .open(Target::File(Path::new(&args[1])), &Default::default())
+            .unwrap(),
     };
     let initial = start.elapsed().as_secs_f64();
     let initial_functions: Vec<_> = opened

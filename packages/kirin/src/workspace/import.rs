@@ -111,13 +111,18 @@ pub fn run(workspace: Workspace, path: PathBuf, raw: Option<RawImage>) {
             Some(mut raw) => {
                 raw.source_identity = open::source_identity(&source)?;
                 // Analysis follows once the view is open.
-                let prepared = request.run_raw(&source, &raw, None)?.prepare()?;
+                let prepared = request
+                    .load(open::Target::Raw {
+                        file: &source,
+                        raw: &raw,
+                    })?
+                    .prepare()?;
                 Ok(Imported::Program(Box::new(prepared)))
             }
             None if open::needs_raw_import(&source)? => Ok(Imported::Raw),
             None if open::is_archive(&source) => Ok(Imported::Archive(request.members(&source)?)),
             None => Ok(Imported::Program(Box::new(
-                request.open(&source, None)?.prepare()?,
+                request.load(open::Target::File(&source))?.prepare()?,
             ))),
         })
         .await;

@@ -7,7 +7,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::{
     analysis::{
-        open::{self, OpenRequest},
+        open::{self, OpenRequest, Target},
         signatures,
     },
     project,
@@ -142,7 +142,7 @@ fn programs_load_then_analyze_with_their_options() {
     // Loading reads no functions: the symbols are labels until analysis.
     let typed = root.join("typed");
     let request = OpenRequest::default();
-    let loaded = request.open(&typed, None).unwrap();
+    let loaded = request.load(Target::File(&typed)).unwrap();
     assert!(loaded.program.analysis.is_none());
     assert!(loaded.program.functions.is_empty());
     assert!(loaded.program.labels.values().any(|name| name == "main"));
@@ -164,7 +164,7 @@ fn programs_load_then_analyze_with_their_options() {
 
     // A stripped program names its library function from the signature.
     let stripped = root.join("stripped");
-    let loaded = request.open(&stripped, None).unwrap();
+    let loaded = request.load(Target::File(&stripped)).unwrap();
     let signed = AnalysisOptions {
         signatures: vec![root.join("library.sig"), root.join("missing.fid")],
         ..AnalysisOptions::default()
@@ -274,7 +274,7 @@ fn programs_load_then_analyze_with_their_options() {
     );
 
     let geo = root.join("geo_stripped");
-    let loaded = request.open(&geo, None).unwrap();
+    let loaded = request.load(Target::File(&geo)).unwrap();
     let options = AnalysisOptions {
         signatures: vec![root.join("geo.sig")],
         ..AnalysisOptions::default()
@@ -319,7 +319,15 @@ fn programs_load_then_analyze_with_their_options() {
         entry: Some(main),
         ..AnalysisOptions::default()
     };
-    let imported = request.run_raw(&input, &raw, Some(&signed)).unwrap();
+    let imported = request
+        .open(
+            Target::Raw {
+                file: &input,
+                raw: &raw,
+            },
+            &signed,
+        )
+        .unwrap();
     assert_eq!(imported.program.analysis.as_ref(), Some(&signed));
     assert!(imported.program.library_functions.is_empty());
     let analysis = kirin_app::analysis::decode::background::BackgroundAnalysis::default();
@@ -454,7 +462,7 @@ fn exported_signatures_name_another_programs_functions() {
     let request = OpenRequest::default();
     let defaults = AnalysisOptions::default();
     let first = root.join("first");
-    let loaded = request.open(&first, None).unwrap();
+    let loaded = request.load(Target::File(&first)).unwrap();
     let program = request
         .analyze(&loaded.program, &first, &defaults)
         .unwrap()
@@ -467,7 +475,7 @@ fn exported_signatures_name_another_programs_functions() {
     );
 
     let other = root.join("other.stripped");
-    let loaded = request.open(&other, None).unwrap();
+    let loaded = request.load(Target::File(&other)).unwrap();
 
     for (kind, file) in [
         (SignatureKind::Flirt, "mine.sig"),

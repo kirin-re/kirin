@@ -1,7 +1,7 @@
 //! Exercise durable import provenance with isolated project/cache directories.
 
 use kirin_app::{
-    analysis::open::{self, OpenRequest},
+    analysis::open::{self, OpenRequest, Target},
     project,
 };
 use kirin_core::raw_image::RawImage;
@@ -46,7 +46,10 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     // Importing only loads it: analysis is the user's choice, as for any
     // other file, and a project of it reopens unanalyzed.
     let loaded = OpenRequest::default()
-        .run_raw(&input, &raw, None)
+        .load(Target::Raw {
+            file: &input,
+            raw: &raw,
+        })
         .unwrap()
         .program;
     assert!(loaded.analysis.is_none());
@@ -60,7 +63,13 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     assert!(again.0.program.analysis.is_none() && again.1.is_none());
     assert!(again.0.program.functions.is_empty());
     let opened = OpenRequest::default()
-        .run_raw(&input, &raw, Some(&at_entry))
+        .open(
+            Target::Raw {
+                file: &input,
+                raw: &raw,
+            },
+            &at_entry,
+        )
         .unwrap();
     assert_eq!(opened.program.functions[0].name, "entry");
     assert_eq!(opened.program.raw_entry(), Some(0x4000));
@@ -111,7 +120,13 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     let settings = reloaded.programs[0].raw.clone().unwrap();
     assert_eq!(settings, raw);
     let reopened = OpenRequest::default()
-        .run_raw(&source, &settings, Some(&Default::default()))
+        .open(
+            Target::Raw {
+                file: &source,
+                raw: &settings,
+            },
+            &Default::default(),
+        )
         .unwrap();
     assert_eq!(reopened.program.image, opened.program.image);
     assert_eq!(
@@ -137,7 +152,13 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     let mut second = raw.clone();
     second.regions[0].address = 0x8000;
     let other = OpenRequest::default()
-        .run_raw(&source, &second, Some(&Default::default()))
+        .open(
+            Target::Raw {
+                file: &source,
+                raw: &second,
+            },
+            &Default::default(),
+        )
         .unwrap();
     assert_ne!(other.program.image, opened.program.image);
 
@@ -174,7 +195,13 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     ];
 
     let both = OpenRequest::default()
-        .run_raw(&source, &two, Some(&Default::default()))
+        .open(
+            Target::Raw {
+                file: &source,
+                raw: &two,
+            },
+            &Default::default(),
+        )
         .unwrap();
     assert_ne!(both.program.image, opened.program.image);
     let block = both
@@ -196,10 +223,12 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     std::fs::remove_dir_all(root.join("cache")).unwrap();
     let again = project::open(&file).unwrap();
     let rerun = OpenRequest::default()
-        .run_raw(
-            again.programs[0].source.as_ref().unwrap(),
-            again.programs[0].raw.as_ref().unwrap(),
-            Some(&Default::default()),
+        .open(
+            Target::Raw {
+                file: again.programs[0].source.as_ref().unwrap(),
+                raw: again.programs[0].raw.as_ref().unwrap(),
+            },
+            &Default::default(),
         )
         .unwrap();
     assert_eq!(rerun.program.image, both.program.image);
@@ -254,7 +283,13 @@ fn raw_import_without_entry_grows_from_seeds() {
         bytes.len() as u64,
     );
     let opened = OpenRequest::default()
-        .run_raw(&input, &raw, Some(&Default::default()))
+        .open(
+            Target::Raw {
+                file: &input,
+                raw: &raw,
+            },
+            &Default::default(),
+        )
         .unwrap();
     assert!(opened.program.functions.is_empty());
     assert!(opened.program.instructions.is_empty());
@@ -306,7 +341,13 @@ fn raw_import_without_entry_grows_from_seeds() {
     let mut zero = raw.clone();
     zero.regions[0].address = 0;
     let opened = OpenRequest::default()
-        .run_raw(&input, &zero, Some(&Default::default()))
+        .open(
+            Target::Raw {
+                file: &input,
+                raw: &zero,
+            },
+            &Default::default(),
+        )
         .unwrap();
     let grown = grow(opened.program, &[(0, None)].into());
     let starts: Vec<u64> = grown.functions.iter().map(|f| f.start).collect();
@@ -319,7 +360,13 @@ fn raw_import_without_entry_grows_from_seeds() {
         ..Default::default()
     };
     let opened = OpenRequest::default()
-        .run_raw(&input, &raw, Some(&at_entry))
+        .open(
+            Target::Raw {
+                file: &input,
+                raw: &raw,
+            },
+            &at_entry,
+        )
         .unwrap();
     assert_eq!(opened.program.functions[0].start, 0x4000);
     let grown = grow(opened.program, &Default::default());
@@ -366,7 +413,13 @@ fn raw_functions_reached_only_through_data_pointers_are_decoded() {
         ..Default::default()
     };
     let opened = OpenRequest::default()
-        .run_raw(&input, &raw, Some(&options))
+        .open(
+            Target::Raw {
+                file: &input,
+                raw: &raw,
+            },
+            &options,
+        )
         .unwrap();
 
     let analysis = BackgroundAnalysis::default();
@@ -440,7 +493,13 @@ fn raw_arm_code_calls_into_thumb_functions() {
         ..Default::default()
     };
     let opened = OpenRequest::default()
-        .run_raw(&input, &raw, Some(&options))
+        .open(
+            Target::Raw {
+                file: &input,
+                raw: &raw,
+            },
+            &options,
+        )
         .unwrap();
 
     let analysis = BackgroundAnalysis::default();
@@ -523,7 +582,13 @@ fn mmio_regions_keep_every_register_read() {
             ..Default::default()
         };
         let opened = OpenRequest::default()
-            .run_raw(&input, &raw, Some(&options))
+            .open(
+                Target::Raw {
+                    file: &input,
+                    raw: &raw,
+                },
+                &options,
+            )
             .unwrap();
         let output = kirin_app::decompile::DecompileRequest::default()
             .run(&input, &opened.program, 0x1000)
@@ -629,7 +694,13 @@ fn svd_files_name_registers_and_travel_with_the_project() {
     };
 
     let opened = OpenRequest::default()
-        .run_raw(&input, &raw, Some(&options))
+        .open(
+            Target::Raw {
+                file: &input,
+                raw: &raw,
+            },
+            &options,
+        )
         .unwrap();
     let code = decompiled(&opened.program);
     assert!(code.contains("RCC_CFGR = (short)RCC_CR;"), "{code}");

@@ -1,7 +1,7 @@
 //! Make sparse and zero-filled regions for scrolling and expansion UI checks.
 
 use kirin_app::{
-    analysis::open::OpenRequest,
+    analysis::open::{OpenRequest, Target},
     memory::layout::{Backing, Block, Layout},
     project,
 };
@@ -10,7 +10,9 @@ fn main() {
     let output = std::env::args().nth(1).expect("output .kirin path");
     assert!(!Path::new(&output).exists(), "output already exists");
     let source = Path::new("/usr/bin/true");
-    let opened = OpenRequest::default().run(source).unwrap();
+    let opened = OpenRequest::default()
+        .open(Target::File(source), &Default::default())
+        .unwrap();
     let program = &opened.program;
     let knowledge = project::create(program, Some(source)).unwrap();
     let mut layout = Layout::from_program(program);

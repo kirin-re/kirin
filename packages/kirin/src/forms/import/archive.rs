@@ -61,7 +61,10 @@ pub fn import_members(
     let mut programs = Vec::new();
     for selector in selectors {
         let program = request
-            .import_member_with(path, selector, None)
+            .load(kirin_app::analysis::open::Target::ArchiveMember {
+                archive: path,
+                selector,
+            })
             .map_err(|e| format!("{selector}: {e}"))?;
         let prepared = program.prepare()?;
         // Members open already (in any project) are not added twice.

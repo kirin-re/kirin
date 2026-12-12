@@ -3,7 +3,7 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::{
-    analysis::open::{self, OpenRequest},
+    analysis::open::{self, OpenRequest, Target},
     knowledge::Property,
     project,
 };
@@ -66,8 +66,24 @@ fn archive_members_share_one_project_across_reopening() {
         ["one.o", "two.o"]
     );
 
-    let one = request.run_member(&library, "one.o").unwrap();
-    let two = request.run_member(&library, "two.o").unwrap();
+    let one = request
+        .open(
+            Target::ArchiveMember {
+                archive: &library,
+                selector: "one.o",
+            },
+            &Default::default(),
+        )
+        .unwrap();
+    let two = request
+        .open(
+            Target::ArchiveMember {
+                archive: &library,
+                selector: "two.o",
+            },
+            &Default::default(),
+        )
+        .unwrap();
     let knowledge = project::create(&one.program, Some(&library)).unwrap();
     let knowledge = project::add_program(&knowledge, &two.program, &library).unwrap();
     assert_eq!(knowledge.images().len(), 2);
@@ -104,7 +120,12 @@ fn archive_members_share_one_project_across_reopening() {
     assert_eq!(members, [Some("one.o".into()), Some("two.o".into())]);
 
     for (program, expected) in reopened.programs.iter().zip([&one, &two]) {
-        let analysis = OpenRequest::default().run_program(program).unwrap();
+        let request = OpenRequest::default();
+        let (loaded, pending) = request.load_program(program).unwrap();
+        let options = pending.expect("an analyzed member without a cache is analyzed later");
+        let analysis = request
+            .analyze(&loaded.program, &loaded.source, &options)
+            .unwrap();
         assert_eq!(analysis.program.image, expected.program.image);
         assert_eq!(
             analysis.program.functions.len(),
@@ -138,12 +159,32 @@ fn archive_members_share_one_project_across_reopening() {
         .map(|m| m.selector)
         .collect();
     assert_eq!(selectors, ["one.o", "two.o"]);
-    let one = request.import_member(&thin, "one.o").unwrap();
-    let two = request.import_member(&thin, "two.o").unwrap();
+    let one = request
+        .open(
+            Target::ArchiveMember {
+                archive: &thin,
+                selector: "one.o",
+            },
+            &Default::default(),
+        )
+        .unwrap();
+    let two = request
+        .open(
+            Target::ArchiveMember {
+                archive: &thin,
+                selector: "two.o",
+            },
+            &Default::default(),
+        )
+        .unwrap();
 
     assert_eq!(
         one.program.image,
-        request.run(&root.join("one.o")).unwrap().program.image
+        request
+            .open(Target::File(&root.join("one.o")), &Default::default())
+            .unwrap()
+            .program
+            .image
     );
     assert!(one.program.member.is_none());
     assert!(two.program.functions.iter().any(|f| f.name == "two"));
@@ -206,10 +247,20 @@ fn coff_objects_and_libraries_load() {
         .unwrap();
     assert!(status.success());
     let request = OpenRequest::default();
-    let object = request.run(&root.join("win.obj")).unwrap();
+    let object = request
+        .open(Target::File(&root.join("win.obj")), &Default::default())
+        .unwrap();
     let library = root.join("win.lib");
     assert!(open::is_archive(&library));
-    let member = request.import_member(&library, "win.obj").unwrap();
+    let member = request
+        .open(
+            Target::ArchiveMember {
+                archive: &library,
+                selector: "win.obj",
+            },
+            &Default::default(),
+        )
+        .unwrap();
 
     for opened in [&object, &member] {
         let program = &opened.program;

@@ -1,6 +1,9 @@
 //! Temporary: what Kirin's analysis finds in a program, after background decoding.
 
-use kirin_app::analysis::{decode::background::BackgroundAnalysis, open::OpenRequest};
+use kirin_app::analysis::{
+    decode::background::BackgroundAnalysis,
+    open::{OpenRequest, Target},
+};
 use kirin_core::data::DataType;
 use std::{
     path::Path,
@@ -8,7 +11,9 @@ use std::{
 };
 fn main() {
     let path = std::env::args().nth(1).unwrap();
-    let opened = OpenRequest::default().run(Path::new(&path)).unwrap();
+    let opened = OpenRequest::default()
+        .open(Target::File(Path::new(&path)), &Default::default())
+        .unwrap();
     println!("notes {:?}", opened.notes);
     let mut program = std::sync::Arc::new(opened.program);
     let analysis = BackgroundAnalysis::default();
