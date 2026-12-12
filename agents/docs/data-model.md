@@ -81,10 +81,10 @@ The cache folder is named `analysis-<ANALYSIS_VERSION>-<engine version>`, so a c
 
 - The image identity, which names the file.
 - The engine version (`kirin_analysis::ENGINE`).
-- `ANALYSIS_VERSION`, which is the version of Kirin's own analysis code and of the cached types.
+- `ANALYSIS_VERSION`, which is the version of the analysis code in Kirin and in `packages/kirin-engine`, and of the cached types.
 - The analysis options the program was analyzed with.
 
-`ANALYSIS_VERSION` exists because a cache is reloaded and saved again in every session. Without it, results from older analysis code would stay in the cache after the code changed. Postcard is not self-describing, so a change to any type that `Program` holds must also raise it.
+`ANALYSIS_VERSION` exists because a cache is reloaded and saved again in every session. Without it, results from older analysis code would stay in the cache after the code changed. Raise it for any change that makes a fresh analysis differ, including a change to the engine's output. Postcard is not self-describing, so a change to any type that `Program` holds must also raise it.
 
 After each fresh analysis, Kirin removes every other `analysis-*` folder. It then removes the least recently used caches until the folder fits in 4 GiB, keeping the one it just wrote.
 

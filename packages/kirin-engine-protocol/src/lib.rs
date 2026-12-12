@@ -21,8 +21,13 @@ pub use messages::*;
 pub use pcode::{Op, Opcode, Varnode};
 pub use types::{EngineBits, EngineField, EngineRecord, EngineTypes};
 
-/// Hash of the message definitions this crate was built from.
-pub const PROTOCOL: &str = include_str!(concat!(env!("OUT_DIR"), "/protocol"));
+/// Version of the message definitions.
+///
+/// Postcard is not self-describing, so Kirin and the engine must agree on every message.
+/// Raise this version whenever the encoded form of a message changes, including a change to a
+/// `kirin-core` type that a message carries. Comments and code that does not change a type do
+/// not count.
+pub const PROTOCOL: u32 = 1;
 
 /// Kuna build of the engine, the tag of the Kuna fork it pins, such as `kirin-v1.1016.1`.
 ///
@@ -30,17 +35,23 @@ pub const PROTOCOL: &str = include_str!(concat!(env!("OUT_DIR"), "/protocol"));
 pub const ENGINE: &str = include_str!(concat!(env!("OUT_DIR"), "/engine"));
 
 /// First frame the engine writes on every transport.
+///
+/// Its form never changes, so that Kirin can read the hello of an engine of any version.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Hello {
     /// The [`PROTOCOL`] the engine was built with.
-    pub protocol: String,
+    pub protocol: u32,
+
+    /// The [`ENGINE`] the engine was built with.
+    pub engine: String,
 }
 
 impl Hello {
     /// Returns the hello of this build.
     pub fn current() -> Self {
         Hello {
-            protocol: PROTOCOL.to_owned(),
+            protocol: PROTOCOL,
+            engine: ENGINE.to_owned(),
         }
     }
 }

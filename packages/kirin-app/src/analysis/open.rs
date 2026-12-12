@@ -27,8 +27,9 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
 
 /// Version of the output of Kirin's own analysis, stored with every analysis cache.
 ///
-/// Kirin's own analysis covers function discovery, decoding, and data inference.
-/// Raise this version whenever a change would make a fresh analysis differ.
+/// Kirin's own analysis covers function discovery, decoding, and data inference, together
+/// with the engine in `packages/kirin-engine`. Raise this version whenever a change would make
+/// a fresh analysis differ. A new Kuna build needs no raise, because the cache records it.
 /// A cache is reloaded and saved again repeatedly, so raising this version ensures that
 /// results from an earlier analysis cannot outlive the change that invalidates them.
 ///

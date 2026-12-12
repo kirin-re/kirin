@@ -18,7 +18,9 @@ pub(crate) mod process;
 
 use crate::{Cancellation, Error, Result};
 use kirin_core::program::Program;
-use kirin_engine_protocol::{Discovery, Failure, Hello, Input, PROTOCOL, Query, Reply, frame};
+use kirin_engine_protocol::{
+    Discovery, ENGINE, Failure, Hello, Input, PROTOCOL, Query, Reply, frame,
+};
 use std::{path::PathBuf, time::Duration};
 
 static ENGINE_PATH: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
@@ -185,7 +187,7 @@ impl Engine {
 ///
 /// # Errors
 ///
-/// Returns `Error::Unsupported` for an engine of another protocol, and `Error::Protocol`
+/// Returns `Error::Unsupported` for an engine of another protocol or Kuna build, and `Error::Protocol`
 /// if the stream does not start with a hello.
 pub(crate) fn greeted(stream: &mut impl std::io::Read) -> Result<()> {
     let hello: Hello = frame::read(stream)
@@ -197,6 +199,15 @@ pub(crate) fn greeted(stream: &mut impl std::io::Read) -> Result<()> {
             "The engine speaks protocol {}, but this Kirin speaks {PROTOCOL}. \
              Use the kirin-engine built with this Kirin.",
             hello.protocol
+        )));
+    }
+    // Analysis caches record the Kuna build, so an engine of another build would label its
+    // results wrongly.
+    if hello.engine != ENGINE {
+        return Err(Error::Unsupported(format!(
+            "The engine is built on Kuna {}, but this Kirin expects {ENGINE}. \
+             Use the kirin-engine built with this Kirin.",
+            hello.engine
         )));
     }
     Ok(())
@@ -217,4 +228,32 @@ pub(crate) fn failure(failure: Failure, limit: Option<u64>) -> Error {
 /// Returns the error for an answer of another kind than its request.
 pub(crate) fn unexpected() -> Error {
     Error::Protocol("The engine answered another kind of request".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn greeting(hello: &Hello) -> Result<()> {
+        greeted(&mut frame::encode(hello).as_slice())
+    }
+
+    #[test]
+    fn an_engine_of_another_protocol_or_kuna_build_is_refused() {
+        assert!(greeting(&Hello::current()).is_ok());
+        let older = Hello {
+            protocol: PROTOCOL - 1,
+            ..Hello::current()
+        };
+        assert!(matches!(greeting(&older), Err(Error::Unsupported(_))));
+        let rebased = Hello {
+            engine: "kirin-v0.0.0".into(),
+            ..Hello::current()
+        };
+        assert!(matches!(greeting(&rebased), Err(Error::Unsupported(_))));
+        assert!(matches!(
+            greeted(&mut [].as_slice()),
+            Err(Error::Protocol(_))
+        ));
+    }
 }
