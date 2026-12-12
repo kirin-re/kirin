@@ -636,14 +636,14 @@ pub fn GraphView(
                                 box(class = "kirin-graph-message") {
                                     EmptyState(
                                         icon = icons::NETWORK,
-                                        title = "No control-flow graph here".to_owned(),
-                                        detail = "Select an address inside a function to see its graph.".to_owned()
+                                        title = tr!("graph-none-here"),
+                                        detail = tr!("graph-none-here-detail")
                                     )
                                 }
                             })),
                             (true, false) => Some(AnyView::new(view! {
                                 box(class = "kirin-graph-message") {
-                                    Loading(title = "Laying out control flow…".to_owned())
+                                    Loading(title = tr!("graph-laying-out"))
                                 }
                             })),
                             (true, true) => None,

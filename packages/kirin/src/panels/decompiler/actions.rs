@@ -353,8 +353,8 @@ impl Decompiler {
     /// If `work` fails, no knowledge is installed, and a toast shows `failure` with the error.
     fn run_edit(
         self,
-        activity: &'static str,
-        failure: &'static str,
+        activity: String,
+        failure: String,
         work: impl FnOnce(
             &std::path::Path,
             &kirin_core::program::Program,
@@ -378,7 +378,7 @@ impl Decompiler {
             .update_value(|inner| inner.request = Some(request.clone()));
         self.pending.set(true);
         self.saving.set(true);
-        app.hub.set_activity(self.id, Some(activity.into()));
+        app.hub.set_activity(self.id, Some(activity));
         let here = self.here();
         let edit = knowledge::edit(&image, move || work(&source, &program, &document, &request));
         self.spawn(async move {
@@ -391,7 +391,7 @@ impl Decompiler {
                 app.toasts.show(
                     here.map(|h| h.id()),
                     Tone::Error,
-                    format!("{failure}: {error}"),
+                    tr!("decompiler-edit-failed", failure = failure, error = error),
                 );
             }
         });
@@ -408,8 +408,8 @@ impl Decompiler {
             return;
         };
         self.run_edit(
-            "Splitting variable…",
-            "Could not split the variable",
+            tr!("decompiler-splitting-variable"),
+            tr!("decompiler-split-variable-failed"),
             move |source, program, knowledge, request| {
                 request
                     .split_local(
@@ -438,8 +438,8 @@ impl Decompiler {
             return;
         };
         self.run_edit(
-            "Forcing union field…",
-            "Could not force the union field",
+            tr!("decompiler-forcing-union-field"),
+            tr!("decompiler-force-union-field-failed"),
             move |source, program, knowledge, request| {
                 request
                     .force_union_field(
@@ -473,8 +473,8 @@ impl Decompiler {
             return;
         };
         self.run_edit(
-            "Changing how the constant displays…",
-            "Could not change how the constant displays",
+            tr!("decompiler-changing-constant-display"),
+            tr!("decompiler-change-constant-display-failed"),
             move |source, program, knowledge, request| {
                 request
                     .display_constant(

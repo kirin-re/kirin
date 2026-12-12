@@ -22,11 +22,7 @@ pub fn start(context: Context, category: Category, address: u64) {
     };
     let image = program.program.image.clone();
     if !crate::project::knowledge::ready_untracked(&image) {
-        toast(
-            context,
-            Tone::Warning,
-            "Project knowledge is busy or unavailable.",
-        );
+        toast(context, Tone::Warning, tr!("project-busy"));
         return;
     }
     let knowledge = crate::project::knowledge::snapshot(&image);
@@ -76,11 +72,7 @@ fn commit(context: Context, refocus_after: bool) {
     };
     let image = program.program.image.clone();
     let Some(document) = crate::project::knowledge::document(&image) else {
-        toast(
-            context,
-            Tone::Warning,
-            "Project knowledge is busy; the name was not saved.",
-        );
+        toast(context, Tone::Warning, tr!("inventory-name-not-saved-busy"));
         return;
     };
     let address = rename.address;
@@ -205,7 +197,7 @@ pub fn RenameField(context: Context, #[prop(into)] trailing: String) -> impl Int
                 node_ref = field,
                 value = inventory.draft,
                 read_only = busy,
-                label = "Name",
+                label = tr!("column-name"),
                 on:key_down = move |ev| {
                     if !ev.modifiers.is_empty() {
                         return;

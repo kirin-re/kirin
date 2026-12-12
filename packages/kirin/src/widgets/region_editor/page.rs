@@ -95,17 +95,23 @@ pub fn RegionPage(editor: RegionEditor, page: Page) -> impl IntoView {
         .and_then(|i| editor.overview.with_untracked(|o| o.labels.get(i).cloned()))
         .unwrap_or_default();
     let (title, action) = match page {
-        Page::Edit => (format!("Edit region: {name}"), "Save region"),
-        Page::Create => ("New region".to_owned(), "Create region"),
-        Page::Split => (format!("Split region: {name}"), "Split region"),
+        Page::Edit => (
+            tr!("region-edit-title", name = name.as_str()),
+            tr!("region-save"),
+        ),
+        Page::Create => (tr!("region-new"), tr!("region-create")),
+        Page::Split => (
+            tr!("region-split-title", name = name.as_str()),
+            tr!("region-split"),
+        ),
     };
     let options = editor.options;
     let busy = editor.busy;
     let body = if page == Page::Split {
         AnyView::new(view! {
             column(class = "ki-page__body") {
-                TextField(editor, label = "Split at (hex)", value = form.split_at, node_ref = split_ref)
-                text(class = "kirin-hint") {"Both parts keep these permissions. Merge them to undo."}
+                TextField(editor, label = tr!("region-split-at"), value = form.split_at, node_ref = split_ref)
+                text(class = "kirin-hint") {{tr!("region-split-hint")}}
             }
         })
     } else {
@@ -113,7 +119,7 @@ pub fn RegionPage(editor: RegionEditor, page: Page) -> impl IntoView {
             form.permissions.update(|p| p[index] = !p[index]);
         });
         let kinds = options.backings();
-        let backings: Vec<&'static str> = kinds.iter().map(|kind| kind.label()).collect();
+        let backings: Vec<String> = kinds.iter().map(|kind| kind.label()).collect();
         let backing_index = {
             let kinds = kinds.clone();
             Signal::derive_local(move || {
@@ -129,37 +135,37 @@ pub fn RegionPage(editor: RegionEditor, page: Page) -> impl IntoView {
         });
         AnyView::new(view! {
             column(class = "ki-page__body") {
-                TextField(editor, label = "Name", value = form.name, node_ref = name_ref)
+                TextField(editor, label = tr!("column-name"), value = form.name, node_ref = name_ref)
                 if move || options.structure && options.spaces {
-                    TextField(editor, label = "Address space", value = form.space)
+                    TextField(editor, label = tr!("field-address-space"), value = form.space)
                 } else {}
                 if move || options.structure {
-                    TextField(editor, label = "Start (hex)", value = form.start, node_ref = start_ref)
-                    TextField(editor, label = "Length (hex)", value = form.length, refills = true)
+                    TextField(editor, label = tr!("region-start-hex"), value = form.start, node_ref = start_ref)
+                    TextField(editor, label = tr!("region-length-hex"), value = form.length, refills = true)
                 } else {}
                 row(class = "ki-property") {
-                    text(class = "ki-property__label") {"Permissions"}
+                    text(class = "ki-property__label") {{tr!("field-permissions")}}
                     PermissionToggles(flags = form.permissions, toggle = toggle, disabled = busy)
                 }
                 if move || options.structure {
                     row(class = "ki-property") {
-                        text(class = "ki-property__label") {"Backing"}
+                        text(class = "ki-property__label") {{tr!("field-backing")}}
                         Segmented(
                             labels = backings.clone(),
                             selected = backing_index,
                             on_select = choose_backing,
-                            label = "Backing",
+                            label = tr!("field-backing"),
                             disabled = busy
                         )
                     }
                     if move || form.backing.get() == BackingKind::File {
                         FileRow(editor)
-                        TextField(editor, label = "File offset (hex)", value = form.offset, refills = true)
-                        TextField(editor, label = "From file (hex)", value = form.initialized)
-                        text(class = "kirin-hint") {"Bytes past the file length read as zero."}
+                        TextField(editor, label = tr!("region-file-offset-hex"), value = form.offset, refills = true)
+                        TextField(editor, label = tr!("region-length-from-file-hex"), value = form.initialized)
+                        text(class = "kirin-hint") {{tr!("region-zero-past-file")}}
                     } else {}
                     if move || form.backing.get() == BackingKind::Mmio {
-                        text(class = "kirin-hint") {"Memory-mapped I/O. This marks the region as volatile, meaning the decompiler keeps every read/write."}
+                        text(class = "kirin-hint") {{tr!("region-mmio-hint")}}
                     } else {}
                 } else {}
             }
@@ -168,12 +174,12 @@ pub fn RegionPage(editor: RegionEditor, page: Page) -> impl IntoView {
     view! {
         column(class = "ki-page") {
             row(class = "ki-page__head") {
-                Tip(text = "Back without saving (Esc)") {
+                Tip(text = tr!("label-with-shortcut", label = tr!("region-back-without-saving"), shortcut = "Esc")) {
                     Button(
                         variant = ButtonVariant::Ghost,
                         size = ButtonSize::IconSm,
                         disabled = busy,
-                        a11y:label = "Back",
+                        a11y:label = tr!("wizard-back"),
                         on:click = move |_| { editor.cancel(); }
                     ) {
                         Icon(icon = icons::CHEVRON_LEFT)
@@ -187,11 +193,11 @@ pub fn RegionPage(editor: RegionEditor, page: Page) -> impl IntoView {
                     variant = ButtonVariant::Ghost,
                     disabled = busy,
                     on:click = move |_| { editor.cancel(); }
-                ) {"Cancel"}
+                ) {{tr!("cancel")}}
                 Button(
                     disabled = Signal::derive_local(move || busy.get() || !editor.ready.get()),
                     on:click = move |_| editor.save()
-                ) {{move || if busy.get() { "Saving…" } else { action }}}
+                ) {{move || if busy.get() { tr!("saving") } else { action.clone() }}}
             }
         }
     }
@@ -221,10 +227,10 @@ fn FileRow(editor: RegionEditor) -> impl IntoView {
     };
     view! {
         row(class = "ki-property") {
-            text(class = "ki-property__label") {"File"}
+            text(class = "ki-property__label") {{tr!("region-file")}}
             box(class = "ki-property__input") {
                 Select(value = value) {
-                    SelectTrigger(size = SelectTriggerSize::Sm, label = "File", disabled = editor.busy) {
+                    SelectTrigger(size = SelectTriggerSize::Sm, label = tr!("region-file"), disabled = editor.busy) {
                         SelectValue()
                     }
                     SelectContent {
@@ -234,15 +240,15 @@ fn FileRow(editor: RegionEditor) -> impl IntoView {
                     }
                 }
             }
-            Tip(text = "Embed another file in the project to read regions from") {
+            Tip(text = tr!("region-add-file-tip")) {
                 Button(
                     variant = ButtonVariant::Ghost,
                     size = ButtonSize::Sm,
                     disabled = Signal::derive_local(move || editor.busy.get() || !editor.ready.get()),
                     on:click = move |_| editor.ask_for_file()
                 ) {
-                    Icon(icon = icons::PLUS)
-                    "Add file…"
+                    Icon(icon = icons::PLUS) {}
+                    {{tr!("add-file-ellipsis")}}
                 }
             }
         }

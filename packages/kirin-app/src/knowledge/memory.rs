@@ -27,7 +27,7 @@ impl Knowledge {
                         .into_iter()
                         .find(|(key, _)| key.location.virtual_address == 0)?;
                     let layout = serde_json::from_str::<Layout>(&assertion.value)
-                        .map_err(|e| format!("Invalid saved memory layout: {e}"))
+                        .map_err(|e| tr!("knowledge-memory-layout-invalid", error = e.to_string()))
                         .and_then(|layout| layout.validate(&space).map(|()| layout));
                     Some(((image, space), layout))
                 })
@@ -58,13 +58,14 @@ impl Knowledge {
         layout: Option<Layout>,
     ) -> Result<Self, String> {
         if self.revision() != expected {
-            return Err("Project changed; reopen the memory editor".into());
+            return Err(tr!("project-changed-reopen-form"));
         }
         if let Some(source) = source
-            && kirin_analysis::Engine::image_identity(source).map_err(|e| e.to_string())?
+            && kirin_analysis::Engine::image_identity(source)
+                .map_err(|e| crate::analysis::messages::error_text(&e))?
                 != baseline.source_identity()
         {
-            return Err("Original binary changed; reopen it before editing memory".into());
+            return Err(tr!("file-changed-import-again"));
         }
         if let Some(layout) = &layout {
             layout.apply(baseline, source)?;
@@ -83,11 +84,10 @@ impl Knowledge {
         self.commit_changes(
             expected,
             if after.is_some() {
-                "Edit memory blocks"
+                Action::EditMemoryBlocks
             } else {
-                "Restore loader memory layout"
-            }
-            .into(),
+                Action::RestoreMemoryLayout
+            },
             vec![Change { key, before, after }],
         )
     }

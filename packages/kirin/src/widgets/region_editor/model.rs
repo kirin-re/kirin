@@ -116,7 +116,7 @@ impl RegionEditor {
             pending: StoredValue::new_local(None),
             files: RwSignal::new_local(vec![FileChoice {
                 id: None,
-                name: "Original file".into(),
+                name: tr!("region-original-file"),
                 length: None,
             }]),
             busy: RwSignal::new_local(false),
@@ -284,8 +284,8 @@ impl RegionEditor {
         self.files.with(|files| {
             files.iter().find(|file| &file.id == id).map_or_else(
                 || match id {
-                    Some(id) => format!("Missing file {}", kirin_app::text::short_id(id)),
-                    None => "Original file".into(),
+                    Some(id) => tr!("region-missing-file", id = kirin_app::text::short_id(id)),
+                    None => tr!("region-original-file"),
                 },
                 |file| file.name.clone(),
             )
@@ -550,7 +550,7 @@ pub fn fill(length: u64, offset: u64, file: u64) -> u64 {
 /// none.
 fn new_block(layout: &Layout, primary: &str) -> Block {
     Block {
-        name: "New region".into(),
+        name: tr!("region-default-name"),
         space: primary.to_owned(),
         start: layout
             .blocks
@@ -601,14 +601,14 @@ pub fn apply(
     options: Options,
     primary: &str,
 ) -> Result<(Layout, (String, u64)), String> {
-    let hex = |text: &str, what: &str| {
-        kirin_app::text::parse_hex(text).ok_or_else(|| format!("Enter the {what} in hexadecimal"))
-    };
+    let hex =
+        |text: &str, error: fn() -> String| kirin_app::text::parse_hex(text).ok_or_else(error);
     let mut layout = layout.clone();
     if values.page == Some(Page::Split) {
-        let index = index.ok_or("Select a region to split")?;
-        let at = hex(&values.split_at, "split address")?;
-        let block = layout.blocks.get(index).ok_or("Select a region to split")?;
+        let no_region = || tr!("region-split-none-selected");
+        let index = index.ok_or_else(no_region)?;
+        let at = hex(&values.split_at, || tr!("region-split-address-not-hex"))?;
+        let block = layout.blocks.get(index).ok_or_else(no_region)?;
         let (left, right) = block.split(at)?;
         let selection = (left.space.clone(), left.start);
         layout.blocks.splice(index..=index, [left, right]);
@@ -633,13 +633,15 @@ pub fn apply(
         if options.spaces {
             block.space = values.space.trim().to_owned();
         }
-        block.start = hex(&values.start, "start address")?;
-        block.length = hex(&values.length, "length")?;
+        block.start = hex(&values.start, || tr!("region-start-not-hex"))?;
+        block.length = hex(&values.length, || tr!("region-length-not-hex"))?;
         block.backing = match values.backing {
             BackingKind::File => Backing::File {
                 source,
-                offset: hex(&values.offset, "file offset")?,
-                initialized: hex(&values.initialized, "initialized length")?,
+                offset: hex(&values.offset, || tr!("region-file-offset-not-hex"))?,
+                initialized: hex(&values.initialized, || {
+                    tr!("region-length-from-file-not-hex")
+                })?,
             },
             BackingKind::Zero => Backing::Zero,
             BackingKind::Mmio => Backing::Mmio,

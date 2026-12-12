@@ -143,30 +143,29 @@ impl ReferenceTable {
     /// Returns the footer text with `note` appended.
     ///
     /// The footer reads `generation` as a tracked signal, so the text updates when the rows change.
-    pub fn footer(self, note: &str) -> String {
+    pub fn footer(self) -> String {
         self.generation.track();
-        self.rows.with_value(|rows| rows.footer(note))
+        self.rows.with_value(Rows::footer)
     }
 }
 
 /// Returns the columns, which are narrow if `compact` is true.
 fn columns(compact: bool) -> Vec<Column> {
+    let direction = if compact {
+        tr!("column-from-to")
+    } else {
+        tr!("column-direction")
+    };
     [
-        ("Direction", 85., 84.),
-        ("Kind", 110., 72.),
-        ("Address", 160., 104.),
-        ("Symbol", 220., 140.),
-        ("Instruction", 360., 220.),
+        (direction, 85., 84.),
+        (tr!("column-kind"), 110., 72.),
+        (tr!("column-address"), 160., 104.),
+        (tr!("column-symbol"), 220., 140.),
+        (tr!("column-instruction"), 360., 220.),
     ]
     .into_iter()
-    .enumerate()
-    .map(|(index, (label, wide, narrow))| Column {
-        label: if compact && index == 0 {
-            "From/To"
-        } else {
-            label
-        }
-        .to_owned(),
+    .map(|(label, wide, narrow)| Column {
+        label,
         width: if compact { narrow } else { wide },
     })
     .collect()
@@ -178,7 +177,7 @@ pub fn ReferenceTableView(
     model: ReferenceTable,
     /// Callback called with the mapped address of the activated row.
     on_activate: UnsyncCallback<u64>,
-    /// Text appended to the footer.
+    /// Note shown after the counts in the footer.
     #[prop(into, optional)]
     note: Option<Signal<String, LocalStorage>>,
     /// Controls after the filter.
@@ -197,14 +196,14 @@ pub fn ReferenceTableView(
             } else if rows.rows.is_empty() {
                 Some((
                     icons::INBOX,
-                    "No references".to_owned(),
-                    "Nothing refers to this address directly.".to_owned(),
+                    tr!("references-none"),
+                    tr!("references-none-detail"),
                 ))
             } else {
                 Some((
                     icons::SEARCH,
-                    "No matching references".to_owned(),
-                    "Try a different filter.".to_owned(),
+                    tr!("references-no-matches"),
+                    tr!("try-different-filter"),
                 ))
             }
         })
@@ -235,16 +234,13 @@ pub fn ReferenceTableView(
             activate.run(position);
         }
     });
-    let footer = move || {
-        let note = note.map(|n| n.get()).unwrap_or_default();
-        model.footer(&note)
-    };
+
     view! {
         column(class = "kirin-table", style = "flex: 1; min-height: 0;") {
             row(class = "kirin-table__toolbar") {
                 text(class = "kirin-table__address kirin-mono") {{move || format!("0x{:x}", model.address.get())}}
                 box(style = "flex: 1; min-width: 0;") {
-                    Filter(value = model.query, placeholder = "Filter references…")
+                    Filter(value = model.query, placeholder = tr!("references-filter"))
                 }
                 {children.map(|t| t.into_view_once())}
             }
@@ -258,9 +254,12 @@ pub fn ReferenceTableView(
                 empty = empty,
                 on_select = select,
                 on_activate = activate,
-                label = "References"
+                label = tr!("panel-references")
             )
-            text(class = "kirin-table__footer") {{footer}}
+            row(class = "kirin-table__footer") {
+                text {{move || model.footer()}}
+                {note.map(|note| view! { text {{move || note.get()}} })}
+            }
         }
     }
 }

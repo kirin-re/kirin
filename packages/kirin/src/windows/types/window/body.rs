@@ -6,13 +6,13 @@
 use crate::widgets::alerts::{AlertStripProps, Density, Tone};
 use crate::widgets::icons;
 use crate::widgets::panel_state::EmptyStateProps;
+use kirin_app::types::problems::problem_text;
 use kirin_core::types::{Provenance, TypeKind};
 use zgui::prelude::*;
 
 use super::bar::LayoutBarProps;
 use super::grid::GridProps;
 use super::model::{Model, View};
-use super::numbers::count;
 #[allow(unused_imports)]
 use super::{c_view::CViewProps, header::HeaderProps, import::ImportPageProps};
 use crate::widgets::type_input::TypeInputProps;
@@ -62,11 +62,11 @@ fn Nothing(model: Model) -> impl IntoView {
         if move || empty() {
             EmptyState(
                 icon = icons::BRACES,
-                title = "No types yet".to_owned(),
-                detail = "Create one with New, or import a C header.".to_owned()
+                title = tr!("types-none"),
+                detail = tr!("types-none-detail")
             )
         } else {
-            EmptyState(icon = icons::BRACES, title = "No type selected".to_owned())
+            EmptyState(icon = icons::BRACES, title = tr!("types-none-selected"))
         }
     }
 }
@@ -84,16 +84,20 @@ fn Notices(model: Model) -> impl IntoView {
         let (id, def) = model.current()?;
         let problems = model.table.with(|t| t.problems(id, &def, model.layout));
         let problem = problems.first()?;
-        let at = problem
-            .field
-            .and_then(|i| def.kind.fields().get(i))
-            .map(|f| format!("{}: ", f.name))
-            .unwrap_or_default();
-        let more = match problems.len() {
-            1 => String::new(),
-            n => format!(" ({} more)", n - 1),
+        let text = problem_text(&problem.kind);
+        let text = match problem.field.and_then(|i| def.kind.fields().get(i)) {
+            Some(field) => tr!(
+                "types-field-problem",
+                field = field.name.as_str(),
+                problem = text
+            ),
+            None => text,
         };
-        Some((Tone::Warning, format!("{at}{}{more}", problem.message)))
+        let text = match problems.len() {
+            1 => text,
+            n => tr!("types-problem-and-more", problem = text, count = n - 1),
+        };
+        Some((Tone::Warning, text))
     });
     view! {
         if move || notice.with(|n| n.as_ref().is_some_and(|n| n.0 == Tone::Error)) {
@@ -143,9 +147,9 @@ fn LayoutBody(model: Model) -> impl IntoView {
                 } else {
                     text(class = "kirin-hint kirin-types-note") {
                         {move || if shape.get() == Shape::Function {
-                            "Edit function signatures in the C view."
+                            tr!("types-function-hint")
                         } else {
-                            "An opaque type has a name and, optionally, a size. Give it fields in the C view."
+                            tr!("types-opaque-hint")
                         }}
                     }
                 }
@@ -160,19 +164,19 @@ fn Footer(model: Model) -> impl IntoView {
     let facts = move || {
         let (_, def) = model.current()?;
         let summary = match &def.kind {
-            TypeKind::Enum { members, .. } => count(members.len(), "member"),
-            kind => count(kind.fields().len(), "field"),
+            TypeKind::Enum { members, .. } => tr!("types-member-count", count = members.len()),
+            kind => tr!("types-field-count", count = kind.fields().len()),
         };
         let provenance = match &def.provenance {
             Provenance::User => None,
-            Provenance::Adopted(from) => Some(format!("Adopted from engine type {from}")),
-            Provenance::Imported(from) => Some(format!("Imported from {from}")),
+            Provenance::Adopted(from) => Some(tr!("types-adopted-from", from = from.as_str())),
+            Provenance::Imported(from) => Some(super::import::imported_from(from)),
         };
         Some((summary, provenance))
     };
     view! {
         row(class = "kirin-types-footer") {
-            text(class = "kirin-types-hint kirin-ellipsis") {"Type or double-click to edit a cell"}
+            text(class = "kirin-types-hint kirin-ellipsis") {{tr!("types-edit-cell-hint")}}
             text(class = "kirin-types-fact") {
                 {move || facts().and_then(|f| f.1).unwrap_or_default()}
             }
@@ -187,14 +191,14 @@ fn Target(model: Model) -> impl IntoView {
     let disabled = Signal::derive_local(move || !model.ready());
     view! {
         row(class = "kirin-types-target") {
-            text(class = "kirin-types-header-label") {"Aliases"}
+            text(class = "kirin-types-header-label") {{tr!("types-aliases")}}
             box(class = "kirin-types-target-field", on:focus_out = move |_| model.save_target()) {
             TypeInput(
                 value = model.target,
                 types = model.type_source(),
                 layout = model.layout,
-                placeholder = "Type, such as u32 or struct Node *",
-                label = "Aliases",
+                placeholder = tr!("types-type-placeholder"),
+                label = tr!("types-aliases"),
                 disabled = disabled,
                 on_submit = zgui::reactive::UnsyncCallback::new(move |()| model.save_target()),
                 class = "kirin-types-field kirin-types-target-input"

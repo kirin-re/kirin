@@ -251,11 +251,7 @@ pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option
         })
     });
     let Some((Some(document), file, source, title)) = state else {
-        core.toasts.show(
-            here,
-            Tone::Info,
-            "The project is still being prepared. Try again in a moment.",
-        );
+        core.toasts.show(here, Tone::Info, tr!("project-busy"));
         return None;
     };
     let file = match file.clone().filter(|_| !choose) {
@@ -269,10 +265,10 @@ pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option
                 .or_else(dirs::home_dir)
                 .unwrap_or_else(|| PathBuf::from("."));
             let chosen = crate::widgets::dialogs::save_file(crate::widgets::dialogs::SaveFile {
-                title: "Save project".into(),
+                title: tr!("project-save-dialog-title"),
                 directory: Some(directory),
                 name: Some(format!("{title}.{}", project::EXTENSION)),
-                filter: Some(("Kirin projects".into(), vec![project::EXTENSION.into()])),
+                filter: Some((tr!("project-file-filter"), vec![project::EXTENSION.into()])),
             })
             .await?;
             project::with_extension(&chosen)
@@ -460,28 +456,4 @@ pub fn finish_quit(exit: impl FnOnce() + 'static) {
         shutdown.await;
         crate::project::cleanup::quit_when_idle(exit);
     });
-}
-
-/// Joins project names into a phrase (e.g. "a", "a and b", or "a, b and 2 others").
-pub fn names(list: &[String]) -> String {
-    match list {
-        [] => String::new(),
-        [one] => one.clone(),
-        [a, b] => format!("{a} and {b}"),
-        [a, b, rest @ ..] => format!("{a}, {b} and {} others", rest.len()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn unsaved_project_names_read_as_a_sentence() {
-        let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-        assert_eq!(super::names(&list(&["a"])), "a");
-        assert_eq!(super::names(&list(&["a", "b"])), "a and b");
-        assert_eq!(
-            super::names(&list(&["a", "b", "c", "d"])),
-            "a, b and 2 others"
-        );
-    }
 }

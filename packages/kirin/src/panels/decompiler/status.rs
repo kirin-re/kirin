@@ -24,36 +24,32 @@ pub(crate) enum Status {
 }
 
 impl Status {
-    pub fn title(&self) -> &'static str {
+    pub fn title(&self) -> String {
         match self {
-            Self::NoFunction => "No function selected",
-            Self::Unclassified(_) => "Marked unclassified",
-            Self::OutsideFunction(_) => "Not in a function",
-            Self::SourceUnavailable => "Source binary unavailable",
-            Self::Failed(_) => "Decompilation failed",
+            Self::NoFunction => tr!("decompiler-no-function-selected"),
+            Self::Unclassified(_) => tr!("decompiler-marked-unclassified"),
+            Self::OutsideFunction(_) => tr!("decompiler-not-in-function"),
+            Self::SourceUnavailable => tr!("decompiler-binary-unavailable"),
+            Self::Failed(_) => tr!("decompiler-failed"),
         }
     }
 
-    pub fn detail(&self) -> Option<String> {
-        let key = |shortcut: &Option<String>| {
-            shortcut
-                .as_ref()
-                .map_or_else(String::new, |key| format!(" ({key})"))
-        };
+    pub fn detail(&self) -> String {
         match self {
-            Self::NoFunction => Some("Select an address inside a function to decompile it.".into()),
-            Self::Unclassified(shortcut) => Some(format!(
-                "These bytes are marked unclassified, so they are not decompiled. Disassemble them{} to treat them as code again.",
-                key(shortcut)
-            )),
-            Self::OutsideFunction(shortcut) => Some(format!(
-                "This code belongs to no function. Create a function where it starts{} to decompile it.",
-                key(shortcut)
-            )),
-            Self::SourceUnavailable => {
-                Some("Import the binary again to decompile this function.".into())
+            Self::NoFunction => tr!("decompiler-no-function-selected-detail"),
+            Self::Unclassified(None) => tr!("decompiler-marked-unclassified-detail"),
+            Self::Unclassified(Some(key)) => {
+                tr!(
+                    "decompiler-marked-unclassified-detail-key",
+                    key = key.as_str()
+                )
             }
-            Self::Failed(error) => Some(error.clone()),
+            Self::OutsideFunction(None) => tr!("decompiler-not-in-function-detail"),
+            Self::OutsideFunction(Some(key)) => {
+                tr!("decompiler-not-in-function-detail-key", key = key.as_str())
+            }
+            Self::SourceUnavailable => tr!("decompiler-binary-unavailable-detail"),
+            Self::Failed(error) => error.clone(),
         }
     }
 

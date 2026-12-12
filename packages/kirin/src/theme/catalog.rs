@@ -66,16 +66,17 @@ impl Catalog {
                 .map_err(|e| e.to_string())
                 .and_then(|m| {
                     if m.len() > LIMIT {
-                        Err("Theme file exceeds 1 MiB".to_owned())
+                        Err(tr!("theme-file-too-large"))
                     } else {
                         std::fs::read_to_string(&path).map_err(|e| e.to_string())
                     }
                 })
                 .map(|text| ThemeSource::parse(&id, &text, Origin::File(path.clone())));
             match result {
-                Ok(theme) if self.get(&theme.id).is_some() => self.errors.push(format!(
-                    "{}: a theme named {id} exists already",
-                    path.display()
+                Ok(theme) if self.get(&theme.id).is_some() => self.errors.push(tr!(
+                    "theme-name-taken",
+                    path = path.display().to_string(),
+                    name = id.as_str(),
                 )),
                 Ok(theme) => self.themes.push(theme),
                 Err(error) => self.errors.push(format!("{}: {error}", path.display())),

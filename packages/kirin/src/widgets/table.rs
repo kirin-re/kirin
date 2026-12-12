@@ -327,7 +327,7 @@ fn heading(state: TableState, index: usize, label: String) -> impl IntoView {
                 };
             })
         ) {
-            text {{label}}
+            text(class = "kirin-ellipsis") {{label}}
             {move || sorted().map(|sort| AnyView::new(view! {
                 Icon(icon = if sort == Sort::Ascending { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN })
             }))}

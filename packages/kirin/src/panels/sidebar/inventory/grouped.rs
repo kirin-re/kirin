@@ -9,19 +9,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use kirin_app::inventory::{Category, Row};
 
 /// Top-level groups of the Inventory in the order in which they are shown.
-pub const GROUPS: [(Category, &str); 4] = [
-    (Category::Symbols, "Symbols"),
-    (Category::Annotations, "Annotations"),
-    (Category::Types, "Types"),
-    (Category::Regions, "Regions"),
+pub const GROUPS: [Category; 4] = [
+    Category::Symbols,
+    Category::Annotations,
+    Category::Types,
+    Category::Regions,
 ];
 
 /// Groups inside Symbols.
-pub const SYMBOLS: [(Category, &str); 4] = [
-    (Category::Imports, "Imports"),
-    (Category::Exports, "Exports"),
-    (Category::Code, "Code"),
-    (Category::Data, "Data"),
+pub const SYMBOLS: [Category; 4] = [
+    Category::Imports,
+    Category::Exports,
+    Category::Code,
+    Category::Data,
 ];
 
 /// Inventory rows grouped by category.
@@ -49,7 +49,7 @@ impl Grouped {
         }
         let symbols = SYMBOLS
             .iter()
-            .flat_map(|(category, _)| entries.get(category).into_iter().flatten())
+            .flat_map(|category| entries.get(category).into_iter().flatten())
             .filter_map(|&index| rows[index].address)
             .collect::<BTreeSet<_>>()
             .len();
@@ -94,8 +94,7 @@ impl Grouped {
             .iter()
             .filter(|(category, _, _, _)| {
                 !collapsed.contains(category)
-                    && !(collapsed.contains(&Category::Symbols)
-                        && SYMBOLS.iter().any(|(child, _)| child == category))
+                    && !(collapsed.contains(&Category::Symbols) && SYMBOLS.contains(category))
             })
             .min_by_key(|(_, index, _, _)| *index)
             .map(|(_, _, address, function)| (*address, *function))

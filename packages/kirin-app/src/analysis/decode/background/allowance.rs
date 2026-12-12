@@ -4,6 +4,7 @@
 //! an [`Allowance`].
 
 use super::BackgroundAnalysis;
+use kirin_core::note::Note;
 
 /// Memory limit for Kirin's own analysis.
 ///
@@ -92,24 +93,16 @@ impl Allowance {
 
 impl BackgroundAnalysis {
     /// Pauses analysis and adds a note when Kirin uses more memory than the allowance permits.
-    pub(super) fn pause_over_allowance(&self, notes: &mut Vec<String>) {
+    pub(super) fn pause_over_allowance(&self, notes: &mut Vec<Note>) {
         let memory = kirin_analysis::memory_now();
         let mut q = self.queue.lock().unwrap();
         if !q.pending.is_empty() && !q.paused && allowance().exceeded(memory, q.resumed) {
             q.paused = true;
             q.budget_pause = true;
-            let gib = |bytes: Option<u64>| {
-                bytes.map_or("?".into(), |bytes| {
-                    format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
-                })
-            };
-            notes.push(format!(
-                "Automatic analysis paused to keep memory free: Kirin holds {} GiB and \
-                     {} GiB of memory is available. Resume from the status bar to go on, \
-                     or change Analysis memory in Preferences → Analysis.",
-                gib(memory.resident),
-                gib(memory.available)
-            ));
+            notes.push(Note::AnalysisPaused {
+                resident: memory.resident,
+                available: memory.available,
+            });
         }
     }
 }

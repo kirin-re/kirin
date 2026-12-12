@@ -27,7 +27,9 @@ pub fn RegionEditorView(editor: RegionEditor) -> impl IntoView {
             .with(|l| selected.and_then(|i| Some((i, l.blocks.get(i)?.clone()))));
         match block {
             Some((index, block)) => AnyView::new(view! { RegionDetail(editor, block, index) }),
-            None => AnyView::new(view! { text(class = "kirin-hint") {"Select a region."} }),
+            None => {
+                AnyView::new(view! { text(class = "kirin-hint") {{tr!("region-select-hint")}} })
+            }
         }
     };
     view! {

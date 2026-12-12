@@ -245,7 +245,7 @@ impl Model {
                 self.step_in(&rows, &def, step);
                 self.reveal(&rows);
             }
-            Ok(Some((new, key, label))) => {
+            Ok(Some((new, key, action))) => {
                 let mut after = (*table).clone();
                 after.insert(id, new.clone());
                 let rows = rows(&after, &new, self.layout);
@@ -255,7 +255,7 @@ impl Model {
                 }));
                 self.step_in(&rows, &new, step);
                 self.reveal(&rows);
-                self.save(label, vec![TypeEdit::Set(id, new)], Some(id));
+                self.save(action, vec![TypeEdit::Set(id, new)], Some(id));
             }
             Err(message) => {
                 // The typed text is kept so that the mistake can be corrected.

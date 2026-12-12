@@ -3,6 +3,7 @@
 //! The page previews the types that the text defines before they are imported.
 
 use crate::state::App;
+use kirin_app::knowledge::action::Action;
 use std::path::PathBuf;
 
 use crate::widgets::alerts::{AlertStripProps, Density, Tone};
@@ -17,8 +18,33 @@ use zgui_editor::{Document, EditorEvent, EditorProps};
 use zgui_ui::prelude::*;
 
 use super::model::{Import, Model, View};
-use super::numbers::{count, preview_list};
+use super::numbers::preview_list;
 use crate::windows::types::c_language;
+
+/// Source recorded in the provenance of types imported from pasted text.
+///
+/// Projects store it, so it is the same in every language. The provenance of types imported from
+/// debug info is [`kirin_app::types::debug::PROVENANCE`], and that of types from a header is its
+/// file name.
+const PASTED_C: &str = "pasted C";
+
+/// Returns the provenance line that the footer shows for types imported from `source`.
+pub(crate) fn imported_from(source: &str) -> String {
+    match source {
+        PASTED_C => tr!("types-imported-from-pasted-c"),
+        kirin_app::types::debug::PROVENANCE => tr!("types-imported-from-debug-info"),
+        file => tr!("types-imported-from", file = file),
+    }
+}
+
+/// Returns the origin that the Import C page shows beside its title.
+fn origin(source: &str) -> String {
+    match source {
+        PASTED_C => tr!("types-import-origin-pasted-c"),
+        kirin_app::types::debug::PROVENANCE => tr!("types-import-origin-debug-info"),
+        file => tr!("types-import-origin", file = file),
+    }
+}
 
 impl Model {
     /// Opens an empty Import C page.
@@ -34,7 +60,7 @@ impl Model {
         }
         self.import_code.set_value(Document::new(""));
         self.import.set(Some(Import {
-            source: "pasted C".into(),
+            source: PASTED_C.into(),
             preview: Ok(Default::default()),
         }));
         self.error.set(None);
@@ -72,7 +98,7 @@ impl Model {
     fn open_header(self) {
         let _ = spawn_local(async move {
             let picked = pick_file(PickFile {
-                title: "Import header".into(),
+                title: tr!("types-import-header"),
                 ..PickFile::default()
             })
             .await;
@@ -93,7 +119,11 @@ impl Model {
                     self.fill_import(name, &String::from_utf8_lossy(&bytes));
                     self.error.set(None);
                 }
-                Err(error) => self.fail(format!("Could not read {name}: {error}")),
+                Err(error) => self.fail(tr!(
+                    "types-file-unreadable",
+                    file = name.as_str(),
+                    reason = error.to_string()
+                )),
             }
             self.preview_import();
         });
@@ -137,9 +167,9 @@ impl Model {
                 return;
             }
             match result {
-                Ok(found) if found.count == 0 => self.fail("The debug info defines no types"),
+                Ok(found) if found.count == 0 => self.fail(tr!("types-debug-info-empty")),
                 Ok(found) => {
-                    self.fill_import("debug info".into(), &found.text);
+                    self.fill_import(kirin_app::types::debug::PROVENANCE.into(), &found.text);
                     self.error.set(None);
                 }
                 Err(error) => self.fail(error),
@@ -168,7 +198,10 @@ impl Model {
             .filter(|(_, def)| !def.name.starts_with("__anon_"))
             .map(|(id, _)| *id)
             .next();
-        let label = format!("Import {} from {source}", count(parsed.types.len(), "type"));
+        let action = Action::ImportTypes {
+            count: parsed.types.len(),
+            source: source.to_string(),
+        };
         let edits = parsed
             .types
             .iter()
@@ -176,7 +209,7 @@ impl Model {
             .collect();
         self.import.set(None);
         self.view.set(View::Layout);
-        self.save(label, edits, first);
+        self.save(action, edits, first);
     }
 
     /// Closes the Import C page without importing.
@@ -198,11 +231,7 @@ impl Model {
 fn summary(import: &Import, table: &kirin_core::types::TypeTable) -> (Tone, String, bool) {
     match &import.preview {
         Err(error) => (Tone::Error, error.clone(), false),
-        Ok(parsed) if parsed.types.is_empty() => (
-            Tone::Info,
-            "Paste C declarations or open a header. Structures, unions, enumerations, typedefs and prototypes are imported.".into(),
-            false,
-        ),
+        Ok(parsed) if parsed.types.is_empty() => (Tone::Info, tr!("types-import-hint"), false),
         Ok(parsed) => {
             let names: Vec<_> = parsed.types.iter().map(|(_, d)| d.name.as_str()).collect();
             let replaced: Vec<_> = parsed
@@ -211,17 +240,25 @@ fn summary(import: &Import, table: &kirin_core::types::TypeTable) -> (Tone, Stri
                 .filter(|(id, _)| table.get(*id).is_some())
                 .map(|(_, d)| d.name.as_str())
                 .collect();
-            let mut text = format!("{}: {}", count(names.len(), "type"), preview_list(&names));
+            let mut sentences = vec![tr!(
+                "types-import-summary",
+                count = names.len(),
+                names = preview_list(&names)
+            )];
             if !replaced.is_empty() {
-                text.push_str(&format!(". Replaces {}", preview_list(&replaced)));
-            }
-            if !parsed.warnings.is_empty() {
-                text.push_str(&format!(
-                    ". {}: {}",
-                    count(parsed.warnings.len(), "note"),
-                    parsed.warnings[0]
+                sentences.push(tr!(
+                    "types-import-replaces",
+                    names = preview_list(&replaced)
                 ));
             }
+            if let Some(first) = parsed.warnings.first() {
+                sentences.push(tr!(
+                    "types-import-notes",
+                    count = parsed.warnings.len(),
+                    note = first.as_str()
+                ));
+            }
+            let text = sentences.join(" ");
             let tone = if parsed.warnings.is_empty() {
                 Tone::Info
             } else {
@@ -246,11 +283,9 @@ pub(crate) fn ImportPage(model: Model) -> impl IntoView {
     });
     let importable = move || state.with(|s| s.as_ref().is_some_and(|s| s.2));
     let source = move || {
-        model.import.with(|i| {
-            i.as_ref()
-                .map(|i| format!("from {}", i.source))
-                .unwrap_or_default()
-        })
+        model
+            .import
+            .with(|i| i.as_ref().map(|i| origin(&i.source)).unwrap_or_default())
     };
     let error = move || model.error.get();
     let has_debug = move || model.debug_source(true).is_some();
@@ -262,7 +297,7 @@ pub(crate) fn ImportPage(model: Model) -> impl IntoView {
     view! {
         column(class = "kirin-types-import") {
             row(class = "kirin-types-import-bar") {
-                text(class = "kirin-types-import-title") {"Import C"}
+                text(class = "kirin-types-import-title") {{tr!("types-import-c")}}
                 text(class = "kirin-types-muted") {{source}}
                 box(class = "kirin-spacer")
                 if move || has_debug() {
@@ -272,16 +307,16 @@ pub(crate) fn ImportPage(model: Model) -> impl IntoView {
                                 variant = ButtonVariant::Ghost,
                                 size = ButtonSize::Sm,
                                 on:click = move |_| model.open_debug_info()
-                            ) {"From debug info…"}
+                            ) {{tr!("types-import-from-debug-info")}}
                         }
-                        TooltipContent {"Import the types the program's debug info (DWARF or PDB) defines"}
+                        TooltipContent {{tr!("types-import-from-debug-info-tip")}}
                     }
                 } else {}
                 Button(
                     variant = ButtonVariant::Ghost,
                     size = ButtonSize::Sm,
                     on:click = move |_| model.open_header()
-                ) {"Open header…"}
+                ) {{tr!("types-open-header")}}
             }
             if move || error().is_some() {
                 AlertStrip(
@@ -301,19 +336,17 @@ pub(crate) fn ImportPage(model: Model) -> impl IntoView {
                 class = "kirin-types-code"
             )
             row(class = "kirin-types-code-bar") {
-                text(class = "kirin-types-hint kirin-ellipsis") {
-                    "Not a preprocessor: run one first for headers built from macros. Types with an existing name replace it."
-                }
+                text(class = "kirin-types-hint kirin-ellipsis") {{tr!("types-preprocessor-hint")}}
                 Button(
                     variant = ButtonVariant::Ghost,
                     size = ButtonSize::Sm,
                     on:click = move |_| model.cancel_import()
-                ) {"Cancel"}
+                ) {{tr!("cancel")}}
                 Button(
                     size = ButtonSize::Sm,
                     disabled = Signal::derive_local(move || !model.ready() || !importable()),
                     on:click = move |_| model.finish_import()
-                ) {"Import"}
+                ) {{tr!("import")}}
             }
         }
     }

@@ -3,6 +3,7 @@
 //! - `c` parses and prints C declarations.
 //! - `complete` completes type names as the user types them.
 //! - `debug` imports the types of DWARF and PDB debug info that `kirin_analysis::debug_info` reads.
+//! - `problems` describes the problems that `kirin_core` finds in types, for the user.
 //! - `suggest` offers the records that the engine recovers.
 //! - `uses` recovers record layouts from how a function uses a pointer.
 //!
@@ -11,6 +12,7 @@
 pub mod c;
 pub mod complete;
 pub mod debug;
+pub mod problems;
 pub mod suggest;
 pub mod uses;
 

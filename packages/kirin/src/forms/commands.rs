@@ -93,7 +93,7 @@ pub fn register() {
         on_context(|context, at| classify(context, Some(Classification::Code), at)),
         move |invocation| match app.hub.active_context(invocation.window) {
             Some(context) if knowledge::source(&context).is_some() => CommandState::READY,
-            _ => CommandState::disabled("Disassembly requires an open source binary"),
+            _ => CommandState::disabled(tr!("binary-unavailable")),
         },
     );
     knowledge_command(&commands::UNDEFINE, |context, at| {

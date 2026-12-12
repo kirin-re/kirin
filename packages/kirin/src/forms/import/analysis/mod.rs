@@ -52,9 +52,11 @@ pub fn ask(window: Option<WindowId>, targets: Vec<Target>) {
         },
     };
     let title = match targets.as_slice() {
-        [one] if current.is_some() => format!("Analysis of {}", one.name),
-        [one] => format!("Analyze {}", one.name),
-        many => format!("Analyze {} programs", many.len()),
+        [one] if current.is_some() => {
+            tr!("form-analysis-options-title", program = one.name.as_str())
+        }
+        [one] => tr!("form-analyze-title", program = one.name.as_str()),
+        many => tr!("form-analyze-many-title", count = many.len()),
     };
     show_modal(window, move |modal| {
         let form = Form::new(targets, start, current, modal);

@@ -16,7 +16,7 @@ pub fn install() {
 /// Shows a segmented control that selects one of `labels` by index.
 #[component]
 pub fn Segmented(
-    labels: Vec<&'static str>,
+    labels: Vec<String>,
     #[prop(into)] selected: Signal<usize, LocalStorage>,
     on_select: UnsyncCallback<usize>,
     #[prop(into)] label: String,
@@ -26,7 +26,7 @@ pub fn Segmented(
     let value = Binding::controlled(
         Signal::derive_local(move || {
             names
-                .with_value(|n| n.get(selected.get()).map(|l| vec![(*l).to_owned()]))
+                .with_value(|n| n.get(selected.get()).map(|l| vec![l.clone()]))
                 .unwrap_or_default()
         }),
         move |next: Vec<String>| {
@@ -47,8 +47,8 @@ pub fn Segmented(
             disabled = disabled,
             class = "ki-segmented"
         ) {
-            for item in move || labels.clone(), key = |item: &&'static str| *item {
-                ToggleGroupItem(value = item) {{item}}
+            for item in move || labels.clone(), key = |item: &String| item.clone() {
+                ToggleGroupItem(value = item.clone()) {{item}}
             }
         }
     }

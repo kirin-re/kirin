@@ -80,12 +80,15 @@ engine=${KIRIN_ENGINE:-$root/target/debug/kirin-engine}
     exit 2
 }
 status=0
+# The session shows English unless the caller sets KIRIN_LANGUAGE (e.g. en-XA for the
+# pseudo-locale), so that its screenshots do not depend on the language of the host.
+language=${KIRIN_LANGUAGE:-en-US}
 # The scope wraps `env`: systemd-run reaches the user manager through the real runtime folder.
 # shellcheck disable=SC2086 # $cap is a command prefix.
 $cap env -u WAYLAND_DISPLAY -u DISPLAY \
     XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache" \
     XDG_DATA_HOME="$dir/data" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR="$runtime" \
-    KIRIN_ENGINE="$engine" KIRIN_HEADLESS="$script" RUST_BACKTRACE=1 \
+    KIRIN_ENGINE="$engine" KIRIN_HEADLESS="$script" KIRIN_LANGUAGE="$language" RUST_BACKTRACE=1 \
     "$root/target/debug/kirin" "$@" >"$dir/app.log" 2>&1 || status=$?
 
 # A panic on the way out does not always change the exit status.

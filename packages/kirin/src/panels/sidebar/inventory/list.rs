@@ -8,6 +8,7 @@ use std::rc::Rc;
 use crate::widgets::location_menu::LocationMenuItemsProps;
 use crate::widgets::{IconProps, icons};
 use kirin_app::inventory::Category;
+use kirin_core::types::TypeId;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
@@ -22,7 +23,7 @@ use crate::state::reactive::local_memo;
 
 #[component]
 pub fn GroupList(context: Context, index: usize) -> impl IntoView {
-    let (category, _) = GROUPS[index];
+    let category = GROUPS[index];
     let arranged = context.arranged;
     let items = local_memo(move || arranged.with(|a| Rc::clone(&a.items[index])));
     let count = Signal::derive_local(move || items.with(|i| i.len()));
@@ -47,7 +48,7 @@ pub fn GroupList(context: Context, index: usize) -> impl IntoView {
                         node_ref = port,
                         class = "kirin-inventory__port",
                         a11y:role = Role::List,
-                        a11y:label = GROUPS[index].1,
+                        a11y:label = category.title(),
                         attr:data-gutter = move || flag(gutter())
                     ) {
                         {symbols.then(|| AnyView::new(view! { Sticky(context = context, items = items, window = window) }))}
@@ -165,7 +166,6 @@ fn SubgroupHeader(
 ) -> impl IntoView {
     let Item::Header {
         category,
-        title,
         count,
         closed,
     } = item
@@ -173,8 +173,12 @@ fn SubgroupHeader(
         return None::<AnyView>;
     };
     let inventory = context.inventory;
-    let label = format!("{title} ({count})");
-    let accessible = format!("{} {label}", if closed { "Expand" } else { "Collapse" });
+    let label = format!("{} ({count})", category.title());
+    let accessible = if closed {
+        tr!("inventory-expand-group", group = label.as_str())
+    } else {
+        tr!("inventory-collapse-group", group = label.as_str())
+    };
     // The primary press opens or closes the group. Keyboard activation arrives as a click, which
     // the click handler accepts.
     let toggle = move || {
@@ -230,7 +234,7 @@ fn RowMenu(context: Context, target: MenuTarget) -> impl IntoView {
                 .with_untracked(|c| c.contains(&category));
             Some(AnyView::new(view! {
                 MenuItem(on_select = UnsyncCallback::new(move |()| inventory.toggle(category))) {
-                    {if closed { "Expand section" } else { "Collapse section" }}
+                    {if closed { tr!("expand-section") } else { tr!("collapse-section") }}
                 }
             }))
         }
@@ -271,20 +275,20 @@ fn RowMenu(context: Context, target: MenuTarget) -> impl IntoView {
 /// Creates the menu of the Types row for the type with ID `id`.
 #[component]
 fn TypeMenu(context: Context, id: u64) -> impl IntoView {
-    let kind = context.inventory.rows.with_untracked(|rows| {
-        rows.iter()
-            .find(|row| row.category == Category::Types && row.address == Some(id))
-            .and_then(|row| {
-                row.detail
-                    .split_once(" · ")
-                    .map(|(kind, _)| kind.to_owned())
-            })
-            .unwrap_or_else(|| "type".to_owned())
-    });
+    // The C keyword of the kind selects the wording of the items.
+    let kind = context
+        .companion
+        .bound
+        .context()
+        .and_then(|retained| {
+            let types = &retained.program.types;
+            types.get(TypeId(id as u32)).map(|def| def.kind.keyword())
+        })
+        .unwrap_or("type");
     let (edit, copy, delete) = (
-        format!("Edit {kind}…"),
-        format!("Copy {kind} as C"),
-        format!("Delete {kind}"),
+        tr!("inventory-edit-type", kind = kind),
+        tr!("inventory-copy-type", kind = kind),
+        tr!("inventory-delete-type", kind = kind),
     );
     view! {
         MenuItem(on_select = UnsyncCallback::new(move |()| super::open::types(context, Some(id)))) {

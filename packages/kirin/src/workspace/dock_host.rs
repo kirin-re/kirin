@@ -101,12 +101,12 @@ fn host(frame: Frame) -> DockHost {
 
 /// Returns the tab title of a panel.
 ///
-/// Falls back to `Panel` if no specification is registered for `id`.
+/// Falls back to "Panel" if no specification is registered for `id`.
 pub fn title(id: PanelId) -> String {
     let app = App::get();
     match app.panels.spec_of(id) {
         Some(spec) => (spec.title)(id),
-        None => "Panel".into(),
+        None => tr!("panel-unknown"),
     }
 }
 
@@ -190,7 +190,7 @@ fn menu(frame: Frame, id: PanelId) -> AnyView {
         .with_untracked(|d| d.contains(&id))
     {
         return view! {
-            MenuItem(disabled = true) {"Save or cancel the edit first"}
+            MenuItem(disabled = true) {{tr!("finish-decompiler-edit")}}
         }
         .boxed();
     }
@@ -200,9 +200,9 @@ fn menu(frame: Frame, id: PanelId) -> AnyView {
         .and_then(|spec| spec.menu)
         .map(|menu| menu(id));
     let (label, detach) = if frame.is_detached() {
-        ("Reattach panel", false)
+        (tr!("workspace-reattach-panel"), false)
     } else {
-        ("Detach panel", true)
+        (tr!("workspace-detach-panel"), true)
     };
     let choose = UnsyncCallback::new(move |()| {
         if detach {

@@ -31,14 +31,12 @@ fn GuessBanner(wizard: Wizard) -> impl IntoView {
     view! {
         {move || wizard.current_guess().map(|found| {
             let evidence = match found.evidence {
-                Evidence::Calls => format!("{} calls there land just after a return.", found.matches),
-                Evidence::Strings => format!(
-                    "{} pointers there lead to the start of a string.",
-                    found.matches
-                ),
-                Evidence::VectorTable { handlers } => format!(
-                    "{} of {handlers} vector table handlers start with an instruction there.",
-                    found.matches
+                Evidence::Calls => tr!("form-raw-guess-calls", count = found.matches),
+                Evidence::Strings => tr!("form-raw-guess-strings", count = found.matches),
+                Evidence::VectorTable { handlers } => tr!(
+                    "form-raw-guess-vectors",
+                    count = found.matches,
+                    handlers = handlers,
                 ),
             };
             let address = found.address;
@@ -48,7 +46,7 @@ fn GuessBanner(wizard: Wizard) -> impl IntoView {
             view! {
                 AlertStrip(
                     tone = Tone::Info,
-                    title = format!("Likely loaded at 0x{address:x}"),
+                    title = tr!("form-raw-guess-title", address = format!("0x{address:x}")),
                     message = evidence,
                     density = Density::Compact
                 ) {
@@ -57,7 +55,7 @@ fn GuessBanner(wizard: Wizard) -> impl IntoView {
                             variant = ButtonVariant::Outline,
                             size = ButtonSize::Xs,
                             on:click = move |_| wizard.use_guess(address)
-                        ) {"Use"}
+                        ) {{tr!("form-raw-guess-use")}}
                     } else {}
                 }
             }

@@ -215,9 +215,9 @@ pub fn Minimap(model: ProgramModel, viewport: Memo<Viewport>) -> impl IntoView {
                 }
             }
             ContextMenuContent {
-                MenuItem(on_select = UnsyncCallback::new(move |()| scroll_to_selection())) {"Scroll to selection"}
+                MenuItem(on_select = UnsyncCallback::new(move |()| scroll_to_selection())) {{tr!("listing-minimap-scroll-to-selection")}}
                 MenuSeparator()
-                MenuItem(on_select = UnsyncCallback::new(move |()| app.prefs.edit(|p| p.linear_minimap = false))) {"Hide minimap"}
+                MenuItem(on_select = UnsyncCallback::new(move |()| app.prefs.edit(|p| p.linear_minimap = false))) {{tr!("listing-minimap-hide")}}
             }
         }
     }

@@ -144,7 +144,7 @@ impl Knowledge {
         signature: Option<&Signature>,
     ) -> Result<Vec<Change>, String> {
         if !program.functions.starting_at(function).is_some() {
-            return Err("No function starts here".into());
+            return Err(tr!("no-function-starts-here"));
         }
         if let Some(signature) = signature {
             let ty = TypeExpr::Function(Box::new(signature.clone()));
@@ -156,7 +156,7 @@ impl Knowledge {
                 .iter()
                 .any(|p| !p.name.is_empty() && !kirin_core::types::identifier(&p.name))
             {
-                return Err("Parameter names must be C identifiers".into());
+                return Err(tr!("knowledge-parameter-name-invalid"));
             }
         }
         let key = AssertionKey {
@@ -219,25 +219,25 @@ impl Knowledge {
         for (variable, selector, name) in &parts.renames {
             changes.extend(self.local_name_change(program, baseline, variable, selector, name)?);
         }
-        let label = match parts {
+        let action = match parts {
             DeclarationParts {
                 function_name: Some(_),
                 ..
             }
             | DeclarationParts {
                 signature: Some(_), ..
-            } => "Edit prototype",
+            } => Action::EditPrototype,
             DeclarationParts {
                 retype: Some(_),
                 renames,
                 ..
-            } if !renames.is_empty() => "Edit local declaration",
+            } if !renames.is_empty() => Action::EditLocalDeclaration,
             DeclarationParts {
                 retype: Some(_), ..
-            } => "Change local variable type",
-            _ => "Rename local variable",
+            } => Action::ChangeLocalType,
+            _ => Action::RenameLocal,
         };
-        self.commit_changes(expected_revision, label.into(), changes)
+        self.commit_changes(expected_revision, action, changes)
     }
 
     /// Returns the saved type of `variable`, which must come from an unannotated output.
@@ -317,7 +317,7 @@ impl Knowledge {
                 .iter()
                 .any(|f| f.start == baseline.function.virtual_address)
         {
-            return Err("Local type belongs to a different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         if !kirin_core::types::identifier(selector) {
             return Err("Invalid local selector".into());
@@ -331,9 +331,9 @@ impl Knowledge {
         self.commit_changes(
             expected_revision,
             if ty.is_some() {
-                "Change local variable type".into()
+                Action::ChangeLocalType
             } else {
-                "Clear local variable type".into()
+                Action::ClearLocalType
             },
             changes,
         )
@@ -355,7 +355,7 @@ impl Knowledge {
             .count()
             != 1
         {
-            return Err("Local variable is absent or ambiguous in this result".into());
+            return Err(tr!("variable-not-found"));
         }
 
         // An existing record for this variable keeps its key.
@@ -414,7 +414,7 @@ impl Knowledge {
         locals: &[(Variable, String, TypeExpr)],
     ) -> Result<Self, String> {
         if expected_revision != self.revision() {
-            return Err("Project changed; reload before adopting".into());
+            return Err(tr!("project-changed-retry"));
         }
         let name = def.name.clone();
         let reused = self.types(program).get(id) == Some(&def);
@@ -431,12 +431,13 @@ impl Knowledge {
             }
             changes.extend(self.local_type_change(baseline, variable, selector, Some(ty))?);
         }
-        let label = if reused {
-            format!("Use type {name}")
+        let name = name.to_string();
+        let action = if reused {
+            Action::UseType { name }
         } else {
-            format!("Adopt type {name}")
+            Action::AdoptType { name }
         };
-        self.commit_changes(expected_revision, label, changes)
+        self.commit_changes(expected_revision, action, changes)
     }
 }
 
@@ -449,7 +450,7 @@ fn missing_type(table: &kirin_core::types::TypeTable, ty: &TypeExpr) -> Option<S
     collect(ty, &mut ids);
     ids.into_iter()
         .find(|id| table.get(*id).is_none())
-        .map(|id| format!("Type #{} no longer exists", id.0))
+        .map(|_| tr!("type-deleted"))
 }
 
 fn collect(ty: &TypeExpr, out: &mut Vec<kirin_core::types::TypeId>) {

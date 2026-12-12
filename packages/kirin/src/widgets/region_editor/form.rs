@@ -78,12 +78,12 @@ impl BackingKind {
     }
 
     /// Returns the label that the page shows for this choice.
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::File => "File",
-            Self::Zero => "Zero-filled",
-            Self::Mmio => "MMIO",
-            Self::Unavailable => "Unavailable",
+            Self::File => tr!("region-backing-file"),
+            Self::Zero => tr!("region-zero-filled"),
+            Self::Mmio => tr!("region-backing-mmio"),
+            Self::Unavailable => tr!("region-backing-unavailable"),
         }
     }
 }

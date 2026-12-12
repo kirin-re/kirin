@@ -44,7 +44,7 @@ pub fn register() {
     app.panels.register_kind(
         WELCOME,
         KindSpec {
-            title: Rc::new(|_| "Welcome".into()),
+            title: Rc::new(|_| tr!("panel-welcome")),
             tooltip: Rc::new(|_| None),
             view: Rc::new(|_| crate::workspace::welcome::panel_view()),
             menu: None,
@@ -63,7 +63,7 @@ pub fn register() {
                 App::get()
                     .panels
                     .get::<Working>(id)
-                    .map_or_else(|| "Recovered panel".into(), |w| w.title)
+                    .map_or_else(|| tr!("workspace-recovered-panel"), |w| w.title)
             }),
             tooltip: Rc::new(|_| None),
             view: Rc::new(move |id| {
@@ -87,12 +87,10 @@ pub fn register() {
             restore: Rc::new(move |id, value| {
                 let title = value["title"]
                     .as_str()
-                    .unwrap_or("Recovered panel")
-                    .to_owned();
+                    .map_or_else(|| tr!("workspace-recovered-panel"), str::to_owned);
                 let content = value["content"]
                     .as_str()
-                    .unwrap_or("Panel state could not be decoded")
-                    .to_owned();
+                    .map_or_else(|| tr!("workspace-panel-state-unreadable"), str::to_owned);
                 App::get().panels.insert(id, WORKING, || Working {
                     title,
                     content,
@@ -144,9 +142,9 @@ pub fn restore(record: PanelRecord) {
     };
     if let Err(error) = (spec.restore)(id, record.state.clone()) {
         let title = if record.kind == PROGRAM {
-            "Program unavailable".to_owned()
+            tr!("program-unavailable")
         } else {
-            format!("{} unavailable", (spec.title)(id))
+            tr!("workspace-panel-unavailable", panel = (spec.title)(id))
         };
         app.panels.insert(id, WORKING, || Working {
             title,

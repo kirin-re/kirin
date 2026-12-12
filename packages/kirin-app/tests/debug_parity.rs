@@ -13,6 +13,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
 use kirin_app::decompile::DecompileRequest;
+use kirin_app::knowledge::action::Action;
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -465,7 +466,7 @@ fn other_languages_debug_info_is_the_engines() {
             .edit_types(
                 knowledge.revision(),
                 &program,
-                "Rename Shape",
+                Action::AddType,
                 &[kirin_app::knowledge::types::TypeEdit::Set(id, renamed)],
             )
             .err()

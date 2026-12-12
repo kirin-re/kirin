@@ -67,20 +67,20 @@ impl Knowledge {
         isa: Option<String>,
     ) -> Result<Self, String> {
         if expected_revision != self.revision() {
-            return Err("Project changed; reload before disassembling".into());
+            return Err(tr!("project-changed-retry"));
         }
         if !program
             .regions
             .iter()
             .any(|r| r.executable && r.contains(address))
         {
-            return Err("Disassembly needs an executable memory region".into());
+            return Err(tr!("knowledge-disassembly-not-executable"));
         }
         if isa
             .as_deref()
             .is_some_and(|isa| !matches!(isa, "arm" | "thumb"))
         {
-            return Err("Unknown instruction set".into());
+            return Err(tr!("unknown-instruction-set"));
         }
         let key = AssertionKey {
             location: program.location(address),
@@ -92,11 +92,11 @@ impl Knowledge {
         });
         let before = self.project.assertion(&key).cloned();
         if before == after {
-            return Err("Disassembly already starts here".into());
+            return Err(tr!("knowledge-disassembly-exists"));
         }
         self.commit_changes(
             expected_revision,
-            "Disassemble".into(),
+            Action::Disassemble,
             vec![Change { key, before, after }],
         )
     }
@@ -126,7 +126,7 @@ mod tests {
             seeded.seeds(&program).unwrap(),
             &BTreeMap::from([(0x1000, Some("thumb".to_owned()))])
         );
-        assert_eq!(seeded.undo_label(), Some("Disassemble"));
+        assert_eq!(seeded.undo_label().as_deref(), Some("disassemble"));
         assert!(
             seeded
                 .add_seed(seeded.revision(), &program, 0x1000, Some("thumb".into()))

@@ -6,16 +6,6 @@ use crate::widgets::dialogs::show_modal;
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-const TITLE: &str = "Replace code with data?";
-
-/// Returns the text of the question for `count` instructions.
-fn description(count: usize) -> String {
-    format!(
-        "The selection covers {count} instruction{}. Defining data removes them; you can undo this.",
-        if count == 1 { "" } else { "s" }
-    )
-}
-
 /// Shows the question over window `at` and asks whether to define data over `count` instructions.
 ///
 /// `confirmed` runs once, when the user chooses Define data.
@@ -31,18 +21,18 @@ pub(super) fn replace_code(at: Option<WindowId>, count: usize, confirmed: impl F
         view! {
             AlertDialogContent {
                 AlertDialogHeader {
-                    AlertDialogTitle {{TITLE}}
-                    AlertDialogDescription {{description(count)}}
+                    AlertDialogTitle {{tr!("form-replace-code-title")}}
+                    AlertDialogDescription {{tr!("form-replace-code-description", count = count)}}
                 }
                 AlertDialogFooter {
-                    AlertDialogCancel {"Cancel"}
-                    Button(variant = ButtonVariant::Destructive, on:click = accept) {"Define data"}
+                    AlertDialogCancel {{tr!("cancel")}}
+                    Button(variant = ButtonVariant::Destructive, on:click = accept) {{tr!("define-data")}}
                 }
             }
         }
     });
     if shown.is_none() {
-        log::warn!(target: "kirin::ui", "No window can show {TITLE}");
+        log::warn!(target: "kirin::ui", "No window can show the question to replace code with data");
     }
 }
 
@@ -51,9 +41,12 @@ mod tests {
     #[test]
     fn the_question_counts_instructions() {
         assert_eq!(
-            super::description(1),
-            "The selection covers 1 instruction. Defining data removes them; you can undo this."
+            tr!("form-replace-code-description", count = 1),
+            "The selection covers 1 instruction. Defining data removes it. You can undo this."
         );
-        assert!(super::description(3).starts_with("The selection covers 3 instructions."));
+        assert!(
+            tr!("form-replace-code-description", count = 3)
+                .starts_with("The selection covers 3 instructions.")
+        );
     }
 }

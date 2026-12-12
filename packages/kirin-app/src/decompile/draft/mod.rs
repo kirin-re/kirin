@@ -152,16 +152,16 @@ impl Draft {
     ///
     /// A rejected proposal leaves the draft unchanged. The UI must restore or reject its buffer
     /// edit.
-    pub fn accept_document(&mut self, document: &str) -> Result<(), &'static str> {
+    pub fn accept_document(&mut self, document: &str) -> Result<(), String> {
         let value = document
             .strip_prefix(&self.prefix)
             .and_then(|s| s.strip_suffix(&self.suffix))
-            .ok_or("Only the active name, comment or declaration can be edited")?;
+            .ok_or_else(|| tr!("decompile-edit-outside-field"))?;
         if value.len() > 65536 {
-            return Err("Annotation exceeds 64 KiB");
+            return Err(tr!("text-too-long"));
         }
         if self.kind != FieldKind::Comment && value.chars().any(char::is_control) {
-            return Err("A name must stay on one line");
+            return Err(tr!("decompile-name-one-line"));
         }
         self.history.record(&self.value, value);
         self.value = value.into();
@@ -196,14 +196,14 @@ impl Draft {
     /// # Errors
     ///
     /// Returns a user-facing message that explains why the text cannot be committed.
-    pub fn validate_commit(&self) -> Result<(), &'static str> {
+    pub fn validate_commit(&self) -> Result<(), String> {
         match self.kind {
             FieldKind::Name => super::labels::validate_local_label(&self.value)?,
             FieldKind::Label => super::labels::validate_label(&self.value)?,
             FieldKind::Comment => {}
             FieldKind::Declaration => {
                 if self.value.trim().is_empty() {
-                    return Err("Write a declaration, such as struct Node *list");
+                    return Err(tr!("declaration-example"));
                 }
             }
         }
@@ -268,7 +268,10 @@ mod tests {
             let document = format!("return {name};");
             let mut draft = Draft::new("return value;", 7..12, FieldKind::Name).unwrap();
             draft.accept_document(&document).unwrap();
-            assert_eq!(draft.validate_commit(), Err("Enter a valid identifier"));
+            assert_eq!(
+                draft.validate_commit(),
+                Err(tr!("decompile-local-name-invalid"))
+            );
             assert_eq!(draft.document(), document);
         }
     }

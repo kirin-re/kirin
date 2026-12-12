@@ -41,12 +41,13 @@ fn declared(output: &DecompilerOutput) -> Vec<String> {
 
 /// Returns the warnings about a saved record that no longer applies.
 ///
-/// The warnings are picked out by the words "reconciliation" and "did not apply" in their text.
+/// The warnings are picked out by the words "can no longer be identified" and "did not apply" in
+/// their text.
 fn stale(output: &DecompilerOutput) -> Vec<&String> {
     output
         .warnings
         .iter()
-        .filter(|w| w.contains("reconciliation") || w.contains("did not apply"))
+        .filter(|w| w.contains("can no longer be identified") || w.contains("did not apply"))
         .collect()
 }
 

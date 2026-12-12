@@ -192,15 +192,45 @@ pub(super) fn write(dies: &HashMap<usize, Die>, pointer: usize) -> Declarations 
     Writer::new(dies, pointer).write()
 }
 
+/// Reason that the DWARF of a file could not be read as declarations.
+#[derive(Debug)]
+pub enum DwarfError {
+    /// The file has no `.debug_info` section.
+    Missing,
+
+    /// The file or archive member could not be opened.
+    Source(crate::Error),
+
+    /// The file or its DWARF is malformed. The text is the reader's, in English.
+    Unreadable(String),
+}
+
+impl std::fmt::Display for DwarfError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => f.write_str("The file has no DWARF debug info"),
+            Self::Source(error) => write!(f, "{error}"),
+            Self::Unreadable(text) => f.write_str(text),
+        }
+    }
+}
+
+// The readers below report malformed input as text.
+impl From<String> for DwarfError {
+    fn from(text: String) -> Self {
+        Self::Unreadable(text)
+    }
+}
+
 /// Reads the embedded DWARF of `object` as C declarations.
 ///
 /// `object` is an object file (an ELF, Mach-O, or PE file).
 ///
 /// # Errors
 ///
-/// Returns an error if `object` has no `.debug_info` section, or if the file or its DWARF cannot be
-/// read.
-pub fn declarations(object: &[u8]) -> Result<Declarations, String> {
+/// Returns `DwarfError::Missing` if `object` has no `.debug_info` section, and
+/// `DwarfError::Unreadable` if the file or its DWARF cannot be read.
+pub fn declarations(object: &[u8]) -> Result<Declarations, DwarfError> {
     declarations_with(object, None)
 }
 
@@ -268,7 +298,7 @@ fn load<'a>(
 ///
 /// Returns an error if `object` has no DWARF, if a file cannot be read, or if the debug info
 /// imports supplementary units and `sup` is `None`.
-pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declarations, String> {
+pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declarations, DwarfError> {
     let file = object::File::parse(object).map_err(|e| format!("Not an object file: {e}"))?;
 
     let endian = if file.is_little_endian() {
@@ -278,7 +308,7 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
     };
     let main = sections(&file)?;
     if !main.contains_key(".debug_info") {
-        return Err("This file has no debug info (DWARF)".into());
+        return Err(DwarfError::Missing);
     }
 
     let sup_file = sup
@@ -335,9 +365,9 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
                 .map_err(|e| format!("Invalid supplementary debug info: {e}"))?;
         }
     } else if !dies.imported.is_empty() {
-        return Err(
+        return Err(DwarfError::Unreadable(
             "This debug info refers to a supplementary file (dwz) that was not found".into(),
-        );
+        ));
     }
 
     let mut declarations = Writer::new(&dies.dies, file.is_64() as usize * 4 + 4).write();
@@ -1494,13 +1524,16 @@ fn base(die: &Die) -> Option<String> {
 /// # Errors
 ///
 /// Returns an error if the file or member cannot be read, or if it has no readable DWARF.
-pub fn from_source(path: &std::path::Path, member: Option<&str>) -> Result<Declarations, String> {
+pub fn from_source(
+    path: &std::path::Path,
+    member: Option<&str>,
+) -> Result<Declarations, DwarfError> {
     let source =
-        crate::source::open(path, &crate::Cancellation::default()).map_err(|e| e.to_string())?;
+        crate::source::open(path, &crate::Cancellation::default()).map_err(DwarfError::Source)?;
     match member {
         Some(selector) => {
-            let (bytes, _) =
-                crate::archive::member_bytes(&source.bytes, selector).map_err(|e| e.to_string())?;
+            let (bytes, _) = crate::archive::member_bytes(&source.bytes, selector)
+                .map_err(DwarfError::Source)?;
             declarations(&bytes)
         }
         None => declarations(&source.bytes),

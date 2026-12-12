@@ -1,7 +1,8 @@
-//! Embedding of the bundled themes and icons into the binary.
+//! Embedding of the bundled themes, icons, and translation catalogs into the binary.
 //!
-//! The themes are `themes/*.css`, and the icons are `icons/*.svg`. Adding a file to either folder
-//! bundles it without further changes. On Windows, the build script also gives the executable
+//! The themes are `themes/*.css`, the icons are `icons/*.svg`, and the catalogs are
+//! `locales/<locale>/*.ftl`. Adding a file to any of these folders bundles it without further
+//! changes. On Windows, the build script also gives the executable
 //! Kirin's icon and version information.
 
 use std::{env, fs, path::Path};
@@ -9,6 +10,7 @@ use std::{env, fs, path::Path};
 fn main() {
     themes();
     icons();
+    locales();
     #[cfg(windows)]
     windows_resources();
 }
@@ -81,4 +83,31 @@ fn icons() {
     }
     let target = Path::new(&env::var("OUT_DIR").unwrap()).join("icons.rs");
     fs::write(target, out).expect("write icon list");
+}
+
+/// Generates the list of translation catalog files, one `Resource` per file.
+fn locales() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
+    println!("cargo::rerun-if-changed={}", root.display());
+    let mut locales: Vec<_> = fs::read_dir(&root)
+        .expect("locales folder")
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.is_dir())
+        .collect();
+    locales.sort();
+    let mut out = String::from("&[\n");
+    for locale in locales {
+        let folder = locale.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let tag = locale.file_name().unwrap().to_string_lossy();
+        for path in files(&folder.to_string_lossy(), "ftl") {
+            let name = path.file_name().unwrap().to_string_lossy();
+            out.push_str(&format!(
+                "    Resource {{ locale: {tag:?}, name: {name:?}, source: include_str!({:?}) }},\n",
+                path.display().to_string()
+            ));
+        }
+    }
+    out.push_str("]\n");
+    let target = Path::new(&env::var("OUT_DIR").unwrap()).join("locales.rs");
+    fs::write(target, out).expect("write locale list");
 }

@@ -6,7 +6,7 @@
 
 use super::memory_map;
 use crate::{Cancellation, Error, Result};
-use kirin_core::raw_image::RawRegion;
+use kirin_core::{note::Unsupported, raw_image::RawRegion};
 use kirin_engine_protocol::Input;
 use std::path::Path;
 
@@ -31,7 +31,7 @@ pub(crate) fn for_program(
     let mut input = Input::file(source);
     let length = std::fs::metadata(source)?.len();
     raw.validate_with(length, &crate::source::registered_length)
-        .map_err(|e| Error::Unsupported(e.into()))?;
+        .map_err(|problem| Error::Unsupported(Unsupported::RawImage(problem)))?;
     let (map, isa) = memory_map::raw_image(raw, source, cancel)?;
     input.memory_map = Some(map);
     input.isa = isa;

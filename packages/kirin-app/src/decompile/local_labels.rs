@@ -31,9 +31,12 @@ pub(super) fn apply(
     proposed: Option<(&str, &str)>,
 ) -> Result<(), String> {
     let resolved = knowledge.resolve_local_names(baseline)?;
-    result
-        .warnings
-        .retain(|warning| !warning.starts_with("Saved local label ‘"));
+    let arguments = super::ARGUMENT;
+    let not_applied = not_applied_warning(arguments, arguments);
+    let unmatched = unmatched_warning(arguments);
+    result.warnings.retain(|warning| {
+        !super::is_message(warning, &not_applied) && !super::is_message(warning, &unmatched)
+    });
     let mut names: std::collections::BTreeMap<usize, String> = resolved
         .names
         .into_iter()
@@ -74,7 +77,7 @@ pub(super) fn apply(
             .map(|field| field.variable)
             .collect::<std::collections::BTreeSet<_>>();
         if targets.len() != 1 {
-            return Err("Original local selector is absent or ambiguous".into());
+            return Err(tr!("variable-not-found"));
         }
         let variable = targets.pop_first().unwrap();
         names.insert(
@@ -130,7 +133,7 @@ pub(super) fn apply(
             symbols::validate_local_reference_collisions(result, program, knowledge, name)
         }) {
             if proposed_variable.is_some() && proposed_variable == variable {
-                return Err(error.into());
+                return Err(error);
             }
 
             // A debug-info name that would collide is skipped in favour of the name from the
@@ -138,7 +141,7 @@ pub(super) fn apply(
             if variable.is_none() {
                 continue;
             }
-            let warning = format!("Saved local label ‘{name}’ was not applied: {error}");
+            let warning = not_applied_warning(name, &error);
             if !result.warnings.contains(&warning) {
                 result.warnings.push(warning);
             }
@@ -147,13 +150,11 @@ pub(super) fn apply(
         replacements.push((field.range.clone(), name.clone()));
     }
     if proposed_variable.is_some_and(|variable| !matched.contains(&variable)) {
-        return Err("The local identifier could not be resolved in the current output".into());
+        return Err(tr!("variable-not-found"));
     }
     for (variable, name) in &names {
         if !matched.contains(variable) {
-            let warning = format!(
-                "Saved local label ‘{name}’ has no uniquely resolved occurrence in this output"
-            );
+            let warning = unmatched_warning(name);
             if !result.warnings.contains(&warning) {
                 result.warnings.push(warning);
             }
@@ -181,6 +182,20 @@ pub(super) fn apply(
         }
     }
     Ok(())
+}
+
+// Returns the warning that the saved name `name` of a variable was not applied because of `error`.
+fn not_applied_warning(name: &str, error: &str) -> String {
+    tr!(
+        "decompile-saved-name-not-applied",
+        name = name,
+        error = error
+    )
+}
+
+// Returns the warning that the variable with the saved name `name` is not in the output.
+fn unmatched_warning(name: &str) -> String {
+    tr!("decompile-saved-name-not-shown", name = name)
 }
 
 #[cfg(test)]

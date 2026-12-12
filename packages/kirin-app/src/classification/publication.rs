@@ -10,6 +10,7 @@ use crate::{
     program_view::ProgramView,
 };
 use kirin_core::{
+    note::Note,
     program::Program,
     types::{TypeDef, TypeId},
 };
@@ -69,8 +70,8 @@ pub struct Prepared {
     /// View to publish. The knowledge is composed over the baseline.
     pub view: ProgramView,
 
-    /// Messages about the composition (e.g. saved items that were suspended).
-    pub notes: Vec<String>,
+    /// Notes about the composition (e.g. saved items that were suspended).
+    pub notes: Vec<Note>,
     baseline: Arc<Program>,
     inputs: Inputs,
 }
@@ -92,7 +93,7 @@ impl ClassificationRequest {
         &self,
         source: Option<&Path>,
         baseline: &ProgramView,
-        initial_notes: Vec<String>,
+        initial_notes: Vec<Note>,
         knowledge: &Knowledge,
         previous: Option<&Arc<Prepared>>,
         revision: Option<u64>,
@@ -129,7 +130,7 @@ impl ClassificationRequest {
             program.user_labels = inputs.labels.clone();
             notes.extend(initial_notes);
             self.check_publication_cancelled()?;
-            let view = ProgramView::new(program).map_err(str::to_owned)?;
+            let view = ProgramView::new(program)?;
             (view, notes)
         };
         self.check_publication_cancelled()?;
@@ -143,7 +144,7 @@ impl ClassificationRequest {
 
     fn check_publication_cancelled(&self) -> Result<(), String> {
         if self.cancellation.is_cancelled() {
-            Err("Classification cancelled".into())
+            Err(tr!("classification-cancelled"))
         } else {
             Ok(())
         }

@@ -5,6 +5,7 @@
 
 use super::lexer::{Comment, Kind, Token, lex, number};
 use super::{ParseError, Parsed, Scope};
+use crate::types::problems::size_error_text;
 use kirin_core::{
     data::{DataLayout, Scalar},
     types::*,
@@ -75,10 +76,10 @@ impl<'a> Parser<'a> {
         let base = self.specifiers(None).map_err(|e| e.message)?;
         let (name, ty) = self.declarator(base).map_err(|e| e.message)?;
         if let Some(token) = self.tokens.get(self.pos) {
-            return Err(format!("Unexpected “{}”", token.text()));
+            return Err(tr!("c-unexpected-token", token = token.text()));
         }
         if let Some((tag, _)) = self.created.iter().next() {
-            return Err(format!("Unknown type {tag}"));
+            return Err(tr!("c-unknown-type", name = tag.as_str()));
         }
         Ok((name, ty))
     }
@@ -95,9 +96,8 @@ impl<'a> Parser<'a> {
                         provenance: self.provenance.clone(),
                     },
                 );
-                self.warnings.push(format!(
-                    "{tag} is used but not defined; it is declared opaque"
-                ));
+                self.warnings
+                    .push(tr!("c-declared-opaque", name = tag.as_str()));
             }
         }
         Parsed {
@@ -150,11 +150,14 @@ impl<'a> Parser<'a> {
         if self.eat(punct) {
             Ok(())
         } else {
-            let found = self
-                .tokens
-                .get(self.pos)
-                .map_or("the end".to_owned(), |t| format!("“{}”", t.text()));
-            self.error(format!("Expected “{punct}”, found {found}"))
+            match self.tokens.get(self.pos) {
+                Some(token) => self.error(tr!(
+                    "c-expected-punctuation",
+                    expected = punct,
+                    found = token.text()
+                )),
+                None => self.error(tr!("c-expected-punctuation-at-end", expected = punct)),
+            }
         }
     }
 
@@ -313,7 +316,7 @@ impl<'a> Parser<'a> {
             let (name, ty) = self.declarator(base.clone())?;
             self.attributes();
             if name.is_empty() {
-                return self.error("Expected a name");
+                return self.error(tr!("c-expected-name"));
             }
             if typedef {
                 self.typedef(name, ty)?;
@@ -322,10 +325,10 @@ impl<'a> Parser<'a> {
                 self.define(name, TypeKind::Function(*signature), String::new())?;
             } else {
                 self.warnings
-                    .push(format!("variable {name} is not a type and was skipped"));
+                    .push(tr!("c-variable-skipped", name = name.as_str()));
             }
             if self.eat("=") {
-                return self.error("Initializers are not supported");
+                return self.error(tr!("c-initializer"));
             }
             if !self.eat(",") {
                 break;
@@ -395,7 +398,7 @@ impl<'a> Parser<'a> {
             .get(id)
             .map_or(self.provenance.clone(), |old| old.provenance.clone());
         if self.defs.contains_key(&id) && !matches!(self.defs[&id].kind, TypeKind::Opaque { .. }) {
-            return self.error(format!("{name} is defined twice"));
+            return self.error(tr!("c-defined-twice", name = name.as_str()));
         }
         self.last = Some(id);
         self.defs.insert(
@@ -431,7 +434,7 @@ impl<'a> Parser<'a> {
         table
     }
 
-    fn size(&self, ty: &TypeExpr) -> std::result::Result<u64, String> {
+    fn size(&self, ty: &TypeExpr) -> std::result::Result<u64, SizeError> {
         self.table_so_far().size_of(ty, self.layout)
     }
 
@@ -482,7 +485,7 @@ impl<'a> Parser<'a> {
             self.pos += 1;
         }
         if !seen {
-            return self.error("Expected a type");
+            return self.error(tr!("c-expected-type"));
         }
         let width: u8 = match (base, short, longs) {
             (Some("char"), ..) => 1,
@@ -553,7 +556,7 @@ impl<'a> Parser<'a> {
             "float8" => scalar(Scalar::Float(8)),
             _ => {
                 self.pos -= 1;
-                self.error(format!("Unknown type {word}"))
+                self.error(tr!("c-unknown-type", name = word))
             }
         }
     }
@@ -611,7 +614,7 @@ impl<'a> Parser<'a> {
             if self.eat("[") {
                 let count = if self.at("]") { 0 } else { self.constant()? };
                 if !(0..=i64::from(u32::MAX)).contains(&count) {
-                    return self.error("Array length out of range");
+                    return self.error(tr!("c-array-length"));
                 }
                 self.expect("]")?;
                 suffixes.push(Suffix::Array(count as u32));
@@ -651,7 +654,7 @@ impl<'a> Parser<'a> {
         self.pos = resume;
         let (name, ty) = result?;
         if leftover {
-            return self.error("Unexpected text inside a declarator");
+            return self.error(tr!("c-unexpected-in-declarator"));
         }
         Ok((name, ty))
     }
@@ -771,7 +774,7 @@ impl<'a> Parser<'a> {
         }
         if !self.at("{") {
             let Some(tag) = tag else {
-                return self.error(format!("Expected a {keyword} name or body"));
+                return self.error(tr!("c-expected-record", keyword = keyword));
             };
             return Ok(TypeExpr::Named(self.tag(&tag)));
         }
@@ -808,7 +811,11 @@ impl<'a> Parser<'a> {
 
         while !self.eat("}") {
             if self.pos >= self.tokens.len() {
-                return self.error(format!("Unterminated {keyword} {name}"));
+                return self.error(tr!(
+                    "c-unterminated-record",
+                    keyword = keyword,
+                    name = name.as_str()
+                ));
             }
             if self.eat(";") {
                 continue;
@@ -840,12 +847,12 @@ impl<'a> Parser<'a> {
             loop {
                 let (field_name, ty) = self.declarator(base.clone())?;
                 if field_name.is_empty() && !self.at(":") {
-                    return self.error("Expected a member name");
+                    return self.error(tr!("c-expected-member"));
                 }
                 let bits = if self.eat(":") {
                     let width = self.constant()?;
                     if !(0..=64).contains(&width) {
-                        return self.error("Bit field width must be 0 to 64");
+                        return self.error(tr!("c-bit-field-width"));
                     }
                     Some(Bits {
                         start: 0,
@@ -964,7 +971,7 @@ impl<'a> Parser<'a> {
             .get(&id)
             .is_some_and(|d| !matches!(d.kind, TypeKind::Opaque { .. }))
         {
-            return self.error(format!("{name} is defined twice"));
+            return self.error(tr!("c-defined-twice", name = name.as_str()));
         }
         self.last = Some(id);
         self.defs.insert(
@@ -990,12 +997,12 @@ impl<'a> Parser<'a> {
                 }
                 TypeExpr::Scalar(Scalar::Signed(width)) => size = width,
                 TypeExpr::Char | TypeExpr::Bool => size = 1,
-                _ => return self.error("An enumeration's type must be an integer"),
+                _ => return self.error(tr!("c-enum-type")),
             }
         }
         if !self.at("{") {
             let Some(tag) = tag else {
-                return self.error("Expected an enum name or body");
+                return self.error(tr!("c-expected-enum"));
             };
             return Ok(TypeExpr::Named(self.tag(&tag)));
         }
@@ -1005,7 +1012,7 @@ impl<'a> Parser<'a> {
 
         while !self.eat("}") {
             let Some(name) = self.ident() else {
-                return self.error("Expected an enumerator");
+                return self.error(tr!("c-expected-enumerator"));
             };
             if self.eat("=") {
                 value = self.constant()?;
@@ -1113,7 +1120,7 @@ impl<'a> Parser<'a> {
                 "*" => value.wrapping_mul(right),
                 "/" if right != 0 => value / right,
                 "%" if right != 0 => value % right,
-                _ => return self.error("Division by zero"),
+                _ => return self.error(tr!("c-division-by-zero")),
             };
         }
     }
@@ -1147,7 +1154,7 @@ impl<'a> Parser<'a> {
 
                 match self.size(&ty) {
                     Ok(size) => Ok(size as i64),
-                    Err(message) => self.error(message),
+                    Err(error) => self.error(size_error_text(&error)),
                 }
             }
             Some(Kind::Ident(name)) => match self.constants.get(&name) {
@@ -1155,9 +1162,9 @@ impl<'a> Parser<'a> {
                     self.pos += 1;
                     Ok(*value)
                 }
-                None => self.error(format!("Unknown constant {name}")),
+                None => self.error(tr!("c-unknown-constant", name = name.as_str())),
             },
-            _ => self.error("Expected a number"),
+            _ => self.error(tr!("c-expected-number")),
         }
     }
 }

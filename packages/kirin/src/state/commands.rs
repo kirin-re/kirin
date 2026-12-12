@@ -154,7 +154,7 @@ impl Commands {
                 state: Some(state), ..
             }) => state(invocation),
             Some(_) => CommandState::READY,
-            None => CommandState::disabled("Not available here"),
+            None => CommandState::disabled(tr!("workspace-unknown-command", id = id)),
         }
     }
 

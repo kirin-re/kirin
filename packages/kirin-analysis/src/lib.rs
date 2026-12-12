@@ -38,27 +38,40 @@ pub use load::archive;
 
 use std::fmt;
 
+use kirin_core::note::{Failure, Refusal, Unsupported};
+
 pub use kirin_engine_protocol::ENGINE;
 
 /// Error returned by engine runs, loaders and decoders in this crate.
+///
+/// `kirin-app` turns an error into text for the user. `Display` writes English for logs.
 #[derive(Debug)]
 pub enum Error {
     /// I/O error (e.g. an input file that cannot be read).
     Io(std::io::Error),
 
-    /// Engine output or decoded data was malformed.
+    /// Engine output or decoded data was malformed, or an invariant of Kirin does not hold.
     Protocol(String),
 
-    /// The engine ran but reported a failure.
+    /// The engine ran but reported a failure, or its process failed. The text is not translated.
     Engine(String),
 
-    /// The input, the request, or the engine build is not supported.
-    Unsupported(String),
+    /// The input or the engine build is not supported.
+    Unsupported(Unsupported),
 
-    /// The engine reached its memory cap.
+    /// The request cannot be carried out until the user changes something.
+    Refused(Refusal),
+
+    /// The engine did not answer within its time limit.
+    TimedOut,
+
+    /// The engine wrote more output than a request allows.
+    OutputLimit,
+
+    /// The engine ran out of memory.
     Memory {
-        /// Memory cap in bytes.
-        limit: u64,
+        /// Memory cap in bytes. It is `None` if the engine ran without a cap.
+        limit: Option<u64>,
     },
     /// The run was cancelled through a `Cancellation`.
     Cancelled,
@@ -68,16 +81,36 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => write!(f, "{error}"),
-            Self::Protocol(error) | Self::Engine(error) | Self::Unsupported(error) => {
-                f.write_str(error)
+            Self::Protocol(error) | Self::Engine(error) => f.write_str(error),
+            Self::Unsupported(unsupported) => write!(f, "Unsupported: {unsupported:?}"),
+            Self::Refused(refusal) => write!(f, "Refused: {refusal:?}"),
+            Self::TimedOut => f.write_str("Engine query timed out"),
+            Self::OutputLimit => f.write_str("Engine output exceeded the query limit"),
+            Self::Memory { limit: Some(limit) } => {
+                write!(
+                    f,
+                    "Engine stopped at its memory limit of {} MiB",
+                    limit >> 20
+                )
             }
+            Self::Memory { limit: None } => f.write_str("The engine ran out of memory"),
             Self::Cancelled => f.write_str("Analysis cancelled"),
-            Self::Memory { limit } => write!(
-                f,
-                "Analysis needs more than the {:.1} GiB of memory available to it. \
-                 Close other applications and try again.",
-                *limit as f64 / (1u64 << 30) as f64
-            ),
+        }
+    }
+}
+
+impl From<&Error> for Failure {
+    fn from(error: &Error) -> Self {
+        match error {
+            Error::Io(error) => Self::Io(error.to_string()),
+            Error::Protocol(text) => Self::Protocol(text.clone()),
+            Error::Engine(text) => Self::Engine(text.clone()),
+            Error::Unsupported(unsupported) => Self::Unsupported(unsupported.clone()),
+            Error::Refused(refusal) => Self::Refused(refusal.clone()),
+            Error::TimedOut => Self::TimedOut,
+            Error::OutputLimit => Self::OutputLimit,
+            Error::Memory { limit } => Self::Memory { limit: *limit },
+            Error::Cancelled => Self::Cancelled,
         }
     }
 }

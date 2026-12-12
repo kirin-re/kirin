@@ -15,7 +15,9 @@ mod view;
 pub(super) use marks::Marks;
 pub(super) use view::GridProps;
 
+use kirin_app::knowledge::action::Action;
 use kirin_app::types::c;
+use kirin_app::types::problems::size_error_text;
 use kirin_core::{
     data::DataLayout,
     types::{EnumMember, Field, Spelling, TypeDef, TypeExpr, TypeKind, TypeTable},
@@ -108,14 +110,14 @@ pub(crate) fn first_column(def: &TypeDef) -> Column {
 /// Returns the heading of `column` in the table of `def`.
 ///
 /// The offset column of an enumeration is headed "Value".
-pub(crate) fn title(def: &TypeDef, column: Column) -> &'static str {
+pub(crate) fn title(def: &TypeDef, column: Column) -> String {
     match (column, &def.kind) {
-        (Column::Offset, TypeKind::Enum { .. }) => "Value",
-        (Column::Offset, _) => "Offset",
-        (Column::Size, _) => "Size",
-        (Column::Type, _) => "Type",
-        (Column::Name, _) => "Name",
-        (Column::Comment, _) => "Comment",
+        (Column::Offset, TypeKind::Enum { .. }) => tr!("column-value"),
+        (Column::Offset, _) => tr!("column-offset"),
+        (Column::Size, _) => tr!("column-size"),
+        (Column::Type, _) => tr!("column-type"),
+        (Column::Name, _) => tr!("column-name"),
+        (Column::Comment, _) => tr!("column-comment"),
     }
 }
 
@@ -202,7 +204,7 @@ pub(crate) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<
 /// - Returns `Ok(None)` if the edit changes nothing. That happens when the text equals the value of
 ///   the cell, when the text is empty on a gap or the blank row, and for a column that cannot be
 ///   edited (e.g. the offset of a union).
-/// - Otherwise, returns the new definition, the key of the edited row in it, and an undo label.
+/// - Otherwise, returns the new definition, the key of the edited row in it, and the undo step.
 ///
 /// # Errors
 ///
@@ -214,7 +216,7 @@ pub(crate) fn edit_cell(
     layout: DataLayout,
     cursor: Cursor,
     text: &str,
-) -> Result<Option<(TypeDef, Key, String)>, String> {
+) -> Result<Option<(TypeDef, Key, Action)>, String> {
     let text = text.trim();
     let mut def = def.clone();
     let union = matches!(def.kind, TypeKind::Union { .. });
@@ -250,8 +252,8 @@ pub(crate) fn edit_cell(
             match cursor.column {
                 Column::Offset if union => return Ok(None),
                 Column::Offset => {
-                    let offset =
-                        parse_number(text).ok_or_else(|| format!("“{text}” is not an offset"))?;
+                    let offset = parse_number(text)
+                        .ok_or_else(|| tr!("types-offset-invalid", text = text))?;
                     if created {
                         field.name = format!("field_0x{offset:x}");
                     }
@@ -259,13 +261,13 @@ pub(crate) fn edit_cell(
                 }
                 Column::Type => {
                     if text.is_empty() {
-                        return Err("A field needs a type, such as u32 or struct Node *".into());
+                        return Err(tr!("types-field-needs-type"));
                     }
                     field.ty = c::parse_type(text, table, layout)?;
                 }
                 Column::Name => {
                     if text.is_empty() {
-                        return Err("A field needs a name".into());
+                        return Err(tr!("types-field-needs-name"));
                     }
                     field.name = text.to_owned();
                 }
@@ -276,22 +278,28 @@ pub(crate) fn edit_cell(
                 return Ok(None);
             }
             let field = field.clone();
-            let length = table.size_of(&field.ty, layout)?;
+            let length = table
+                .size_of(&field.ty, layout)
+                .map_err(|error| size_error_text(&error))?;
             // The record grows to fit, as in a layout editor when a field passes the end.
             *size = (*size).max(field.offset.saturating_add(length));
             fields.sort_by_key(|f| (f.offset, f.bits.map_or(0, |b| b.start)));
             let index = fields.iter().position(|f| *f == field).unwrap_or(0);
-            let label = if created {
-                format!("Add field {}", field.name)
+            let name = field.name.clone();
+            let action = if created {
+                Action::AddField { name }
             } else {
                 match cursor.column {
-                    Column::Offset => format!("Move field {}", field.name),
-                    Column::Type => format!("Change type of field {}", field.name),
-                    Column::Name => format!("Rename field to {}", field.name),
-                    _ => format!("Comment field {}", field.name),
+                    Column::Offset => Action::MoveField { name },
+                    Column::Type => Action::RetypeField { name },
+                    Column::Name => Action::RenameField {
+                        from: before.name.clone(),
+                        to: name,
+                    },
+                    _ => Action::CommentField { name },
                 }
             };
-            Ok(Some((def, Key::Item(index), label)))
+            Ok(Some((def, Key::Item(index), action)))
         }
         TypeKind::Enum { members, .. } => {
             let created = !matches!(cursor.key, Key::Item(_));
@@ -321,12 +329,12 @@ pub(crate) fn edit_cell(
             let member = &mut members[index];
             match cursor.column {
                 Column::Offset => {
-                    member.value =
-                        parse_signed(text).ok_or_else(|| format!("“{text}” is not a value"))?;
+                    member.value = parse_signed(text)
+                        .ok_or_else(|| tr!("types-value-invalid", text = text))?;
                 }
                 Column::Name => {
                     if text.is_empty() {
-                        return Err("A member needs a name".into());
+                        return Err(tr!("types-member-needs-name"));
                     }
                     member.name = text.to_owned();
                 }
@@ -339,12 +347,13 @@ pub(crate) fn edit_cell(
             let member = member.clone();
             members.sort_by_key(|m| m.value);
             let index = members.iter().position(|m| *m == member).unwrap_or(0);
-            let label = if created {
-                format!("Add member {}", member.name)
+            let name = member.name.clone();
+            let action = if created {
+                Action::AddMember { name }
             } else {
-                format!("Edit member {}", member.name)
+                Action::EditMember { name }
             };
-            Ok(Some((def, Key::Item(index), label)))
+            Ok(Some((def, Key::Item(index), action)))
         }
         _ => Ok(None),
     }
@@ -451,7 +460,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(key, Key::Item(0));
-        assert_eq!(label, "Add field field_0x0");
+        assert_eq!(label.text(), "add field field_0x0");
         assert_eq!(def.kind.fields()[0].offset, 0);
         // The blank row appends a field after the last one. The record grows to fit it.
         let cursor = Cursor {
@@ -471,7 +480,7 @@ mod tests {
         let (def, _, label) = edit_cell(&table, &def, LP64, cursor, "count")
             .unwrap()
             .unwrap();
-        assert_eq!(label, "Rename field to count");
+        assert_eq!(label.text(), "rename field field_0x8 to count");
         assert!(
             edit_cell(&table, &def, LP64, cursor, "count")
                 .unwrap()

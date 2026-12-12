@@ -60,19 +60,19 @@ pub(crate) fn Header(model: Model) -> impl IntoView {
                 Input(
                     value = model.name,
                     node_ref = model.name_field,
-                    placeholder = "Name",
-                    label = "Name",
+                    placeholder = tr!("column-name"),
+                    label = tr!("column-name"),
                     disabled = disabled,
                     class = "kirin-types-field kirin-types-name",
                     on:key_down = save_on_enter,
                     on:focus_out = save
                 )
                 if move || sized() {
-                    text(class = "kirin-types-muted") {"Size"}
+                    text(class = "kirin-types-muted") {{tr!("column-size")}}
                     Input(
                         value = model.size,
-                        placeholder = "Size",
-                        label = "Size",
+                        placeholder = tr!("column-size"),
+                        label = tr!("column-size"),
                         disabled = disabled,
                         class = "kirin-types-field kirin-types-size",
                         on:key_down = save_on_enter,
@@ -91,19 +91,19 @@ pub(crate) fn Header(model: Model) -> impl IntoView {
                                         move |checked: Checked| model.set_flags(checked == Checked::Yes)
                                     ),
                                     disabled = disabled,
-                                    a11y:label = "Flags"
+                                    a11y:label = tr!("field-flags")
                                 )
-                                text {"Flags"}
+                                text {{tr!("field-flags")}}
                             }
                         }
-                        TooltipContent {"Values combine members with |"}
+                        TooltipContent {{tr!("types-flags-tip")}}
                     }
                 } else {}
                 box(class = "kirin-spacer")
-                Tabs(value = view_value, label = "View") {
+                Tabs(value = view_value, label = tr!("types-view")) {
                     TabsList(class = "kirin-view-switch") {
                         SwitchPill(index = Signal::derive_local(move || usize::from(model.view.get() == View::C)))
-                        TabsTrigger(value = "layout") {"Layout"}
+                        TabsTrigger(value = "layout") {{tr!("types-layout")}}
                         TabsTrigger(value = "c") {"C"}
                     }
                 }
@@ -113,8 +113,8 @@ pub(crate) fn Header(model: Model) -> impl IntoView {
                 text(class = "kirin-types-header-label kirin-mono") {"//"}
                 Input(
                     value = model.comment,
-                    placeholder = "Add a description",
-                    label = "Description",
+                    placeholder = tr!("types-add-description"),
+                    label = tr!("field-description"),
                     disabled = disabled,
                     class = "kirin-types-field kirin-types-comment",
                     on:key_down = save_on_enter,
@@ -132,11 +132,11 @@ fn More(model: Model) -> impl IntoView {
         DropdownMenu {
             Tooltip {
                 TooltipTrigger {
-                    DropdownMenuTrigger(variant = ButtonVariant::Ghost, size = ButtonSize::IconSm, a11y:label = "More") {
+                    DropdownMenuTrigger(variant = ButtonVariant::Ghost, size = ButtonSize::IconSm, a11y:label = tr!("more")) {
                         Icon(icon = icons::ELLIPSIS)
                     }
                 }
-                TooltipContent {"More"}
+                TooltipContent {{tr!("more")}}
             }
             DropdownMenuContent {
                 MoreItems(model = model)
@@ -155,13 +155,13 @@ fn MoreItems(model: Model) -> impl IntoView {
     let disabled = Signal::derive_local(move || !model.ready());
     AnyView::new(view! {
         MenuItem(on_select = UnsyncCallback::new(move |()| crate::windows::types::copy_as_c(&model.program(), id))) {
-            {format!("Copy {kind} as C")}
+            {tr!("types-copy-as-c", kind = kind)}
         }
         MenuItem(disabled = disabled, on_select = UnsyncCallback::new(move |()| model.duplicate(id))) {
-            {format!("Duplicate {kind}")}
+            {tr!("types-duplicate", kind = kind)}
         }
         if move || record {
-            MenuItem(disabled = disabled, on_select = UnsyncCallback::new(move |()| model.pack())) {"Pack fields"}
+            MenuItem(disabled = disabled, on_select = UnsyncCallback::new(move |()| model.pack())) {{tr!("types-pack-fields")}}
         } else {}
         MenuSeparator()
         MenuItem(
@@ -172,6 +172,6 @@ fn MoreItems(model: Model) -> impl IntoView {
                 let window = model.window.get_value().map(|w| w.id());
                 crate::windows::types::delete(context, id, window);
             })
-        ) {{format!("Delete {kind}")}}
+        ) {{tr!("types-delete", kind = kind)}}
     })
 }

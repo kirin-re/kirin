@@ -32,13 +32,6 @@ pub(crate) fn kind_label(def: &TypeDef) -> &'static str {
         TypeKind::Opaque { .. } => "opaque",
     }
 }
-pub(crate) fn count(n: usize, noun: &str) -> String {
-    if n == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{n} {noun}s")
-    }
-}
 
 /// Returns the indices of the fields that do not fit in `size` bytes in field order.
 ///
@@ -66,7 +59,11 @@ pub(crate) fn overflowing(
 pub(crate) fn preview_list(names: &[&str]) -> String {
     match names.len() {
         0..=5 => names.join(", "),
-        n => format!("{} and {} more", names[..5].join(", "), n - 5),
+        n => tr!(
+            "types-list-and-more",
+            names = names[..5].join(", "),
+            count = n - 5
+        ),
     }
 }
 

@@ -162,11 +162,11 @@ impl Form {
         };
         spawn_local(async move {
             let title = match kind {
-                Separate::Pdb => "Choose PDB",
-                Separate::Dwarf => "Choose debug file",
+                Separate::Pdb => tr!("form-choose-pdb"),
+                Separate::Dwarf => tr!("form-choose-debug-file"),
             };
             let picked = pick_file(PickFile {
-                title: title.into(),
+                title,
                 ..PickFile::default()
             })
             .await;
@@ -211,7 +211,7 @@ impl Form {
     pub fn choose_svd(self) {
         spawn_local(async move {
             let picked = pick_file(PickFile {
-                title: "Choose SVD file".into(),
+                title: tr!("form-choose-svd"),
                 ..PickFile::default()
             })
             .await;
@@ -241,7 +241,7 @@ impl Form {
     pub fn add_files(self) {
         spawn_local(async move {
             let paths = pick_file(PickFile {
-                title: "Add signature files".into(),
+                title: tr!("form-add-signature-files"),
                 multiple: true,
                 ..PickFile::default()
             })
@@ -296,14 +296,14 @@ impl Form {
         if text.is_empty() {
             return Ok(None);
         }
-        let entry = kirin_app::text::parse_hex(text)
-            .ok_or_else(|| "Enter the entry point in hexadecimal.".to_owned())?;
+        let entry =
+            kirin_app::text::parse_hex(text).ok_or_else(|| tr!("form-entry-point-invalid"))?;
         self.targets.with_value(|targets| {
             if let [target] = targets.as_slice()
                 && let Some(raw) = &target.program.raw_image
             {
                 raw.validate_entry(entry)
-                    .map_err(|error| format!("{error}."))?;
+                    .map_err(kirin_app::analysis::open::entry_point_problem_text)?;
             }
             Ok(Some(entry))
         })
@@ -411,18 +411,16 @@ pub fn lanes(text: &str) -> Result<usize, String> {
         .parse()
         .ok()
         .filter(|count| (1..=256).contains(count))
-        .ok_or_else(|| "Discovery lanes must be a whole number from 1 to 256.".to_owned())
+        .ok_or_else(|| tr!("form-lanes-invalid"))
 }
 
 /// Returns a note that lists the files that were not signature files, or `None` if there are none.
 pub fn refused_files(refused: &[String]) -> Option<String> {
     (!refused.is_empty()).then(|| {
-        format!(
-            "{} not a signature file (FLIRT .sig or Function ID .fid).",
-            match refused {
-                [one] => format!("{one} is"),
-                many => format!("{} are", many.join(", ")),
-            }
+        tr!(
+            "form-signature-files-refused",
+            count = refused.len(),
+            files = refused.join(", "),
         )
     })
 }
@@ -432,26 +430,24 @@ pub fn refused_files(refused: &[String]) -> Option<String> {
 /// `files` is `None` while the folder is still being read.
 pub fn folder_summary(files: Option<&[PathBuf]>, place: &str) -> String {
     match files {
-        None => format!("Reading {place}…"),
-        Some([]) => format!("No .sig or .fid files in {place} yet."),
+        None => tr!("form-signature-folder-reading", place = place),
+        Some([]) => tr!("form-signature-folder-empty", place = place),
         Some(files) => {
             let flirt = files
                 .iter()
                 .filter(|f| SignatureKind::of(f) == Some(SignatureKind::Flirt))
                 .count();
-            let kinds: Vec<String> = [
-                (flirt, "FLIRT signature", "FLIRT signatures"),
-                (
-                    files.len() - flirt,
-                    "Function ID database",
-                    "Function ID databases",
+            let fid = files.len() - flirt;
+            match (flirt, fid) {
+                (_, 0) => tr!("form-signature-folder-flirt", flirt = flirt, place = place),
+                (0, _) => tr!("form-signature-folder-fid", fid = fid, place = place),
+                _ => tr!(
+                    "form-signature-folder-both",
+                    flirt = flirt,
+                    fid = fid,
+                    place = place,
                 ),
-            ]
-            .into_iter()
-            .filter(|(n, ..)| *n > 0)
-            .map(|(n, one, many)| kirin_app::text::count(n, one, many))
-            .collect();
-            format!("{} in {place}", kinds.join(" and "))
+            }
         }
     }
 }
@@ -499,7 +495,7 @@ mod tests {
         );
         assert_eq!(
             refused_files(&["a".into(), "b".into()]).unwrap(),
-            "a, b are not a signature file (FLIRT .sig or Function ID .fid)."
+            "a, b are not signature files (FLIRT .sig or Function ID .fid)."
         );
     }
 }

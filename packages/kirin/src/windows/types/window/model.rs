@@ -4,6 +4,7 @@
 //! type uses the new definition.
 
 use crate::state::App;
+use kirin_app::knowledge::action::Action;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use crate::state::reactive::Shared;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::types::TypeEdit;
 use kirin_app::types::c;
+use kirin_app::types::problems::problem_text;
 use kirin_core::{
     data::DataLayout,
     program::Program,
@@ -332,9 +334,9 @@ impl Model {
     /// Saves `edits` and then selects `select` once the save finishes.
     ///
     /// The caller places the grid cursor where the edit leaves it before calling.
-    pub fn save(self, label: String, edits: Vec<TypeEdit>, select: Option<TypeId>) {
+    pub fn save(self, action: Action, edits: Vec<TypeEdit>, select: Option<TypeId>) {
         if !self.ready_untracked() {
-            self.fail("The project is busy or its program is closed.");
+            self.fail(tr!("types-project-busy-or-closed"));
             return;
         }
         // The result is checked before saving so that a problem is reported without writing
@@ -355,14 +357,14 @@ impl Model {
                 others.remove(*id);
                 if let Some(problem) = others.problems(*id, def, self.layout).first() {
                     self.grid.queued.set_value(Vec::new());
-                    self.fail(problem.message.clone());
+                    self.fail(problem_text(&problem.kind));
                     return;
                 }
             }
         }
         self.busy.set(true);
         self.error.set(None);
-        let edit = project::commit(self.program(), label, edits);
+        let edit = project::commit(self.program(), action, edits);
         zgui::reactive::spawn_detached(async move {
             let error = edit.await.err();
             // If the window closed while the edit ran, its signals are disposed, and `busy` cannot
@@ -434,7 +436,7 @@ impl Model {
         let comment = self.comment.get_untracked().trim().to_owned();
         let size = self.size.get_untracked().trim().to_owned();
         if !identifier(&name) {
-            return self.fail(format!("“{name}” is not a valid type name"));
+            return self.fail(tr!("types-name-invalid", name = name.as_str()));
         }
         let changes = match header_changes(&mut def, name, comment, &size) {
             Ok(changes) => changes,
@@ -468,21 +470,24 @@ impl Model {
                 return;
             }
         }
-        let label = match changes.as_slice() {
-            ["rename"] => format!("Rename type to {}", def.name),
-            ["resize"] => format!("Resize {}", def.name),
-            ["comment"] => format!("Describe {}", def.name),
-            _ => format!("Edit type {}", def.name),
+        let name = def.name.clone();
+        let action = match changes.as_slice() {
+            ["rename"] => Action::RenameType { name },
+            ["resize"] => Action::ResizeType { name },
+            ["comment"] => Action::DescribeType { name },
+            _ => Action::EditType { name },
         };
-        self.save(label, vec![TypeEdit::Set(id, def)], reselect.then_some(id));
+        self.save(action, vec![TypeEdit::Set(id, def)], reselect.then_some(id));
     }
 
     /// Applies the truncation that the user confirmed.
     pub fn truncate(self) {
         if let Some(t) = self.truncating.get_untracked() {
             self.truncating.set(None);
-            let label = format!("Truncate {}", t.def.name);
-            self.save(label, vec![TypeEdit::Set(t.id, t.def)], Some(t.id));
+            let action = Action::TruncateType {
+                name: t.def.name.clone(),
+            };
+            self.save(action, vec![TypeEdit::Set(t.id, t.def)], Some(t.id));
         }
     }
 
@@ -515,8 +520,10 @@ impl Model {
             Ok(ty) if ty == *target => {}
             Ok(ty) => {
                 *target = ty;
-                let label = format!("Edit {}", def.name);
-                self.save(label, vec![TypeEdit::Set(id, def)], reselect.then_some(id));
+                let action = Action::EditType {
+                    name: def.name.clone(),
+                };
+                self.save(action, vec![TypeEdit::Set(id, def)], reselect.then_some(id));
             }
             Err(message) => self.fail(message),
         }
@@ -544,14 +551,14 @@ impl Model {
             return;
         };
         let mut names = Vec::new();
-        let noun = match &mut def.kind {
+        let noun: fn(usize) -> Action = match &mut def.kind {
             TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. } => {
                 for index in selection.iter().rev() {
                     if *index < fields.len() {
                         names.push(fields.remove(*index).name);
                     }
                 }
-                "fields"
+                |count| Action::RemoveFields { count }
             }
             TypeKind::Enum { members, .. } => {
                 for index in selection.iter().rev() {
@@ -559,14 +566,14 @@ impl Model {
                         names.push(members.remove(*index).name);
                     }
                 }
-                "members"
+                |count| Action::RemoveMembers { count }
             }
             _ => return,
         };
-        let label = match names.as_slice() {
+        let action = match names.as_slice() {
             [] => return,
-            [name] => format!("Remove {name}"),
-            names => format!("Remove {} {noun}", names.len()),
+            [name] => Action::RemoveItem { name: name.clone() },
+            names => noun(names.len()),
         };
         self.grid.marks.update(Marks::clear);
         // The cursor stays on the row that moves up into the place of the first removed row.
@@ -580,7 +587,7 @@ impl Model {
                 };
             }
         });
-        self.save(label, vec![TypeEdit::Set(id, def)], Some(id));
+        self.save(action, vec![TypeEdit::Set(id, def)], Some(id));
     }
 
     pub fn move_item(self, by: isize) {
@@ -596,13 +603,14 @@ impl Model {
             return;
         }
         fields.swap(index, target as usize);
+        let name = fields[target as usize].name.clone();
         self.grid.marks.update(Marks::clear);
         self.grid.cursor.update(|cursor| {
             if let Some(cursor) = cursor {
                 cursor.key = Key::Item(target as usize);
             }
         });
-        self.repack(id, def, "Move field".into());
+        self.repack(id, def, Action::MoveField { name });
     }
 
     /// Lays fields out with C rules in their current order.
@@ -610,18 +618,20 @@ impl Model {
         let Some((id, def)) = self.current_untracked() else {
             return;
         };
-        let label = format!("Pack {}", def.name);
-        self.repack(id, def, label);
+        let action = Action::PackType {
+            name: def.name.clone(),
+        };
+        self.repack(id, def, action);
     }
 
-    fn repack(self, id: TypeId, mut def: TypeDef, label: String) {
+    fn repack(self, id: TypeId, mut def: TypeDef, action: Action) {
         let table = self.table_untracked();
         let union = matches!(def.kind, TypeKind::Union { .. });
         if let TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } = &mut def.kind
         {
             *size = table.pack(fields, union, self.layout);
         }
-        self.save(label, vec![TypeEdit::Set(id, def)], Some(id));
+        self.save(action, vec![TypeEdit::Set(id, def)], Some(id));
     }
 
     pub fn set_flags(self, on: bool) {
@@ -632,7 +642,9 @@ impl Model {
             *flags = on;
         }
         self.save(
-            format!("Edit {}", def.name),
+            Action::EditType {
+                name: def.name.clone(),
+            },
             vec![TypeEdit::Set(id, def)],
             Some(id),
         );
@@ -645,7 +657,7 @@ impl Model {
         self.view.set(View::Layout);
         self.import.set(None);
         self.save(
-            format!("Create type {name}"),
+            Action::CreateType { name },
             vec![TypeEdit::Set(id, def)],
             Some(id),
         );
@@ -664,7 +676,7 @@ impl Model {
         def.provenance = Provenance::User;
         let id = table.next_id();
         self.save(
-            format!("Duplicate {base}"),
+            Action::DuplicateType { name: base },
             vec![TypeEdit::Set(id, def)],
             Some(id),
         );
@@ -683,16 +695,18 @@ impl Model {
             Err(error) => return self.fail(error.to_string()),
         };
         if parsed.types.is_empty() {
-            return self.fail("The text defines no types");
+            return self.fail(tr!("types-text-empty"));
         }
         let selected = self
             .selected
             .get_untracked()
             .filter(|id| parsed.types.iter().any(|(other, _)| other == id))
             .or_else(|| parsed.types.last().map(|(id, _)| *id));
-        let label = match parsed.types.as_slice() {
-            [(_, def)] => format!("Edit {} as C", def.name),
-            types => format!("Edit {} types as C", types.len()),
+        let action = match parsed.types.as_slice() {
+            [(_, def)] => Action::EditTypeAsC {
+                name: def.name.clone(),
+            },
+            types => Action::EditTypesAsC { count: types.len() },
         };
         let edits = parsed
             .types
@@ -702,7 +716,7 @@ impl Model {
         // The applied text is now the shown text, so `code_changed` is false until the next edit.
         self.code_shown.set_value(text);
         self.code_revision.update(|r| *r += 1);
-        self.save(label, edits, selected);
+        self.save(action, edits, selected);
     }
 
     /// Reverts the C view to the stored definition.
@@ -812,7 +826,7 @@ fn header_changes(
                 *old = new;
             }
             Some(_) => {}
-            None => return Err(format!("“{size}” is not a size")),
+            None => return Err(tr!("types-size-invalid", size = size)),
         },
         TypeKind::Enum { size: old, .. } => match parsed {
             Some(new @ (1 | 2 | 4 | 8)) if new as u8 != *old => {
@@ -820,7 +834,7 @@ fn header_changes(
                 *old = new as u8;
             }
             Some(1 | 2 | 4 | 8) => {}
-            _ => return Err("Enumerations are 1, 2, 4 or 8 bytes".into()),
+            _ => return Err(tr!("type-problem-enum-size")),
         },
         TypeKind::Opaque { size: old } => {
             if size.is_empty() || parsed.is_some() {
@@ -830,7 +844,7 @@ fn header_changes(
                     *old = new;
                 }
             } else {
-                return Err(format!("“{size}” is not a size"));
+                return Err(tr!("types-size-invalid", size = size));
             }
         }
         _ => {}

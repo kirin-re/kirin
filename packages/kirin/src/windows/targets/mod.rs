@@ -49,7 +49,7 @@ pub fn open(context: ProgramContext) {
         handle.focus();
         return;
     }
-    let title = format!("Follow target: {}", context.program.name);
+    let title = tr!("targets-title", program = context.program.name.as_str());
     let options = crate::widgets::window::options(title.clone())
         .with_size(800., 540.)
         .with_min_size(600., 300.);
@@ -109,7 +109,7 @@ fn Targets(context: ProgramContext, title: String) -> impl IntoView {
     });
     let note = Signal::derive_local(move || {
         if window.closed.get() {
-            ". Source view closed".to_owned()
+            tr!("widget-program-view-closed")
         } else {
             String::new()
         }

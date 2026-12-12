@@ -4,6 +4,7 @@
 //! store and returns a new snapshot. Each submodule adds the edits and queries for one kind of
 //! knowledge (e.g. types, locals, or classifications).
 
+pub mod action;
 pub mod call_signatures;
 pub mod constant_display;
 pub mod local_comments;
@@ -23,6 +24,8 @@ pub use classification::{Classification, ClassifiedRange};
 pub use functions::{FunctionEdit, Prototype, apply as apply_function_edits};
 
 use crate::memory::layout::Layout;
+use crate::project::store_error_text;
+use action::Action;
 use kirin_core::{
     Location,
     program::Program,
@@ -42,7 +45,8 @@ use std::{
 //
 
 /// Kind of free-text annotation stored at an address.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Property {
     /// Name of the address. Symbol lookup and `goto` use it.
     Name,
@@ -61,12 +65,12 @@ impl Property {
         }
     }
 
-    /// Returns the lowercase display name of the property (e.g. `function comment`).
-    pub fn label(self) -> &'static str {
+    /// Returns the kind of annotation that search results and the Inventory show for the property.
+    pub fn kind_name(self) -> String {
         match self {
-            Self::Name => "name",
-            Self::Comment => "comment",
-            Self::FunctionComment => "function comment",
+            Self::Name => tr!("annotation-kind-name"),
+            Self::Comment => tr!("annotation-kind-comment"),
+            Self::FunctionComment => tr!("annotation-kind-function-comment"),
         }
     }
 }
@@ -159,9 +163,9 @@ impl Knowledge {
     pub fn open_working(path: &Path) -> Result<Self, String> {
         let project = Store::open(path)
             .and_then(|store| store.snapshot())
-            .map_err(|e| format!("Project knowledge unavailable: {e}"))?;
+            .map_err(|e| tr!("project-unreadable", error = store_error_text(&e)))?;
         if project.images.is_empty() {
-            return Err("The project describes no program".into());
+            return Err(tr!("project-has-no-program"));
         }
         Ok(Self {
             project,
@@ -222,10 +226,10 @@ impl Knowledge {
                 result => result,
             }
         }
-        .map_err(|e| format!("Project knowledge unavailable: {e}"))?;
-        let project = store.snapshot().map_err(|e| e.to_string())?;
+        .map_err(|e| tr!("project-unreadable", error = store_error_text(&e)))?;
+        let project = store.snapshot().map_err(|e| store_error_text(&e))?;
         if !project.images.iter().any(|i| i.id == program.image) {
-            return Err("Project knowledge belongs to a different image".into());
+            return Err(tr!("project-for-other-program"));
         }
         Ok(Self {
             project,
@@ -319,14 +323,14 @@ impl Knowledge {
             .map(|a| a.value.as_str())
     }
 
-    /// Returns the label of the edit that redo would restore.
-    pub fn redo_label(&self) -> Option<&str> {
-        self.project.redo_label()
+    /// Returns the name of the edit that redo would restore.
+    pub fn redo_label(&self) -> Option<String> {
+        self.project.redo_label().map(Action::text_of)
     }
 
-    /// Returns the label of the edit that undo would revert.
-    pub fn undo_label(&self) -> Option<&str> {
-        self.project.undo_label()
+    /// Returns the name of the edit that undo would revert.
+    pub fn undo_label(&self) -> Option<String> {
+        self.project.undo_label().map(Action::text_of)
     }
 
     //
@@ -355,13 +359,13 @@ impl Knowledge {
         value: String,
     ) -> Result<Self, String> {
         if expected_revision != self.revision() {
-            return Err("Project changed; reopen the form before saving".into());
+            return Err(tr!("project-changed-reopen-form"));
         }
         match self.annotation_change(program, location, property, value)? {
             None => Ok(self.clone()),
             Some(change) => self.commit_changes(
                 expected_revision,
-                format!("Edit {}", property.label()),
+                Action::Annotate { property },
                 vec![change],
             ),
         }
@@ -383,7 +387,7 @@ impl Knowledge {
                 .iter()
                 .any(|r| r.contains(location.virtual_address))
         {
-            return Err("Annotation target is not mapped in this program".into());
+            return Err(tr!("address-not-mapped-here"));
         }
         let value = if property == Property::Name {
             value.trim().to_owned()
@@ -393,12 +397,10 @@ impl Knowledge {
         if property == Property::Name
             && (value.chars().count() > 128 || value.chars().any(char::is_control))
         {
-            return Err(
-                "Names must be at most 128 characters and contain no control characters".into(),
-            );
+            return Err(tr!("name-too-long"));
         }
         if value.len() > 65536 {
-            return Err("Annotation exceeds 64 KiB".into());
+            return Err(tr!("text-too-long"));
         }
         let key = AssertionKey {
             location,
@@ -420,21 +422,27 @@ impl Knowledge {
     fn commit_changes(
         &self,
         expected_revision: u64,
-        label: String,
+        action: Action,
         changes: Vec<Change>,
     ) -> Result<Self, String> {
         if expected_revision != self.revision() {
-            return Err("Project changed; reload before editing".into());
+            return Err(tr!("project-changed-retry"));
         }
         if changes.is_empty() {
             return Ok(self.clone());
         }
-        let mut store = Store::open(&self.path).map_err(|e| e.to_string())?;
+        let mut store = Store::open(&self.path).map_err(|e| store_error_text(&e))?;
         store
-            .commit(expected_revision, Transaction { label, changes })
-            .map_err(|e| e.to_string())?;
+            .commit(
+                expected_revision,
+                Transaction {
+                    label: action.stored(),
+                    changes,
+                },
+            )
+            .map_err(|e| store_error_text(&e))?;
         Ok(Self {
-            project: store.snapshot().map_err(|e| e.to_string())?,
+            project: store.snapshot().map_err(|e| store_error_text(&e))?,
             path: self.path.clone(),
             index: Arc::default(),
         })
@@ -446,10 +454,12 @@ impl Knowledge {
     ///
     /// Returns a message if the revision is stale, there is nothing to undo, or the store fails.
     pub fn undo(&self, expected_revision: u64) -> Result<Self, String> {
-        let mut store = Store::open(&self.path).map_err(|e| e.to_string())?;
-        store.undo(expected_revision).map_err(|e| e.to_string())?;
+        let mut store = Store::open(&self.path).map_err(|e| store_error_text(&e))?;
+        store
+            .undo(expected_revision)
+            .map_err(|e| store_error_text(&e))?;
         Ok(Self {
-            project: store.snapshot().map_err(|e| e.to_string())?,
+            project: store.snapshot().map_err(|e| store_error_text(&e))?,
             path: self.path.clone(),
             index: Arc::default(),
         })
@@ -461,10 +471,12 @@ impl Knowledge {
     ///
     /// Returns a message if the revision is stale, there is nothing to redo, or the store fails.
     pub fn redo(&self, expected_revision: u64) -> Result<Self, String> {
-        let mut store = Store::open(&self.path).map_err(|e| e.to_string())?;
-        store.redo(expected_revision).map_err(|e| e.to_string())?;
+        let mut store = Store::open(&self.path).map_err(|e| store_error_text(&e))?;
+        store
+            .redo(expected_revision)
+            .map_err(|e| store_error_text(&e))?;
         Ok(Self {
-            project: store.snapshot().map_err(|e| e.to_string())?,
+            project: store.snapshot().map_err(|e| store_error_text(&e))?,
             path: self.path.clone(),
             index: Arc::default(),
         })
@@ -524,7 +536,7 @@ mod tests {
             crate::search::search_with_knowledge(&program, Some(&commented), "VALIDATED", 20);
         assert_eq!(found.matches.len(), 1);
         assert_eq!(found.matches[0].destination, location);
-        assert!(found.matches[0].description.contains("comment annotation"));
+        assert!(found.matches[0].description.contains("Comment annotation"));
         let inventory =
             crate::inventory::rows_with_knowledge(&program, Some(&commented), "ENTRY_CHECKED");
         assert_eq!(inventory.len(), 4);

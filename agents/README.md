@@ -84,6 +84,9 @@ Pass the binary to open after `--`. Any executable on the host works, such as th
 - **Sessions:** a session keeps its files in `target/ui/NAME/`: `app.log` and the private
   `config`, `cache`, `data` and `state` directories. State persists between runs of the same
   session. Relative paths in a script are relative to the directory the tool runs in.
+- **Language:** the session shows English. Set `KIRIN_LANGUAGE` to show another locale, such as
+  `KIRIN_LANGUAGE=en-XA` for the pseudo-translation that exposes untranslated text and layouts too
+  narrow for longer text.
 - **Exit status:** non-zero when a script line fails or Kirin panics. The panic is printed, and
   the whole output is in `app.log`.
 

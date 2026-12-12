@@ -89,7 +89,7 @@ impl Wizard {
         regions.set_files(
             vec![FileChoice {
                 id: None,
-                name: format!("{name} (imported)"),
+                name: tr!("form-raw-imported-file", file = name),
                 length: Some(length),
             }],
             None,
@@ -145,7 +145,7 @@ impl Wizard {
                 }
                 Err(error) => self
                     .error
-                    .set(Some(format!("Could not list the processors: {error}"))),
+                    .set(Some(tr!("form-raw-processors-failed", error = error))),
             }
         });
     }
@@ -303,7 +303,7 @@ impl Wizard {
     fn add_file(self) {
         spawn_local(async move {
             let picked = pick_file(PickFile {
-                title: "Add file".into(),
+                title: tr!("add-file"),
                 ..PickFile::default()
             })
             .await;

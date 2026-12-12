@@ -12,7 +12,10 @@
 //! image without the cost of discovery.
 
 use crate::{Cancellation, Error, Result};
-use kirin_core::raw_image::{RawImage, RawRegion};
+use kirin_core::{
+    note::Refusal,
+    raw_image::{RawImage, RawRegion},
+};
 use kirin_engine_protocol::{Backing, MemoryMap, Region};
 use std::path::{Path, PathBuf};
 
@@ -37,9 +40,8 @@ pub(super) fn raw_image(
             _ => Some(match region.other_source(raw) {
                 None => verified(primary, &raw.source_identity, cancel)?,
                 Some(identity) => {
-                    let path = crate::source::location(identity).ok_or_else(|| {
-                        Error::Engine("A region reads a file that is unavailable".into())
-                    })?;
+                    let path = crate::source::location(identity)
+                        .ok_or(Error::Refused(Refusal::RegionFileUnavailable))?;
                     verified(&path, identity, cancel)?
                 }
             }),

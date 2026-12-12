@@ -58,7 +58,7 @@ pub fn ready(image: &str) -> bool {
 pub fn edit_blocker(image: &str) -> Option<String> {
     hub().projects.with(|projects| match projects.get(image) {
         Some(state) => state.blocker(),
-        None => Some("Annotations are loading".into()),
+        None => Some(tr!("project-loading")),
     })
 }
 
@@ -296,7 +296,7 @@ where
         // The reply is missing only if Kirin quit before the edit finished.
         reply
             .await
-            .unwrap_or_else(|| Err("Kirin quit before the edit was saved.".into()))
+            .unwrap_or_else(|| Err(tr!("project-edit-lost-on-quit")))
     }
 }
 
@@ -312,8 +312,8 @@ where
 pub fn require_revision(image: &str, revision: u64) -> Result<(), String> {
     match document(image) {
         Some(document) if document.revision() == revision => Ok(()),
-        Some(_) => Err("The project changed; reopen this form.".into()),
-        None => Err("The project is busy or unavailable; reopen this form.".into()),
+        Some(_) => Err(tr!("project-changed-reopen-form")),
+        None => Err(tr!("project-busy-reopen-form")),
     }
 }
 

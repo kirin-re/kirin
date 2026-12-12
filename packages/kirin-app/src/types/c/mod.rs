@@ -34,7 +34,13 @@ pub struct ParseError {
 }
 impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "line {}:{}: {}", self.line, self.column, self.message)
+        let text = tr!(
+            "c-error-at",
+            line = self.line,
+            column = self.column,
+            message = self.message.as_str()
+        );
+        f.write_str(&text)
     }
 }
 
@@ -118,7 +124,7 @@ pub fn parse_type(text: &str, table: &TypeTable, layout: DataLayout) -> Result<T
     let mut parser = Parser::new(text, &scope, Provenance::User).map_err(|e| e.message)?;
     let (name, ty) = parser.single_declaration()?;
     if !name.is_empty() {
-        return Err(format!("Unexpected name {name} in a type"));
+        return Err(tr!("c-unexpected-name", name = name));
     }
     Ok(ty)
 }
@@ -234,7 +240,7 @@ pub fn parse_prototype(
     }
     match parse_declaration(&text, table, layout)?.1 {
         TypeExpr::Function(signature) => Ok(*signature),
-        _ => Err("Write a prototype, such as long walk(struct Node *list)".into()),
+        _ => Err(tr!("prototype-example")),
     }
 }
 

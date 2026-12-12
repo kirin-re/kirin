@@ -13,11 +13,19 @@
 // those closures as redundant.
 #![allow(clippy::redundant_closure)]
 
+// Looks up a message of the desktop's catalog. See `i18n`.
+macro_rules! tr {
+    ($($arguments:tt)*) => {
+        kirin_app::localize!($crate::i18n::CATALOG, $($arguments)*)
+    };
+}
+
 pub mod analysis;
 mod desktop;
 mod forms;
 #[cfg(feature = "headless")]
 mod headless;
+mod i18n;
 mod panels;
 pub mod project;
 mod state;
@@ -52,6 +60,14 @@ use mimalloc as _;
 fn main() -> Result<(), zgui::Error> {
     use std::io::IsTerminal;
     kirin_app::diagnostics::init(std::io::stderr().is_terminal());
+    // The preferences choose the language, which is selected before any message is looked up.
+    let preferences = kirin_app::preferences::load();
+    kirin_app::i18n::select(
+        preferences
+            .as_ref()
+            .ok()
+            .and_then(|values| values.language.as_deref()),
+    );
     let fonts = Fonts::installed();
     let arguments = workspace::startup::Arguments::parse(std::env::args_os().skip(1));
     let builder = app()
@@ -66,7 +82,7 @@ fn main() -> Result<(), zgui::Error> {
         builder
     };
     let builder = builder.with_context(move || {
-        let app = App::provide(fonts);
+        let app = App::provide(fonts, preferences);
         if let Some(windows) = try_use_windows() {
             app.dialogs.attach(windows);
         }

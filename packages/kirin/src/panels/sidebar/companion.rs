@@ -40,11 +40,11 @@ impl Role {
         }
     }
 
-    pub const fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            Self::Inventory => "Inventory",
-            Self::Context => "Context",
-            Self::References => "References",
+            Self::Inventory => tr!("panel-inventory"),
+            Self::Context => tr!("panel-context"),
+            Self::References => tr!("panel-references"),
         }
     }
 }

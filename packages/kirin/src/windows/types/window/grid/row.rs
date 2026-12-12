@@ -75,9 +75,11 @@ fn GridCell(
     };
     let enumeration = move || shape.with(|s| s.as_ref().is_some_and(|s| s.enumeration));
     let placeholder = move || match (key(), column) {
-        (Key::New, Column::Type) if !enumeration() => Some("Add a field…"),
-        (Key::New, Column::Name) if enumeration() => Some("Add a member…"),
-        (Key::Gap(_), Column::Type) => Some("undefined"),
+        (Key::New, Column::Type) if !enumeration() => Some(tr!("types-add-field-placeholder")),
+        (Key::New, Column::Name) if enumeration() => Some(tr!("types-add-member-placeholder")),
+        // `undefined` is the type name of bytes that no field covers. Like other type names, it
+        // is not translated.
+        (Key::Gap(_), Column::Type) => Some("undefined".to_owned()),
         _ => None,
     };
     let key_untracked = move || {
@@ -199,7 +201,7 @@ fn CellEditor(model: Model, column: Column) -> impl IntoView {
                     completion = model.grid.completion,
                     open_on_down = false,
                     node_ref = field,
-                    label = "Type",
+                    label = tr!("column-type"),
                     class = "kirin-types-cell-input"
                 )
             }
@@ -210,7 +212,7 @@ fn CellEditor(model: Model, column: Column) -> impl IntoView {
                 Input(
                     value = model.grid.cell,
                     node_ref = field,
-                    label = "Cell",
+                    label = tr!("types-cell"),
                     class = "kirin-types-cell-input"
                 )
             }

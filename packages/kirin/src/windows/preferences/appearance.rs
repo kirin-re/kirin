@@ -1,6 +1,6 @@
 //! Appearance page of Preferences.
 //!
-//! There, the user chooses the color theme and the interface and code fonts. The page also has a
+//! There, the user chooses the language, the color theme, and the interface and code fonts. The page also has a
 //! button that opens the themes folder.
 
 use crate::state::App;
@@ -21,7 +21,7 @@ use crate::widgets::settings::SettingsCardProps;
 fn theme_choices() -> Vec<(String, String)> {
     let app = App::get();
     let current = app.prefs.values.with(|v| v.theme.clone());
-    let mut choices = vec![(FOLLOW_SYSTEM.to_owned(), "Follow system".to_owned())];
+    let mut choices = vec![(FOLLOW_SYSTEM.to_owned(), tr!("follow-system"))];
     app.themes.catalog.with(|catalog| {
         choices.extend(
             catalog
@@ -30,7 +30,10 @@ fn theme_choices() -> Vec<(String, String)> {
                 .map(|t| (t.id.clone(), t.name.clone())),
         );
         if current != FOLLOW_SYSTEM && catalog.get(&current).is_none() {
-            choices.push((current.clone(), format!("{current} (unavailable)")));
+            choices.push((
+                current.clone(),
+                tr!("unavailable-suffix", name = current.as_str()),
+            ));
         }
     });
     choices
@@ -48,12 +51,33 @@ fn theme_problems() -> Vec<String> {
             let fallback = catalog
                 .get(theme::DEFAULT_DARK)
                 .map_or_else(|| theme::DEFAULT_DARK.to_owned(), |t| t.name.clone());
-            problems.push(format!(
-                "Theme {current} is unavailable; using {fallback} until it is restored."
+            problems.push(tr!(
+                "preferences-theme-unavailable",
+                theme = current.as_str(),
+                fallback = fallback
             ));
         }
         problems
     })
+}
+
+// Value of the language choice that follows the operating system. No locale tag has this form.
+const SYSTEM_LANGUAGE: &str = "system";
+
+/// Returns the choices of the language select: the system language, then each shipped locale.
+///
+/// A debug build also offers the pseudo-locale.
+fn language_choices() -> Vec<(String, String)> {
+    let catalog = &crate::i18n::CATALOG;
+    let mut choices = vec![(SYSTEM_LANGUAGE.to_owned(), tr!("language-system"))];
+    choices.extend(
+        catalog
+            .locales()
+            .into_iter()
+            .filter(|locale| cfg!(debug_assertions) || *locale != kirin_app::i18n::PSEUDO_LOCALE)
+            .map(|locale| (locale.to_owned(), catalog.language_name(locale))),
+    );
+    choices
 }
 
 #[component]
@@ -65,31 +89,46 @@ pub fn AppearancePane() -> impl IntoView {
         spawn_local(async move {
             let folder = theme::directory();
             if let Err(failure) = crate::desktop::open_folder(folder.clone()).await {
-                folder_error.try_set(Some(failure.describe("themes folder", &folder)));
+                folder_error.try_set(Some(
+                    failure.describe(crate::desktop::Folder::Themes, &folder),
+                ));
             }
         });
     };
+    let choose_language = UnsyncCallback::new(move |tag: String| {
+        app.prefs
+            .edit(|values| values.language = (tag != SYSTEM_LANGUAGE).then_some(tag));
+    });
     let choose_theme = UnsyncCallback::new(move |id: String| {
         app.prefs.edit(|values| values.theme = id);
     });
     let folder = theme::directory().display().to_string();
     view! {
-        PaneHeading(title = "Appearance", description = "Choose colors and fonts for all windows.")
-        SettingsCard(title = "Theme") {
-            SettingsItem(label = "Color theme", description = "Colors for the interface and syntax highlighting.") {
+        PaneHeading(title = tr!("preferences-appearance"), description = tr!("preferences-appearance-description"))
+        SettingsCard(title = tr!("preferences-language")) {
+            SettingsItem(label = tr!("preferences-language"), description = tr!("preferences-language-description")) {
+                Choice(
+                    choices = Signal::derive_local(move || language_choices()),
+                    value = Signal::derive_local(move || app.prefs.values.with(|v| v.language.clone().unwrap_or_else(|| SYSTEM_LANGUAGE.to_owned()))),
+                    on_choose = choose_language
+                )
+            }
+        }
+        SettingsCard(title = tr!("preferences-theme")) {
+            SettingsItem(label = tr!("preferences-color-theme"), description = tr!("preferences-color-theme-description")) {
                 Choice(
                     choices = Signal::derive_local(move || theme_choices()),
                     value = Signal::derive_local(move || app.prefs.values.with(|v| v.theme.clone())),
                     on_choose = choose_theme
                 )
             }
-            SettingsItem(label = "Theme files", description = "Add CSS theme files to the themes folder, then reload them.") {
+            SettingsItem(label = tr!("preferences-theme-files"), description = tr!("preferences-theme-files-description")) {
                 row(class = "kirin-prefs__buttons") {
                     Tooltip {
                         TooltipTrigger {
                             Button(variant = ButtonVariant::Outline, size = ButtonSize::Sm, on:click = open_folder) {
                                 Icon(icon = icons::FOLDER_OPEN)
-                                text {"Open folder"}
+                                text {{tr!("open-folder")}}
                             }
                         }
                         TooltipContent {{folder.clone()}}
@@ -99,13 +138,13 @@ pub fn AppearancePane() -> impl IntoView {
                             Button(
                                 variant = ButtonVariant::Outline,
                                 size = ButtonSize::IconSm,
-                                a11y:label = "Reload themes",
+                                a11y:label = tr!("preferences-reload-themes"),
                                 on:click = move |_| app.themes.reload()
                             ) {
                                 Icon(icon = icons::REFRESH_CW)
                             }
                         }
-                        TooltipContent {"Reload themes"}
+                        TooltipContent {{tr!("preferences-reload-themes")}}
                     }
                 }
             }
@@ -114,16 +153,14 @@ pub fn AppearancePane() -> impl IntoView {
                 text(class = "kirin-warning") {{problem.clone()}}
             }
         }
-        SettingsCard(title = "Fonts") {
+        SettingsCard(title = tr!("preferences-fonts")) {
             FontItem(monospace = false)
             FontItem(monospace = true)
             column(class = "kirin-prefs__preview") {
-                text {"The quick brown fox jumps over the lazy dog."}
+                text {{tr!("preferences-font-sample")}}
                 CodePreview()
             }
-            text(class = "kirin-hint") {
-                "Installed fonts are listed at startup. Restart Kirin after installing a font."
-            }
+            text(class = "kirin-hint") {{tr!("preferences-fonts-hint")}}
         }
     }
 }
@@ -160,11 +197,14 @@ fn FontItem(monospace: bool) -> impl IntoView {
     });
     let (label, description) = if monospace {
         (
-            "Code font",
-            "Listings, graphs, addresses and the decompiler.",
+            tr!("preferences-code-font"),
+            tr!("preferences-code-font-description"),
         )
     } else {
-        ("Interface font", "Menus, buttons and panel titles.")
+        (
+            tr!("preferences-interface-font"),
+            tr!("preferences-interface-font-description"),
+        )
     };
     view! {
         SettingsItem(label = label, description = description) {

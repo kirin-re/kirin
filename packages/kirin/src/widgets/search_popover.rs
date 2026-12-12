@@ -47,12 +47,12 @@ impl Entry {
 }
 
 /// Texts of the popover.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Options {
     /// Placeholder text of the search field.
-    pub placeholder: &'static str,
+    pub placeholder: String,
     /// Text shown when no row matches.
-    pub empty: &'static str,
+    pub empty: String,
 }
 
 /// Shows a trigger button that contains `children` and opens a search over `entries`.
@@ -70,6 +70,10 @@ pub fn SearchPopover(
     install_stylesheet("kirin-search-popover", include_str!("search_popover.css"));
     let open = RwSignal::new_local(false);
     let Options { placeholder, empty } = options;
+    let (placeholder, empty) = (
+        StoredValue::new_local(placeholder),
+        StoredValue::new_local(empty),
+    );
     view! {
         Popover(open = open) {
             PopoverTrigger(variant = ButtonVariant::Ghost, size = ButtonSize::Xs, class = class, a11y:label = label) {
@@ -78,9 +82,9 @@ pub fn SearchPopover(
             PopoverContent(class = "kirin-search-popover") {
                 // Each opening starts a new search with the input ready for typing.
                 Command {
-                    CommandInput(placeholder = placeholder.to_owned())
+                    CommandInput(placeholder = placeholder.get_value())
                     CommandList(class = "kirin-search-popover-list") {
-                        CommandEmpty { {empty} }
+                        CommandEmpty { {empty.get_value()} }
                         for entry in move || entries.get(), key = |entry: &Entry| entry.key {
                             SearchRow(entry = entry, open = open)
                         }

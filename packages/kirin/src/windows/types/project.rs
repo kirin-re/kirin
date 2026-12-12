@@ -3,6 +3,7 @@
 //! The Types window finds the program over which type edits apply and commits type edits through
 //! `crate::project::knowledge`.
 
+use kirin_app::knowledge::action::Action;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -33,7 +34,7 @@ pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
     })
 }
 
-/// Applies `edits` as one transaction on the project of `program`. The undo label is `label`.
+/// Applies `edits` as one transaction on the project of `program`. The undo step is `action`.
 ///
 /// The edit finishes even if the caller stops awaiting (e.g. when its window closes).
 ///
@@ -45,20 +46,20 @@ pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
 /// - The project is busy or its program is closed, so nothing is applied.
 pub fn commit(
     program: Arc<Program>,
-    label: String,
+    action: Action,
     edits: Vec<TypeEdit>,
 ) -> impl Future<Output = Result<(), String>> + 'static {
     let image = program.image.clone();
     let edit = knowledge::document(&image).map(|document| {
         let revision = document.revision();
         knowledge::edit(&image, move || {
-            document.edit_types(revision, &program, &label, &edits)
+            document.edit_types(revision, &program, action, &edits)
         })
     });
     async move {
         match edit {
             Some(edit) => edit.await,
-            None => Err("The project is busy or its program is closed.".into()),
+            None => Err(tr!("types-project-busy-or-closed")),
         }
     }
 }

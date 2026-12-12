@@ -27,7 +27,7 @@ pub fn detail(id: PanelId) -> Option<String> {
     app.hub.projects.with(|projects| {
         let project = projects.get(&image)?;
         if project.programs.len() > 1 {
-            Some(format!("in {}", project.title()))
+            Some(tr!("workspace-tab-in-project", project = project.title()))
         } else if project.title() != name {
             Some(name)
         } else {

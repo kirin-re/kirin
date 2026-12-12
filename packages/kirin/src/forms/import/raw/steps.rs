@@ -5,7 +5,7 @@ use zgui::prelude::*;
 use super::wizard::{Step, Wizard};
 use crate::widgets::{IconProps, icons};
 
-const STEPS: [(Step, &str); 2] = [(Step::Processor, "Processor"), (Step::Memory, "Memory map")];
+const STEPS: [Step; 2] = [Step::Processor, Step::Memory];
 
 #[component]
 pub fn Steps(wizard: Wizard) -> impl IntoView {
@@ -19,11 +19,15 @@ pub fn Steps(wizard: Wizard) -> impl IntoView {
 }
 
 fn step(wizard: Wizard, index: usize) -> impl IntoView {
-    let (step, label) = STEPS[index];
+    let step = STEPS[index];
+    let label = match step {
+        Step::Processor => tr!("form-raw-processor-step"),
+        Step::Memory => tr!("form-raw-memory-step"),
+    };
     let position = move || {
         STEPS
             .iter()
-            .position(|(s, _)| *s == wizard.step.get())
+            .position(|s| *s == wizard.step.get())
             .unwrap_or(0)
     };
     let current = move || position() == index;
@@ -36,7 +40,7 @@ fn step(wizard: Wizard, index: usize) -> impl IntoView {
             class = "ki-step",
             class:ki-step-current = current,
             class:ki-step-reached = move || current() || done(),
-            a11y:label = label,
+            a11y:label = label.clone(),
             a11y:selected = move || wizard.step.get() == step
         ) {
             box(class = "ki-step__dot") {

@@ -49,8 +49,8 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
         |stem| stem.to_string_lossy().into_owned(),
     );
     let title = match kind {
-        SignatureKind::Flirt => "Export FLIRT signatures",
-        SignatureKind::Fid => "Export Function ID database",
+        SignatureKind::Flirt => tr!("form-export-flirt-title"),
+        SignatureKind::Fid => tr!("form-export-fid-title"),
     };
     spawn_local(async move {
         // The functions that have names of their own are found. The signatures folder is created
@@ -64,15 +64,12 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
         })
         .await;
         if functions.is_empty() {
-            app.toasts.show(
-                here,
-                Tone::Warning,
-                "No named functions to export: name some first",
-            );
+            app.toasts
+                .show(here, Tone::Warning, tr!("form-export-no-named-functions"));
             return;
         }
         let Some(path) = save_file(SaveFile {
-            title: title.into(),
+            title,
             directory: Some(folder.clone()),
             name: Some(format!("{stem}.{extension}")),
             filter: None,
@@ -90,8 +87,10 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let owner = NEXT_OWNER.fetch_add(1, Ordering::Relaxed);
-        app.hub
-            .set_activity(owner, Some(format!("Exporting {file}…")));
+        app.hub.set_activity(
+            owner,
+            Some(tr!("form-export-running", file = file.as_str())),
+        );
         let written = path.clone();
         let result = zgui::reactive::blocking(move || {
             signatures::export(&program, &functions, &source, kind, &written)
@@ -109,42 +108,36 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
             Err(error) => app.toasts.show(
                 here,
                 Tone::Error,
-                format!("Could not export {file}: {error}"),
+                tr!("form-export-failed", file = file, error = error),
             ),
         }
     });
 }
 
-/// Returns the summary of an export (e.g. "Exported 212 functions to libfoo.sig · 9 too
-/// short").
+/// Returns the summary of an export (e.g. "Exported 212 functions to libfoo.sig. 9 functions
+/// were too short.").
 ///
-/// When the file is in the signatures folder, the summary also says that later analyses use it.
+/// When the file is in the signatures folder, the summary also says that later analyses match
+/// against it.
 fn summary(
     exported: &signatures::Exported,
     kind: SignatureKind,
     file: &str,
     in_folder: bool,
 ) -> String {
-    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
-    let mut text = format!(
-        "Exported {} to {file}",
-        plural(exported.written, "function")
-    );
-    if !exported.skipped.is_empty() {
-        let why = match kind {
-            SignatureKind::Flirt => "too short or too variable",
-            SignatureKind::Fid => "too short",
-        };
-        text.push_str(&format!(" · {} {why}", exported.skipped.len()));
-    }
-    let alike: usize = exported.collisions.iter().map(Vec::len).sum();
-    if alike > 0 {
-        text.push_str(&format!(" · {alike} left out as identical"));
-    }
-    if in_folder {
-        text.push_str(" · later analyses use it");
-    }
-    text
+    let kind = match kind {
+        SignatureKind::Flirt => "flirt",
+        SignatureKind::Fid => "fid",
+    };
+    tr!(
+        "form-export-done",
+        written = exported.written,
+        file = file,
+        skipped = exported.skipped.len(),
+        kind = kind,
+        alike = exported.collisions.iter().map(Vec::len).sum::<usize>(),
+        folder = if in_folder { "yes" } else { "no" },
+    )
 }
 
 #[cfg(test)]
@@ -160,8 +153,17 @@ mod tests {
         };
         assert_eq!(
             summary(&exported, SignatureKind::Flirt, "mine.sig", true),
-            "Exported 1 function to mine.sig · 2 too short or too variable · \
-             2 left out as identical · later analyses use it"
+            "Exported 1 function to mine.sig. 2 functions were too short or too variable. \
+             2 functions were left out as identical. Later analyses match against it."
+        );
+        let complete = signatures::Exported {
+            written: 3,
+            skipped: Vec::new(),
+            collisions: Vec::new(),
+        };
+        assert_eq!(
+            summary(&complete, SignatureKind::Fid, "mine.fid", false),
+            "Exported 3 functions to mine.fid"
         );
     }
 }

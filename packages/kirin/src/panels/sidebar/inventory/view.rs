@@ -116,16 +116,16 @@ pub fn InventoryView(companion: Companion) -> impl IntoView {
     let source = Signal::derive_local(move || bound.source_state());
     view! {
         row(class = "kirin-companion__bar") {
-            Filter(value = inventory.query, placeholder = "Filter Inventory…", on:key_down = on_key)
+            Filter(value = inventory.query, placeholder = tr!("inventory-filter"), on:key_down = on_key)
             SourceToggle(state = source, on_change = UnsyncCallback::new(move |mode| bound.apply(mode)))
         }
         {move || match body.get() {
-            Body::Indexing => AnyView::new(view! { Loading(title = "Indexing program…".to_owned()) }),
+            Body::Indexing => AnyView::new(view! { Loading(title = tr!("inventory-indexing")) }),
             Body::NoMatches => AnyView::new(view! {
                 EmptyState(
                     icon = icons::SEARCH,
-                    title = "No matches".to_owned(),
-                    detail = Signal::stored_local("Try a different name or address.".to_owned())
+                    title = tr!("no-matches"),
+                    detail = Signal::stored_local(tr!("inventory-no-matches-detail"))
                 )
             }),
             Body::Groups => AnyView::new(view! { Sections(context = context) }),

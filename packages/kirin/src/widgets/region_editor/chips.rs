@@ -7,8 +7,18 @@ use zgui::reactive::UnsyncCallback;
 
 use zgui_ui::prelude::*;
 
-const PERMISSIONS: [(&str, &str); 3] =
-    [("Read", "read"), ("Write", "write"), ("Execute", "execute")];
+/// Values of the `data-kind` attribute that color the Read, Write, and Execute letters.
+const KINDS: [&str; 3] = ["read", "write", "execute"];
+
+/// Returns the name of the permission at `index` in Read, Write, and Execute order.
+fn permission(index: usize) -> String {
+    match index {
+        0 => tr!("permission-read"),
+        1 => tr!("permission-write"),
+        2 => tr!("permission-execute"),
+        _ => unreachable!("a region has three permissions"),
+    }
+}
 
 /// Shows the permissions as `r`, `w`, and `x` letters for list rows.
 ///
@@ -18,9 +28,9 @@ pub fn PermissionLetters(flags: [bool; 3]) -> impl IntoView {
     let letters = flags
         .into_iter()
         .zip(['r', 'w', 'x'])
-        .zip(PERMISSIONS)
+        .zip(KINDS)
         .enumerate()
-        .map(|(i, ((on, letter), (_, kind)))| (i, on, letter, kind))
+        .map(|(i, ((on, letter), kind))| (i, on, letter, kind))
         .collect::<Vec<_>>();
     view! {
         row(class = "ki-letters kirin-mono") {
@@ -57,8 +67,8 @@ pub fn PermissionToggles(
                     variant = ToggleVariant::Outline,
                     size = ToggleSize::Sm,
                     disabled = disabled,
-                    label = PERMISSIONS[index].0
-                ) {{PERMISSIONS[index].0}}
+                    label = permission(index)
+                ) {{permission(index)}}
             }
         }
     }

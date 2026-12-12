@@ -56,7 +56,7 @@ impl Knowledge {
                 .starting_at(function.virtual_address)
                 .is_none()
         {
-            return Err("The constant belongs to a stale or different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         let key = AssertionKey {
             location: function.clone(),
@@ -82,7 +82,7 @@ impl Knowledge {
         }
         self.commit_changes(
             expected_revision,
-            "Display constant as".into(),
+            Action::DisplayConstant,
             vec![Change { key, before, after }],
         )
     }

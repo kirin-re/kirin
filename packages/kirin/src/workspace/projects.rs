@@ -36,7 +36,7 @@ pub fn drafts_block(frame: Frame) -> bool {
         .annotation_drafts
         .with_untracked(|d| !d.is_empty());
     if open {
-        frame.toast(Tone::Warning, "Save or cancel the decompiler edit first.");
+        frame.toast(Tone::Warning, tr!("finish-decompiler-edit"));
     }
     open
 }
@@ -50,7 +50,7 @@ pub fn open_project(workspace: Workspace, file: PathBuf) {
         let already = core_project::already_open(file.clone()).await;
         let _zone = zgui::reactive::enter_non_reactive_zone();
         match already {
-            Some(image) => show_open_project(workspace, &image, "That project is open already."),
+            Some(image) => show_open_project(workspace, &image, AlreadyOpen::Project),
             None if workspace.occupied() => {
                 crate::workspace::startup::open_window_then(move |workspace| {
                     load(workspace, Load::File(file))
@@ -79,8 +79,17 @@ pub fn recover_project(workspace: Workspace, orphan: Orphan, then: impl FnOnce(b
     }
 }
 
-/// Shows the open project that contains `image` in its window with `message` as a toast.
-pub fn show_open_project(workspace: Workspace, image: &str, message: &'static str) {
+/// Kind of file that the user tried to open while the project that contains it was already open.
+#[derive(Clone, Copy)]
+pub enum AlreadyOpen {
+    /// Project file.
+    Project,
+    /// Binary that an import would have added.
+    File,
+}
+
+/// Shows the open project that contains `image` in its window and says so in a toast.
+pub fn show_open_project(workspace: Workspace, image: &str, what: AlreadyOpen) {
     let owner = App::get()
         .hub
         .projects
@@ -91,9 +100,11 @@ pub fn show_open_project(workspace: Workspace, image: &str, message: &'static st
     match other {
         Some(other) => {
             // The message also appears here, since the compositor may not raise the other window.
-            workspace
-                .frame
-                .toast(Tone::Info, format!("{message} It is in another window."));
+            let message = match what {
+                AlreadyOpen::Project => tr!("workspace-project-open-in-other-window"),
+                AlreadyOpen::File => tr!("workspace-file-open-in-other-window"),
+            };
+            workspace.frame.toast(Tone::Info, message);
             if let Some(handle) = other.frame.handle() {
                 handle.focus();
             }
@@ -101,6 +112,10 @@ pub fn show_open_project(workspace: Workspace, image: &str, message: &'static st
         }
         None => {
             reveal_project(image);
+            let message = match what {
+                AlreadyOpen::Project => tr!("workspace-project-already-open"),
+                AlreadyOpen::File => tr!("workspace-file-already-open"),
+            };
             workspace.frame.toast(Tone::Info, message);
         }
     }
@@ -155,14 +170,14 @@ async fn open_in(workspace: Workspace, load: Load) -> bool {
             true
         }
         Ok(Opening::AlreadyOpen(image)) => {
-            show_open_project(workspace, &image, "That project is open already.");
+            show_open_project(workspace, &image, AlreadyOpen::Project);
             true
         }
         Err(error) => {
             workspace.show_banner(Banner {
                 key: "open",
                 tone: Tone::Error,
-                title: Some(format!("Could not open {label}")),
+                title: Some(tr!("workspace-open-failed", project = label.as_str())),
                 message: error,
                 retry: None,
             });
@@ -239,9 +254,9 @@ pub fn close_project(workspace: Workspace, image: String) {
         return;
     }
     workspace.frame.ask(Prompt::unsaved(
-        format!("Save changes to {title}?"),
-        "Your changes are lost if you don't save them.".into(),
-        "Save",
+        tr!("workspace-unsaved-title", project = title.as_str()),
+        tr!("workspace-unsaved-body"),
+        tr!("save"),
         move |decision| {
             let image = image.clone();
             match decision {
@@ -318,9 +333,9 @@ pub fn close_panel(id: PanelId) {
         return;
     };
     frame.ask(Prompt::unsaved(
-        format!("Save changes to {title}?"),
-        "This is its last open view. Your changes are lost if you don't save them.".into(),
-        "Save",
+        tr!("workspace-unsaved-title", project = title.as_str()),
+        tr!("workspace-unsaved-last-view"),
+        tr!("save"),
         move |decision| {
             let image = image.clone();
             match decision {
@@ -382,9 +397,9 @@ pub fn remove_panel(id: PanelId) {
                 return;
             };
             frame.ask(Prompt::unsaved(
-                format!("Save changes to {title}?"),
-                "This was its last open view. Your changes are lost if you don't save them.".into(),
-                "Save",
+                tr!("workspace-unsaved-title", project = title.as_str()),
+                tr!("workspace-unsaved-closed-last-view"),
+                tr!("save"),
                 move |decision| {
                     let image = image.clone();
                     match decision {
@@ -550,9 +565,9 @@ pub fn close_window(workspace: Workspace) {
         return;
     }
     workspace.frame.ask(Prompt::unsaved(
-        format!("Save changes to {title}?"),
-        "Your changes are lost if you don't save them.".into(),
-        "Save",
+        tr!("workspace-unsaved-title", project = title.as_str()),
+        tr!("workspace-unsaved-body"),
+        tr!("save"),
         move |decision| {
             let image = image.clone();
             match decision {
@@ -606,29 +621,35 @@ pub fn quit(frame: Frame) {
         return;
     };
     let modified = core_project::modified_projects();
-    if modified.is_empty() {
-        finish_quit();
-        return;
-    }
-    let titles: Vec<String> = modified.iter().map(|(_, title)| title.clone()).collect();
-    let (title, save) = if titles.len() == 1 {
-        (
-            format!("Save changes to {} before quitting?", titles[0]),
-            "Save",
-        )
-    } else {
-        (
-            format!("Save changes to {} projects before quitting?", titles.len()),
-            "Save all",
-        )
-    };
-    let description = if titles.len() == 1 {
-        "Your changes are lost if you don't save them.".to_owned()
-    } else {
-        format!(
-            "Unsaved: {}. Your changes are lost if you don't save them.",
-            core_project::names(&titles)
-        )
+    let (title, description, save) = match modified.as_slice() {
+        [] => {
+            finish_quit();
+            return;
+        }
+        [(_, title)] => (
+            tr!("workspace-unsaved-quit-title", project = title.as_str()),
+            tr!("workspace-unsaved-body"),
+            tr!("save"),
+        ),
+        [(_, first), (_, second)] => (
+            tr!("workspace-unsaved-quit-title-many", count = 2),
+            tr!(
+                "workspace-unsaved-quit-body-two",
+                first = first.as_str(),
+                second = second.as_str(),
+            ),
+            tr!("save-all"),
+        ),
+        [(_, first), (_, second), rest @ ..] => (
+            tr!("workspace-unsaved-quit-title-many", count = modified.len()),
+            tr!(
+                "workspace-unsaved-quit-body-more",
+                first = first.as_str(),
+                second = second.as_str(),
+                others = rest.len(),
+            ),
+            tr!("save-all"),
+        ),
     };
     let images: Rc<Vec<String>> = Rc::new(modified.into_iter().map(|(image, _)| image).collect());
     frame.ask(Prompt::unsaved(

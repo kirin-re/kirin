@@ -72,6 +72,21 @@ All alerts share four tones with fixed icons and colors: Progress (spinner), Inf
 - One action has one name everywhere. Setting a type is "Change type…" in the listing, the decompiler and the Inventory. A function's name, signature and extent are all edited with "Edit function…".
 - Paired toggles name the action that a click performs: "Follow program view" and "Unfollow program view".
 - A disabled item or a refused action states the reason in plain words.
+- Text that mentions a shortcut shows the current binding from the keymap. Users can rebind keys, so text never names a key directly.
+- English text uses American spelling, no contractions (except the "Don't save" button), and the Oxford comma. Quotes around user input are curly (“name”), and ranges use an en dash (`0x1000–0x2000`). An error or toast of one sentence has no final period. Text of two or more sentences ends each one with a period.
+
+## Translation
+
+All text that the user reads goes through Fluent catalogs. `kirin-app/src/i18n` describes the mechanism.
+
+- `kirin` keeps its messages in `kirin/locales/<locale>/*.ftl` and `kirin-app` in `kirin-app/locales/<locale>/*.ftl`. Each crate looks them up with `tr!("id", name = value)`. Shared words, such as button labels and column headers, are in `kirin/locales/en-US/common.ftl`. The desktop catalog also contains the messages of `kirin-app`, so desktop code uses a `kirin-app` message (or `commands::X.label()` for a command's own text) instead of a copy of it. The catalog test reports an ID that both crates define.
+- `main` selects the language once, before anything looks up a message. Tests never select one, so they see English.
+- Each sentence or label is one message. Code never builds a sentence from pieces, adds an "s" for a plural, or changes the case of translated text. Plurals use Fluent selectors, and every varying value is a variable.
+- `kirin-core`, `kirin-analysis`, and `kirin-project` return typed errors and notes, and `kirin-app` formats them. Text that the engine reports, and errors that indicate a bug in Kirin, stay English inside a translated sentence.
+- Log text, technical tokens (addresses, mnemonics, C types, format names), and the text that a listing copies are not translated.
+- The language is chosen at startup from Preferences, the system, or `KIRIN_LANGUAGE`. `KIRIN_LANGUAGE=en-XA` shows a pseudo-translation, which makes untranslated text and layouts too narrow for longer text easy to spot.
+- Adding a locale means adding a folder of `.ftl` files to both crates, with `language-name` in the `kirin` one. The desktop also needs translated `GenericName`, `Comment`, and `Keywords` entries (e.g. `Comment[de]=`) in `packaging/linux/re.kirin.Kirin.desktop`, and translated `summary` and `description` elements (`xml:lang`) in the metainfo file.
+- The test `i18n::tests::catalog_has_no_problems` in each crate checks that every `tr!` ID exists, that every message is used, and that translations use only the variables of the English message.
 
 ## Visual style
 

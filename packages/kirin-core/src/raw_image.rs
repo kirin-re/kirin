@@ -290,6 +290,44 @@ impl Targets {
 // MARK: Validation
 //
 
+/// Reason that a [`RawImage`] cannot be loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RawImageProblem {
+    /// The target ID does not contain an address width.
+    UnsupportedTarget,
+    /// The imported file is empty.
+    EmptyFile,
+    /// The image has no memory regions.
+    NoRegions,
+    /// No memory region is executable.
+    NoExecutableRegion,
+    /// A memory region has an empty name or a name with control characters.
+    UnnamedRegion,
+    /// A memory region has a length of 0.
+    EmptyRegion,
+    /// A memory region reads more bytes from its file than its length.
+    FileBytesExceedRegion,
+    /// A volatile memory region reads bytes from a file.
+    VolatileFileBytes,
+    /// A memory region reads bytes from a file that is unavailable.
+    SourceUnavailable,
+    /// A memory region reads bytes past the end of its file.
+    OutsideFile,
+    /// A memory region ends past the address space of the target.
+    OutsideAddressSpace,
+    /// Two memory regions overlap.
+    Overlap,
+}
+
+/// Reason that an address cannot be the entry point of a [`RawImage`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryPointProblem {
+    /// The address is not in the file bytes of an executable region.
+    NotExecutable,
+    /// The address is not aligned for the instruction set.
+    Misaligned,
+}
+
 impl RawImage {
     /// Returns the address width in bits from the language ID of the target.
     ///
@@ -318,7 +356,7 @@ impl RawImage {
     ///
     /// # Errors
     ///
-    /// Returns a message for the user if:
+    /// Returns a [`RawImageProblem`] if:
     ///
     /// - The target ID has no address width, or the imported file is empty.
     /// - The image has no regions.
@@ -331,64 +369,62 @@ impl RawImage {
         &self,
         length: u64,
         lengths: &dyn Fn(&str) -> Option<u64>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), RawImageProblem> {
         let bits = self
             .address_bits()
-            .ok_or("Unsupported raw-image architecture")?;
+            .ok_or(RawImageProblem::UnsupportedTarget)?;
 
         if length == 0 {
-            return Err("The file is empty");
+            return Err(RawImageProblem::EmptyFile);
         }
 
         if self.regions.is_empty() {
-            return Err("Add a memory region");
+            return Err(RawImageProblem::NoRegions);
         }
         if !self.regions.iter().any(|region| region.executable) {
-            return Err("Mark at least one memory region as executable");
+            return Err(RawImageProblem::NoExecutableRegion);
         }
         let limit = (bits < 64).then(|| 1u64 << bits);
         let mut spans = Vec::new();
 
         for region in &self.regions {
             if region.name.trim().is_empty() || region.name.chars().any(char::is_control) {
-                return Err("Enter a name for every memory region");
+                return Err(RawImageProblem::UnnamedRegion);
             }
             if region.length == 0 {
-                return Err("Memory regions must not be empty");
+                return Err(RawImageProblem::EmptyRegion);
             }
             if region.file_length() > region.length {
-                return Err("A region cannot read more bytes from the file than it holds");
+                return Err(RawImageProblem::FileBytesExceedRegion);
             }
             if region.volatile && region.file_length() > 0 {
-                return Err("Only zero-filled memory regions can be volatile");
+                return Err(RawImageProblem::VolatileFileBytes);
             }
             let file = match region.other_source(self) {
                 None => length,
                 Some(source) if region.file_length() == 0 => lengths(source).unwrap_or(0),
-                Some(source) => {
-                    lengths(source).ok_or("A region reads a file that is unavailable")?
-                }
+                Some(source) => lengths(source).ok_or(RawImageProblem::SourceUnavailable)?,
             };
             if region
                 .offset
                 .checked_add(region.file_length())
                 .is_none_or(|end| end > file)
             {
-                return Err("Region bytes must lie within the file");
+                return Err(RawImageProblem::OutsideFile);
             }
             let start = region.address;
             let end = start
                 .checked_add(region.length)
-                .ok_or("Memory range overflows the address space")?;
+                .ok_or(RawImageProblem::OutsideAddressSpace)?;
             if limit.is_some_and(|limit| end > limit) {
-                return Err("Memory range exceeds the architecture's address space");
+                return Err(RawImageProblem::OutsideAddressSpace);
             }
             spans.push((start, end));
         }
         spans.sort_unstable();
 
         if spans.windows(2).any(|pair| pair[1].0 < pair[0].1) {
-            return Err("Memory regions must not overlap");
+            return Err(RawImageProblem::Overlap);
         }
 
         Ok(())
@@ -398,9 +434,9 @@ impl RawImage {
     ///
     /// # Errors
     ///
-    /// Returns a message for the user unless `entry` lies in the file-backed part of an
+    /// Returns an [`EntryPointProblem`] unless `entry` lies in the file-backed part of an
     /// executable region and is aligned for the instruction set.
-    pub fn validate_entry(&self, entry: u64) -> Result<(), &'static str> {
+    pub fn validate_entry(&self, entry: u64) -> Result<(), EntryPointProblem> {
         let language = self.target.as_str();
 
         let alignment = if language.starts_with("ARM:") && self.isa.as_deref() == Some("thumb") {
@@ -423,11 +459,11 @@ impl RawImage {
                     .checked_sub(region.address)
                     .is_some_and(|delta| delta < region.file_length())
         }) {
-            return Err("The entry point must be in an executable region with bytes from a file");
+            return Err(EntryPointProblem::NotExecutable);
         }
 
         if !entry.is_multiple_of(alignment) {
-            return Err("The entry point is not aligned for the instruction set");
+            return Err(EntryPointProblem::Misaligned);
         }
 
         Ok(())
@@ -448,13 +484,13 @@ mod tests {
         assert_eq!(raw.other_sources(), ["sha256:rom"]);
         assert_eq!(
             raw.validate_with(0x10, &|_| None),
-            Err("A region reads a file that is unavailable")
+            Err(RawImageProblem::SourceUnavailable)
         );
         let lengths = |length| move |id: &str| (id == "sha256:rom").then_some(length);
         assert!(raw.validate_with(0x10, &lengths(0x40)).is_ok());
         assert_eq!(
             raw.validate_with(0x10, &lengths(0x3f)),
-            Err("Region bytes must lie within the file")
+            Err(RawImageProblem::OutsideFile)
         );
 
         // Setting the imported file as the source is the same as setting no source.
@@ -462,7 +498,7 @@ mod tests {
         assert!(raw.other_sources().is_empty());
         assert_eq!(
             raw.validate_with(0x10, &|_| None),
-            Err("Region bytes must lie within the file")
+            Err(RawImageProblem::OutsideFile)
         );
     }
 
@@ -499,7 +535,7 @@ mod tests {
         raw.regions[2].address = 0x8010;
         assert_eq!(
             raw.validate_with(0x40, &|_| None),
-            Err("Memory regions must not overlap")
+            Err(RawImageProblem::Overlap)
         );
         raw.regions[2].address = 0x1_0000;
         raw.regions[1].initialized = Some(0x1001);
@@ -512,18 +548,18 @@ mod tests {
         raw.regions[1].initialized = Some(4);
         assert_eq!(
             raw.validate_with(0x40, &|_| None),
-            Err("Only zero-filled memory regions can be volatile")
+            Err(RawImageProblem::VolatileFileBytes)
         );
         raw.regions[1].initialized = Some(0);
         raw.regions[0].executable = false;
         assert_eq!(
             raw.validate_with(0x40, &|_| None),
-            Err("Mark at least one memory region as executable")
+            Err(RawImageProblem::NoExecutableRegion)
         );
         raw.regions.clear();
         assert_eq!(
             raw.validate_with(0x40, &|_| None),
-            Err("Add a memory region")
+            Err(RawImageProblem::NoRegions)
         );
     }
 
@@ -650,7 +686,7 @@ mod tests {
         raw.regions[0].length = 0x100;
         assert_eq!(
             raw.validate_with(0x100, &|_| None),
-            Err("Unsupported raw-image architecture")
+            Err(RawImageProblem::UnsupportedTarget)
         );
     }
 

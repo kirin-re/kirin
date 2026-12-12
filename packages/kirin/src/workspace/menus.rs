@@ -26,12 +26,12 @@ use crate::workspace::menu_trigger::PressTriggerProps;
 pub enum Entry {
     Separator,
     /// Heading of a submenu where submenus are drawn inline.
-    Heading(&'static str),
+    Heading(&'static Menu),
     Submenu(&'static Menu),
-    /// Command. `prefix`, the title of the submenu that contains it, is removed from its label.
+    /// Command. In a submenu, it shows [`Command::submenu_label`].
     Command {
         command: &'static Command,
-        prefix: Option<&'static str>,
+        in_submenu: bool,
     },
 }
 
@@ -39,8 +39,11 @@ pub enum Entry {
 ///
 /// With `nested`, submenus are kept. Otherwise, each submenu is flattened under a heading.
 pub fn entries(menu: &'static Menu, workspace: Workspace, nested: bool) -> Vec<Entry> {
-    let command = |command: &'static Command, prefix| {
-        availability::applies(workspace, &command.id).then_some(Entry::Command { command, prefix })
+    let command = |command: &'static Command, in_submenu| {
+        availability::applies(workspace, &command.id).then_some(Entry::Command {
+            command,
+            in_submenu,
+        })
     };
     let mut out = Vec::new();
     for entry in menu.entries {
@@ -49,15 +52,11 @@ pub fn entries(menu: &'static Menu, workspace: Workspace, nested: bool) -> Vec<E
             commands::Entry::Submenu(sub) if nested => out.push(Entry::Submenu(sub)),
             commands::Entry::Submenu(sub) => {
                 out.push(Entry::Separator);
-                out.push(Entry::Heading(sub.title));
-                out.extend(
-                    sub.commands()
-                        .into_iter()
-                        .filter_map(|c| command(c, Some(sub.title))),
-                );
+                out.push(Entry::Heading(sub));
+                out.extend(sub.commands().into_iter().filter_map(|c| command(c, true)));
                 out.push(Entry::Separator);
             }
-            commands::Entry::Command(c) => out.extend(command(c, None)),
+            commands::Entry::Command(c) => out.extend(command(c, false)),
         }
     }
     tidy(out)
@@ -78,13 +77,11 @@ pub fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
     out
 }
 
-fn label(workspace: Workspace, id: &'static str, prefix: Option<&'static str>) -> String {
-    let label = availability::label(workspace, id);
-    match prefix {
-        Some(prefix) => label
-            .strip_prefix(&format!("{prefix} "))
-            .map_or_else(|| label.clone(), str::to_owned),
-        None => label,
+fn label(workspace: Workspace, command: &'static Command, in_submenu: bool) -> String {
+    if in_submenu {
+        command.submenu_label()
+    } else {
+        availability::label(workspace, &command.id)
     }
 }
 
@@ -100,7 +97,7 @@ pub fn MenuBar(workspace: Workspace) -> impl IntoView {
         .map(|menu| {
             view! {
                 MenubarMenu(value = menu.title) {
-                    PressTrigger(title = menu.title)
+                    PressTrigger(title = menu.title())
                     MenubarContent(class = "kirin-menu") {
                         {move || bar_items(workspace, menu)}
                     }
@@ -110,7 +107,7 @@ pub fn MenuBar(workspace: Workspace) -> impl IntoView {
         })
         .collect::<Vec<_>>();
     view! {
-        Menubar(label = "Menus", class = "kirin-menubar") {{menus}}
+        Menubar(label = tr!("workspace-menus"), class = "kirin-menubar") {{menus}}
     }
 }
 
@@ -122,14 +119,13 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
         .into_iter()
         .map(|entry| match entry {
             Entry::Separator => view! { MenubarSeparator() }.boxed(),
-            Entry::Heading(title) => view! { MenubarLabel {{title}} }.boxed(),
+            Entry::Heading(sub) => view! { MenubarLabel {{sub.title()}} }.boxed(),
             Entry::Submenu(sub) => {
                 let items = move || {
                     sub.commands()
                         .into_iter()
-                        .map(|command| &*command.id)
-                        .filter(|id| availability::applies(workspace, id))
-                        .map(|id| command_item_closing(workspace, id, Some(sub.title), bar))
+                        .filter(|command| availability::applies(workspace, &command.id))
+                        .map(|command| command_item_closing(workspace, command, true, bar))
                         .collect::<Vec<_>>()
                 };
                 view! {
@@ -140,14 +136,17 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 }
                 .boxed()
             }
-            Entry::Command { command, prefix } => {
+            Entry::Command {
+                command,
+                in_submenu,
+            } => {
                 let id: &'static str = &command.id;
                 let disabled = Signal::derive_local(move || {
                     availability::reason(workspace, id, workspace.frame.handle()).is_some()
                 });
                 let checked = availability::checked(workspace, id, workspace.frame.handle());
                 let shortcut = App::get().keymap.label(id);
-                let text = move || label(workspace, id, prefix);
+                let text = move || label(workspace, command, in_submenu);
                 match checked {
                     Some(_) => {
                         let read = Signal::derive_local(move || {
@@ -192,7 +191,7 @@ pub fn MenuOverflow(workspace: Workspace) -> impl IntoView {
             DropdownMenuTrigger(
                 variant = ButtonVariant::Ghost,
                 size = ButtonSize::IconSm,
-                a11y:label = "Menus"
+                a11y:label = tr!("workspace-menus")
             ) {
                 Icon(icon = icons::MENU)
             }
@@ -207,7 +206,7 @@ pub fn MenuOverflow(workspace: Workspace) -> impl IntoView {
 fn SubmenuOf(workspace: Workspace, menu: &'static Menu) -> impl IntoView {
     view! {
         MenuSub {
-            MenuSubTrigger {{menu.title}}
+            MenuSubTrigger {{menu.title()}}
             MenuSubContent(class = "kirin-menu") {
                 {move || menu_items(workspace, menu)}
             }
@@ -220,14 +219,13 @@ fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
         .into_iter()
         .map(|entry| match entry {
             Entry::Separator => view! { MenuSeparator() }.boxed(),
-            Entry::Heading(title) => view! { MenuLabel {{title}} }.boxed(),
+            Entry::Heading(sub) => view! { MenuLabel {{sub.title()}} }.boxed(),
             Entry::Submenu(sub) => {
                 let items = move || {
                     sub.commands()
                         .into_iter()
-                        .map(|command| &*command.id)
-                        .filter(|id| availability::applies(workspace, id))
-                        .map(|id| command_item(workspace, id, Some(sub.title)))
+                        .filter(|command| availability::applies(workspace, &command.id))
+                        .map(|command| command_item(workspace, command, true))
                         .collect::<Vec<_>>()
                 };
                 view! {
@@ -238,29 +236,33 @@ fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 }
                 .boxed()
             }
-            Entry::Command { command, prefix } => command_item(workspace, &command.id, prefix),
+            Entry::Command {
+                command,
+                in_submenu,
+            } => command_item(workspace, command, in_submenu),
         })
         .collect()
 }
 
-fn command_item(workspace: Workspace, id: &'static str, prefix: Option<&'static str>) -> AnyView {
-    command_item_closing(workspace, id, prefix, None)
+fn command_item(workspace: Workspace, command: &'static Command, in_submenu: bool) -> AnyView {
+    command_item_closing(workspace, command, in_submenu, None)
 }
 
 /// Shows the menu item for a command. When `bar` is given, choosing the item closes its open menu.
 fn command_item_closing(
     workspace: Workspace,
-    id: &'static str,
-    prefix: Option<&'static str>,
+    command: &'static Command,
+    in_submenu: bool,
     bar: Option<MenubarContext>,
 ) -> AnyView {
+    let id: &'static str = &command.id;
     let disabled = Signal::derive_local(move || {
         availability::reason(workspace, id, workspace.frame.handle()).is_some()
     });
     let checked = availability::checked(workspace, id, workspace.frame.handle());
     let shortcut = App::get().keymap.label(id).unwrap_or_default();
     let text = move || {
-        let mut text = label(workspace, id, prefix);
+        let mut text = label(workspace, command, in_submenu);
         if checked.is_some()
             && availability::checked(workspace, id, workspace.frame.handle()) == Some(true)
         {
@@ -290,7 +292,7 @@ mod tests {
     fn command(command: &'static Command) -> Entry {
         Entry::Command {
             command,
-            prefix: None,
+            in_submenu: false,
         }
     }
 

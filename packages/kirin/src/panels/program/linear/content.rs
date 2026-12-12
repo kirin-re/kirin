@@ -285,17 +285,19 @@ fn inline_label(source: &Source, row: &Row, index: u64, labelled: bool) -> Optio
 fn function_facts(source: &Source, address: u64) -> Option<String> {
     let program = &source.program;
     let function = program.functions.starting_at(address)?;
-    let mut facts = kirin_app::text::byte_size(function.end.saturating_sub(function.start));
+    let mut facts = vec![kirin_app::text::byte_size(
+        function.end.saturating_sub(function.start),
+    )];
     if function.noreturn {
-        facts.push_str(" · does not return");
+        facts.push(tr!("listing-does-not-return"));
     }
     if let Some(link) = kirin_app::linkage::at(program, address) {
-        facts = format!("{facts} · {}", link.describe());
+        facts.push(link.describe());
     }
     if let Some(matched) = program.library_functions.get(&function.start) {
-        facts = format!("{facts} · {}", matched.describe());
+        facts.push(kirin_app::analysis::messages::library_match_text(matched));
     }
-    Some(facts)
+    Some(facts.join(" · "))
 }
 
 /// Returns `true` if `row` at `index` is the last row of a function, item, or headed run.
@@ -506,12 +508,19 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
                     let unavailable =
                         kirin_app::program_view::linear::bytes::row(program, *start, end - start)
                             .unavailable;
-                    (unavailable > 0)
-                        .then(|| format!("{unavailable} of {} bytes unavailable", end - start))
+                    (unavailable > 0).then(|| {
+                        tr!(
+                            "listing-bytes-unavailable",
+                            unavailable = unavailable,
+                            total = end - start,
+                        )
+                    })
                 }
-                Row::Unmapped { start, end } => {
-                    Some(format!("Unmapped to 0x{end:x} ({} bytes)", end - start))
-                }
+                Row::Unmapped { start, end } => Some(tr!(
+                    "listing-unmapped",
+                    end = format!("{end:#x}"),
+                    count = end - start,
+                )),
                 _ => None,
             };
             (text.map(plain), Vec::new(), Vec::new())

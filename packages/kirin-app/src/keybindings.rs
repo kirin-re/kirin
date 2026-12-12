@@ -221,7 +221,7 @@ impl Keybindings {
     ///
     /// Returns a message for the user if `key` cannot be parsed.
     pub fn assign(&mut self, command: &str, key: &str) -> Result<Vec<String>, String> {
-        let key = normalize(key).ok_or_else(|| format!("“{key}” is not a key"))?;
+        let key = normalize(key).ok_or_else(|| tr!("keybindings-not-a-key", key = key))?;
         let taken = self.users(&key, command);
 
         for other in &taken {
@@ -281,11 +281,18 @@ impl Keybindings {
     ///
     /// Returns a message for the user if the file cannot be read or parsed.
     pub fn load() -> Result<Self, String> {
+        let unreadable = |error: String| {
+            tr!(
+                "file-unreadable",
+                file = path().display().to_string(),
+                error = error
+            )
+        };
         match std::fs::read(path()) {
             Ok(bytes) => serde_json::from_slice::<Keybindings>(&bytes)
-                .map_err(|error| format!("Could not read {}: {error}", path().display())),
+                .map_err(|error| unreadable(error.to_string())),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(format!("Could not read {}: {error}", path().display())),
+            Err(error) => Err(unreadable(error.to_string())),
         }
     }
 

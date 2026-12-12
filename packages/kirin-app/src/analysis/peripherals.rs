@@ -19,7 +19,7 @@ pub fn set_options(program: &mut Program, options: &AnalysisOptions) -> Result<(
     let before = program.peripheral_registers.clone();
     kirin_analysis::Engine::discover()
         .set_analysis_options(program, options, &Default::default())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| super::messages::error_text(&e))?;
 
     if program.peripheral_registers != before {
         kirin_analysis::data::infer(program);
@@ -36,5 +36,5 @@ pub fn check(svd: &str) -> Result<(), String> {
     kirin_analysis::Engine::discover()
         .peripheral_registers(svd, &Default::default())
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| super::messages::error_text(&e))
 }

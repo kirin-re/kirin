@@ -129,9 +129,7 @@ pub(super) fn lex(
                         .and_then(|(_, rest)| rest.split_once(')'))
                         .map_or("", |(inside, _)| inside);
                     let parts: Vec<_> = inside.split(',').map(str::trim).collect();
-                    let value = parts
-                        .iter()
-                        .find_map(|part| part.parse::<u64>().ok());
+                    let value = parts.iter().find_map(|part| part.parse::<u64>().ok());
                     let kind = if parts.first() == Some(&"pop") || inside.trim().is_empty() {
                         Kind::Pack(None)
                     } else {
@@ -143,20 +141,22 @@ pub(super) fn lex(
                     let name = words.next().unwrap_or_default();
                     let value: String = words.collect::<Vec<_>>().join(" ");
                     if name.contains('(') {
-                        warnings.push(format!("line {line}: function-like macro {name} skipped"));
+                        warnings.push(tr!("c-function-macro-skipped", line = line, name = name));
                     } else if let Some(number) = simple_number(&value, constants) {
                         constants.to_mut().insert(name.to_owned(), number);
                     } else if !value.is_empty() {
-                        warnings.push(format!("line {line}: macro {name} skipped"));
+                        warnings.push(tr!("c-macro-skipped", line = line, name = name));
                     }
                 }
 
                 // Preprocessor line markers (`# 12 "file.h"`) declare nothing.
                 Some(word) if word.chars().all(|c| c.is_ascii_digit()) => {}
-                Some("include") => warnings.push(format!(
-                    "line {line}: #include not followed; import the included header too, or use a preprocessor"
+                Some("include") => warnings.push(tr!("c-include-not-followed", line = line)),
+                Some(other) => warnings.push(tr!(
+                    "c-directive-ignored",
+                    line = line,
+                    directive = format!("#{other}")
                 )),
-                Some(other) => warnings.push(format!("line {line}: #{other} ignored")),
                 None => {}
             }
             column += end - i;
@@ -199,7 +199,7 @@ pub(super) fn lex(
                 return Err(error(
                     start_line,
                     start_column,
-                    "Unterminated comment".into(),
+                    tr!("c-unterminated-comment"),
                 ));
             }
             comments.push(Comment {
@@ -237,7 +237,7 @@ pub(super) fn lex(
             }
             let word: String = chars[i..j].iter().collect();
             let value = number(&word)
-                .ok_or_else(|| error(line, column, format!("Invalid number {word}")))?;
+                .ok_or_else(|| error(line, column, tr!("c-invalid-number", number = word)))?;
             column += j - i;
             i = j;
             tokens.push(Token {
@@ -260,7 +260,7 @@ pub(super) fn lex(
                     4,
                 ),
                 (Some(ch), Some('\''), _) => (*ch as i128, 3),
-                _ => return Err(error(line, column, "Invalid character literal".into())),
+                _ => return Err(error(line, column, tr!("c-invalid-character-literal"))),
             };
             tokens.push(Token {
                 kind: Kind::Number(value),
@@ -273,7 +273,11 @@ pub(super) fn lex(
         }
         let rest: String = chars[i..(i + 3).min(chars.len())].iter().collect();
         let Some(punct) = PUNCTS.iter().find(|p| rest.starts_with(**p)) else {
-            return Err(error(line, column, format!("Unexpected character “{c}”")));
+            return Err(error(
+                line,
+                column,
+                tr!("c-unexpected-character", character = c.to_string()),
+            ));
         };
         tokens.push(Token {
             kind: Kind::Punct(punct),

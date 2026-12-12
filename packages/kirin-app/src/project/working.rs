@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// Returns the directory where the working copies of open projects are stored.
 pub fn working_directory() -> Result<PathBuf, String> {
     Ok(kirin_analysis::paths::state()
-        .ok_or("No home folder to keep working copies in")?
+        .ok_or_else(|| tr!("project-no-home-folder"))?
         .join("working"))
 }
 
@@ -180,7 +180,7 @@ pub fn orphans_in(directory: &Path) -> Vec<Orphan> {
                 .sources()
                 .ok()
                 .and_then(|sources| sources.first().map(|s| s.name.clone()))
-                .unwrap_or_else(|| "Untitled".into()),
+                .unwrap_or_else(|| tr!("project-untitled")),
             saved: 0,
         });
         drop(store);

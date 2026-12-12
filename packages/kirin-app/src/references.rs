@@ -44,18 +44,21 @@ impl Reference {
     /// A reference of unknown kind from an instruction is labeled with its mnemonic.
     pub fn label(&self, program: &Program) -> String {
         match self.kind {
-            ReferenceKind::Read => "Read".into(),
-            ReferenceKind::Write => "Write".into(),
-            ReferenceKind::Address => "Address".into(),
-            ReferenceKind::Pointer => "Pointer".into(),
-            ReferenceKind::Call => "Call".into(),
-            ReferenceKind::Branch => "Branch".into(),
-            ReferenceKind::ConditionalBranch => "Conditional branch".into(),
+            ReferenceKind::Read => tr!("reference-kind-read"),
+            ReferenceKind::Write => tr!("reference-kind-write"),
+            ReferenceKind::Address => tr!("reference-kind-address"),
+            ReferenceKind::Pointer => tr!("reference-kind-pointer"),
+            ReferenceKind::Call => tr!("reference-kind-call"),
+            ReferenceKind::Branch => tr!("reference-kind-branch"),
+            ReferenceKind::ConditionalBranch => tr!("reference-kind-conditional-branch"),
             ReferenceKind::Unknown => match self.origin {
-                Origin::Instruction(Some(index)) => {
-                    format!("Direct target ({})", program.instructions[index].mnemonic)
+                Origin::Instruction(Some(index)) => tr!(
+                    "reference-kind-direct-target-of",
+                    mnemonic = &*program.instructions[index].mnemonic
+                ),
+                Origin::Instruction(None) | Origin::Data(_) => {
+                    tr!("reference-kind-direct-target")
                 }
-                Origin::Instruction(None) | Origin::Data(_) => "Direct target".into(),
             },
         }
     }

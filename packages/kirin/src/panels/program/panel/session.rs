@@ -16,6 +16,7 @@ use kirin_app::identity;
 use kirin_app::navigation::{Navigation, PanelId};
 use kirin_app::program_view::ProgramView;
 use kirin_core::analysis::AnalysisOptions;
+use kirin_core::note::Note;
 use serde_json::{Value, json};
 use zgui::prelude::*;
 
@@ -85,7 +86,7 @@ pub fn restore(id: PanelId, value: Value) -> Result<(), String> {
 /// The analysis options are set when the program must be analyzed again in the background.
 type Prepared = (
     ProgramView,
-    Vec<String>,
+    Vec<Note>,
     Option<PathBuf>,
     Option<AnalysisOptions>,
 );
@@ -99,7 +100,7 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                 .as_str()
                 .filter(|file| !file.is_empty())
                 .map(PathBuf::from)
-                .ok_or("This program's project was never saved. Import the binary again.")?;
+                .ok_or_else(|| tr!("listing-project-never-saved"))?;
             // The program is taken from the project if the project is already open. Otherwise, the
             // project file is opened first.
             let open = app.hub.projects.with_untracked(|p| {
@@ -119,7 +120,10 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                         .cloned()
                     else {
                         kirin_app::project::discard(&opened.knowledge);
-                        return Err(format!("{} no longer holds this program.", file.display()));
+                        return Err(tr!(
+                            "listing-program-not-in-project",
+                            project = file.display().to_string(),
+                        ));
                     };
                     let name = file
                         .file_stem()
@@ -151,16 +155,17 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                         // Only a project that this call installed is closed.
                         crate::project::knowledge::close(image);
                     }
-                    return Err(format!(
-                        "{error} Open {} again with File → Open project….",
-                        file.display()
+                    return Err(tr!(
+                        "listing-reopen-project",
+                        error = error,
+                        project = file.display().to_string(),
                     ));
                 }
             }
         }
-        None => return Err("Import a binary to create a program view.".into()),
+        None => return Err(tr!("listing-import-to-create-view")),
     };
-    let mut view = ProgramView::new(program).map_err(str::to_owned)?;
+    let mut view = ProgramView::new(program)?;
     if let Ok(navigation) = serde_json::from_value::<Navigation>(value["navigation"].clone())
         && navigation.current.location.image == view.program.image
     {

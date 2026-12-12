@@ -42,12 +42,12 @@ pub(crate) fn register() {
     let name = move |id: PanelId| {
         app.panels
             .get::<Unavailable>(id)
-            .map_or_else(|| "Panel".to_owned(), |m| m.name)
+            .map_or_else(|| tr!("panel-unknown"), |m| m.name)
     };
     app.panels.register_kind(
         KIND,
         KindSpec {
-            title: Rc::new(move |id| format!("{} (unavailable)", name(id))),
+            title: Rc::new(move |id| tr!("unavailable-suffix", name = name(id))),
             tooltip: Rc::new(|_| None),
             view: Rc::new(move |id| {
                 let name = name(id);
@@ -55,8 +55,8 @@ pub(crate) fn register() {
                     EmptyState(
                         icon = icons::CIRCLE_ALERT,
                         tone = Tone::Warning,
-                        title = "Panel unavailable".to_owned(),
-                        detail = format!("This build cannot open {name}. Its saved state is kept.")
+                        title = tr!("panels-unavailable"),
+                        detail = tr!("panels-unavailable-detail", kind = name)
                     )
                 })
             }),

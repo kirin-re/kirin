@@ -3,6 +3,7 @@
 //! A layout is a list of blocks, one for each region. Each block has its permissions and a source
 //! for the bytes that it maps.
 
+use crate::analysis::messages::error_text;
 use kirin_core::program::{MemoryBlock, MemoryOverlay, Program, Region};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::Range, path::Path};
@@ -94,9 +95,9 @@ impl Block {
     ///
     /// Returns an error if `address` is not strictly inside the block.
     pub fn split(&self, address: u64) -> Result<(Self, Self), String> {
-        let end = self.end().ok_or("Region address overflow")?;
+        let end = self.end().ok_or_else(|| tr!("memory-region-overflow"))?;
         if address <= self.start || address >= end {
-            return Err("Split address must be inside the region".into());
+            return Err(tr!("memory-split-outside"));
         }
 
         let mut left = self.clone();
@@ -143,13 +144,13 @@ impl Block {
     /// map a single continuous byte source.
     pub fn merge(&self, next: &Self) -> Result<Self, String> {
         if next.space != self.space || self.end() != Some(next.start) {
-            return Err("Only adjacent regions in one address space can be merged".into());
+            return Err(tr!("memory-merge-not-adjacent"));
         }
 
         let length = self
             .length
             .checked_add(next.length)
-            .ok_or("Region address overflow")?;
+            .ok_or_else(|| tr!("memory-region-overflow"))?;
 
         let backing = match (&self.backing, &next.backing) {
             (
@@ -189,9 +190,7 @@ impl Block {
             (Backing::Mmio, Backing::Mmio) => Backing::Mmio,
             (Backing::Unavailable, Backing::Unavailable) => Backing::Unavailable,
             _ => {
-                return Err(
-                    "These regions map different kinds of bytes and cannot be merged".into(),
-                );
+                return Err(tr!("memory-merge-different-backing"));
             }
         };
 
@@ -265,7 +264,7 @@ impl Layout {
         }
 
         if !self.blocks.iter().any(|b| b.space == primary) {
-            return Err("Keep at least one region in the primary address space".into());
+            return Err(tr!("memory-primary-space-empty"));
         }
 
         let mut ordered: Vec<_> = self.blocks.iter().collect();
@@ -277,9 +276,7 @@ impl Layout {
                 || block.name.len() > 256
                 || block.name.chars().any(char::is_control)
             {
-                return Err(
-                    "Enter a region name without control characters (at most 256 bytes)".into(),
-                );
+                return Err(tr!("memory-region-name-invalid"));
             }
             if block.space.trim().is_empty()
                 || block.space.len() > 128
@@ -288,16 +285,14 @@ impl Layout {
                     .chars()
                     .any(|c| c.is_control() || c.is_whitespace())
             {
-                return Err(
-                    "Enter an address space without whitespace or control characters".into(),
-                );
+                return Err(tr!("memory-address-space-invalid"));
             }
             let end = block
                 .end()
                 .filter(|_| block.length > 0)
-                .ok_or("Region length must be nonzero and fit the address space")?;
+                .ok_or_else(|| tr!("memory-region-length-invalid"))?;
             if previous.is_some_and(|(space, limit)| space == block.space && limit > block.start) {
-                return Err("Regions in the same address space must not overlap".into());
+                return Err(tr!("memory-regions-overlap"));
             }
             if let Backing::File {
                 offset,
@@ -306,7 +301,7 @@ impl Layout {
             } = block.backing
                 && (initialized > block.length || offset.checked_add(initialized).is_none())
             {
-                return Err("Bytes from the file must fit the region and the file".into());
+                return Err(tr!("memory-file-bytes-invalid"));
             }
             previous = Some((&block.space, end));
         }
@@ -410,12 +405,11 @@ impl Layout {
                                 if primary.is_none() {
                                     primary = Some(
                                         kirin_analysis::Engine::verified_image_bytes(
-                                            source.ok_or(
-                                                "The original binary is required for this file mapping",
-                                            )?,
+                                            source
+                                                .ok_or_else(|| tr!("memory-binary-unavailable"))?,
                                             baseline.source_identity(),
                                         )
-                                        .map_err(|e| e.to_string())?,
+                                        .map_err(|e| error_text(&e))?,
                                     );
                                 }
                                 primary.clone().unwrap()
@@ -427,7 +421,7 @@ impl Layout {
                                         id,
                                         &kirin_analysis::Cancellation::default(),
                                     )
-                                    .map_err(|e| e.to_string())?
+                                    .map_err(|e| error_text(&e))?
                                     .bytes;
                                     others.insert(id.clone(), bytes.clone());
                                     bytes
@@ -437,17 +431,19 @@ impl Layout {
 
                         let end = offset
                             .checked_add(initialized)
-                            .ok_or("File offset overflow")?;
+                            .ok_or_else(|| tr!("memory-file-offset-too-large"))?;
                         let data = bytes
                             .slice(
-                                usize::try_from(offset).map_err(|_| "File offset is too large")?
+                                usize::try_from(offset)
+                                    .map_err(|_| tr!("memory-file-offset-too-large"))?
                                     ..usize::try_from(end)
-                                        .map_err(|_| "File range is too large")?,
+                                        .map_err(|_| tr!("memory-file-offset-too-large"))?,
                             )
                             .ok_or_else(|| {
-                                format!(
-                                    "The file holds 0x{:x} bytes, but this region reads up to offset 0x{end:x}",
-                                    bytes.len()
+                                tr!(
+                                    "memory-file-too-short",
+                                    size = format!("0x{:x}", bytes.len()),
+                                    end = format!("0x{end:x}")
                                 )
                             })?;
 
@@ -684,18 +680,17 @@ mod tests {
             changed.analysis_exclusions,
             std::iter::once(0x1000..0x1080).collect::<Vec<_>>()
         );
-        assert!(
-            kirin_analysis::Engine::discover()
-                .decode_ranges(
-                    Path::new("missing"),
-                    &mut changed.clone(),
-                    std::slice::from_ref(&(0x1000..0x1001)),
-                    &Default::default()
-                )
-                .unwrap_err()
-                .to_string()
-                .contains("changed memory")
-        );
+        assert!(matches!(
+            kirin_analysis::Engine::discover().decode_ranges(
+                Path::new("missing"),
+                &mut changed.clone(),
+                std::slice::from_ref(&(0x1000..0x1001)),
+                &Default::default()
+            ),
+            Err(kirin_analysis::Error::Refused(
+                kirin_core::note::Refusal::DisassemblyInChangedMapping
+            ))
+        ));
     }
 
     #[test]

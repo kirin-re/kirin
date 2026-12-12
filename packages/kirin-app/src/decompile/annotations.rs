@@ -23,9 +23,16 @@ pub(super) fn prepare_annotations(
     use kirin_core::decompiler::Annotation;
     let resolved = knowledge.resolve_local_names(baseline)?;
     let mut annotations = Vec::new();
-    let mut warnings: Vec<_> = resolved.unresolved.iter().map(|name| {
-        format!("Saved local name ‘{}’ needs reconciliation; its original variable no longer matches uniquely.", name.name)
-    }).collect();
+    let mut warnings: Vec<_> = resolved
+        .unresolved
+        .iter()
+        .map(|name| {
+            tr!(
+                "decompile-saved-name-unidentified",
+                name = name.name.as_str()
+            )
+        })
+        .collect();
     let mapped: std::collections::BTreeSet<_> = baseline
         .mappings
         .iter()
@@ -47,7 +54,10 @@ pub(super) fn prepare_annotations(
                 text: value.into(),
             });
         } else {
-            warnings.push(format!("Comment at 0x{:x} is retained in the project but has no mapped decompiler statement.", location.virtual_address));
+            warnings.push(tr!(
+                "decompile-comment-unplaced",
+                address = format!("0x{:x}", location.virtual_address)
+            ));
         }
     }
     let (types, notes) = type_annotations(program, knowledge, baseline);
@@ -72,9 +82,10 @@ pub(super) fn prepare_annotations(
         for (constant, display) in displays {
             match display.display(&types, &constant) {
                 Some(display) => annotations.push(Annotation::DisplayAs { constant, display }),
-                None => warnings.push(format!(
-                    "The constant 0x{:x} at 0x{:x} is shown as a number: its enumeration no longer names it.",
-                    constant.value, constant.address
+                None => warnings.push(tr!(
+                    "decompile-constant-member-missing",
+                    value = format!("0x{:x}", constant.value),
+                    address = format!("0x{:x}", constant.address)
                 )),
             }
         }
@@ -117,9 +128,9 @@ fn type_annotations(
     let mut notes: Vec<String> = unresolved
         .iter()
         .map(|record| {
-            format!(
-                "Saved type of local ‘{}’ needs reconciliation; its original variable no longer matches uniquely.",
-                record.selector
+            tr!(
+                "decompile-saved-type-unidentified",
+                name = record.selector.as_str()
             )
         })
         .collect();
@@ -154,9 +165,9 @@ fn type_annotations(
             .find(|field| field.variable == index)
             .map(|field| field.selector.clone())
         else {
-            notes.push(format!(
-                "Saved type of local ‘{}’ was not applied; the variable is not printed.",
-                record.selector
+            notes.push(tr!(
+                "decompile-saved-type-not-shown",
+                name = record.selector.as_str()
             ));
             continue;
         };
@@ -299,9 +310,9 @@ fn type_annotations(
             .chain(&named)
             .all(|id| types.get(*id).is_some())
         {
-            notes.push(format!(
-                "The saved signature of {} names a type that no longer exists; calls to it are decompiled without it.",
-                callee_name(program, knowledge, address)
+            notes.push(tr!(
+                "decompile-signature-type-deleted",
+                function = callee_name(program, knowledge, address)
             ));
             continue;
         }
@@ -325,8 +336,9 @@ fn type_annotations(
             .chain(&named)
             .all(|id| types.get(*id).is_some())
         {
-            notes.push(format!(
-                "The call signature at 0x{address:x} names a type that no longer exists; the call is decompiled without it."
+            notes.push(tr!(
+                "decompile-call-signature-type-deleted",
+                address = format!("0x{address:x}")
             ));
             continue;
         }
@@ -435,13 +447,29 @@ fn type_annotations(
             declaration: types.declare(&ty, &name, Spelling::Engine),
         });
     }
-    notes.extend(approximated.into_iter().map(|(id, reason)| {
-        format!(
-            "{} is approximated for the decompiler: {reason}",
-            types.get(id).map_or("A type", |d| d.name.as_str())
-        )
-    }));
+    notes.extend(
+        approximated
+            .into_iter()
+            .map(|(id, reason)| approximated_text(types, id, &reason)),
+    );
     (annotations, notes)
+}
+
+// Returns the warning that the type `id` of `table` could only be approximated for the engine.
+fn approximated_text(
+    table: &kirin_core::types::TypeTable,
+    id: kirin_core::types::TypeId,
+    reason: &str,
+) -> String {
+    let name = &table
+        .get(id)
+        .expect("approximated types are types of the table")
+        .name;
+    tr!(
+        "decompile-type-approximated",
+        name = name.as_str(),
+        reason = reason
+    )
 }
 
 // Returns the name to declare for a callee prototype. The name of the callee is used if it is a C
@@ -474,12 +502,7 @@ pub(super) fn debug_baseline(
         EngineTypes::build(table, &roots, program.layout, &engine_has(program, table));
     let notes = approximated
         .into_iter()
-        .map(|(id, reason)| {
-            format!(
-                "{} is approximated for the decompiler: {reason}",
-                table.get(id).map_or("A type", |d| d.name.as_str())
-            )
-        })
+        .map(|(id, reason)| approximated_text(table, id, &reason))
         .collect();
     (directives, notes)
 }

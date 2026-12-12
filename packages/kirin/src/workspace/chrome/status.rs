@@ -27,7 +27,11 @@ struct Shown {
 
 fn address_text(address: u64, selected: Option<u64>) -> String {
     match selected {
-        Some(length) => format!("@ 0x{address:x}, {length} bytes selected"),
+        Some(length) => tr!(
+            "status-address-selection",
+            address = format!("{address:#x}"),
+            count = length,
+        ),
         None => format!("@ 0x{address:x}"),
     }
 }
@@ -122,7 +126,7 @@ fn ProgramSegment(
                 Entry::new(key as u64, label.clone(), move || {
                     crate::workspace::views::show_program(workspace, &program)
                 })
-                .detail((!open.contains(file)).then(|| "Not open".to_owned()))
+                .detail((!open.contains(file)).then(|| tr!("status-file-not-open")))
                 .checked(*file == image)
             })
             .collect::<Vec<_>>()
@@ -130,11 +134,11 @@ fn ProgramSegment(
     crate::Boxed::boxed(view! {
         SearchPopover(
             options = {Options {
-                placeholder: "Search files in this project",
-                empty: "No file matches this search.",
+                placeholder: tr!("status-file-search-placeholder"),
+                empty: tr!("status-file-search-empty"),
             }},
             entries = entries,
-            label = "Switch to another file of this project",
+            label = tr!("status-switch-file"),
             class = "kirin-status-segment kirin-status-program kirin-status-button kirin-ellipsis"
         ) {
             text {{name}}
@@ -149,8 +153,12 @@ fn ProgramSegment(
 fn AddressSegment(workspace: Workspace, address: String) -> impl IntoView {
     let app = App::get();
     let tooltip = move || match app.keymap.label(&commands::FIND.id) {
-        Some(key) => format!("Go to address or symbol ({key})"),
-        None => "Go to address or symbol".to_owned(),
+        Some(key) => tr!(
+            "label-with-shortcut",
+            label = commands::FIND.label(),
+            shortcut = key,
+        ),
+        None => commands::FIND.label(),
     };
     view! {
         control(

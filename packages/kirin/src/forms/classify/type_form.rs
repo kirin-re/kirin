@@ -3,6 +3,7 @@
 //! This is the only classification edit that needs input. The form has a field for the type. The
 //! selection sets which bytes it covers.
 
+use kirin_app::knowledge::action::Action;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::types::TypeEdit;
 use kirin_app::knowledge::{Classification, Knowledge};
 use kirin_app::types::complete::Vocabulary;
+use kirin_app::types::problems::spelling_error_text;
 use kirin_core::data::{DataType, Scalar};
 use kirin_core::types::{Provenance, TypeDef, TypeKind, TypeTable};
 use zgui::prelude::*;
@@ -49,12 +51,18 @@ pub fn change_type(context: ProgramContext, initial: Option<String>) {
 
 fn title(context: &ProgramContext) -> String {
     match context.selection.byte_ranges() {
-        Some(ranges) if ranges.len() > 1 => format!("Change type: {} ranges", ranges.len()),
-        Some(ranges) => format!(
-            "Change type: 0x{:x}..0x{:x}",
-            ranges[0].start, ranges[0].end
+        Some(ranges) if ranges.len() > 1 => {
+            tr!("form-change-type-ranges-title", count = ranges.len())
+        }
+        Some(ranges) => tr!(
+            "form-change-type-range-title",
+            start = format!("0x{:x}", ranges[0].start),
+            end = format!("0x{:x}", ranges[0].end),
         ),
-        None => format!("Change type: 0x{:x}", context.address()),
+        None => tr!(
+            "form-change-type-address-title",
+            address = format!("0x{:x}", context.address()),
+        ),
     }
 }
 
@@ -78,20 +86,19 @@ fn preview(text: &str, context: &ProgramContext, types: &TypeTable) -> Option<St
     let program = &context.program;
     let kind = match DataType::parse_with(text, types) {
         Ok(kind) => kind,
-        Err(error) => return Some(error),
+        Err(error) => return Some(spelling_error_text(&error)),
     };
     let spelled = kind.spelled(types);
+    // The messages show the field count only for structures and unions, and 0 leaves it out.
     let fields = match kind {
         DataType::Typed { id, .. } => match types.get(id).map(|d| &d.kind) {
-            Some(TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) => {
-                format!(" · {} fields", fields.len())
-            }
-            _ => String::new(),
+            Some(TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) => fields.len(),
+            _ => 0,
         },
-        _ => String::new(),
+        _ => 0,
     };
     let Some(unit) = kind.unit(program.layout, types) else {
-        return Some(format!("{spelled}: extends through its terminator."));
+        return Some(tr!("form-type-preview-terminated", type = spelled));
     };
     let start = context.address();
     let selected = context
@@ -100,17 +107,34 @@ fn preview(text: &str, context: &ProgramContext, types: &TypeTable) -> Option<St
         .filter(|_| context.selection.is_range());
     Some(match selected {
         Some(length) => {
-            let count = length / unit;
-            let rest = length % unit;
-            let mut text = format!("{count} × {spelled} (0x{unit:x} bytes each){fields}");
+            let (count, rest) = (length / unit, length % unit);
+            let unit = format!("0x{unit:x}");
             if rest > 0 {
-                text.push_str(&format!("; the last 0x{rest:x} bytes stay undefined"));
+                tr!(
+                    "form-type-preview-items-rest",
+                    count = count,
+                    type = spelled,
+                    unit = unit,
+                    fields = fields,
+                    rest = format!("0x{rest:x}"),
+                )
+            } else {
+                tr!(
+                    "form-type-preview-items",
+                    count = count,
+                    type = spelled,
+                    unit = unit,
+                    fields = fields,
+                )
             }
-            text
         }
-        None => format!(
-            "{spelled}: 0x{unit:x} bytes, 0x{start:x}–0x{:x}{fields}",
-            start.saturating_add(unit)
+        None => tr!(
+            "form-type-preview-item",
+            type = spelled,
+            unit = format!("0x{unit:x}"),
+            start = format!("0x{start:x}"),
+            end = format!("0x{:x}", start.saturating_add(unit)),
+            fields = fields,
         ),
     })
 }
@@ -154,8 +178,8 @@ fn TypeForm(
             let types = current_types(&context);
             let kind = match DataType::parse_with(&value.get_untracked(), &types) {
                 Ok(data) => Some(Classification::Data(data)),
-                Err(failed) => {
-                    submission.fail(failed);
+                Err(error) => {
+                    submission.fail(spelling_error_text(&error));
                     return;
                 }
             };
@@ -207,7 +231,11 @@ fn TypeForm(
             let window = window.clone();
             let opened = context.clone();
             submission.run(
-                crate::windows::types::commit(program, format!("Create structure {name}"), edits),
+                crate::windows::types::commit(
+                    program,
+                    Action::CreateType { name: name.clone() },
+                    edits,
+                ),
                 move || {
                     window.close();
                     crate::windows::types::open(opened, Some(id));
@@ -228,11 +256,10 @@ fn TypeForm(
         move || {
             preview(&value.get(), &context, &current_types(&context)).unwrap_or_else(|| {
                 if context.selection.is_range() {
-                    "Items of this type fill the selection. A string fills it as one item."
+                    tr!("form-type-range-hint")
                 } else {
-                    "Defines one item. A string extends through its terminator."
+                    tr!("form-type-item-hint")
                 }
-                .into()
             })
         }
     };
@@ -240,22 +267,22 @@ fn TypeForm(
     view! {
         FormFrame(title = title, busy = busy) {
             FormBody {
-                Labelled(label = "Type") {
+                Labelled(label = tr!("column-type")) {
                     TypeInput(
                         value = value,
                         types = types,
                         layout = context.program.layout,
                         vocabulary = Vocabulary::Data,
                         on_submit = on_submit,
-                        placeholder = "u32, ptr, string, u8[16], or a type such as Node[4]",
+                        placeholder = tr!("form-type-placeholder"),
                         disabled = busy,
-                        label = "Type",
+                        label = tr!("column-type"),
                         node_ref = input,
                         class = "kirin-mono"
                     )
                     Hint(text = Signal::derive_local(hint))
                 }
-                Hint(text = "Changes can be undone. Source bytes are not modified.".to_owned())
+                Hint(text = tr!("form-type-undo-hint"))
                 ErrorLine(error = submission.error)
             }
             FormFooter(start = move || {
@@ -271,11 +298,9 @@ fn TypeForm(
                                 size = ButtonSize::Sm,
                                 disabled = busy,
                                 on:click = move |_| new_structure()
-                            ) {{format!("New structure of 0x{length:x} bytes")}}
+                            ) {{tr!("form-new-structure", size = format!("0x{length:x}"))}}
                         }
-                        TooltipContent {
-                            "Create an empty structure the size of the selection, type the selection with it and edit it"
-                        }
+                        TooltipContent {{tr!("form-new-structure-tooltip")}}
                     }
                 })
             }) {
@@ -283,8 +308,8 @@ fn TypeForm(
                 SaveButton(
                     submission = submission,
                     on_save = UnsyncCallback::new(move |()| submit()),
-                    label = "Apply",
-                    running = "Applying…"
+                    label = tr!("apply"),
+                    running = tr!("applying")
                 )
             }
         }

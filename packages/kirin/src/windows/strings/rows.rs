@@ -7,17 +7,22 @@
 
 use kirin_app::strings::Row;
 
-use crate::widgets::table::Sort;
+use crate::widgets::table::{Column, Sort};
 
-/// Columns of the table, each as a label and a starting width.
-pub const COLUMNS: [(&str, f32); 6] = [
-    ("Address", 120.),
-    ("Name", 150.),
-    ("Region", 90.),
-    ("Length", 76.),
-    ("Xrefs", 72.),
-    ("String", 560.),
-];
+/// Returns the columns of the table, each with its label and starting width.
+pub fn columns() -> Vec<Column> {
+    [
+        (tr!("column-address"), 120.),
+        (tr!("column-name"), 150.),
+        (tr!("column-region"), 90.),
+        (tr!("column-length"), 76.),
+        (tr!("column-references"), 72.),
+        (tr!("column-string"), 560.),
+    ]
+    .into_iter()
+    .map(|(label, width)| Column { label, width })
+    .collect()
+}
 
 /// Strings of a program, filtered and sorted into the order that the table shows.
 #[derive(Default)]
@@ -116,19 +121,17 @@ impl Rows {
     }
 
     /// Returns the footer text, which counts the visible strings out of all strings.
-    ///
-    /// If `closed` is true, the footer text also includes a note that the program view has closed.
-    pub fn footer(&self, closed: bool) -> String {
+    pub fn footer(&self) -> String {
         let total = self.rows.len();
-        let mut text = if self.visible.len() == total {
-            format!("{total} strings")
+        if self.visible.len() == total {
+            tr!("strings-count", total = total)
         } else {
-            format!("{} of {total} strings", self.visible.len())
-        };
-        if closed {
-            text.push_str(". Program view closed");
+            tr!(
+                "strings-count-filtered",
+                count = self.visible.len(),
+                total = total
+            )
         }
-        text
     }
 }
 
@@ -165,8 +168,8 @@ mod tests {
         table.sort = Some((0, Sort::Ascending));
         table.filter("");
         assert_eq!(table.visible, [1, 2, 0]);
-        assert_eq!(table.footer(false), "3 strings");
+        assert_eq!(table.footer(), "3 strings");
         table.filter("such");
-        assert_eq!(table.footer(true), "1 of 3 strings. Program view closed");
+        assert_eq!(table.footer(), "1 of 3 strings");
     }
 }

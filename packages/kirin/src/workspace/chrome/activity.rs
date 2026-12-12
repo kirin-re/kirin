@@ -15,60 +15,49 @@ use crate::workspace::frame::Workspace;
 
 /// Returns the short text of the analysis slot for `status`.
 pub fn label(status: &Status) -> String {
+    let (done, total) = (status.completed, status.total);
     if status.stopped {
-        "Analysis stopped".into()
+        tr!("status-analysis-stopped")
     } else if status.idle {
         if status.failed == 0 {
-            "Analysis complete".into()
+            tr!("status-analysis-complete")
         } else {
-            format!("Analysis idle, {} deferred", status.failed)
+            tr!("status-analysis-idle", count = status.failed)
         }
     } else if status.budget_paused {
-        "Analysis paused (memory)".into()
-    } else if status.total == 0 && !status.paused {
-        "Preparing analysis".into()
+        tr!("status-analysis-memory-paused")
+    } else if total == 0 && !status.paused {
+        tr!("status-analysis-preparing")
+    } else if status.paused {
+        tr!("status-paused-progress", done = done, total = total)
     } else {
-        format!(
-            "{} {} / {}",
-            if status.paused { "Paused" } else { "Decoding" },
-            status.completed,
-            status.total
-        )
+        tr!("status-decoding-progress", done = done, total = total)
     }
 }
 
 /// Returns the long description of the analysis slot for `status`. Its tooltip shows it.
 pub fn description(status: &Status) -> String {
+    let (done, total) = (status.completed, status.total);
     if status.budget_paused {
-        format!(
-            "Analysis paused to keep memory free: {} / {} functions. Resume to go on, or change \
-             Analysis memory in Preferences → Analysis.",
-            status.completed, status.total
+        tr!(
+            "status-analysis-memory-paused-description",
+            done = done,
+            total = total,
         )
     } else if status.stopped {
-        "Analysis stopped. See analysis notes for details.".into()
+        tr!("status-analysis-stopped-description")
     } else if status.idle {
         if status.failed == 0 {
-            "Known-function analysis complete".into()
+            tr!("status-analysis-complete-description")
         } else {
-            format!(
-                "Analysis idle: {} functions deferred or failed. See analysis notes for details.",
-                status.failed
-            )
+            tr!("status-analysis-idle-description", count = status.failed)
         }
-    } else if status.total == 0 && !status.paused {
-        "Preparing known-function analysis".into()
+    } else if total == 0 && !status.paused {
+        tr!("status-analysis-preparing")
+    } else if status.paused {
+        tr!("status-paused-functions", done = done, total = total)
     } else {
-        format!(
-            "{} functions: {} / {}",
-            if status.paused {
-                "Paused decoding"
-            } else {
-                "Decoding"
-            },
-            status.completed,
-            status.total
-        )
+        tr!("status-decoding-functions", done = done, total = total)
     }
 }
 
@@ -117,11 +106,11 @@ fn AnalysisSlot(workspace: Workspace, status: Status, image: String) -> impl Int
     let wide = move || workspace.frame.size.get().0 >= 1000.0;
     let share = (status.total > 0).then(|| 100.0 * status.completed as f64 / status.total as f64);
     let toggle_label = if status.budget_paused {
-        "Resume past the memory limit"
+        tr!("status-resume-past-limit")
     } else if status.paused {
-        "Resume analysis"
+        tr!("status-resume-analysis")
     } else {
-        "Pause analysis"
+        tr!("status-pause-analysis")
     };
     let icon = if status.paused {
         icons::PLAY
@@ -139,15 +128,15 @@ fn AnalysisSlot(workspace: Workspace, status: Status, image: String) -> impl Int
                 Progress(
                     value = share.unwrap_or(0.0),
                     class = "kirin-status-analysis__progress",
-                    a11y:label = "Known-function decoding progress"
+                    a11y:label = tr!("status-analysis-progress")
                 )
             }
             if move || running {
                 Button(
                     variant = ButtonVariant::Ghost,
                     size = ButtonSize::IconXs,
-                    a11y:label = toggle_label,
-                    attr:title = toggle_label,
+                    a11y:label = toggle_label.clone(),
+                    attr:title = toggle_label.clone(),
                     on:click = {
                         let image = image.clone();
                         move |_| crate::analysis::decode::toggle_pause(&image)
@@ -175,13 +164,13 @@ mod tests {
         status.paused = true;
         assert_eq!(label(&status), "Paused 3 / 10");
         status.budget_paused = true;
-        assert_eq!(label(&status), "Analysis paused (memory)");
+        assert_eq!(label(&status), "Analysis paused at memory limit");
         let idle = Status {
             idle: true,
             failed: 2,
             ..Status::default()
         };
-        assert_eq!(label(&idle), "Analysis idle, 2 deferred");
+        assert_eq!(label(&idle), "Analysis idle, 2 functions deferred");
         assert_eq!(label(&Status::default()), "Preparing analysis");
     }
 }

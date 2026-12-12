@@ -49,7 +49,7 @@ impl RecentFiles {
         };
         let stored: Self = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
         if stored.version != 1 {
-            return Err("Unsupported recent-file history".into());
+            return Err(tr!("recent-unsupported"));
         }
 
         let mut normalized = Self::default();

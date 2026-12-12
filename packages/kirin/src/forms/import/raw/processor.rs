@@ -30,11 +30,11 @@ pub fn ProcessorStep(wizard: Wizard, search_ref: NodeRef) -> impl IntoView {
     });
     let empty = move || {
         if wizard.loading.get() {
-            "Listing processors…"
+            tr!("form-raw-processors-loading")
         } else if wizard.targets.with(|targets| targets.all().is_empty()) {
-            "The engine offers no processors."
+            tr!("form-raw-no-processors")
         } else {
-            "No processor matches this search."
+            tr!("form-raw-no-processor-match")
         }
     };
     view! {
@@ -42,7 +42,7 @@ pub fn ProcessorStep(wizard: Wizard, search_ref: NodeRef) -> impl IntoView {
             Filter(
                 value = wizard.search,
                 on_change = searched,
-                placeholder = "Search by name or language ID…",
+                placeholder = tr!("form-raw-processor-search"),
                 node_ref = search_ref
             )
             box(class = "ki-panel") {
@@ -52,7 +52,7 @@ pub fn ProcessorStep(wizard: Wizard, search_ref: NodeRef) -> impl IntoView {
                     VirtualList(
                         count = count,
                         row_size = ROW,
-                        label = "Processors",
+                        label = tr!("form-raw-processors"),
                         node_ref = port,
                         class = "ki-pick-list",
                         row = move |row: usize| view! { TargetRow(wizard, row) }
@@ -61,17 +61,15 @@ pub fn ProcessorStep(wizard: Wizard, search_ref: NodeRef) -> impl IntoView {
             }
             if move || wizard.has_modes() {
                 row(class = "ki-mode-row") {
-                    text(class = "ki-label") {"Instruction set"}
+                    text(class = "ki-label") {{tr!("field-instruction-set")}}
                     Segmented(
-                        labels = vec!["Automatic", "ARM", "Thumb"],
+                        labels = vec![tr!("automatic"), "ARM".into(), "Thumb".into()],
                         selected = wizard.mode,
                         on_select = choose_mode,
-                        label = "Instruction set"
+                        label = tr!("field-instruction-set")
                     )
                 }
-                text(class = "kirin-hint") {
-                    "The default mode. Automatic reads the first code. Analysis finds each function's own mode either way."
-                }
+                text(class = "kirin-hint") {{tr!("form-raw-instruction-set-hint")}}
             } else {}
         }
     }
@@ -85,15 +83,12 @@ fn TargetRow(wizard: Wizard, row: usize) -> impl IntoView {
             .map(|i| {
                 wizard.targets.with(|targets| {
                     let target = &targets.all()[i];
-                    let deprecated = if target.deprecated {
-                        " (deprecated)"
+                    let language = if target.deprecated {
+                        tr!("form-raw-deprecated", language = target.language())
                     } else {
-                        ""
+                        target.language().to_owned()
                     };
-                    (
-                        target.description.clone(),
-                        format!("{}{deprecated}", target.language()),
-                    )
+                    (target.description.clone(), language)
                 })
             })
             .unwrap_or_default()

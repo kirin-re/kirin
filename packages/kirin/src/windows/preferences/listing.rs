@@ -10,34 +10,34 @@ use crate::widgets::settings::SettingsCardProps;
 
 /// Switch in the listing settings that reads and writes one preference.
 struct Toggle {
-    title: &'static str,
-    description: &'static str,
+    title: fn() -> String,
+    description: fn() -> String,
     get: fn(&Preferences) -> bool,
     set: fn(&mut Preferences, bool),
 }
 
 const TOGGLES: [Toggle; 4] = [
     Toggle {
-        title: "Show bytes",
-        description: "Instruction and data byte previews.",
+        title: || tr!("preferences-show-bytes"),
+        description: || tr!("preferences-show-bytes-description"),
         get: |p| p.linear_bytes,
         set: |p, on| p.linear_bytes = on,
     },
     Toggle {
-        title: "Show comments",
-        description: "Comment previews in the listing.",
+        title: || tr!("preferences-show-comments"),
+        description: || tr!("preferences-show-comments-description"),
         get: |p| p.linear_comments,
         set: |p, on| p.linear_comments = on,
     },
     Toggle {
-        title: "Show minimap",
-        description: "Overview and scrollbar for the listing.",
+        title: || tr!("preferences-show-minimap"),
+        description: || tr!("preferences-show-minimap-description"),
         get: |p| p.linear_minimap,
         set: |p, on| p.linear_minimap = on,
     },
     Toggle {
-        title: "Show branch arrows",
-        description: "Jumps within a function, drawn beside the addresses. Hidden in narrow views.",
+        title: || tr!("preferences-show-branch-arrows"),
+        description: || tr!("preferences-show-branch-arrows-description"),
         get: |p| p.linear_arrows,
         set: |p, on| p.linear_arrows = on,
     },
@@ -55,7 +55,7 @@ pub fn ListingPane() -> impl IntoView {
                 move |on: bool| app.prefs.edit(|values| set(values, on)),
             );
             view! {
-                SettingsItem(label = toggle.title, description = toggle.description) {
+                SettingsItem(label = (toggle.title)(), description = (toggle.description)()) {
                     Switch(checked = checked, size = SwitchSize::Sm, {..use_settings_item_attrs()})
                 }
             }
@@ -63,8 +63,8 @@ pub fn ListingPane() -> impl IntoView {
         })
         .collect();
     view! {
-        PaneHeading(title = "Program view", description = "Changes apply immediately to all program views.")
-        SettingsCard(title = "Linear listing") {
+        PaneHeading(title = tr!("panel-program-view"), description = tr!("preferences-program-view-description"))
+        SettingsCard(title = tr!("preferences-linear-listing")) {
             {items}
         }
     }

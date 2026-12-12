@@ -67,14 +67,18 @@ pub fn edit(context: ProgramContext, property: Property) {
     });
 }
 
-/// Returns the form title (e.g. "Edit name: main").
+/// Returns the form title (e.g. "Rename main").
 ///
 /// The item is shown by its symbol, or by its address when it has none.
 fn title(context: &ProgramContext, document: &Knowledge, property: Property) -> String {
     let address = context.address();
     let item = kirin_app::symbols::name(&context.program, Some(document), address)
         .map_or_else(|| format!("0x{address:x}"), str::to_owned);
-    format!("Edit {}: {item}", property.label())
+    match property {
+        Property::Name => tr!("form-annotation-rename-title", item = item),
+        Property::Comment => tr!("form-annotation-comment-title", item = item),
+        Property::FunctionComment => tr!("form-annotation-function-comment-title", item = item),
+    }
 }
 
 #[component]
@@ -118,31 +122,46 @@ fn AnnotationForm(
     };
     let on_key = on_enter(save.clone());
     let name = property == Property::Name;
-    let subject = format!("{} at 0x{:x}", context.program.name, context.address());
-    let tooltip = if name {
-        "Save (Enter)"
+    let subject = tr!(
+        "form-annotation-subject",
+        program = context.program.name.as_str(),
+        address = format!("0x{:x}", context.address()),
+    );
+    // Enter and Shift+Enter are fixed keys of the form, not commands of the keymap.
+    let (tooltip, hint) = if name {
+        (
+            tr!(
+                "label-with-shortcut",
+                label = tr!("save"),
+                shortcut = "Enter"
+            ),
+            tr!("form-annotation-name-hint"),
+        )
     } else {
-        "Save (Enter). New line (Shift+Enter)"
+        (
+            tr!("save-or-new-line", save = "Enter", newline = "Shift+Enter"),
+            tr!("form-annotation-comment-hint"),
+        )
     };
     view! {
         FormFrame(title = title, busy = busy) {
             FormBody {
                 text(class = "kirin-subject") {{subject}}
-                Hint(text = "User annotation only. Engine analysis is unchanged. Clear the field to remove the annotation.".to_owned())
+                Hint(text = hint)
                 column(on:key_down = on_key) {
                     if move || name {
                         Input(
                             value = value,
                             node_ref = input,
                             disabled = busy,
-                            label = "Name"
+                            label = tr!("column-name")
                         )
                     } else {
                         Textarea(
                             value = value,
                             node_ref = input,
                             disabled = busy,
-                            label = "Comment",
+                            label = tr!("column-comment"),
                             class = "kirin-comment-box"
                         )
                     }
@@ -155,7 +174,7 @@ fn AnnotationForm(
                     TooltipTrigger {
                         SaveButton(submission = submission, on_save = UnsyncCallback::new(move |()| save()))
                     }
-                    TooltipContent {{tooltip}}
+                    TooltipContent {{tooltip.clone()}}
                 }
             }
         }

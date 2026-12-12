@@ -93,11 +93,7 @@ pub fn apply_to_selection(
 ) {
     let app = App::get();
     let Some(document) = crate::project::knowledge::document(&context.program.image) else {
-        app.toasts.show(
-            at,
-            Tone::Warning,
-            "Project knowledge is busy or unavailable.",
-        );
+        app.toasts.show(at, Tone::Warning, tr!("project-busy"));
         return;
     };
     // Disassembling at a cursor seeds automatic analysis there, which follows the flow from it. A
@@ -117,11 +113,8 @@ pub fn apply_to_selection(
         }
     };
     if kind.is_none() && !has_override(&context, &ranges) {
-        app.toasts.show(
-            at,
-            Tone::Info,
-            "These bytes already use automatic analysis.",
-        );
+        app.toasts
+            .show(at, Tone::Info, tr!("form-already-automatic"));
         return;
     }
     let replaced = match kind {
@@ -196,7 +189,7 @@ fn apply(
     for range in ranges {
         match kind {
             Some(Classification::Code) => {
-                let source = source.ok_or("Disassembly requires the original binary")?;
+                let source = source.ok_or_else(|| tr!("binary-unavailable"))?;
                 kirin_app::classification::validate_decode(source, program, range.clone())?;
             }
             Some(Classification::Undefined | Classification::Data(_)) => {

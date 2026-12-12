@@ -84,8 +84,8 @@ pub fn restore(main: Workspace, state: DetachedState) {
         Workspaces::get().session.set_writable(false);
         main.warn(
             "layout",
-            "Layout not restored",
-            format!("Could not restore a detached window: {error}"),
+            &tr!("workspace-layout-not-restored"),
+            tr!("workspace-detached-not-restored", error = error.to_string()),
         );
         remove(detached.frame);
         return;
@@ -136,7 +136,7 @@ pub fn open_panel(main: WindowKey, id: PanelId) {
 pub fn detach_focused(frame: Frame) {
     match frame.dock.focused().filter(|p| frame.dock.contains(*p)) {
         Some(panel) => detach(frame, panel),
-        None => frame.toast(Tone::Info, "Select a panel to detach first"),
+        None => frame.toast(Tone::Info, tr!("workspace-detach-no-panel")),
     }
 }
 
@@ -295,10 +295,9 @@ pub fn close(frame: Frame) {
         return;
     };
     frame.ask(Prompt::unsaved(
-        format!("Save changes to {title}?"),
-        "This window holds its last open view. Your changes are lost if you don't save them."
-            .into(),
-        "Save",
+        tr!("workspace-unsaved-title", project = title.as_str()),
+        tr!("workspace-unsaved-last-view"),
+        tr!("save"),
         move |decision| match decision {
             Decision::Save => {
                 crate::workspace::projects::save_project(main, image.clone(), false, move |saved| {

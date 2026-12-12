@@ -11,9 +11,6 @@ use zgui::prelude::*;
 
 use crate::panels::program::model::{Motion, ProgramModel};
 
-const TOO_LARGE: &str =
-    "Selection is too large to copy. Select at most 4,096 listing rows and 1 MiB of text.";
-
 /// Handles `ev` if it is one of the keys of the view. Returns `true` if it did.
 pub fn handle(
     model: ProgramModel,
@@ -124,7 +121,11 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
     };
     match selected {
         Ok(Some(text)) if !text.is_empty() => return put(text),
-        Err(_) => return app.toasts.show(here, Tone::Warning, TOO_LARGE),
+        Err(_) => {
+            return app
+                .toasts
+                .show(here, Tone::Warning, tr!("listing-copy-too-large"));
+        }
         _ => {}
     }
     let text = kirin_app::program_view::linear::copy::selected_rows(
@@ -136,7 +137,8 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
     match text {
         Some(text) => put(text),
         None if selection.is_range() => {
-            app.toasts.show(here, Tone::Warning, TOO_LARGE);
+            app.toasts
+                .show(here, Tone::Warning, tr!("listing-copy-too-large"));
         }
         None => {}
     }

@@ -1,8 +1,10 @@
 //! Loading of linked containers (ELF, PE, and Mach-O) before engine analysis.
 //!
 
+use super::malformed;
 use crate::{Error, Result};
 use kirin_core::bytes::Bytes;
+use kirin_core::note::Unsupported;
 use kirin_core::program::{MemoryBlock, Program, Region};
 use object::{Object, ObjectSegment, SegmentFlags};
 use sha2::{Digest, Sha256};
@@ -12,8 +14,11 @@ use std::path::Path;
 ///
 /// Memory blocks are windows into `bytes`, not copies.
 pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
-    let object = object::File::parse(&**bytes)
-        .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))?;
+    let object = object::File::parse(&**bytes).map_err(|e| {
+        Error::Unsupported(Unsupported::UnknownContainer {
+            detail: e.to_string(),
+        })
+    })?;
     let mut regions = Vec::new();
     let mut overlays = Vec::new();
     let mut memory = Vec::new();
@@ -43,7 +48,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
                 .unwrap_or_else(|| format!("Segment {index}"));
             let data = segment
                 .data()
-                .map_err(|error| Error::Unsupported(format!("Invalid segment bytes: {error}")))?;
+                .map_err(|error| malformed(format!("Invalid segment bytes: {error}")))?;
             let initialized = data
                 .len()
                 .min(usize::try_from(segment.size()).unwrap_or(usize::MAX));
@@ -63,7 +68,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
                 source: None,
                 bytes: bytes
                     .slice(offset..offset + initialized)
-                    .ok_or_else(|| Error::Unsupported("Invalid segment bytes".into()))?,
+                    .ok_or_else(|| malformed("Invalid segment bytes"))?,
             });
             regions.push(Region {
                 name,
@@ -140,11 +145,9 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
     };
 
     if program.regions.is_empty() {
-        return Err(Error::Unsupported(
-            "This container has no supported mapped segments".into(),
-        ));
+        return Err(Error::Unsupported(Unsupported::NoMappedSegments));
     }
-    program.check().map_err(|e| Error::Unsupported(e.into()))?;
+    program.check().map_err(malformed)?;
     Ok(program)
 }
 

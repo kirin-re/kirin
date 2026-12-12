@@ -45,22 +45,18 @@ impl Target {
     }
 
     /// Returns the label of the button that removes a saved value.
-    fn clear_label(&self) -> &'static str {
+    fn clear_label(&self) -> String {
         match self {
-            Self::Local { .. } => "Use the decompiler's type",
-            Self::Call { .. } => "Remove override",
+            Self::Local { .. } => tr!("form-signature-use-decompiler-type"),
+            Self::Call { .. } => tr!("form-signature-remove-override"),
         }
     }
 
     /// Returns the hint shown under the input.
-    fn hint(&self) -> &'static str {
+    fn hint(&self) -> String {
         match self {
-            Self::Local { .. } => {
-                "Built-in names (u32, char *) or your types (struct Node *). The decompiler applies it on its next run."
-            }
-            Self::Call { .. } => {
-                "This call alone is read with these arguments and result, as for a call through a pointer or with variable arguments. The function's name is not used."
-            }
+            Self::Local { .. } => tr!("form-signature-type-hint"),
+            Self::Call { .. } => tr!("form-signature-call-hint"),
         }
     }
 }
@@ -89,10 +85,10 @@ pub fn retype(
         selector: selector.clone(),
     };
     let form = Form {
-        title: format!("Change type of {selector}"),
+        title: tr!("form-signature-type-title", local = selector.as_str()),
         target,
         initial,
-        placeholder: "Type, such as struct Node * or u32[4]",
+        placeholder: tr!("form-signature-type-placeholder"),
         saved: saved.is_some(),
     };
     open(context, document, form);
@@ -116,13 +112,16 @@ pub fn override_call_signature(context: ProgramContext, function: u64, call: Cal
             )
         });
     let form = Form {
-        title: format!("Override call signature at 0x{:x}", call.address),
+        title: tr!(
+            "form-signature-call-title",
+            address = format!("0x{:x}", call.address),
+        ),
         target: Target::Call {
             function,
             address: call.address,
         },
         initial: saved.clone().unwrap_or(call.prototype),
-        placeholder: "int printf(const char *format, int count)",
+        placeholder: "int printf(const char *format, int count)".to_owned(),
         saved: saved.is_some(),
     };
     open(context, document, form);
@@ -145,7 +144,7 @@ struct Form {
     title: String,
     target: Target,
     initial: String,
-    placeholder: &'static str,
+    placeholder: String,
     /// If true, the project contains a value that the clear button removes.
     saved: bool,
 }
@@ -170,7 +169,7 @@ fn parse_signature(text: &str, types: &TypeTable, layout: DataLayout) -> Result<
             TypeKind::Function(signature) => Some(signature),
             _ => None,
         })
-        .ok_or_else(|| "Write a prototype, such as long walk(struct Node *list)".into())
+        .ok_or_else(|| tr!("prototype-example"))
 }
 
 /// Returns the edit that saves `text`, or the removal of the saved value when `clear` is set.
@@ -282,26 +281,30 @@ fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) 
         UnsyncCallback::new(move |()| submit(false))
     };
     let (save, clear) = (Rc::clone(&submit), submit);
-    let local = target.local();
+    let field_label = if target.local() {
+        tr!("column-type")
+    } else {
+        tr!("form-signature-prototype")
+    };
     let hint = target.hint();
-    let clear_label = target.clear_label();
+    let clear_label = StoredValue::new_local(target.clear_label());
     let saved = form.saved;
     view! {
         FormFrame(title = form.title.clone(), busy = busy) {
             FormBody {
-                Labelled(label = if local { "Type" } else { "Prototype" }) {
+                Labelled(label = field_label.clone()) {
                     TypeInput(
                         value = value,
                         types = types,
                         layout = context.program.layout,
                         on_submit = on_submit,
-                        placeholder = form.placeholder,
+                        placeholder = form.placeholder.clone(),
                         disabled = busy,
-                        label = if local { "Type" } else { "Prototype" },
+                        label = field_label,
                         node_ref = input,
                         class = "kirin-mono"
                     )
-                    Hint(text = hint.to_owned())
+                    Hint(text = hint)
                 }
                 ErrorLine(error = submission.error)
             }
@@ -315,7 +318,7 @@ fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) 
                             let clear = Rc::clone(&clear);
                             move |_| clear(true)
                         }
-                    ) {{clear_label}}
+                    ) {{clear_label.get_value()}}
                 }
                 SaveButton(submission = submission, on_save = UnsyncCallback::new(move |()| save(false)))
             }

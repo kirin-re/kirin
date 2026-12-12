@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
+use kirin_app::commands;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{FunctionEdit, Knowledge, Prototype};
 use zgui::prelude::*;
@@ -24,11 +25,7 @@ pub(crate) fn document(context: &ProgramContext, at: Option<WindowId>) -> Option
     let app = App::get();
     let document = crate::project::knowledge::document(&context.program.image);
     if document.is_none() {
-        app.toasts.show(
-            at,
-            Tone::Warning,
-            "Project knowledge is busy or unavailable.",
-        );
+        app.toasts.show(at, Tone::Warning, tr!("project-busy"));
     }
     document
 }
@@ -63,27 +60,23 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<Windo
         app.toasts.show(
             at,
             Tone::Info,
-            format!("A function already starts at 0x{start:x}."),
+            tr!("form-function-exists", address = format!("0x{start:x}")),
         );
         return;
     }
     if program.data_at(start).is_some_and(|d| d.address == start) {
-        app.toasts.show(
-            at,
-            Tone::Error,
-            "A function cannot start on data. Undefine it first (U).",
-        );
+        let text = match app.keymap.label(&commands::UNDEFINE.id) {
+            Some(key) => tr!("form-function-on-data-key", key = key),
+            None => tr!("form-function-on-data"),
+        };
+        app.toasts.show(at, Tone::Error, text);
         return;
     }
     let Some(document) = document(&context, at) else {
         return;
     };
     let Some(source) = source else {
-        app.toasts.show(
-            at,
-            Tone::Error,
-            "Creating a function requires the original binary.",
-        );
+        app.toasts.show(at, Tone::Error, tr!("binary-unavailable"));
         return;
     };
     // In images whose functions have ISA modes, the new function gets the mode of the function that
@@ -120,8 +113,7 @@ pub fn delete(context: ProgramContext, at: Option<WindowId>) {
     let app = App::get();
     let program = Arc::clone(&context.program);
     let Some(start) = program.function_at(context.address()).map(|f| f.start) else {
-        app.toasts
-            .show(at, Tone::Info, "The cursor is not in a function.");
+        app.toasts.show(at, Tone::Info, tr!("not-in-function"));
         return;
     };
     let Some(document) = document(&context, at) else {

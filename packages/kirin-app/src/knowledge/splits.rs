@@ -83,14 +83,14 @@ impl Knowledge {
                 .starting_at(function.virtual_address)
                 .is_none()
         {
-            return Err("The variable belongs to a stale or different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         let key = AssertionKey {
             location: function.clone(),
             property: format!("{PREFIX}{:x}.{:x}", split.address, split.hash),
         };
         if self.project.assertion(&key).is_some() {
-            return Err("This value is already split from its variable".into());
+            return Err(tr!("knowledge-already-split"));
         }
         let record = Record {
             version: 1,
@@ -106,7 +106,7 @@ impl Knowledge {
             }),
         }];
         changes.extend(self.carry_locals(before, after, at)?);
-        self.commit_changes(expected_revision, "Split variable".into(), changes)
+        self.commit_changes(expected_revision, Action::SplitVariable, changes)
     }
 
     // Returns the changes that move the local records of the function from `before` to `after`.

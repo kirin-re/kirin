@@ -43,7 +43,7 @@ impl State {
         self.problem.set(
             saved
                 .err()
-                .map(|error| format!("Shortcuts could not be saved: {error}")),
+                .map(|error| tr!("shortcuts-not-saved", reason = error.to_string())),
         );
         result.expect("the change ran")
     }
@@ -71,14 +71,19 @@ impl State {
                     let label = app
                         .commands
                         .command(&other)
-                        .map_or(other.clone(), |c| c.label.trim_end_matches('…').into());
-                    notes.push(format!("{shown} was removed from {label}."));
+                        .map_or(other.clone(), |c| c.label().trim_end_matches('…').into());
+                    notes.push(tr!(
+                        "shortcuts-removed-from",
+                        key = shown.as_str(),
+                        command = label
+                    ));
                 }
                 let fixed = fixed::uses(&key);
                 if !fixed.is_empty() {
-                    notes.push(format!(
-                        "In program views {shown} also means {}; this shortcut takes precedence there.",
-                        fixed.join(", ").to_lowercase()
+                    notes.push(tr!(
+                        "shortcuts-overrides-fixed",
+                        key = shown.as_str(),
+                        uses = fixed.join(", ")
                     ));
                 }
             }
@@ -94,16 +99,16 @@ impl State {
 fn unreadable(bindings: &Keybindings) -> Option<String> {
     let invalid = bindings.invalid();
     (!invalid.is_empty()).then(|| {
-        format!(
-            "Ignored {} unreadable key{} in {}: {}",
-            invalid.len(),
-            if invalid.len() == 1 { "" } else { "s" },
-            keybindings::path().display(),
-            invalid
-                .iter()
-                .map(|(_, key)| format!("“{key}”"))
-                .collect::<Vec<_>>()
-                .join(", ")
+        let keys = invalid
+            .iter()
+            .map(|(_, key)| format!("“{key}”"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        tr!(
+            "shortcuts-unreadable",
+            count = invalid.len(),
+            file = keybindings::path().display().to_string(),
+            keys = keys
         )
     })
 }
@@ -128,13 +133,13 @@ fn modifier_only(key: &Key) -> bool {
 
 /// Returns the sections of the shortcut list. There is one section for each menu, followed by one
 /// for the commands that no menu contains.
-fn sections() -> Vec<(&'static str, Vec<String>)> {
+fn sections() -> Vec<(String, Vec<String>)> {
     let app = App::get();
-    let mut sections: Vec<(&'static str, Vec<String>)> = commands::MENUS
+    let mut sections: Vec<(String, Vec<String>)> = commands::MENUS
         .iter()
         .map(|menu| {
             let ids = menu.commands().into_iter().map(|c| c.id.to_string());
-            (menu.title, ids.collect())
+            (menu.title(), ids.collect())
         })
         .collect();
     let in_menus: Vec<String> = sections.iter().flat_map(|(_, ids)| ids.clone()).collect();
@@ -145,7 +150,7 @@ fn sections() -> Vec<(&'static str, Vec<String>)> {
         .map(|command| command.id.into_owned())
         .filter(|id| !in_menus.contains(id))
         .collect();
-    sections.push(("Other commands", others));
+    sections.push((tr!("shortcuts-other-commands"), others));
     sections
 }
 
@@ -153,8 +158,8 @@ fn sections() -> Vec<(&'static str, Vec<String>)> {
 /// one of its keys.
 fn matches(command: &kirin_app::commands::Command, keys: &[String], query: &str) -> bool {
     query.is_empty()
-        || command.label.to_lowercase().contains(query)
-        || command.description.to_lowercase().contains(query)
+        || command.label().to_lowercase().contains(query)
+        || command.description().to_lowercase().contains(query)
         || keys
             .iter()
             .any(|key| display(key).to_lowercase().contains(query))
@@ -247,7 +252,10 @@ pub fn ShortcutsPane() -> impl IntoView {
         state.notice.set(None);
         state.recording.set(None);
     };
-    let saved_to = format!("Saved to {}", keybindings::path().display());
+    let saved_to = tr!(
+        "shortcuts-saved-to",
+        file = keybindings::path().display().to_string()
+    );
     view! {
         column(
             class = "kirin-shortcuts",
@@ -255,13 +263,13 @@ pub fn ShortcutsPane() -> impl IntoView {
             tabindex = Focus::Programmatic,
             on:key_down:capture = record
         ) {
-            PaneHeading(title = "Keyboard shortcuts", description = saved_to) {
+            PaneHeading(title = commands::SHORTCUTS.label(), description = saved_to) {
                 Button(
                     variant = ButtonVariant::Outline,
                     size = ButtonSize::Sm,
                     disabled = Signal::derive_local(move || !customized()),
                     on:click = reset_all
-                ) {"Reset all"}
+                ) {{tr!("reset-all")}}
             }
             if move || state.problem.with(Option::is_some) {
                 AlertStrip(
@@ -270,17 +278,17 @@ pub fn ShortcutsPane() -> impl IntoView {
                     density = crate::widgets::alerts::Density::Compact
                 )
             }
-            Filter(value = query, node_ref = search, placeholder = "Search shortcuts…")
-            for section in move || shown.get(), key = |section: &(&'static str, Vec<String>)| section.0 {
+            Filter(value = query, node_ref = search, placeholder = tr!("shortcuts-search"))
+            for section in move || shown.get(), key = |section: &(String, Vec<String>)| section.0.clone() {
                 column(class = "kirin-shortcuts__section") {
-                    text(class = "kirin-shortcuts__heading") {{section.0}}
+                    text(class = "kirin-shortcuts__heading") {{section.0.clone()}}
                     {command_rows(&section.1, state)}
                 }
             }
             if move || fixed_rows.with(|rows| !rows.is_empty()) {
                 column(class = "kirin-shortcuts__section") {
-                    text(class = "kirin-shortcuts__heading") {"Program listing (fixed)"}
-                    for entry in move || fixed_rows.get(), key = |entry: &(String, &'static str)| entry.0.clone() {
+                    text(class = "kirin-shortcuts__heading") {{tr!("shortcuts-fixed-section")}}
+                    for entry in move || fixed_rows.get(), key = |entry: &(String, _)| entry.0.clone() {
                         row(class = "kirin-shortcuts__fixed") {
                             box(class = "kirin-shortcuts__fixed-keys") { Kbd {{entry.0.clone()}} }
                             text(class = "kirin-shortcuts__fixed-what") {{entry.1}}
@@ -289,7 +297,7 @@ pub fn ShortcutsPane() -> impl IntoView {
                 }
             }
             if move || shown.with(Vec::is_empty) && fixed_rows.with(Vec::is_empty) {
-                text(class = "kirin-hint") {"No command or key matches the search."}
+                text(class = "kirin-hint") {{tr!("shortcuts-no-matches")}}
             }
         }
     }

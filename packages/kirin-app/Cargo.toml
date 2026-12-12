@@ -18,6 +18,13 @@ kirin-engine-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 postcard = { version = "1", features = ["use-std"] }
+# Translation catalogs (see `src/i18n`).
+fluent-bundle = "0.16"
+fluent-langneg = "0.13"
+fluent-pseudo = "0.3"
+fluent-syntax = "0.12"
+unic-langid = "0.9"
+sys-locale = "0.3"
 # Control-flow graph layout (region-based, after "Towards Better CFG Layouts").
 triskel = { git = "https://github.com/kirin-re/triskel" }
 tree-sitter = "0.26.13"

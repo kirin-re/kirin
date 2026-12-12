@@ -17,12 +17,12 @@ pub fn Banners(workspace: Workspace) -> impl IntoView {
     view! {
         column(class = "kirin-banners") {
             {{move || opening.get().map(|name| view! {
-                AlertStrip(tone = Tone::Progress, message = format!("Importing {name}…")) {
+                AlertStrip(tone = Tone::Progress, message = tr!("status-importing", file = name)) {
                     Button(
                         size = ButtonSize::Xs,
                         variant = ButtonVariant::Outline,
                         on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::CANCEL_ANALYSIS.id)
-                    ) {"Cancel"}
+                    ) {{tr!("cancel")}}
                 }
             }.into_view())}}
             for banner in move || workspace.banners.get(), key = |banner: &Banner| banner.key {
@@ -41,7 +41,7 @@ fn BannerStrip(workspace: Workspace, banner: Banner) -> impl IntoView {
                 size = ButtonSize::Xs,
                 variant = ButtonVariant::Outline,
                 on:click = move |_| crate::workspace::import::run(workspace, path.clone(), raw.clone())
-            ) {"Retry"}
+            ) {{tr!("retry")}}
         }
         .into_view()
     });
@@ -51,7 +51,7 @@ fn BannerStrip(workspace: Workspace, banner: Banner) -> impl IntoView {
             Button(
                 size = ButtonSize::IconXs,
                 variant = ButtonVariant::Ghost,
-                a11y:label = "Dismiss",
+                a11y:label = tr!("dismiss"),
                 on:click = move |_| workspace.dismiss_banner(key)
             ) {
                 Icon(icon = icons::X)

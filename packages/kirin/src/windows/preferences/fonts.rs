@@ -48,9 +48,15 @@ pub fn options(
     let fallback = if monospace { MONO_FAMILY } else { shown };
     let mut options = Vec::new();
     if monospace {
-        options.push(("bundled".to_owned(), format!("{MONO_FAMILY} (bundled)")));
+        options.push((
+            "bundled".to_owned(),
+            tr!("preferences-font-bundled", family = MONO_FAMILY),
+        ));
     }
-    options.push(("system".to_owned(), format!("System default ({shown})")));
+    options.push((
+        "system".to_owned(),
+        tr!("preferences-font-system", family = shown),
+    ));
     options.extend(
         families
             .iter()
@@ -61,7 +67,11 @@ pub fn options(
     {
         options.push((
             selected(current, monospace),
-            format!("{name} (unavailable; using {fallback})"),
+            tr!(
+                "preferences-font-unavailable",
+                family = name.as_str(),
+                fallback = fallback
+            ),
         ));
     }
     options
@@ -78,7 +88,7 @@ mod tests {
         let options = options(true, &choice, &[], "DejaVu Sans Mono");
         assert_eq!(
             options.last().unwrap().1,
-            "Missing (unavailable; using JetBrains Mono)"
+            "Missing (unavailable, using JetBrains Mono)"
         );
     }
 

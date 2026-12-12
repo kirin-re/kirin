@@ -186,7 +186,7 @@ fn independent_connections_cannot_both_commit_the_same_revision() {
     assert_eq!(
         results
             .iter()
-            .filter(|r| matches!(r, Err(Error::Conflict(_))))
+            .filter(|r| matches!(r, Err(Error::StaleRevision)))
             .count(),
         1
     );

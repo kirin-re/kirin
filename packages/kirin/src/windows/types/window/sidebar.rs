@@ -33,15 +33,15 @@ pub(crate) fn Sidebar(model: Model) -> impl IntoView {
                         size = ButtonSize::Sm,
                         disabled = Signal::derive_local(move || !ready.get())
                     ) {
-                        Icon(icon = icons::PLUS)
-                        "New"
+                        Icon(icon = icons::PLUS) {}
+                        {{tr!("new")}}
                     }
                     DropdownMenuContent {
-                        for entry in move || NewKind::ALL.to_vec(), key = |entry: &(NewKind, &'static str)| entry.1 {
-                            MenuItem(on_select = UnsyncCallback::new(move |()| model.create(entry.0))) {{entry.1}}
+                        for kind in move || NewKind::ALL.to_vec(), key = |kind: &NewKind| *kind {
+                            MenuItem(on_select = UnsyncCallback::new(move |()| model.create(kind))) {{kind.label()}}
                         }
                         MenuSeparator()
-                        MenuItem(on_select = UnsyncCallback::new(move |()| model.open_import())) {"Import C…"}
+                        MenuItem(on_select = UnsyncCallback::new(move |()| model.open_import())) {{tr!("types-import-c-ellipsis")}}
                     }
                 }
                 box(class = "kirin-spacer")
@@ -52,8 +52,8 @@ pub(crate) fn Sidebar(model: Model) -> impl IntoView {
                         disabled = Signal::derive_local(move || !ready.get()),
                         on:click = move |_| model.open_import()
                     ) {
-                        Icon(icon = icons::FILE_TEXT)
-                        "Import C…"
+                        Icon(icon = icons::FILE_TEXT) {}
+                        {{tr!("types-import-c-ellipsis")}}
                     }
                 } else {}
             }
@@ -63,7 +63,7 @@ pub(crate) fn Sidebar(model: Model) -> impl IntoView {
                         VirtualList(
                             count = count,
                             row_size = ROW,
-                            label = "Types",
+                            label = tr!("window-types"),
                             class = "kirin-types-list",
                             row = move |index: usize| view! {
                                 TypeRow(model = model, index = index, menu_type = menu_type)
@@ -146,12 +146,12 @@ fn TypeMenu(model: Model, menu_type: RwSignal<Option<TypeId>, LocalStorage>) -> 
                 model.select(Some(id));
                 model.focus_name();
             })
-        ) {{format!("Rename {kind}…")}}
+        ) {{tr!("types-rename-ellipsis", kind = kind)}}
         MenuItem(disabled = disabled, on_select = UnsyncCallback::new(move |()| model.duplicate(id))) {
-            {format!("Duplicate {kind}")}
+            {tr!("types-duplicate", kind = kind)}
         }
         MenuItem(on_select = UnsyncCallback::new(move |()| crate::windows::types::copy_as_c(&model.program(), id))) {
-            {format!("Copy {kind} as C")}
+            {tr!("types-copy-as-c", kind = kind)}
         }
         MenuSeparator()
         MenuItem(
@@ -162,6 +162,6 @@ fn TypeMenu(model: Model, menu_type: RwSignal<Option<TypeId>, LocalStorage>) -> 
                 let window = model.window.get_value().map(|w| w.id());
                 crate::windows::types::delete(context, id, window);
             })
-        ) {{format!("Delete {kind}")}}
+        ) {{tr!("types-delete", kind = kind)}}
     })
 }

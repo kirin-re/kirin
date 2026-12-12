@@ -75,6 +75,7 @@ fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mu
         )
         .err()
         .unwrap();
-    assert!(error.contains("Input changed"), "{error}");
+    let changed = kirin_analysis::Error::Refused(kirin_core::note::Refusal::InputChanged);
+    assert_eq!(error, kirin_app::analysis::messages::error_text(&changed));
     std::fs::remove_file(path).unwrap();
 }

@@ -67,7 +67,13 @@ pub fn import_members(
                 archive: path,
                 selector,
             })
-            .map_err(|e| format!("{selector}: {e}"))?;
+            .map_err(|e| {
+                tr!(
+                    "form-archive-member-failed",
+                    member = selector.as_str(),
+                    error = e
+                )
+            })?;
         let prepared = program.prepare()?;
         if !open.contains(&prepared.view.program.image) {
             programs.push(prepared);
@@ -80,7 +86,7 @@ pub fn import_members(
         });
     }
     let [first, rest @ ..] = programs.as_slice() else {
-        return Err("Those members are open already".to_owned());
+        return Err(tr!("members-already-open"));
     };
     let mut knowledge = project::create(&first.view.program, Some(&first.source))?;
     for program in rest {
@@ -173,8 +179,7 @@ impl Picker {
                 .collect()
         });
         if selectors.is_empty() {
-            self.error
-                .set(Some("Choose at least one member to import.".into()));
+            self.error.set(Some(tr!("form-archive-none-chosen")));
             return;
         }
         let on_import = self.on_import.get_value();
@@ -214,9 +219,9 @@ fn MemberPicker(picker: Picker) -> impl IntoView {
     crate::widgets::controls::install();
     let root = NodeRef::new();
     let search = NodeRef::new();
-    let title = format!(
-        "Import members of {}",
-        picker.path.with_value(|p| kirin_app::text::file_name(p))
+    let title = tr!(
+        "form-archive-title",
+        file = picker.path.with_value(|p| kirin_app::text::file_name(p)),
     );
     let title = StoredValue::new_local(title);
     let rows = Memo::new(move |_| picker.shown());
@@ -248,19 +253,17 @@ fn MemberPicker(picker: Picker) -> impl IntoView {
             ) {
                 DialogHeader {
                     DialogTitle {{move || title.get_value()}}
-                    DialogDescription {
-                        "This is a static library. The members you choose are imported into one project, each in its own view."
-                    }
+                    DialogDescription {{tr!("form-archive-description")}}
                 }
-                Filter(value = picker.filter, placeholder = "Filter members…", node_ref = search)
+                Filter(value = picker.filter, placeholder = tr!("form-archive-filter"), node_ref = search)
                 box(class = "ki-panel ki-members") {
                     if move || count.get() == 0 {
-                        text(class = "kirin-hint ki-list-empty") {"No member matches this filter."}
+                        text(class = "kirin-hint ki-list-empty") {{tr!("form-archive-no-match")}}
                     } else {
                         VirtualList(
                             count = count,
                             row_size = 28.0,
-                            label = "Members",
+                            label = tr!("form-archive-members"),
                             class = "ki-pick-list",
                             row = move |row: usize| view! { MemberRow(picker, rows, row) }
                         )
@@ -268,11 +271,11 @@ fn MemberPicker(picker: Picker) -> impl IntoView {
                 }
                 ErrorLine(error = picker.error)
                 row(class = "ki-dialog-actions") {
-                    Button(variant = ButtonVariant::Ghost, on:click = move |_| picker.choose_shown(true)) {"Select all"}
-                    Button(variant = ButtonVariant::Ghost, on:click = move |_| picker.choose_shown(false)) {"Select none"}
+                    Button(variant = ButtonVariant::Ghost, on:click = move |_| picker.choose_shown(true)) {{tr!("select-all")}}
+                    Button(variant = ButtonVariant::Ghost, on:click = move |_| picker.choose_shown(false)) {{tr!("select-none")}}
                     box(class = "kirin-spacer") {}
-                    text(class = "kirin-hint") {{move || format!("{} of {objects} chosen", picker.chosen.with(BTreeSet::len))}}
-                    Button(on:click = move |_| picker.import()) {"Import"}
+                    text(class = "kirin-hint") {{move || tr!("form-archive-selected", selected = picker.chosen.with(BTreeSet::len), total = objects)}}
+                    Button(on:click = move |_| picker.import()) {{tr!("import")}}
                 }
             }
         }
@@ -312,7 +315,7 @@ fn MemberRow(picker: Picker, rows: Memo<Vec<usize>>, row: usize) -> impl IntoVie
             )
             text(class = "ki-pick-row__name kirin-ellipsis", node_ref = label) {{move || member().map(|m| m.selector).unwrap_or_default()}}
             text(class = "ki-pick-row__id") {{move || member().map(|m| {
-                if m.object { kirin_app::text::byte_size(m.size) } else { "Not an object file".into() }
+                if m.object { kirin_app::text::byte_size(m.size) } else { tr!("form-archive-not-object") }
             }).unwrap_or_default()}}
         }
     }

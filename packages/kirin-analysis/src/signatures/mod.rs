@@ -16,6 +16,7 @@ pub mod export;
 use crate::{Cancellation, Engine, Result};
 use kirin_core::{
     analysis::{LibraryMatch, SignatureKind},
+    note::Note,
     program::Program,
 };
 use kirin_engine_protocol::{Answer, EngineTypes, Identify, Matcher, Request};
@@ -35,8 +36,8 @@ pub struct Identified {
     /// Matches by function start.
     pub names: BTreeMap<u64, LibraryMatch>,
 
-    /// Messages about signature files that were missing or not used.
-    pub notes: Vec<String>,
+    /// Notes about signature files that were missing or not used.
+    pub notes: Vec<Note>,
 }
 
 impl Engine {
@@ -74,10 +75,9 @@ impl Engine {
 
         for path in &options.signatures {
             if !path.is_file() {
-                identified.notes.push(format!(
-                    "Signature file {} is missing; it was not matched",
-                    path.display()
-                ));
+                identified
+                    .notes
+                    .push(Note::SignatureFileMissing { path: path.clone() });
             }
         }
         let (flirt, fid) = (present(SignatureKind::Flirt), present(SignatureKind::Fid));
@@ -154,10 +154,10 @@ impl Engine {
                 if let Some(reason) = &file.unused
                     && reported.insert(file.path.clone())
                 {
-                    identified.notes.push(format!(
-                        "Signature file {} was not used ({reason})",
-                        file.path.display()
-                    ));
+                    identified.notes.push(Note::SignatureFileUnused {
+                        path: file.path.clone(),
+                        reason: reason.clone(),
+                    });
                 }
             }
             let starts: BTreeSet<u64> = starts.into_iter().collect();

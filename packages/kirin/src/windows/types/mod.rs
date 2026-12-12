@@ -11,6 +11,7 @@ mod project;
 mod window;
 
 use kirin_app::commands;
+use kirin_app::knowledge::action::Action;
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
@@ -24,7 +25,7 @@ pub use project::{commit, program_untracked};
 pub use window::{create, open};
 
 /// Kind of type that New creates.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum NewKind {
     Struct,
     Union,
@@ -33,13 +34,23 @@ pub enum NewKind {
 }
 
 impl NewKind {
-    /// Each kind and its menu label.
-    pub const ALL: [(NewKind, &'static str); 4] = [
-        (NewKind::Struct, "Structure"),
-        (NewKind::Union, "Union"),
-        (NewKind::Enum, "Enumeration"),
-        (NewKind::Typedef, "Typedef"),
+    /// Every kind in menu order.
+    pub const ALL: [NewKind; 4] = [
+        NewKind::Struct,
+        NewKind::Union,
+        NewKind::Enum,
+        NewKind::Typedef,
     ];
+
+    /// Returns the menu label of the kind.
+    pub fn label(self) -> String {
+        match self {
+            NewKind::Struct => tr!("type-kind-structure"),
+            NewKind::Union => tr!("type-kind-union"),
+            NewKind::Enum => tr!("type-kind-enumeration"),
+            NewKind::Typedef => tr!("type-kind-typedef"),
+        }
+    }
 }
 
 /// Registers the handler of the Types command. The binary calls it once at startup.
@@ -86,21 +97,23 @@ pub fn delete(context: ProgramContext, id: TypeId, window: Option<WindowId>) {
     let name = def.name.clone();
     let uses = document.type_uses(&program, id).unwrap_or_default();
     if let Some(user) = uses.types.first() {
-        let user = table.get(*user).map_or("another type", |d| d.name.as_str());
-        app.toasts.show(
-            window,
-            Tone::Warning,
-            format!("{name} is used by {user}; change or delete that first."),
-        );
+        let message = match table.get(*user) {
+            Some(user) => tr!(
+                "type-in-use",
+                name = name.as_str(),
+                user = user.name.as_str()
+            ),
+            None => tr!("types-in-use-by-unknown", name = name.as_str()),
+        };
+        app.toasts.show(window, Tone::Warning, message);
         return;
     }
-    let label = if uses.data.is_empty() {
-        format!("Delete type {name}")
-    } else {
-        format!("Delete type {name} and untype {} items", uses.data.len())
+    let action = Action::DeleteType {
+        name: name.clone(),
+        untyped: uses.data.len(),
     };
     zgui::reactive::spawn_detached(async move {
-        if let Err(error) = project::commit(program, label, vec![TypeEdit::Remove(id)]).await {
+        if let Err(error) = project::commit(program, action, vec![TypeEdit::Remove(id)]).await {
             app.toasts.show(window, Tone::Error, error);
         }
     });

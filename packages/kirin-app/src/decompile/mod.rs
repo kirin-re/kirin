@@ -31,6 +31,7 @@ pub use edits::{
 };
 pub use selection::{function_for_address, manually_unclassified, selection_for_text};
 
+use crate::analysis::messages::error_text;
 use annotations::{debug_baseline, display_types, prepare_annotations};
 use kirin_core::{
     decompiler::{Annotation, Declined, DecompilerOutput, Display},
@@ -368,17 +369,17 @@ impl DecompileRequest {
                 self.language,
                 &self.cancellation,
             )
-            .map_err(|e| explain_engine_error(&e.to_string(), program, function))?;
+            .map_err(|error| match &error {
+                kirin_analysis::Error::Engine(text) => {
+                    explain_engine_error(text, program, function)
+                        .unwrap_or_else(|| error_text(&error))
+                }
+                _ => error_text(&error),
+            })?;
         let declined: Vec<_> = result
             .rejected
             .iter()
-            .map(|r| {
-                format!(
-                    "The decompiler did not apply {}: {}",
-                    declined(&r.subject),
-                    r.detail.lines().next().unwrap_or_default()
-                )
-            })
+            .map(|r| declined(&r.subject, r.detail.lines().next().unwrap_or_default()))
             .collect();
         result.warnings.extend(declined);
         result.identifiers.locals = fields::local_fields(&result).ok();
@@ -471,9 +472,7 @@ impl DecompileRequest {
                     if self.cancellation.is_cancelled() {
                         return Err(error);
                     }
-                    warnings.push(format!(
-                        "Saved annotations were not applied by the decompiler: {error}"
-                    ));
+                    warnings.push(tr!("decompile-annotations-not-applied", error = error));
                     baseline.clone()
                 }
             }
@@ -509,7 +508,7 @@ fn apply_local_labels(
     if let Err(error) = local_labels::apply(result, baseline, program, knowledge, None) {
         result
             .warnings
-            .push(format!("Saved local labels were not applied: {error}"));
+            .push(tr!("decompile-local-names-not-applied", error = error));
     }
 }
 
@@ -521,7 +520,7 @@ fn local_comments(
     if let Err(error) = comments::apply_locals(result, baseline, knowledge) {
         result
             .warnings
-            .push(format!("Saved local comments were not applied: {error}"));
+            .push(tr!("decompile-local-comments-not-applied", error = error));
     }
 }
 
@@ -548,8 +547,8 @@ fn function_comment(
 // the failure.
 //
 // A decoded flow that leaves mapped memory usually means that the function does not start at code
-// or that it is decoded in the wrong instruction set. Other errors are returned unchanged.
-fn explain_engine_error(error: &str, program: &Program, function: u64) -> String {
+// or that it is decoded in the wrong instruction set. Returns `None` for other failures.
+fn explain_engine_error(error: &str, program: &Program, function: u64) -> Option<String> {
     let detail = error
         .lines()
         .rev()
@@ -557,83 +556,165 @@ fn explain_engine_error(error: &str, program: &Program, function: u64) -> String
         .unwrap_or(error)
         .trim()
         .trim_start_matches("error: ");
-    let Some(address) = error.split("Unable to load ").nth(1).and_then(|rest| {
+    let address = error.split("Unable to load ").nth(1).and_then(|rest| {
         let hex = rest.split(" at r0x").nth(1)?;
         let end = hex
             .find(|c: char| !c.is_ascii_hexdigit())
             .unwrap_or(hex.len());
         u64::from_str_radix(&hex[..end], 16).ok()
-    }) else {
-        return error.to_owned();
-    };
+    })?;
 
-    let mode = match program
+    let function_text = format!("0x{function:x}");
+    let address = format!("0x{address:x}");
+    let explanation = match program
         .functions
         .starting_at(function)
         .and_then(|f| f.isa.as_deref())
     {
-        Some("thumb") => " (decoded as Thumb)",
-        Some("arm") => " (decoded as ARM)",
-        _ => "",
+        Some("thumb") => tr!(
+            "decompile-flow-unmapped-thumb",
+            function = function_text,
+            address = address
+        ),
+        Some("arm") => tr!(
+            "decompile-flow-unmapped-arm",
+            function = function_text,
+            address = address
+        ),
+        _ => tr!(
+            "decompile-flow-unmapped",
+            function = function_text,
+            address = address
+        ),
     };
-
-    format!(
-        "The code at 0x{function:x}{mode} leads to 0x{address:x}, outside mapped memory, so it \
-         probably is not a function. Check that it starts at code and uses the right \
-         instruction set, or delete the function.\n\nDecompiler: {detail}"
-    )
+    let detail = tr!("decompile-engine-detail", detail = detail);
+    Some(format!("{explanation}\n\n{detail}"))
 }
 
-/// Returns a description of knowledge that the engine declined. It is shown as a warning under the
-/// decompiler output.
-fn declined(subject: &Declined) -> String {
+/// Returns the warning that the engine declined `subject` for the reason `detail`. It is shown under
+/// the decompiler output.
+fn declined(subject: &Declined, detail: &str) -> String {
     let annotation = match subject {
-        Declined::Type(name) => return format!("the type {name}"),
+        Declined::Type(name) => {
+            return tr!(
+                "decompile-declined-type",
+                name = name.as_str(),
+                detail = detail
+            );
+        }
         Declined::Annotation(annotation) => annotation,
     };
+    let hex = |address: &u64| format!("0x{address:x}");
     match annotation {
-        Annotation::RenameLocal { selector, name } => format!("the name {name} for {selector}"),
-        Annotation::Comment { address, .. } => format!("the comment at 0x{address:x}"),
+        Annotation::RenameLocal { selector, name } => tr!(
+            "decompile-declined-local-name",
+            name = name.as_str(),
+            variable = selector.as_str(),
+            detail = detail
+        ),
+        Annotation::Comment { address, .. } => tr!(
+            "decompile-declined-comment",
+            address = hex(address),
+            detail = detail
+        ),
         Annotation::Retype {
             selector,
             declaration,
             ..
-        } => format!("the type “{declaration}” for {selector}"),
-        Annotation::Prototype { declaration } => format!("the signature “{declaration}”"),
+        } => tr!(
+            "decompile-declined-local-type",
+            declaration = declaration.as_str(),
+            variable = selector.as_str(),
+            detail = detail
+        ),
+        Annotation::Prototype { declaration } => tr!(
+            "decompile-declined-signature",
+            declaration = declaration.as_str(),
+            detail = detail
+        ),
         Annotation::PrototypeAt {
             address,
             declaration,
-        } => format!("the signature “{declaration}” at 0x{address:x}"),
+        } => tr!(
+            "decompile-declined-signature-at",
+            declaration = declaration.as_str(),
+            address = hex(address),
+            detail = detail
+        ),
         Annotation::GlobalType {
             address,
             declaration,
-        } => format!("the type “{declaration}” at 0x{address:x}"),
-        Annotation::Split(split) => format!("the split at 0x{:x}", split.address),
-        Annotation::UnionField(field) => {
-            format!(
-                "the field of {} forced at 0x{:x}",
-                field.union, field.address
-            )
-        }
+        } => tr!(
+            "decompile-declined-global-type",
+            declaration = declaration.as_str(),
+            address = hex(address),
+            detail = detail
+        ),
+        Annotation::Split(split) => tr!(
+            "decompile-declined-split",
+            address = hex(&split.address),
+            detail = detail
+        ),
+        Annotation::UnionField(field) => tr!(
+            "decompile-declined-union-field",
+            union = field.union.as_str(),
+            address = hex(&field.address),
+            detail = detail
+        ),
         Annotation::DisplayAs { constant, display } => {
-            let format = match display {
-                Display::Hex => "hexadecimal".to_owned(),
-                Display::Decimal => "decimal".to_owned(),
-                Display::Octal => "octal".to_owned(),
-                Display::Binary => "binary".to_owned(),
-                Display::Character => "a character".to_owned(),
-                Display::Names(names) => names.clone(),
+            let (format, names) = match display {
+                Display::Hex => ("hex", ""),
+                Display::Decimal => ("decimal", ""),
+                Display::Octal => ("octal", ""),
+                Display::Binary => ("binary", ""),
+                Display::Character => ("character", ""),
+                Display::Names(names) => ("names", names.as_str()),
             };
-            format!(
-                "showing the constant at 0x{:x} as {format}",
-                constant.address
+            tr!(
+                "decompile-declined-display",
+                address = hex(&constant.address),
+                format = format,
+                names = names,
+                detail = detail
             )
         }
         Annotation::CallSignature {
             address,
             declaration,
-        } => format!("the call signature “{declaration}” at 0x{address:x}"),
+        } => tr!(
+            "decompile-declined-call-signature",
+            declaration = declaration.as_str(),
+            address = hex(address),
+            detail = detail
+        ),
     }
+}
+
+// Placeholder for the arguments of a message that `is_message` compares text with.
+const ARGUMENT: &str = "\u{1}";
+
+// Returns `true` if `text` is a message that was formatted with any arguments.
+//
+// `pattern` is the same message formatted with `ARGUMENT` for each argument. Kirin removes warnings
+// of its own from decompiler output before it adds them again, and the warnings are translated, so
+// they are recognized by the text around their arguments.
+fn is_message(text: &str, pattern: &str) -> bool {
+    let mut parts = pattern.split(ARGUMENT);
+    let first = parts.next().expect("split returns at least one part");
+    let Some(mut rest) = text.strip_prefix(first) else {
+        return false;
+    };
+    let parts: Vec<_> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else {
+        return rest.is_empty();
+    };
+    for part in middle {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
+        }
+    }
+    rest.ends_with(last)
 }
 
 #[cfg(test)]
@@ -702,7 +783,7 @@ mod tests {
     fn running_out_of_memory_is_explained() {
         let program = sample();
         let error = "Kuna exited with exit status: 1: note: 0x38061b2 is interior\nerror: decompilation failed for sub_38061b2 in /x.elf: Unable to load 512 bytes at r0x038098ee";
-        let explained = explain_engine_error(error, &program, 0x38061b2);
+        let explained = explain_engine_error(error, &program, 0x38061b2).unwrap();
         assert!(
             explained.starts_with("The code at 0x38061b2 leads to 0x38098ee"),
             "{explained}"
@@ -710,7 +791,7 @@ mod tests {
         assert!(explained.ends_with("Unable to load 512 bytes at r0x038098ee"));
         assert_eq!(
             explain_engine_error("other failure", &program, 0x1000),
-            "other failure"
+            None
         );
     }
 

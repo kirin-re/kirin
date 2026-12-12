@@ -2,7 +2,12 @@
 //!
 //! Automatic analysis results for each image are stored in an on-disk cache.
 
-use kirin_core::program::Program;
+use super::messages::error_text;
+use kirin_core::{
+    note::Note,
+    program::Program,
+    raw_image::{EntryPointProblem, RawImageProblem},
+};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -18,13 +23,11 @@ use std::{
 ///
 /// Returns an error if the engine cannot read the file.
 pub fn source_identity(path: &Path) -> Result<String, String> {
-    kirin_analysis::Engine::image_identity(path).map_err(|e| e.to_string())
+    kirin_analysis::Engine::image_identity(path).map_err(|e| error_text(&e))
 }
 
 /// Member of a static library as listed by the engine.
 pub use kirin_analysis::archive::Member;
-
-const NO_SOURCE: &str = "This program has no file to open";
 
 /// Kuna build of the engine that this build of Kirin uses (e.g. `kirin-v1.1016.1`).
 pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
@@ -39,7 +42,7 @@ pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
 /// load after the change. The cache is postcard, which is not self-describing. Raise the version
 /// too when a type in `Program` changes, because an older cache would then decode into wrong
 /// values.
-pub const ANALYSIS_VERSION: u32 = 35;
+pub const ANALYSIS_VERSION: u32 = 36;
 
 /// Opened program, its source file, and notes about opening it.
 pub struct OpenedProgram {
@@ -49,8 +52,8 @@ pub struct OpenedProgram {
     /// Canonical path of the file from which the program was read.
     pub source: PathBuf,
 
-    /// Messages for the user about loading and analysis.
-    pub notes: Vec<String>,
+    /// Notes for the user about loading and analysis.
+    pub notes: Vec<Note>,
 }
 
 /// Opened program with its view built, ready for a program panel.
@@ -61,8 +64,8 @@ pub struct PreparedProgram {
     /// Canonical path of the file from which the program was read.
     pub source: PathBuf,
 
-    /// Messages for the user about loading and analysis.
-    pub notes: Vec<String>,
+    /// Notes for the user about loading and analysis.
+    pub notes: Vec<Note>,
 }
 
 impl OpenedProgram {
@@ -73,8 +76,7 @@ impl OpenedProgram {
     /// Returns an error if the view cannot be built from the program.
     pub fn prepare(self) -> Result<PreparedProgram, String> {
         let entry = self.program.entry;
-        let mut view =
-            crate::program_view::ProgramView::new(self.program).map_err(str::to_owned)?;
+        let mut view = crate::program_view::ProgramView::new(self.program)?;
         let _ = view.select(entry);
         view.navigation.current.location = view.program.location(view.selected_address());
         view.navigation.current.viewport.linear_top = view.selected_address();
@@ -97,11 +99,11 @@ impl OpenedProgram {
 /// cannot be read.
 pub fn needs_raw_import(path: &Path) -> Result<bool, String> {
     if crate::project::is_project(path) {
-        return Err("This is a Kirin project. Open it with File → Open project…".into());
+        return Err(tr!("open-is-project"));
     }
     kirin_analysis::Engine::has_container_header(path)
         .map(|header| !header)
-        .map_err(|e| e.to_string())
+        .map_err(|e| error_text(&e))
 }
 
 /// Returns the processors that the engine offers for raw images.
@@ -114,7 +116,33 @@ pub fn needs_raw_import(path: &Path) -> Result<bool, String> {
 pub fn raw_targets() -> Result<kirin_core::raw_image::Targets, String> {
     kirin_analysis::Engine::discover()
         .raw_targets(&Default::default())
-        .map_err(|e| e.to_string())
+        .map_err(|e| error_text(&e))
+}
+
+/// Returns the reason that raw image settings cannot be loaded, for the user.
+pub fn raw_image_problem_text(problem: RawImageProblem) -> String {
+    match problem {
+        RawImageProblem::UnsupportedTarget => tr!("raw-image-unsupported-target"),
+        RawImageProblem::EmptyFile => tr!("raw-image-empty-file"),
+        RawImageProblem::NoRegions => tr!("raw-image-no-regions"),
+        RawImageProblem::NoExecutableRegion => tr!("raw-image-no-executable-region"),
+        RawImageProblem::UnnamedRegion => tr!("raw-image-unnamed-region"),
+        RawImageProblem::EmptyRegion => tr!("raw-image-empty-region"),
+        RawImageProblem::FileBytesExceedRegion => tr!("raw-image-file-bytes-exceed-region"),
+        RawImageProblem::VolatileFileBytes => tr!("raw-image-volatile-file-bytes"),
+        RawImageProblem::SourceUnavailable => tr!("raw-image-source-unavailable"),
+        RawImageProblem::OutsideFile => tr!("raw-image-outside-file"),
+        RawImageProblem::OutsideAddressSpace => tr!("raw-image-outside-address-space"),
+        RawImageProblem::Overlap => tr!("raw-image-overlap"),
+    }
+}
+
+/// Returns the reason that an address cannot be the entry point of a raw image, for the user.
+pub fn entry_point_problem_text(problem: EntryPointProblem) -> String {
+    match problem {
+        EntryPointProblem::NotExecutable => tr!("raw-image-entry-not-executable"),
+        EntryPointProblem::Misaligned => tr!("raw-image-entry-misaligned"),
+    }
 }
 
 //
@@ -161,7 +189,10 @@ impl<'a> Target<'a> {
     ///
     /// Returns an error if the program has no file.
     fn of_project(program: &'a crate::project::ProjectProgram) -> Result<Self, String> {
-        let source = program.source.as_deref().ok_or(NO_SOURCE)?;
+        let source = program
+            .source
+            .as_deref()
+            .ok_or_else(|| tr!("open-no-file"))?;
         Ok(match (&program.member, &program.raw) {
             (Some(selector), _) => Self::ArchiveMember {
                 archive: source,
@@ -195,7 +226,7 @@ impl<'a> Target<'a> {
             }
             Self::Raw { raw, .. } => kirin_analysis::Engine::raw_image_identity(raw),
         }
-        .map_err(|e| e.to_string())
+        .map_err(|e| error_text(&e))
     }
 
     /// Returns the file of a member of a thin archive, or `None` for other targets.
@@ -205,7 +236,7 @@ impl<'a> Target<'a> {
     fn thin_file(self) -> Result<Option<PathBuf>, String> {
         match self {
             Self::ArchiveMember { archive, selector } => {
-                kirin_analysis::archive::thin_member(archive, selector).map_err(|e| e.to_string())
+                kirin_analysis::archive::thin_member(archive, selector).map_err(|e| error_text(&e))
             }
             Self::File(_) | Self::Raw { .. } => Ok(None),
         }
@@ -320,7 +351,7 @@ impl OpenRequest {
             },
         };
         if opened.program.image != program.image {
-            return Err("The project's file is interpreted differently now; it cannot be opened with this version of Kirin".into());
+            return Err(tr!("open-file-read-differently"));
         }
         Ok((opened, pending))
     }
@@ -360,7 +391,7 @@ impl OpenRequest {
             opened.program.functions.len()
         );
         if opened.program.image != program.image {
-            return Err("The program's file changed; import it again".into());
+            return Err(tr!("file-changed-import-again"));
         }
         opened.program.revision = opened.program.revision.max(program.revision + 1);
         Ok(saved(opened))
@@ -383,7 +414,7 @@ impl OpenRequest {
             Some(options) => self.fresh(target, options)?,
         };
         if opened.program.image != program.image {
-            return Err("The program's file changed; reopen it".into());
+            return Err(tr!("file-changed-import-again"));
         }
         opened.program.revision = opened.program.revision.max(program.revision + 1);
         Ok(match opened.program.analysis {
@@ -396,7 +427,7 @@ impl OpenRequest {
     pub fn members(&self, path: &Path) -> Result<Vec<kirin_analysis::archive::Member>, String> {
         kirin_analysis::Engine::discover()
             .archive_members(path, &self.cancellation)
-            .map_err(|e| e.to_string())
+            .map_err(|e| error_text(&e))
     }
 
     /// Returns the cached analysis of `image` if it ran on `target` with `options`.
@@ -428,7 +459,7 @@ impl OpenRequest {
                 engine.load(target.path(), target.member(), &self.cancellation)
             }
         }
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| error_text(&e))?;
         self.opened(result)
     }
 
@@ -441,12 +472,12 @@ impl OpenRequest {
         let Target::Raw { file, raw } = target else {
             let result = engine
                 .analyze_with(target.path(), target.member(), options, &self.cancellation)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| error_text(&e))?;
             return self.derived(result);
         };
         let mut result = engine
             .analyze_raw(file, raw, options, &self.cancellation)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| error_text(&e))?;
         result.program.analysis = Some(options.clone());
         // Kuna builds the string inventory from the sections of an object file. A raw image has no
         // sections, so Kirin scans its memory instead.
@@ -457,7 +488,7 @@ impl OpenRequest {
 
     fn opened(&self, result: kirin_analysis::Analysis) -> Result<OpenedProgram, String> {
         if self.cancellation.is_cancelled() {
-            return Err("Analysis cancelled".into());
+            return Err(tr!("analysis-cancelled"));
         }
         Ok(OpenedProgram {
             program: result.program,
@@ -480,7 +511,7 @@ impl OpenRequest {
                 result.program.set_debug(std::sync::Arc::new(debug));
                 crate::types::debug::name_functions(&mut result.program);
             }
-            Err(error) => result.notes.push(error),
+            Err(reason) => result.notes.push(Note::DebugInfoUnavailable { reason }),
         }
 
         let (program, notes) = (&mut result.program, &mut result.notes);
@@ -550,21 +581,21 @@ fn restore(image: &str, source: &Path) -> Result<OpenedProgram, String> {
         Some(raw) => kirin_analysis::Engine::raw_memory(&opened.source, raw),
         None => kirin_analysis::Engine::loaded_memory(&opened.source, &opened.program),
     };
-    opened.program.memory = memory.map_err(|_| "Input changed while restoring analysis")?;
+    opened.program.memory = memory.map_err(|_| tr!("open-file-changed-while-restoring"))?;
     Ok(opened)
 }
 
 // Reads the cache at `path` and marks it as recently used.
 fn read_cache(path: &Path, image: &str) -> Result<OpenedProgram, String> {
-    let data = std::fs::read(path).map_err(|e| {
-        format!("Cached analysis unavailable: {e}. Reopen the binary to rebuild it.")
-    })?;
-    let (mut program, source, notes): (Program, PathBuf, Vec<String>) =
-        postcard::from_bytes(&data).map_err(|e| format!("Invalid analysis cache: {e}"))?;
+    let data = std::fs::read(path)
+        .map_err(|e| tr!("open-saved-analysis-unusable", error = e.to_string()))?;
+    let (mut program, source, notes): (Program, PathBuf, Vec<Note>) =
+        postcard::from_bytes(&data)
+            .map_err(|e| tr!("open-saved-analysis-unusable", error = e.to_string()))?;
     let debug = program.debug.clone();
     program.set_debug(debug);
     if program.image != image {
-        return Err("Cached analysis is for another image; reopen the binary to rebuild it".into());
+        return Err(tr!("open-saved-analysis-other-program"));
     }
 
     // Pruning removes the least recently modified caches first. If the time cannot be updated, this
@@ -592,15 +623,11 @@ fn saved(mut opened: OpenedProgram) -> OpenedProgram {
         Ok(path) => {
             if let Err(error) = save_cache_at(&path, &opened.program, &opened.source, &opened.notes)
             {
-                opened
-                    .notes
-                    .push(format!("Analysis cache could not be saved: {error}"));
+                opened.notes.push(Note::CacheNotSaved { reason: error });
             }
             prune_cache(&kirin_analysis::paths::cache(), &path, CACHE_BUDGET);
         }
-        Err(error) => opened
-            .notes
-            .push(format!("Analysis cache could not be saved: {error}")),
+        Err(error) => opened.notes.push(Note::CacheNotSaved { reason: error }),
     }
     opened
 }
@@ -613,7 +640,7 @@ fn saved(mut opened: OpenedProgram) -> OpenedProgram {
 /// # Errors
 ///
 /// Returns an error if the image identity is invalid or the file cannot be written.
-pub fn save_cache(program: &Program, source: &Path, notes: &[String]) -> Result<(), String> {
+pub fn save_cache(program: &Program, source: &Path, notes: &[Note]) -> Result<(), String> {
     save_cache_at(&cache_path(&program.image)?, program, source, notes)
 }
 
@@ -621,7 +648,7 @@ fn save_cache_at(
     path: &Path,
     program: &Program,
     source: &Path,
-    notes: &[String],
+    notes: &[Note],
 ) -> Result<(), String> {
     // Revision that this process last wrote to each cache file. The lock is held through the write
     // so that saves never interleave and an older revision never overwrites a newer one.
@@ -728,7 +755,7 @@ pub(crate) fn identify(
     program: &mut Program,
     created: &BTreeSet<u64>,
     source: &Path,
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Note>,
     cancel: &kirin_analysis::Cancellation,
     background: bool,
 ) -> Result<(), String> {
@@ -748,10 +775,12 @@ pub(crate) fn identify(
             notes.extend(identified.notes.iter().cloned());
             kirin_analysis::signatures::apply(program, &identified);
         }
-        Err(kirin_analysis::Error::Cancelled) => return Err("Analysis cancelled".into()),
+        Err(kirin_analysis::Error::Cancelled) => return Err(tr!("analysis-cancelled")),
         // A failed match still marks the starts as matched, so the match is retried only after new
         // functions are found.
-        Err(error) => notes.push(format!("Signature matching failed: {error}")),
+        Err(error) => notes.push(Note::SignatureMatchingFailed {
+            failure: (&error).into(),
+        }),
     }
     program.identified = program
         .functions
@@ -806,7 +835,7 @@ mod tests {
             lanes: kirin_core::analysis::Lanes::Fixed(2),
             ..Default::default()
         });
-        let notes = vec!["note".to_owned()];
+        let notes = vec![Note::Overlays { count: 2 }];
         save_cache_at(&path, &program, Path::new("unused"), &notes).unwrap();
         program.revision = 9;
         save_cache_at(&path, &program, Path::new("unused"), &notes).unwrap();

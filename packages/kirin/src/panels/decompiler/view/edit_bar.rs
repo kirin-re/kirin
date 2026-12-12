@@ -22,21 +22,21 @@ pub(crate) fn EditBar(model: Decompiler) -> impl IntoView {
     };
     let state = move || {
         if model.saving.get() {
-            "Saving…"
+            tr!("saving")
         } else if model.edit_error.with(Option::is_some) {
-            "Not saved"
+            tr!("not-saved")
         } else if model
             .edit
             .with(|e| e.as_ref().is_some_and(|e| e.draft.changed()))
         {
-            "Unsaved changes"
+            tr!("unsaved-changes")
         } else {
-            "No changes"
+            tr!("no-changes")
         }
     };
     let saving = Signal::derive_local(move || model.saving.get());
     view! {
-        column(class = "kirin-decompiler__draft", a11y:role = Role::Region, a11y:label = "Draft") {
+        column(class = "kirin-decompiler__draft", a11y:role = Role::Region, a11y:label = tr!("draft")) {
             row(class = "kirin-decompiler__draft-row") {
                 column(class = "kirin-decompiler__draft-text") {
                     Tooltip {
@@ -54,9 +54,9 @@ pub(crate) fn EditBar(model: Decompiler) -> impl IntoView {
                             size = ButtonSize::Sm,
                             disabled = saving,
                             on:click = move |_| model.cancel_edit()
-                        ) {"Cancel"}
+                        ) {{tr!("cancel")}}
                     }
-                    TooltipContent {"Cancel (Esc)"}
+                    TooltipContent {{tr!("label-with-shortcut", label = tr!("cancel"), shortcut = "Esc")}}
                 }
                 Tooltip {
                     TooltipTrigger {
@@ -64,12 +64,12 @@ pub(crate) fn EditBar(model: Decompiler) -> impl IntoView {
                             size = ButtonSize::Sm,
                             disabled = saving,
                             on:click = move |_| model.commit_edit()
-                        ) {"Save"}
+                        ) {{tr!("save")}}
                     }
                     TooltipContent {{move || if comment() {
-                        "Save (Enter). New line (Shift+Enter)"
+                        tr!("save-or-new-line", save = "Enter", newline = "Shift+Enter")
                     } else {
-                        "Save (Enter)"
+                        tr!("label-with-shortcut", label = tr!("save"), shortcut = "Enter")
                     }}}
                 }
             }

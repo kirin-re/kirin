@@ -156,9 +156,9 @@ pub fn register() {
 fn choose_project(workspace: Workspace) {
     spawn_local(async move {
         let chosen = crate::widgets::dialogs::pick_file(crate::widgets::dialogs::PickFile {
-            title: "Open project".into(),
+            title: tr!("project-open-dialog-title"),
             filter: Some((
-                "Kirin project".into(),
+                tr!("project-file-filter"),
                 vec![kirin_app::project::EXTENSION.into()],
             )),
             ..Default::default()
@@ -180,7 +180,10 @@ mod tests {
         zgui::reactive::install().ok();
         let owner = Owner::new();
         owner.with(|| {
-            let app = crate::state::App::provide(crate::theme::Fonts::default());
+            let app = crate::state::App::provide(
+                crate::theme::Fonts::default(),
+                Ok(kirin_app::preferences::Preferences::default()),
+            );
             crate::register();
             let missing: Vec<_> = kirin_app::commands::BUILTINS
                 .iter()

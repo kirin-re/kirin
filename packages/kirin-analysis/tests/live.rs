@@ -7,7 +7,7 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, DecodeSession, Engine, Error, references::WalkedCode};
-use kirin_core::program::Program;
+use kirin_core::{note::Refusal, program::Program};
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -24,7 +24,7 @@ fn decode_function(
     program: &Program,
     address: u64,
     cancel: &Cancellation,
-) -> Result<(Program, Vec<String>), Error> {
+) -> Result<(Program, Vec<kirin_core::note::Note>), Error> {
     let function = program
         .functions
         .starting_at(address)
@@ -149,7 +149,7 @@ fn decompiler_annotations_round_trip_and_report_rejections() {
         )
         .unwrap_err();
     assert!(
-        error.to_string().contains("Annotation was not applied"),
+        matches!(error, Error::Refused(Refusal::AnnotationRejected { .. })),
         "{error}"
     );
 }
@@ -303,18 +303,15 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
             .all(|m| output.line_range(m.line).is_some())
     );
     std::fs::write(&analysis.input, b"changed input").unwrap();
-    assert!(
-        Engine::discover()
-            .decompile(
-                &analysis.input,
-                program,
-                helper.start,
-                &Cancellation::default()
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("Input changed")
-    );
+    assert!(matches!(
+        Engine::discover().decompile(
+            &analysis.input,
+            program,
+            helper.start,
+            &Cancellation::default()
+        ),
+        Err(Error::Refused(Refusal::InputChanged))
+    ));
 }
 
 #[test]
@@ -465,7 +462,9 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
                 &[range],
                 &Cancellation::default()
             ),
-            Err(Error::Protocol(_))
+            Err(Error::Refused(
+                Refusal::RangeUnmapped { .. } | Refusal::OverlapsData
+            ))
         ));
     }
     let cancelled = Cancellation::default();
@@ -475,12 +474,10 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
         Err(Error::Cancelled)
     ));
     std::fs::write(&binary, b"changed").unwrap();
-    assert!(
-        decode_function(&binary, &original, distant.start, &Cancellation::default())
-            .unwrap_err()
-            .to_string()
-            .contains("Input changed")
-    );
+    assert!(matches!(
+        decode_function(&binary, &original, distant.start, &Cancellation::default()),
+        Err(Error::Refused(Refusal::InputChanged))
+    ));
 }
 
 //

@@ -115,10 +115,10 @@ impl Knowledge {
                 .iter()
                 .any(|f| f.start == baseline.function.virtual_address)
         {
-            return Err("Local comment belongs to a stale or different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         if !locals::identifier(selector) || text.len() > 65536 || text.contains('\0') {
-            return Err("Invalid local comment".into());
+            return Err(tr!("comment-invalid"));
         }
         let record = LocalComment {
             version: 1,
@@ -129,21 +129,21 @@ impl Knowledge {
         };
         let index = record
             .resolve(baseline)
-            .ok_or("Local variable is absent or ambiguous in this result")?;
+            .ok_or_else(|| tr!("variable-not-found"))?;
         let fields = crate::decompile::fields::local_fields(baseline)?;
         if !fields
             .iter()
             .any(|field| field.variable == index && field.selector == selector)
         {
-            return Err("Local comment selector does not identify this variable".into());
+            return Err(tr!("knowledge-comment-other-variable"));
         }
         for previous in self.local_comments(&baseline.function)? {
             if previous.selector == selector {
                 if previous.engine != record.engine || previous.evidence != record.evidence {
-                    return Err("Saved local comment needs reconciliation before editing".into());
+                    return Err(tr!("knowledge-saved-comment-stale"));
                 }
             } else if previous.evidence == record.evidence {
-                return Err("This variable already has a comment under another selector".into());
+                return Err(tr!("knowledge-comment-exists"));
             }
         }
         let key = AssertionKey {
@@ -156,7 +156,7 @@ impl Knowledge {
         } else {
             let value = serde_json::to_string(&record).map_err(|error| error.to_string())?;
             if value.len() > 65536 {
-                return Err("Local-comment evidence exceeds 64 KiB".into());
+                return Err(tr!("knowledge-evidence-too-large"));
             }
             Some(Assertion {
                 value,
@@ -168,7 +168,7 @@ impl Knowledge {
         } else {
             vec![Change { key, before, after }]
         };
-        self.commit_changes(expected_revision, "Edit local comment".into(), changes)
+        self.commit_changes(expected_revision, Action::EditLocalComment, changes)
     }
 }
 

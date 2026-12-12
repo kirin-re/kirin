@@ -86,7 +86,8 @@ pub fn settings(
         0 => Some(kirin_app::raw_guess::arm_mode(path, &raw).into()),
         mode => sets.get(mode - 1).cloned(),
     };
-    raw.validate_with(length, others)?;
+    raw.validate_with(length, others)
+        .map_err(kirin_app::analysis::open::raw_image_problem_text)?;
     Ok(raw)
 }
 

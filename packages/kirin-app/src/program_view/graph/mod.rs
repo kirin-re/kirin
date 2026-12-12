@@ -319,7 +319,7 @@ impl Graph {
                     + 24.;
 
                 let title = name.map_or_else(
-                    || format!("Block 0x{:x}", block.start),
+                    || tr!("graph-block", address = format!("0x{:x}", block.start)),
                     |name| format!("{name} · 0x{:x}", block.start),
                 );
                 Node {

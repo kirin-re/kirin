@@ -6,6 +6,15 @@ use std::process::{Command, Stdio};
 
 use zgui::reactive::blocking;
 
+/// Folder that Kirin opens in the file manager so that the user can add files to it.
+#[derive(Clone, Copy)]
+pub enum Folder {
+    /// Folder of library signature files.
+    Signatures,
+    /// Folder of user themes.
+    Themes,
+}
+
 /// Reason why a folder could not be created or opened.
 pub enum Failure {
     /// The folder could not be created. The field is the error message.
@@ -15,14 +24,39 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// Describes the failure as a sentence about `what` (e.g. "signature folder") at
-    /// `folder`.
-    pub fn describe(&self, what: &str, folder: &Path) -> String {
-        let (verb, cause) = match self {
-            Self::Create(cause) => ("create", cause),
-            Self::Open(cause) => ("open", cause),
-        };
-        format!("Could not {verb} {what} {}: {cause}", folder.display())
+    /// Describes the failure to create or open `folder`, which is at `path`, as a sentence.
+    pub fn describe(&self, folder: Folder, path: &Path) -> String {
+        let path = path.display().to_string();
+        match (self, folder) {
+            (Self::Create(cause), Folder::Signatures) => {
+                tr!(
+                    "desktop-signature-folder-create-failed",
+                    path = path,
+                    cause = cause.as_str()
+                )
+            }
+            (Self::Open(cause), Folder::Signatures) => {
+                tr!(
+                    "desktop-signature-folder-open-failed",
+                    path = path,
+                    cause = cause.as_str()
+                )
+            }
+            (Self::Create(cause), Folder::Themes) => {
+                tr!(
+                    "desktop-themes-folder-create-failed",
+                    path = path,
+                    cause = cause.as_str()
+                )
+            }
+            (Self::Open(cause), Folder::Themes) => {
+                tr!(
+                    "desktop-themes-folder-open-failed",
+                    path = path,
+                    cause = cause.as_str()
+                )
+            }
+        }
     }
 }
 

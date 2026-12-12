@@ -5,78 +5,84 @@
 
 use kirin_app::keybindings::normalize;
 
+/// Action that program views and the decompiler run for a fixed key.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Action {
+    MoveCursor,
+    ZoomIn,
+    ZoomOut,
+    ResetZoom,
+    CopySelection,
+    FollowEdge,
+    Redo,
+    Escape,
+}
+
+impl Action {
+    fn label(self) -> String {
+        match self {
+            Self::MoveCursor => tr!("shortcuts-fixed-move-cursor"),
+            Self::ZoomIn => tr!("zoom-in"),
+            Self::ZoomOut => tr!("zoom-out"),
+            Self::ResetZoom => tr!("shortcuts-fixed-reset-zoom"),
+            Self::CopySelection => tr!("shortcuts-fixed-copy-selection"),
+            Self::FollowEdge => tr!("shortcuts-fixed-follow-edge"),
+            Self::Redo => tr!("redo"),
+            Self::Escape => tr!("shortcuts-fixed-escape"),
+        }
+    }
+}
+
 /// Fixed panel keys, spelled as in the binding table, each with its action.
-const FIXED: &[(&str, &str)] = &[
-    ("left", "MoveCursor"),
-    ("right", "MoveCursor"),
-    ("up", "MoveCursor"),
-    ("down", "MoveCursor"),
-    ("home", "MoveCursor"),
-    ("end", "MoveCursor"),
-    ("ctrl-home", "MoveCursor"),
-    ("ctrl-end", "MoveCursor"),
-    ("pageup", "MoveCursor"),
-    ("pagedown", "MoveCursor"),
-    ("shift-left", "MoveCursor"),
-    ("shift-right", "MoveCursor"),
-    ("shift-up", "MoveCursor"),
-    ("shift-down", "MoveCursor"),
-    ("shift-home", "MoveCursor"),
-    ("shift-end", "MoveCursor"),
-    ("shift-ctrl-home", "MoveCursor"),
-    ("shift-ctrl-end", "MoveCursor"),
-    ("shift-pageup", "MoveCursor"),
-    ("shift-pagedown", "MoveCursor"),
-    ("secondary-+", "ZoomIn"),
-    ("secondary-=", "ZoomIn"),
-    ("secondary--", "ZoomOut"),
-    ("secondary-0", "ResetZoom"),
-    ("secondary-c", "CopySelection"),
-    ("secondary-enter", "FollowEdge"),
-    ("secondary-shift-z", "Redo"),
-    ("escape", "Escape"),
+const FIXED: &[(&str, Action)] = &[
+    ("left", Action::MoveCursor),
+    ("right", Action::MoveCursor),
+    ("up", Action::MoveCursor),
+    ("down", Action::MoveCursor),
+    ("home", Action::MoveCursor),
+    ("end", Action::MoveCursor),
+    ("ctrl-home", Action::MoveCursor),
+    ("ctrl-end", Action::MoveCursor),
+    ("pageup", Action::MoveCursor),
+    ("pagedown", Action::MoveCursor),
+    ("shift-left", Action::MoveCursor),
+    ("shift-right", Action::MoveCursor),
+    ("shift-up", Action::MoveCursor),
+    ("shift-down", Action::MoveCursor),
+    ("shift-home", Action::MoveCursor),
+    ("shift-end", Action::MoveCursor),
+    ("shift-ctrl-home", Action::MoveCursor),
+    ("shift-ctrl-end", Action::MoveCursor),
+    ("shift-pageup", Action::MoveCursor),
+    ("shift-pagedown", Action::MoveCursor),
+    ("secondary-+", Action::ZoomIn),
+    ("secondary-=", Action::ZoomIn),
+    ("secondary--", Action::ZoomOut),
+    ("secondary-0", Action::ResetZoom),
+    ("secondary-c", Action::CopySelection),
+    ("secondary-enter", Action::FollowEdge),
+    ("secondary-shift-z", Action::Redo),
+    ("escape", Action::Escape),
 ];
 
-/// Returns the actions that `key` also triggers in program views and the decompiler. Each action is
-/// a readable phrase.
+/// Returns the names of the actions that `key` also triggers in program views and the decompiler.
 pub fn uses(key: &str) -> Vec<String> {
     let Some(key) = normalize(key) else {
         return Vec::new();
     };
-    let mut uses: Vec<String> = FIXED
+    let mut actions: Vec<Action> = FIXED
         .iter()
         .filter(|(fixed, _)| normalize(fixed).as_deref() == Some(key.as_str()))
-        .map(|(_, action)| readable(action))
+        .map(|(_, action)| *action)
         .collect();
-    uses.sort();
-    uses.dedup();
-    uses
-}
-
-/// Returns the name of an action split into words, so `MoveCursor` reads "Move cursor".
-fn readable(name: &str) -> String {
-    let name = name.rsplit("::").next().unwrap_or(name);
-    let mut out = String::new();
-    for (i, c) in name.chars().enumerate() {
-        if c.is_uppercase() && i > 0 {
-            out.push(' ');
-            out.extend(c.to_lowercase());
-        } else {
-            out.push(c);
-        }
-    }
-    out
+    actions.sort();
+    actions.dedup();
+    actions.into_iter().map(Action::label).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn action_names_read_as_words() {
-        assert_eq!(readable("program_panel::MoveCursor"), "Move cursor");
-        assert_eq!(readable("ZoomIn"), "Zoom in");
-    }
 
     #[test]
     fn panel_keys_are_found_by_any_spelling() {

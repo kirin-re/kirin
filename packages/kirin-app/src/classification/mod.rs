@@ -8,9 +8,11 @@ mod publication;
 
 pub use publication::Prepared;
 
+use crate::analysis::messages::error_text;
 use crate::knowledge::{Classification, Knowledge};
 use kirin_core::{
     data::DataType,
+    note::Note,
     program::{DefinedData, Program},
 };
 use std::{ops::Range, path::Path};
@@ -35,7 +37,7 @@ pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> R
             &kirin_analysis::Cancellation::default(),
         )
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| error_text(&e))
 }
 
 /// Returns the next integer type in the Define integer cycle for the item at `address`.
@@ -121,7 +123,7 @@ pub fn reachable_code(
             into_code,
             &kirin_analysis::Cancellation::default(),
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| error_text(&e))
 }
 
 //
@@ -160,7 +162,7 @@ impl ClassificationRequest {
         source: Option<&Path>,
         baseline: &Program,
         knowledge: &Knowledge,
-    ) -> Result<(Program, Vec<String>), String> {
+    ) -> Result<(Program, Vec<Note>), String> {
         let layout = knowledge.memory_layout(baseline)?;
         let mapped = layout
             .as_ref()
@@ -171,10 +173,10 @@ impl ClassificationRequest {
             mapped.as_ref(),
             knowledge,
             |program, ranges| {
-                let source = source.ok_or("Disassembly requires the original binary")?;
+                let source = source.ok_or_else(|| tr!("binary-unavailable"))?;
                 kirin_analysis::Engine::discover()
                     .decode_ranges(source, program, ranges, &self.cancellation)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| error_text(&error))
             },
             || self.cancellation.is_cancelled(),
         )
@@ -185,9 +187,9 @@ fn compose(
     baseline: &Program,
     mapped: Option<&Program>,
     knowledge: &Knowledge,
-    mut decode: impl FnMut(&mut Program, &[Range<u64>]) -> Result<Vec<String>, String>,
+    mut decode: impl FnMut(&mut Program, &[Range<u64>]) -> Result<Vec<Note>, String>,
     cancelled: impl Fn() -> bool,
-) -> Result<(Program, Vec<String>), String> {
+) -> Result<(Program, Vec<Note>), String> {
     let ranges = knowledge.classifications(baseline)?;
     let mut program = mapped.unwrap_or(baseline).clone();
     program.types = knowledge.types(baseline);
@@ -197,7 +199,7 @@ fn compose(
     // change the result of decoding.
     for entry in ranges {
         if cancelled() {
-            return Err("Classification cancelled".into());
+            return Err(tr!("classification-cancelled"));
         }
         clear(&mut program, &entry.range)?;
 
@@ -226,16 +228,15 @@ fn compose(
                 .iter()
                 .any(|r| r.start < entry.range.end && entry.range.start < r.end)
         {
-            notes.push(format!(
-                "Saved disassembly at 0x{:x} is suspended by the memory layout override",
-                entry.range.start
-            ));
+            notes.push(Note::SavedCodeSuspended {
+                address: entry.range.start,
+            });
             continue;
         }
         code.push(entry.range.clone());
     }
     if cancelled() {
-        return Err("Classification cancelled".into());
+        return Err(tr!("classification-cancelled"));
     }
     if !code.is_empty() {
         notes.extend(decode(&mut program, &code)?);
@@ -244,14 +245,13 @@ fn compose(
 
     for entry in ranges {
         if cancelled() {
-            return Err("Classification cancelled".into());
+            return Err(tr!("classification-cancelled"));
         }
         if let Classification::Data(kind) = entry.classification {
             let Some(bytes) = program.read(entry.range.clone()) else {
-                notes.push(format!(
-                    "Saved data at 0x{:x} is suspended because its bytes are not mapped",
-                    entry.range.start
-                ));
+                notes.push(Note::SavedDataUnmapped {
+                    address: entry.range.start,
+                });
                 continue;
             };
             define(&mut program, entry.range.start, &bytes, kind);
@@ -262,7 +262,7 @@ fn compose(
         std::sync::Arc::make_mut(&mut program.data).sort_by_key(|data| data.address);
     }
     if cancelled() {
-        return Err("Classification cancelled".into());
+        return Err(tr!("classification-cancelled"));
     }
     program.check().map_err(str::to_owned)?;
     Ok((program, notes))
@@ -351,28 +351,25 @@ pub fn item_range(program: &Program, address: u64, kind: DataType) -> Result<Ran
         DataType::String(encoding) => {
             let limit = program
                 .mapped_end(address, false)
-                .ok_or("Address is not mapped")?
+                .ok_or_else(|| tr!("address-not-mapped-here"))?
                 .min(address.saturating_add(kirin_core::data::STRING_SCAN_BYTES));
             let bytes = program
                 .read(address..limit)
-                .ok_or("Bytes are unavailable at this address")?;
+                .ok_or_else(|| tr!("classification-bytes-unavailable"))?;
             match encoding.terminated_len(&bytes) {
                 Some(length) if length > encoding.unit() => address + length,
-                Some(_) => return Err("There is no text at this address".into()),
+                Some(_) => return Err(tr!("classification-no-text")),
                 None => {
-                    return Err(
-                        "No string terminator found nearby. Select the string’s bytes first."
-                            .into(),
-                    );
+                    return Err(tr!("classification-no-terminator"));
                 }
             }
         }
         _ => address
             .checked_add(
                 kind.unit(program.layout, &program.types)
-                    .ok_or("Type is too large")?,
+                    .ok_or_else(|| tr!("classification-type-too-large"))?,
             )
-            .ok_or("Address overflow")?,
+            .ok_or_else(|| tr!("classification-address-overflow"))?,
     };
 
     Ok(address..end)
@@ -402,7 +399,7 @@ pub fn validate_clear(program: &Program, range: &Range<u64>) -> Result<(), Strin
     {
         let end = start
             .checked_add(length as u64)
-            .ok_or("Object address overflow")?;
+            .ok_or_else(|| tr!("classification-address-overflow"))?;
         let first = program
             .memory
             .partition_point(|block| block.start <= start)
@@ -422,9 +419,7 @@ pub fn validate_clear(program: &Program, range: &Range<u64>) -> Result<(), Strin
             false
         });
         if !backed {
-            return Err(
-                "Reopen the binary to retain its bytes before changing classification".into(),
-            );
+            return Err(tr!("binary-unavailable"));
         }
     }
 
@@ -452,6 +447,7 @@ fn clear(program: &mut Program, range: &Range<u64>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::knowledge::action::Action;
     use crate::program_view::linear::Listing;
     use kirin_core::program::MemoryBlock;
     #[test]
@@ -636,7 +632,7 @@ mod tests {
             .edit_types(
                 knowledge.revision(),
                 &baseline.program,
-                "Add type",
+                Action::AddType,
                 &[TypeEdit::Set(TypeId(1), record("user_record"))],
             )
             .unwrap();
@@ -667,7 +663,7 @@ mod tests {
             .edit_types(
                 knowledge.revision(),
                 &baseline.program,
-                "Add type",
+                Action::AddType,
                 &[TypeEdit::Set(
                     TypeId(1),
                     TypeDef {
@@ -768,7 +764,7 @@ mod tests {
                 &[],
             )
             .unwrap();
-        assert_eq!(named.undo_label(), Some("Edit function"));
+        assert_eq!(named.undo_label().as_deref(), Some("edit function"));
         let reopened = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         let composed = without_engine(&program, &reopened);
         assert!(composed.functions[0].noreturn);
@@ -1000,14 +996,14 @@ mod tests {
                 instruction.bytes = [baseline.byte_at(range.start).unwrap()].into();
                 program.instructions.push(instruction);
                 program.instructions.sort_by_key(|i| i.address);
-                Ok(vec!["decoder diagnostic".into()])
+                Ok(vec![Note::Engine("decoder diagnostic".into())])
             },
             || false,
         )
         .unwrap();
 
         assert_eq!(calls, vec![0x2000..0x2001]);
-        assert_eq!(notes, ["decoder diagnostic"]);
+        assert_eq!(notes, [Note::Engine("decoder diagnostic".into())]);
         assert_eq!(composed.byte_at(0x2002), baseline.byte_at(0x2002));
         assert!(Listing::new(&composed).is_ok());
     }
@@ -1079,7 +1075,7 @@ mod tests {
             ClassificationRequest::default()
                 .run(None, &baseline, &undefined)
                 .unwrap_err()
-                .contains("Reopen")
+                .contains("Import it again")
         );
         assert_eq!(serde_json::to_value(&baseline).unwrap(), before);
     }
@@ -1190,7 +1186,7 @@ mod tests {
             around,
             vec![(0x2018, 4), (0x201d, 1), (0x2020, 4), (0x2024, 4)]
         );
-        assert_eq!(changed.undo_label(), Some("Define data"));
+        assert_eq!(changed.undo_label().as_deref(), Some("define data"));
         let undone = without_engine(&baseline, &changed.undo(4).unwrap());
         assert_eq!(undone.data.len(), 7);
     }

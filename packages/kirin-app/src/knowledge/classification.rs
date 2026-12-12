@@ -83,11 +83,11 @@ impl Classification {
     }
 
     /// Returns the undo label of an edit that applies this classification.
-    pub fn label(self) -> &'static str {
+    pub fn action(self) -> Action {
         match self {
-            Self::Code => "Disassemble bytes",
-            Self::Undefined => "Undefine bytes",
-            Self::Data(_) => "Define data",
+            Self::Code => Action::DisassembleBytes,
+            Self::Undefined => Action::UndefineBytes,
+            Self::Data(_) => Action::DefineData,
         }
     }
 }
@@ -164,11 +164,11 @@ impl Knowledge {
         classification: Option<Classification>,
     ) -> Result<Self, String> {
         if expected_revision != self.revision() {
-            return Err("Project changed; reload before classifying bytes".into());
+            return Err(tr!("project-changed-retry"));
         }
         let changes = self.classification_changes(program, ranges, classification)?;
-        let label = classification.map_or("Restore automatic analysis", Classification::label);
-        self.commit_changes(expected_revision, label.into(), changes)
+        let action = classification.map_or(Action::RestoreAnalysis, Classification::action);
+        self.commit_changes(expected_revision, action, changes)
     }
 
     /// Returns the assertion changes that classify `ranges`. Callers commit them in a single
@@ -180,7 +180,7 @@ impl Knowledge {
         classification: Option<Classification>,
     ) -> Result<Vec<Change>, String> {
         if ranges.is_empty() {
-            return Err("Select at least one range".into());
+            return Err(tr!("knowledge-no-range"));
         }
         for range in ranges {
             validate_range(program, range)?;
@@ -305,9 +305,7 @@ fn parse_ranges(entries: Vec<(&AssertionKey, &Assertion)>) -> Result<Vec<Classif
 
 fn validate_range(program: &Program, range: &Range<u64>) -> Result<(), String> {
     if !program.contains_range(range) {
-        return Err(
-            "Classification must be a nonempty range within contiguous mapped memory".into(),
-        );
+        return Err(tr!("select-mapped-range"));
     }
     Ok(())
 }
@@ -316,27 +314,30 @@ fn validate_data(program: &Program, range: &Range<u64>, kind: DataType) -> Resul
     let length = range.end - range.start;
 
     match kind.unit(program.layout, &program.types) {
-        Some(unit) if !length.is_multiple_of(unit) => Err(format!(
-            "0x{length:x} bytes cannot be divided into {unit}-byte {} items",
-            kind.spelled(&program.types)
+        Some(unit) if !length.is_multiple_of(unit) => Err(tr!(
+            "knowledge-data-not-divisible",
+            length = format!("0x{length:x}"),
+            unit = unit,
+            data_type = kind.spelled(&program.types)
         )),
-        Some(unit) if length / unit > MAX_ITEMS_PER_RANGE => Err(format!(
-            "This would create {} separate items. Define an array such as {}[{}] instead.",
-            length / unit,
-            match kind {
-                DataType::Array { element, .. } => element.to_string(),
-                _ => kind.to_string(),
-            },
-            length
-                / match kind {
-                    DataType::Array { element, .. } => element.size(program.layout),
-                    _ => unit,
-                }
+        Some(unit) if length / unit > MAX_ITEMS_PER_RANGE => Err(tr!(
+            "knowledge-data-too-many-items",
+            count = length / unit,
+            array = format!(
+                "{}[{}]",
+                match kind {
+                    DataType::Array { element, .. } => element.to_string(),
+                    _ => kind.to_string(),
+                },
+                length
+                    / match kind {
+                        DataType::Array { element, .. } => element.size(program.layout),
+                        _ => unit,
+                    }
+            )
         )),
-        None if matches!(kind, DataType::Array { .. }) => Err("Array is too large".into()),
-        None if !length.is_multiple_of(string_unit(kind)) => {
-            Err("A UTF-16 string needs an even number of bytes".into())
-        }
+        None if matches!(kind, DataType::Array { .. }) => Err(tr!("type-size-too-large")),
+        None if !length.is_multiple_of(string_unit(kind)) => Err(tr!("knowledge-utf16-odd-length")),
         _ => Ok(()),
     }
 }
@@ -423,7 +424,7 @@ mod tests {
 
         let reloaded = Knowledge::load_at(&program, None, database.0.clone()).unwrap();
         assert_eq!(ranges(&reloaded, &program), ranges(&middle, &program));
-        assert_eq!(reloaded.undo_label(), Some("Undefine bytes"));
+        assert_eq!(reloaded.undo_label().as_deref(), Some("undefine bytes"));
         let restored = reloaded.undo(2).unwrap();
         assert_eq!(ranges(&restored, &program), vec![(0x1000..0x1020, Code)]);
         let redone = restored.redo(3).unwrap();
@@ -555,7 +556,7 @@ mod tests {
             .classify(1, &program, 0x1002..0x1004, Some(Classification::Code))
             .unwrap();
         assert_eq!(noop.revision(), 1);
-        assert_eq!(noop.undo_label(), Some("Disassemble bytes"));
+        assert_eq!(noop.undo_label().as_deref(), Some("disassemble bytes"));
         assert!(
             noop.undo(1)
                 .unwrap()

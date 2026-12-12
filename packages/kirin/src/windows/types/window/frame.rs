@@ -58,12 +58,12 @@ pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
 
     let title = model
         .context
-        .with_value(|c| format!("Types: {}", c.program.name));
+        .with_value(|c| tr!("types-title", program = c.program.name.as_str()));
     let undo = move || {
         App::get()
             .hub
             .knowledge(&model.image())
-            .and_then(|d| d.undo_label().map(str::to_owned))
+            .and_then(|d| d.undo_label())
     };
     let undo_disabled = Signal::derive_local(move || !model.ready() || undo().is_none());
 
@@ -88,14 +88,14 @@ pub(crate) fn TypesFrame(model: Model) -> impl IntoView {
                                 variant = ButtonVariant::Ghost,
                                 size = ButtonSize::IconSm,
                                 disabled = undo_disabled,
-                                a11y:label = "Undo",
+                                a11y:label = tr!("undo"),
                                 on:click = move |_| crate::project::knowledge::undo(&model.context.get_value())
                             ) {
                                 Icon(icon = icons::UNDO_2)
                             }
                         }
                         TooltipContent {
-                            {move || undo().map_or_else(|| "Undo".to_owned(), |label| format!("Undo {}", label.to_lowercase()))}
+                            {move || undo().map_or_else(|| tr!("undo"), |action| tr!("undo-action", action = action))}
                         }
                     }
                 }

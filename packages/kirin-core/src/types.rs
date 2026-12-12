@@ -216,8 +216,69 @@ pub struct Problem {
     /// Index of the field or member with the problem. It is `None` for a problem with the whole
     /// type.
     pub field: Option<usize>,
-    /// Description of the problem for the user.
-    pub message: String,
+    pub kind: ProblemKind,
+}
+
+/// Rule of a valid type definition that a [`Problem`] breaks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProblemKind {
+    /// The type name is not a C identifier, or it is a C keyword.
+    InvalidTypeName,
+    /// Another type of the table has the same name.
+    DuplicateTypeName { name: String },
+    /// The definition refers to a type that the table does not contain.
+    MissingType(TypeId),
+    /// A structure or union is declared with a size of 0 bytes.
+    ZeroSize,
+    /// A field name is not a C identifier.
+    InvalidFieldName { name: String },
+    /// Two fields of one record have the same name.
+    DuplicateField { name: String },
+    /// The record `name` contains itself by value instead of through a pointer.
+    ContainsItself { name: String },
+    /// A field has a type without a size.
+    FieldSize(SizeError),
+    /// A union member starts at an offset other than 0.
+    UnionOffset,
+    /// A bit field has a type other than an integer or an enumeration.
+    BitFieldType,
+    /// Bits `start..end` of a bit field do not fit in the `bytes` of its type.
+    BitsOutOfRange { start: u32, end: u32, bytes: u64 },
+    /// The field `name` ends at offset `end`, past the `size` of its record.
+    PastEnd { name: String, end: u64, size: u64 },
+    /// The field `name` starts at `offset`, inside the earlier field `other`.
+    Overlap {
+        name: String,
+        other: String,
+        offset: u64,
+    },
+    /// An enumeration has a size other than 1, 2, 4, or 8 bytes.
+    EnumSize,
+    /// An enumeration member or a parameter has a name that is not a C identifier.
+    InvalidName { name: String },
+    /// Two members of one enumeration have the same name.
+    DuplicateMember { name: String },
+    /// The alias `name` refers to itself.
+    AliasOfItself { name: String },
+}
+
+/// Reason that [`TypeTable::size_of`] cannot size a type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SizeError {
+    /// The type contains itself, or its nesting is deeper than [`DEPTH`].
+    Recursive,
+    /// The type is `void`.
+    Void,
+    /// The type is an unnamed function signature. Only a pointer to it has a size.
+    Function,
+    /// The type `name` is a function signature. Only a pointer to it has a size.
+    NamedFunction { name: String },
+    /// The type refers to a type that the table does not contain.
+    MissingType(TypeId),
+    /// The type `name` is opaque and its size is unknown.
+    Unknown { name: String },
+    /// The size of an array exceeds `u64`.
+    TooLarge,
 }
 
 /// Deepest nesting that Kirin follows when it sizes, flattens, or encodes types.
@@ -449,45 +510,45 @@ impl TypeTable {
     ///
     /// # Errors
     ///
-    /// Returns an error message for the user in these cases:
+    /// Returns a [`SizeError`] in these cases:
     ///
     /// - `ty` has no size. This is the case for `void`, a function, and an opaque type of unknown
     ///   size.
     /// - `ty` refers to a type that the table does not contain.
     /// - An array is too large to size.
     /// - `ty` contains itself.
-    pub fn size_of(&self, ty: &TypeExpr, layout: DataLayout) -> Result<u64, String> {
+    pub fn size_of(&self, ty: &TypeExpr, layout: DataLayout) -> Result<u64, SizeError> {
         self.size_in(ty, layout, 0)
     }
 
-    fn size_in(&self, ty: &TypeExpr, layout: DataLayout, depth: usize) -> Result<u64, String> {
+    fn size_in(&self, ty: &TypeExpr, layout: DataLayout, depth: usize) -> Result<u64, SizeError> {
         if depth > DEPTH {
-            return Err("Type contains itself".into());
+            return Err(SizeError::Recursive);
         }
         Ok(match ty {
-            TypeExpr::Void => return Err("void has no size".into()),
+            TypeExpr::Void => return Err(SizeError::Void),
             TypeExpr::Bool | TypeExpr::Char => 1,
             TypeExpr::Scalar(scalar) => scalar.size(layout),
             TypeExpr::Pointer(_) => layout.pointer_bytes.into(),
             TypeExpr::Array(element, count) => self
                 .size_in(element, layout, depth + 1)?
                 .checked_mul((*count).into())
-                .ok_or("Array is too large")?,
-            TypeExpr::Function(_) => return Err("A function has no size; use a pointer".into()),
+                .ok_or(SizeError::TooLarge)?,
+            TypeExpr::Function(_) => return Err(SizeError::Function),
             TypeExpr::Named(id) => {
-                let def = self
-                    .get(*id)
-                    .ok_or_else(|| format!("Type #{} no longer exists", id.0))?;
+                let def = self.get(*id).ok_or(SizeError::MissingType(*id))?;
                 match &def.kind {
                     TypeKind::Struct { size, .. } | TypeKind::Union { size, .. } => *size,
                     TypeKind::Enum { size, .. } => (*size).into(),
                     TypeKind::Typedef(target) => self.size_in(target, layout, depth + 1)?,
                     TypeKind::Function(_) => {
-                        return Err(format!("{} is a function; use a pointer", def.name));
+                        return Err(SizeError::NamedFunction {
+                            name: def.name.clone(),
+                        });
                     }
-                    TypeKind::Opaque { size } => {
-                        size.ok_or_else(|| format!("{} has no known size", def.name))?
-                    }
+                    TypeKind::Opaque { size } => size.ok_or_else(|| SizeError::Unknown {
+                        name: def.name.clone(),
+                    })?,
                 }
             }
         })
@@ -525,8 +586,8 @@ impl TypeTable {
     ///
     /// # Errors
     ///
-    /// Returns the same messages as [`Self::size_of`].
-    pub fn def_size(&self, id: TypeId, layout: DataLayout) -> Result<u64, String> {
+    /// Returns the same errors as [`Self::size_of`].
+    pub fn def_size(&self, id: TypeId, layout: DataLayout) -> Result<u64, SizeError> {
         self.size_of(&TypeExpr::Named(id), layout)
     }
 
@@ -608,67 +669,81 @@ impl TypeTable {
     pub fn problems(&self, id: TypeId, def: &TypeDef, layout: DataLayout) -> Vec<Problem> {
         let mut problems = Vec::new();
         let mut problem =
-            |field: Option<usize>, message: String| problems.push(Problem { field, message });
+            |field: Option<usize>, kind: ProblemKind| problems.push(Problem { field, kind });
 
         if !identifier(&def.name) {
-            problem(
-                None,
-                "Name must be a C identifier: letters, digits and _, not starting with a digit or a C keyword".into(),
-            );
+            problem(None, ProblemKind::InvalidTypeName);
         } else if self
             .iter()
             .any(|(other, existing)| other != id && existing.name == def.name)
         {
-            problem(None, format!("Another type is already named {}", def.name));
+            problem(
+                None,
+                ProblemKind::DuplicateTypeName {
+                    name: def.name.clone(),
+                },
+            );
         }
 
         // Checks field types against the table as it would be with `def` inserted.
         let mut table = self.clone();
         table.insert(id, def.clone());
-        let check_type = |ty: &TypeExpr| -> Result<(), String> {
+        let check_type = |ty: &TypeExpr| -> Result<(), ProblemKind> {
             let mut named = Vec::new();
             Self::named(ty, &mut named);
-            if let Some(missing) = named.iter().find(|n| table.get(**n).is_none()) {
-                return Err(format!("Type #{} no longer exists", missing.0));
+            match named.into_iter().find(|n| table.get(*n).is_none()) {
+                Some(missing) => Err(ProblemKind::MissingType(missing)),
+                None => Ok(()),
             }
-            Ok(())
         };
 
         match &def.kind {
             TypeKind::Struct { size, fields } | TypeKind::Union { size, fields } => {
                 let union = matches!(def.kind, TypeKind::Union { .. });
                 if *size == 0 {
-                    problem(None, "Size must be at least 1 byte".into());
+                    problem(None, ProblemKind::ZeroSize);
                 }
                 let mut names = std::collections::BTreeSet::new();
 
                 for (index, field) in fields.iter().enumerate() {
                     let at = Some(index);
                     if !identifier(&field.name) {
-                        problem(at, format!("“{}” is not a valid field name", field.name));
+                        problem(
+                            at,
+                            ProblemKind::InvalidFieldName {
+                                name: field.name.clone(),
+                            },
+                        );
                     } else if !names.insert(field.name.as_str()) {
-                        problem(at, format!("Duplicate field name {}", field.name));
+                        problem(
+                            at,
+                            ProblemKind::DuplicateField {
+                                name: field.name.clone(),
+                            },
+                        );
                     }
-                    if let Err(message) = check_type(&field.ty) {
-                        problem(at, message);
+                    if let Err(kind) = check_type(&field.ty) {
+                        problem(at, kind);
                         continue;
                     }
                     if table.contains(&field.ty, id, 0) {
                         problem(
                             at,
-                            format!("{} cannot contain itself; use a pointer", def.name),
+                            ProblemKind::ContainsItself {
+                                name: def.name.clone(),
+                            },
                         );
                         continue;
                     }
                     let field_size = match table.size_of(&field.ty, layout) {
                         Ok(size) => size,
-                        Err(message) => {
-                            problem(at, message);
+                        Err(error) => {
+                            problem(at, ProblemKind::FieldSize(error));
                             continue;
                         }
                     };
                     if union && field.offset != 0 {
-                        problem(at, "Union members start at offset 0".into());
+                        problem(at, ProblemKind::UnionOffset);
                     }
                     if let Some(bits) = field.bits {
                         let scalar = matches!(
@@ -679,29 +754,28 @@ impl TypeTable {
                         ) || matches!(&field.ty, TypeExpr::Named(n)
                             if matches!(table.get(*n).map(|d| &d.kind), Some(TypeKind::Enum { .. })));
                         if !scalar {
-                            problem(at, "Bit fields need an integer or enum type".into());
+                            problem(at, ProblemKind::BitFieldType);
                         } else if bits.width == 0
                             || u64::from(bits.start) + u64::from(bits.width) > field_size * 8
                         {
                             problem(
                                 at,
-                                format!(
-                                    "Bits {}..{} do not fit in {} bytes",
-                                    bits.start,
-                                    u32::from(bits.start) + u32::from(bits.width),
-                                    field_size
-                                ),
+                                ProblemKind::BitsOutOfRange {
+                                    start: bits.start.into(),
+                                    end: u32::from(bits.start) + u32::from(bits.width),
+                                    bytes: field_size,
+                                },
                             );
                         }
                     }
                     if field.offset.saturating_add(field_size) > *size {
                         problem(
                             at,
-                            format!(
-                                "{} ends at 0x{:x}, past the end (0x{size:x})",
-                                field.name,
-                                field.offset.saturating_add(field_size)
-                            ),
+                            ProblemKind::PastEnd {
+                                name: field.name.clone(),
+                                end: field.offset.saturating_add(field_size),
+                                size: *size,
+                            },
                         );
                     }
                 }
@@ -732,10 +806,11 @@ impl TypeTable {
                             if !shared {
                                 problem(
                                     Some(b),
-                                    format!(
-                                        "{} overlaps {} at 0x{start_b:x}",
-                                        fields[b].name, fields[a].name
-                                    ),
+                                    ProblemKind::Overlap {
+                                        name: fields[b].name.clone(),
+                                        other: fields[a].name.clone(),
+                                        offset: start_b,
+                                    },
                                 );
                             }
                         }
@@ -744,7 +819,7 @@ impl TypeTable {
             }
             TypeKind::Enum { size, members, .. } => {
                 if ![1, 2, 4, 8].contains(size) {
-                    problem(None, "Enumerations are 1, 2, 4 or 8 bytes".into());
+                    problem(None, ProblemKind::EnumSize);
                 }
                 let mut names = std::collections::BTreeSet::new();
 
@@ -752,27 +827,44 @@ impl TypeTable {
                     if !identifier(&member.name) {
                         problem(
                             Some(index),
-                            format!("“{}” is not a valid name", member.name),
+                            ProblemKind::InvalidName {
+                                name: member.name.clone(),
+                            },
                         );
                     } else if !names.insert(member.name.as_str()) {
-                        problem(Some(index), format!("Duplicate member {}", member.name));
+                        problem(
+                            Some(index),
+                            ProblemKind::DuplicateMember {
+                                name: member.name.clone(),
+                            },
+                        );
                     }
                 }
             }
             TypeKind::Typedef(target) => {
-                if let Err(message) = check_type(target) {
-                    problem(None, message);
+                if let Err(kind) = check_type(target) {
+                    problem(None, kind);
                 } else if table.contains(target, id, 0) {
-                    problem(None, format!("{} cannot name itself", def.name));
+                    problem(
+                        None,
+                        ProblemKind::AliasOfItself {
+                            name: def.name.clone(),
+                        },
+                    );
                 }
             }
             TypeKind::Function(signature) => {
-                if let Err(message) = check_type(&TypeExpr::Function(Box::new(signature.clone()))) {
-                    problem(None, message);
+                if let Err(kind) = check_type(&TypeExpr::Function(Box::new(signature.clone()))) {
+                    problem(None, kind);
                 }
                 for (index, param) in signature.params.iter().enumerate() {
                     if !param.name.is_empty() && !identifier(&param.name) {
-                        problem(Some(index), format!("“{}” is not a valid name", param.name));
+                        problem(
+                            Some(index),
+                            ProblemKind::InvalidName {
+                                name: param.name.clone(),
+                            },
+                        );
                     }
                 }
             }
@@ -1896,33 +1988,38 @@ mod tests {
             fields.push(field(4, "inside", TypeExpr::Scalar(Scalar::Unsigned(8))));
             fields.push(field(9, "2bad", TypeExpr::Char));
         }
-        let messages: Vec<_> = table
+        let kinds: Vec<_> = table
             .problems(TypeId(1), &bad, LP64)
             .into_iter()
-            .map(|p| p.message)
+            .map(|p| p.kind)
             .collect();
         assert!(
-            messages.iter().any(|m| m.contains("cannot contain itself")),
-            "{messages:?}"
-        );
-        assert!(
-            messages.iter().any(|m| m.contains("overlaps")),
-            "{messages:?}"
-        );
-        assert!(
-            messages
+            kinds
                 .iter()
-                .any(|m| m.contains("not a valid field name")),
-            "{messages:?}"
+                .any(|k| matches!(k, ProblemKind::ContainsItself { .. })),
+            "{kinds:?}"
+        );
+        assert!(
+            kinds
+                .iter()
+                .any(|k| matches!(k, ProblemKind::Overlap { .. })),
+            "{kinds:?}"
+        );
+        assert!(
+            kinds.contains(&ProblemKind::InvalidFieldName {
+                name: "2bad".into()
+            }),
+            "{kinds:?}"
         );
         let renamed = TypeDef {
             name: "Color".into(),
             ..table.get(TypeId(1)).unwrap().clone()
         };
-        assert!(
-            table.problems(TypeId(1), &renamed, LP64)[0]
-                .message
-                .contains("already named")
+        assert_eq!(
+            table.problems(TypeId(1), &renamed, LP64)[0].kind,
+            ProblemKind::DuplicateTypeName {
+                name: "Color".into()
+            }
         );
     }
 

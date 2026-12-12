@@ -18,7 +18,7 @@ mod memory_map;
 pub(crate) mod process;
 
 use crate::{Cancellation, Error, Result};
-use kirin_core::program::Program;
+use kirin_core::{note::Unsupported, program::Program};
 use kirin_engine_protocol::{
     Discovery, ENGINE, Failure, Hello, Input, PROTOCOL, Query, Reply, frame,
 };
@@ -199,20 +199,18 @@ pub(crate) fn greeted(stream: &mut impl std::io::Read) -> Result<()> {
         .flatten()
         .ok_or_else(|| Error::Protocol("The engine did not identify itself".into()))?;
     if hello.protocol != PROTOCOL {
-        return Err(Error::Unsupported(format!(
-            "The engine speaks protocol {}, but this Kirin speaks {PROTOCOL}. \
-             Use the kirin-engine built with this Kirin.",
-            hello.protocol
-        )));
+        return Err(Error::Unsupported(Unsupported::EngineProtocol {
+            found: hello.protocol,
+            expected: PROTOCOL,
+        }));
     }
     // Analysis caches are tied to the Kuna build. An engine built on another one would label its
     // results wrongly.
     if hello.engine != ENGINE {
-        return Err(Error::Unsupported(format!(
-            "The engine is built on Kuna {}, but this Kirin expects {ENGINE}. \
-             Use the kirin-engine built with this Kirin.",
-            hello.engine
-        )));
+        return Err(Error::Unsupported(Unsupported::EngineBuild {
+            found: hello.engine,
+            expected: ENGINE.into(),
+        }));
     }
     Ok(())
 }
@@ -224,10 +222,7 @@ pub(crate) fn failure(failure: Failure, limit: Option<u64>) -> Error {
     match failure {
         Failure::Engine(message) => Error::Engine(message),
         Failure::Cancelled => Error::Cancelled,
-        Failure::OutOfMemory => match limit {
-            Some(limit) => Error::Memory { limit },
-            None => Error::Engine("The engine ran out of memory".into()),
-        },
+        Failure::OutOfMemory => Error::Memory { limit },
     }
 }
 

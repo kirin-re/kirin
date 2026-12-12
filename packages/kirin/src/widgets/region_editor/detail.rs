@@ -45,12 +45,12 @@ impl Action {
         }
     }
 
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self) -> String {
         match self {
-            Action::Edit => "Edit…",
-            Action::Split => "Split…",
-            Action::Merge => "Merge with next",
-            Action::Remove => "Remove",
+            Action::Edit => tr!("edit-ellipsis"),
+            Action::Split => tr!("region-split-ellipsis"),
+            Action::Merge => tr!("region-merge-with-next"),
+            Action::Remove => tr!("remove"),
         }
     }
 
@@ -96,9 +96,9 @@ pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl In
     let primary = editor.primary();
     let space = editor.options.spaces.then(|| {
         if block.space == primary {
-            format!("Address space: {}", block.space)
+            tr!("region-address-space", space = block.space.as_str())
         } else {
-            format!("Overlay space: {} (not analyzed)", block.space)
+            tr!("region-overlay-space", space = block.space.as_str())
         }
     });
     let length = block.length;
@@ -124,11 +124,11 @@ pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl In
                 }
             }
             Separator()
-            Property(label = "Start", value = format!("0x{:x}", block.start), mono = true)
-            Property(label = "End", value = format!("0x{end:x}"), mono = true)
-            Property(label = "Size", value = exact_size(length))
+            Property(label = tr!("field-start"), value = format!("0x{:x}", block.start), mono = true)
+            Property(label = tr!("field-end"), value = format!("0x{end:x}"), mono = true)
+            Property(label = tr!("column-size"), value = exact_size(length))
             row(class = "ki-property") {
-                text(class = "ki-property__label") {"Permissions"}
+                text(class = "ki-property__label") {{tr!("field-permissions")}}
                 PermissionLetters(flags = flags)
             }
             {backing}
@@ -148,22 +148,22 @@ fn backing_rows(editor: RegionEditor, block: &Block) -> impl IntoView + use<> {
             initialized,
         } => {
             let mut rows = vec![
-                ("Backing".into(), editor.file_name(source), false),
-                ("File offset".into(), format!("0x{offset:x}"), true),
+                (tr!("field-backing"), editor.file_name(source), false),
+                (tr!("field-file-offset"), format!("0x{offset:x}"), true),
             ];
             if *initialized < block.length {
-                rows.push(("From file".into(), exact_size(*initialized), false));
+                rows.push((tr!("region-from-file"), exact_size(*initialized), false));
                 rows.push((
-                    "Zero-filled".into(),
+                    tr!("region-zero-filled"),
                     exact_size(block.length - initialized),
                     false,
                 ));
             }
             rows
         }
-        Backing::Zero => vec![("Backing".into(), "Zero-filled".into(), false)],
-        Backing::Mmio => vec![("Backing".into(), "MMIO registers".into(), false)],
-        Backing::Unavailable => vec![("Backing".into(), "No bytes available".into(), false)],
+        Backing::Zero => vec![(tr!("field-backing"), tr!("region-zero-filled"), false)],
+        Backing::Mmio => vec![(tr!("field-backing"), tr!("region-mmio-registers"), false)],
+        Backing::Unavailable => vec![(tr!("field-backing"), tr!("region-no-bytes"), false)],
     };
     view! {
         Separator()

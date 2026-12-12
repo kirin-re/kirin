@@ -3,6 +3,7 @@
 //! The loader reads imports and exports from container metadata.
 
 use kirin_core::linkage::{Export, Import, Linkage, SymbolKind};
+use kirin_core::note::Note;
 use object::{
     LittleEndian as LE, Object, ObjectSection, ObjectSymbol, ObjectSymbolTable, RelocationTarget,
     read::{
@@ -29,16 +30,16 @@ pub fn collect(object: &object::File) -> Linkage {
 
     match imports {
         Ok(imports) => linkage.imports = imports,
-        Err(error) => linkage
-            .notes
-            .push(format!("Imports could not be read: {error}")),
+        Err(error) => linkage.notes.push(Note::ImportsUnreadable {
+            reason: error.to_string(),
+        }),
     }
 
     match exports(object) {
         Ok(exports) => linkage.exports = exports,
-        Err(error) => linkage
-            .notes
-            .push(format!("Exports could not be read: {error}")),
+        Err(error) => linkage.notes.push(Note::ExportsUnreadable {
+            reason: error.to_string(),
+        }),
     }
 
     linkage
