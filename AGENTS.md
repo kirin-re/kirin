@@ -77,6 +77,8 @@ In the final report, state what you deleted or simplified, what you left awkward
 
 Write documentation for a human Rust engineer reading the code for the first time. Avoid dense, clipped, or formulaic phrasing.
 
+`agents/docs/comments.md` collects examples of this style, from Kirin and from other crates. Read it before writing or rewriting a substantial amount of documentation. Many existing comments in Kirin predate these guidelines, so match the examples, not the surrounding code.
+
 ### 1. Start `///` Doc Comments Directly
 
 - **Functions and methods:** Open the first line with a third-person present-tense verb (`Returns`, `Computes`, `Creates`, `Parses`, `Resolves`, `Applies`, `Updates`). Never open with `"The ..."`, `"Whether ..."`, `"What ..."`, or `"How ..."`.
@@ -146,22 +148,39 @@ Good:
 /// falling back.
 ```
 
-### 3. Write Plain Technical English
+### 3. Write the Way You Would Explain It Out Loud
 
-Avoid affected, telegraphic, or "literary" phrasing:
+Read each comment back and ask whether an engineer explaining the code to a colleague would say it that way. Two opposite failures are common. One personifies the code and over-explains it. The other compresses it into a list of nouns. Aim between them: plain, complete sentences with literal verbs, as short as the point allows.
 
-- **No stacked inanimate possessives:** Prefer compound nouns or prepositions (`of`, `for`, `in`) over `'s` chains.
-  - Avoid: *"the kit's and the panels' own keys"*, *"a server's loaded program's types"*.
-  - Prefer: *"toolkit and panel keybindings"*, *"types loaded for a server's program"*.
-- **No clipped `, else` / `; else`:** Write *"otherwise"*, *"or"*, or a full sentence.
-- **No dangling pronoun ellipsis:** Repeat the noun instead of ending a clause with bare `"one"`, `"none"`, or `"another"` (*"when there is one"*, *"finds none"*).
-- **No `"of one X"` / `"as Y does"` filler:** Say *"for a single X"* or state the rule directly instead of *"the signature files of one kind"* or *"as the DWARF writer does"*.
+The habits below usually fail that test, but they are patterns, not banned constructions. Any of them can be the clearest wording for a particular sentence. The problem is reaching for the same one again and again, which is hard to see one sentence at a time and obvious when the comments are read together.
+
+After writing or rewriting the docs of a file, read its comments in a row with `agents/tools/comments show <file>`. If a construction keeps coming back where it does not fit, rewrite those uses. Repetition is fine when the things described are parallel, such as sibling fields or variants, and those should read alike. Use one word for one concept rather than varying synonyms.
+
+- **Components don't think or speak:** The engine, a request, or Kirin itself do not "know", "answer", "want", or "decide" anything. Say what the code does, or describe the data. Literal behavior is fine: Kirin does reject an engine of another protocol, because the check returns an error. A running process may be the subject when that is genuinely the most natural wording, such as *"the walk finds the code itself"*, but keep it rare.
+  - Avoid: *"The engine reads no PDB, so it holds no PDB records."*
+  - Prefer: *"Kuna does not parse PDB files, so its type table never contains PDB records."*
+- **Use verbs literally:** Words like *holds*, *keeps*, *stays*, *takes*, and *grows* often stand in for a more precise term. Use *names* only for giving something a name, as when the user names a function. When data identifies or refers to something, say *identifies*, *refers to*, *records*, or *contains*, or make the program or the person the subject.
+  - Avoid: describing a click event without a button as a click that "names" no button.
+  - Prefer: *"zgui reports keyboard activation as a click with no button set."*
+- **Use Kirin's own terms:** Call a thing what the code and `agents/docs` call it. Do not coin a synonym, such as *"batch"* for an answer of the reference walk or *"annotations"* for local records. Do not replace a standard technical term with a homemade one, such as *"the stack home of a parameter"* for a stack slot.
+- **Write sentences, not fragments or noun stacks:** A colon joining two fragments is usually a note to yourself, and a string of hyphenated nouns is a heading, not an explanation. Give each its subject and verb.
+  - Avoid: *"Closed since: gone from the arrangement."*
+  - Avoid: *"Working-copy locks, owner metadata, and crash recovery for open projects."*
+  - Prefer: *"Manages the working copies that open projects edit and recovers copies left behind by a crash."*
+  - Field docs too: *"The request running, cancelled when the target changes"* reads better as *"Request in progress. It is cancelled when the target changes."*
+- **Finish the sentence where it ends:** Do not tack a short qualifier, such as an order, a sort key, or a condition, onto a complete sentence after a comma. Attach the qualifier where it belongs, or give it its own sentence that says what it means. A trailing clause with its own verb is fine, and so is the end of a list.
+  - Avoid: ending a summary with a detached *", in order."* or *", newest first."*
+  - Prefer: *"Returns the folders to search for separate debug files. Earlier folders are searched first."*
+  - Two verbs that share a subject take no comma between them: *"Opens the paths and reports what failed."* Keep a comma only when the first half ends in a clause that would otherwise run into the second.
+- **Describe results from the function's side:** A function returns a value; its inputs do not "get" or "receive" one. When the result depends on several conditions, list them under `# Returns` or `# Errors`, each with its full condition.
+- **Compare only to things the reader knows:** *"Lays out fields as C does"* is fine. *"As a restored analysis does"* sends the reader looking for the other code, so state the behavior directly.
+- **Keep possessives, `of` chains, and pronouns light:** Avoid *"the kit's and the panels' own keys"*, but avoid its replacement too: *"the address of the instruction of the split value"* is harder to read than one apostrophe. Also avoid clipped *", else"* and bare pronouns like *"finds none"*. Do not rewrite a clear sentence only to remove an apostrophe or a pronoun.
 
 ### 4. Separate `//!`, `///`, and `//` by Purpose
 
-- **`//!` (module docs):** State what the module owns in 1–3 plain sentences. For pipeline or architectural modules, summarize the flow or list submodules cleanly rather than cramming everything into nested parentheticals.
-- **`///` (API docs):** Required on `pub` items in library crates (`kirin-core`, `kirin-project`, `kirin-analysis`, `kirin-app`). Describe the caller-facing contract, invariants, and edge cases. Do not put `///` on routine private helpers unless a structured doc comment genuinely helps maintainers; prefer normal `//` comments internally.
-- **`//` (inline comments):** Explain *why*, not *what*. Document non-obvious invariants, allocator/performance constraints, platform differences, zgui layout and focus quirks, or Kuna engine behavior.
+- **`//!` (module docs):** State what the module owns and how its main parts relate, in a few plain sentences. A list of the nouns it contains is not a summary. For pipeline or architectural modules, summarize the flow or list submodules cleanly rather than cramming everything into nested parentheticals.
+- **`///` (API docs):** Required on `pub` items in library crates (`kirin-core`, `kirin-project`, `kirin-analysis`, `kirin-app`). Describe the caller-facing contract, invariants, and edge cases. If the item exists because a simpler alternative would fail, such as a session that hashes its file once where a per-call hash would be too slow, say so. That is often the most important sentence in the doc. Do not put `///` on routine private helpers unless a structured doc comment genuinely helps maintainers; prefer normal `//` comments internally.
+- **`//` (inline comments):** Explain *why*, not *what*. Document non-obvious invariants, allocator/performance constraints, platform differences, zgui layout and focus quirks, or Kuna engine behavior. Put a short comment beside the step it explains, rather than a long block above a function that walks through its algorithm.
 - **Section markers (`// MARK:`):** In large files with genuinely distinct sections, group code using the three-line header format below so sections show up in editor outlines and minimaps:
   ```rust
   //
@@ -170,8 +189,9 @@ Avoid affected, telegraphic, or "literary" phrasing:
   ```
   Keep `<section_name>` short (a few words at most) because editors allocate limited width to section labels. Use markers sparingly—only for major logical divisions in substantial files, never around individual functions or in small files.
 
-### 5. Avoid Tautologies, Stale History, and Misattached Docs
+### 5. Avoid Guesses, Tautologies, Stale History, and Misattached Docs
 
+- **State only what you have checked:** A reason, or a fact about a platform or dependency, belongs in a comment only if you confirmed it in the code, the docs, or the dependency source. A plausible guess written as fact misleads the next reader more than a missing comment. Check it, or leave it out.
 - **Never restate the identifier or type:** Delete comments like `/// The region's edited text.` on `pub text: &'a str` or `// Without a name, the number stays.`.
 - **Keep prompt and test-plan artifacts out of code:** Do not put `T3 acceptance`, `T5 acceptance`, one-off benchmark logs, or prompt-specific examples anywhere in `///` docs, `//` comments, or test names. Name tests after the behavior or invariant they assert, not `fix_...` or `regression_...`. If a performance constraint matters long-term, state the constraint concisely in a `//` comment.
 - **Describe current behavior, not past versions:** Do not write `"Older Kirin..."` or `"Legacy..."` excuses.

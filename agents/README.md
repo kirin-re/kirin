@@ -14,6 +14,7 @@ A fresh clone needs two things before everything here works:
 | `agents/tools/check` | Runs the workspace checks with short output. |
 | `agents/tools/ui` | Runs Kirin headless under a script, for screenshots and checks. |
 | `agents/tools/engine` | Builds and checks the engine, optionally against a local checkout of the Kuna fork. |
+| `agents/tools/comments` | Prints the comments of Rust files without the code, and checks that a documentation change left the code alone. |
 
 ## `check`
 
@@ -33,6 +34,24 @@ status is non-zero if any check failed.
 after `live` go to `cargo test`. Some of these tests build their own fixtures
 with `cc`, `gcc`, `clang`, `c++`, `rustc`, `objcopy` or `dwz`, and fail when
 the tool they need is missing.
+
+## `comments`
+
+```sh
+agents/tools/comments show packages/kirin-app/src/session.rs
+agents/tools/comments show packages/kirin-core/src
+agents/tools/comments check          # against HEAD, working tree included
+agents/tools/comments check main
+```
+
+`show` prints each comment block with its line number, followed by the first line of the code it
+documents. Reading the comments of a file in a row shows habits that are easy to miss inside the
+code, such as the same construction repeated from one doc to the next.
+
+`check` verifies that the Rust files changed since a revision differ from it only in comment and
+blank lines, and that no Rust file was added or removed. Run it after a change that is meant to
+touch only documentation, together with `agents/tools/check doc`, which catches broken
+intra-doc links.
 
 ## `ui`
 
@@ -110,6 +129,7 @@ run the script again, rather than editing its CSS.
 
 | Document | Subject |
 | --- | --- |
+| `agents/docs/comments.md` | Examples of the documentation and comment style that `AGENTS.md` describes. |
 | `agents/docs/data-model.md` | How a program is represented: the layers, the identifiers, the project file and the analysis cache. |
 | `agents/docs/engine.md` | The analysis engine: its protocol and servers, how Kirin runs it, the Kuna fork, and how to rebase it. |
 | `agents/docs/ui.md` | How the interface is built: the shared widgets, where things appear, wording and visual style. |
