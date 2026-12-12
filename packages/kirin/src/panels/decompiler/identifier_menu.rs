@@ -197,19 +197,23 @@ impl Decompiler {
             }
             _ => {}
         }
-        // The function to edit is the callee of a call, or the shown function otherwise.
         if self.can_edit_knowledge() {
+            // Edit function is offered on the name of a function: the callee of a call, or the
+            // shown function in its declaration. The Edit function command edits the shown
+            // function from anywhere.
             let callee = self.callee_at(offset);
-            let callee_name = callee.zip(context.as_ref()).map(|(callee, context)| {
-                kirin_app::symbols::destination(&context.program, knowledge.as_deref(), callee)
-            });
-            entries.push(Entry::item(
-                match &callee_name {
-                    Some(name) => tr!("decompiler-edit-named-function", name = name.as_str()),
-                    None => kirin_app::commands::EDIT_FUNCTION.label(),
-                },
-                move || self.edit_function(generation, callee, Some(offset)),
-            ));
+            if callee.is_some() || self.on_declaration_name(offset) {
+                let callee_name = callee.zip(context.as_ref()).map(|(callee, context)| {
+                    kirin_app::symbols::destination(&context.program, knowledge.as_deref(), callee)
+                });
+                entries.push(Entry::item(
+                    match &callee_name {
+                        Some(name) => tr!("decompiler-edit-named-function", name = name.as_str()),
+                        None => kirin_app::commands::EDIT_FUNCTION.label(),
+                    },
+                    move || self.edit_function(generation, callee, Some(offset)),
+                ));
+            }
             if self.call_at(offset).is_some() {
                 entries.push(Entry::item(
                     tr!("decompiler-override-call-signature"),
