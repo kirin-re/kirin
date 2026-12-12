@@ -3,8 +3,9 @@
 //! A `.kirin` project is an SQLite database that [`Store`] reads and writes. It has the
 //! application ID `KIRN` and the schema version [`PROJECT_VERSION`].
 //!
-//! A project contains the images and source files of a program. It also records the user's
-//! edits (such as renames, comments, and types) as transactions that can be undone and redone.
+//! A project contains the images and source files of a program and the user's edits (such as
+//! renames, comments, and types). The edits are stored as transactions that can be undone and
+//! redone.
 //!
 //! These edits are separate from replaceable analysis snapshots and from UI layouts.
 //! [`Project`] is an in-memory copy of a project, read from a store at one revision.
@@ -27,7 +28,8 @@ pub enum Origin {
     User,
     /// Recorded by an extension.
     Extension(String),
-    /// Imported from a file. The string identifies that file.
+    /// Imported from another source. The string is the label of that source, such as a header
+    /// file, `pasted C`, or `debug info`.
     Imported(String),
 }
 

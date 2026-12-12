@@ -17,7 +17,7 @@ pub enum Error {
     Sql(rusqlite::Error),
     /// A file system error.
     Io(std::io::Error),
-    /// Input that the store does not accept. The string explains why.
+    /// Input that the store does not accept. The string is the reason.
     Invalid(String),
     /// The project does not have the state that the operation expects. The string is a message
     /// for the user.
@@ -142,7 +142,7 @@ impl Store {
     /// new revision.
     ///
     /// Committing removes the transactions that were undone, so they can no longer be redone.
-    /// An empty transaction changes nothing and returns the current revision.
+    /// Committing an empty transaction changes nothing and returns the current revision.
     ///
     /// # Errors
     ///
@@ -464,7 +464,7 @@ impl Store {
 
     /// Stores `data` under `namespace` and returns the new revision.
     ///
-    /// The payload replaces any earlier one.
+    /// Any earlier payload under `namespace` is replaced.
     ///
     /// Extension payloads are not undo steps.
     ///
