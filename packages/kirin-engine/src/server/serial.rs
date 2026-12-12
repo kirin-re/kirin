@@ -1,8 +1,10 @@
-//! Requests that run in the server, one at a time: every request on platforms without fork,
-//! and the requests of a reference server.
+//! Runs requests in the server itself, one at a time.
 //!
-//! A request can leave state behind in the program here, and cancelling one means stopping
-//! the server, which Kirin then starts again.
+//! Platforms without fork run every request this way. A reference server runs its requests
+//! this way on every platform.
+//!
+//! A request can leave state behind in the program here. Kirin cancels a request by stopping
+//! the server, which it then starts again.
 
 use super::{Loaded, answer, envelope};
 use kirin_engine_protocol::{Envelope, Request, frame};

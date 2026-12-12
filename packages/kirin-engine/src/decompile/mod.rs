@@ -1,4 +1,4 @@
-//! Decompiling: a program loaded with Kirin's types, and one function decompiled per request.
+//! Decompiles one function per request of a program loaded with Kirin's types.
 //!
 //! - `types` installs Kirin's types while the program loads.
 //! - `marks` applies the splits and union facets of a request and marks each token.
@@ -18,24 +18,24 @@ use std::rc::Rc;
 
 use marks::{Marks, TokenMarks};
 
-/// Program loaded for decompiling.
+/// Loaded program that decompiles one requested function at a time.
 pub struct Session {
     load: Load,
     prog: ConsoleProgram,
-    // The print language the program loaded with, which a request without its own uses.
+    // The print language that the program was loaded with. A request without a language uses it.
     language: String,
     memory_map: bool,
 }
 
 impl Session {
-    /// Loads `input` with `types` installed, before the load-time passes when the load has them.
+    /// Loads `input` with the Kirin types of `types` installed before the load-time passes run.
     ///
-    /// `directives` and the registers of an `svd` file are program-scoped directives applied
-    /// while loading.
+    /// The directives and the registers of the `svd` file are program-scoped. They are applied
+    /// while the program loads so that debug info can adopt the types.
     ///
     /// # Returns
     ///
-    /// Returns the session and the declarations the engine refused, with its reasons.
+    /// Returns the session and the directives that the load refused, each with its reason.
     ///
     /// # Errors
     ///
@@ -58,7 +58,7 @@ impl Session {
         let prog = load.program(Purpose::Decompile);
         kirin_observer::install(None);
         let mut prog = prog?;
-        // Kirin takes the types a function names as records, not as the C printed above it.
+        // Struct definitions are printed as records only, which is the form Kirin shows.
         prog.arch_mut().print_mut().options.struct_defs_records_only = true;
         let refused = installer.finish(prog.arch());
         let language = prog.arch().print().get_name().to_owned();
@@ -71,7 +71,7 @@ impl Session {
         Ok((session, refused))
     }
 
-    /// Decompiles the function a request names.
+    /// Decompiles the function at the request's address.
     ///
     /// # Errors
     ///
@@ -91,7 +91,7 @@ impl Session {
         let prog = &mut self.prog;
         let mut outcomes = Vec::new();
         if !program.is_empty() {
-            // Only these apply after the load: the other program-scoped directives feed the
+            // Only these apply after the load. The other program-scoped directives feed the
             // load-time passes.
             if !program
                 .iter()
@@ -136,7 +136,7 @@ impl Session {
         self.load.binary()
     }
 
-    /// Returns true if the program was loaded from a memory map rather than its file.
+    /// Returns `true` if the program was loaded from a memory map rather than its file.
     pub fn memory_map(&self) -> bool {
         self.memory_map
     }

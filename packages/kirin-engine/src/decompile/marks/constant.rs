@@ -1,4 +1,6 @@
-//! Integer constants on the token map, which a caller names with an equate or a format.
+//! Marks integer constants on the token map.
+//!
+//! A caller can name a constant with an equate or a format.
 
 use std::collections::BTreeMap;
 
@@ -11,8 +13,8 @@ use kuna_decomp::prettyprint::TokenKind;
 
 use super::TokenMarks;
 
-// Marks each value token that prints a constant input of its op with that constant, which the
-// instruction of the op, the value and the size identify.
+// Marks each value token that prints a constant input of its op. The address of the op, the
+// value, and the size identify the constant.
 pub(super) fn mark(
     prog: &ConsoleProgram,
     fd: &Funcdata,

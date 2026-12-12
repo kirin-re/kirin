@@ -1,6 +1,6 @@
 //! Loads a protocol [`Input`] through Kuna's command-line loader.
 //!
-//! The input becomes the flags `kuna decompile` would take for it, so a program loads here
+//! The input is converted to the flags that `kuna decompile` would take, so a program loads here
 //! exactly as Kuna's own commands load it. A memory map is staged in place of the file.
 
 use kirin_engine_protocol::{Backing, Input, MemoryMap};
@@ -19,8 +19,8 @@ pub fn load(input: &Input) -> Result<Load, String> {
     parse(input, arguments(input))
 }
 
-/// Returns the load of `input` from its flags `argv`, which [`arguments`] gives with any
-/// flags a command adds.
+/// Returns the load of `input` from `argv`, the flags of [`arguments`] plus any flags the
+/// calling command adds.
 ///
 /// # Errors
 ///
@@ -78,8 +78,8 @@ fn memory_map(
         };
         load = load.region(loaded.writable(region.write).executable(region.execute));
     }
-    // Kuna needs an entry to load a map. Without declared functions, the first code is that
-    // entry and the load drops it again, so nothing is discovered.
+    // Kuna needs an entry to load a map. Without declared functions, the first executable
+    // region supplies that entry, and the load drops it again so that nothing is discovered.
     let view = functions.is_empty();
     let entries: Vec<u64> = if view {
         let code = map.regions.iter().find(|region| region.execute);

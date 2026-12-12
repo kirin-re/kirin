@@ -1,16 +1,21 @@
-//! `kirin-engine serve`: one program kept loaded, answering requests about it.
+//! The `kirin-engine serve` mode loads one program and runs the requests about it.
 //!
 //! The first frame is an [`Open`], which loads the program. Every later frame is an
-//! [`Envelope`] holding a [`Request`], answered by an envelope with the same id.
+//! [`Envelope`] that contains a [`Request`], and its reply is an [`Envelope`] with the same id.
 //!
-//! A request leaves state behind in the program, such as a callee prototype or types it
-//! interned. On Unix each request therefore runs in a forked child on a copy of the loaded
-//! program that is discarded with it (`fork`), so answers match a fresh load, requests run
-//! in parallel, `Cancel` kills one child, and a crash or allocation failure loses only its
-//! own request. Elsewhere requests run in the server itself, one at a time (`serial`).
+//! Running a request leaves state behind in the program, such as a callee prototype or
+//! interned types. On Unix, each request therefore runs in a forked child on a copy of the loaded
+//! program, which is discarded with the child (`fork`). As a result:
 //!
-//! A reference server walks the program on a thread of its own, which a fork would not
-//! copy, so it answers in the server itself on every platform.
+//! - Answers match those of a freshly loaded program.
+//! - Requests run in parallel.
+//! - `Cancel` kills one child.
+//! - A crash or allocation failure loses only its own request.
+//!
+//! Elsewhere, requests run in the server itself, one at a time (`serial`).
+//!
+//! A reference server walks the program on a thread of its own. A fork would not copy that
+//! thread, so a reference server runs its requests itself on every platform.
 
 #[cfg(unix)]
 mod fork;
@@ -21,14 +26,14 @@ use kirin_engine_protocol::{
 };
 use std::process::ExitCode;
 
-/// Program a server keeps loaded.
+/// Program that a server has loaded. Its variant determines which requests the server can run.
 pub enum Loaded {
     Decompile(Box<crate::decompile::Session>),
     Decode(Box<crate::decode::Decoder>),
     References(Box<crate::references::Walk>),
 }
 
-/// Serves the program that the first frame on stdin opens.
+/// Opens the program that the first frame on stdin describes, then serves requests about it.
 pub fn run() -> ExitCode {
     let mut frames = crate::output::take();
     crate::output::send(&mut frames, &Hello::current());
@@ -61,8 +66,8 @@ pub fn run() -> ExitCode {
     }
 }
 
-// Returns stdin, unbuffered on Unix: the server polls the descriptor, and bytes held in a
-// buffer would never wake the poll.
+// Returns stdin without a buffer on Unix. The server polls the descriptor for requests, and
+// bytes held in a buffer would not make the descriptor readable.
 #[cfg(unix)]
 fn requests() -> std::fs::File {
     use std::os::fd::FromRawFd;
@@ -108,7 +113,7 @@ fn open_program(open: &Open) -> Result<(Loaded, Opened), String> {
     ))
 }
 
-/// Answers `request` on `loaded`.
+/// Runs `request` on `loaded` and returns its answer.
 pub fn answer(loaded: &mut Loaded, request: Request) -> Answer {
     let answered = guarded(|| match (loaded, request) {
         (Loaded::Decompile(session), Request::Decompile(request)) => session
@@ -138,7 +143,7 @@ pub fn answer(loaded: &mut Loaded, request: Request) -> Answer {
     answered.unwrap_or_else(|error| Answer::Failed(Failure::Engine(error)))
 }
 
-/// Encodes the envelope that answers `id`.
+/// Encodes `body` as an envelope with `id` and one frame.
 pub fn envelope(id: u64, body: Answer) -> Vec<u8> {
     frame::encode(&Envelope {
         id,
@@ -149,8 +154,7 @@ pub fn envelope(id: u64, body: Answer) -> Vec<u8> {
 
 /// Runs `work` and turns a panic into an error.
 ///
-/// The engine asserts its invariants with panics, and one function that trips one should
-/// fail that request, not the process.
+/// The engine checks its invariants with panics. A panic fails only the request that caused it.
 pub fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|panic| {
         let message = panic

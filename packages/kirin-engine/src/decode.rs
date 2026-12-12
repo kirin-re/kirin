@@ -1,7 +1,8 @@
-//! Decoding: code windows lifted to raw p-code, and plain disassembly.
+//! Lifts code windows to raw p-code and lists them as plain disassembly.
 //!
-//! The program is loaded once, as `kuna raw-pcode` loads it for a bounded window, and every
-//! window is lifted from it by the walk of `raw-pcode` itself (`kuna_cli::kirin::Window::walk`).
+//! The program is loaded once, the same way `kuna raw-pcode` loads it for a bounded window.
+//! Each window is then lifted with the walk that `raw-pcode` itself uses
+//! (`kuna_cli::kirin::Window::walk`).
 
 use kirin_engine_protocol::{
     DecodeError, Input, Instruction, Lifted, Op, Opcode, PlainInstruction, Stop, Varnode, Window,
@@ -10,7 +11,7 @@ use kuna_cli::kirin::CodeImage;
 use kuna_console::engine::{ConsoleProgram, RawPcodeVarnode};
 use kuna_num::opcodes::{OpCode, get_opcode};
 
-/// Program loaded for decoding.
+/// Program loaded once for lifting and disassembling code windows.
 pub struct Decoder {
     image: CodeImage,
 }
@@ -86,7 +87,7 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window) -> Lifted {
     let mut inputs = Vec::new();
     let walked = window.walk(
         prog,
-        // A window ends at the first code unit that does not decode.
+        // Nothing is skipped, so the window ends at the first code unit that does not decode.
         |_, _| false,
         |instruction| {
             let context_commits = prog.arch().translate().last_context_commits().len() as u32;
@@ -130,8 +131,8 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window) -> Lifted {
     }
 }
 
-// Converts the name raw p-code gives an operation, which is one of upstream's names for
-// its opcodes. The match has no fallback, so an opcode upstream adds fails to compile here.
+// Maps the name that raw p-code gives an operation to the protocol opcode. The match has no
+// fallback, so an opcode that Kuna adds fails to compile here.
 fn opcode(name: &str) -> Opcode {
     let upstream = get_opcode(name).expect("raw p-code names its operations by their opcode names");
     match upstream {
@@ -212,7 +213,8 @@ fn opcode(name: &str) -> Opcode {
     }
 }
 
-// Address space names of one window, each stored once and referred to by index.
+// Collects the address space names of one window. Each name is stored once, and a varnode
+// refers to it by index.
 #[derive(Default)]
 struct Spaces {
     names: Vec<String>,

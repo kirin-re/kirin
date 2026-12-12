@@ -1,11 +1,11 @@
-//! The strings in the mapped bytes of a program, as `kuna strings --encoding all --no-xrefs`
-//! lists them.
+//! Lists the strings in the mapped bytes of a program, the way `kuna strings --encoding all
+//! --no-xrefs` does.
 
 use kirin_core::data::Encoding;
 use kirin_engine_protocol::{FoundString, Input};
 use kuna_analysis::strings::kuna_stringinv::{self, Inventory, Query, Termination};
 
-// The engine's default minimum length, in characters.
+// The minimum string length that `kuna strings` uses by default.
 const MIN_LENGTH: usize = 5;
 
 /// Lists the strings of `input` in every encoding.
@@ -50,8 +50,8 @@ pub fn run(input: &Input) -> Result<Vec<FoundString>, String> {
         .collect())
 }
 
-// Scans an object file at the addresses it loads at. A relocatable object is scanned at the
-// addresses the engine lays its sections out at.
+// Scans an object file. A relocatable object is scanned at the addresses where the engine
+// lays out its sections.
 fn of_file(bytes: &[u8], name: &str, query: &Query) -> Result<Inventory, String> {
     use kuna_analysis::loader::kuna_relocrebase::{rebased_view, select};
     let raw = kuna_analysis::loadimage_object::parse_object(bytes)

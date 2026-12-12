@@ -1,7 +1,7 @@
-//! Unix: every request runs in a forked child, which writes its answer frame to a pipe.
+//! Runs every request in a forked child on Unix. The child writes its answer frame to a pipe.
 //!
-//! The server is single-threaded on purpose: a forked child has only the forking thread, so
-//! a lock another thread held at the fork would never be released in the child.
+//! The server stays single-threaded. A forked child has only the thread that forked it, so a
+//! lock that another thread held at the fork would never be released in the child.
 
 use super::{Loaded, answer, envelope};
 use kirin_engine_protocol::{Answer, Envelope, Failure, Request, frame};
@@ -83,7 +83,7 @@ pub fn serve(
         if polled[0].revents != 0 {
             let mut chunk = [0; 65536];
             match stdin.read(&mut chunk) {
-                // Kirin closed stdin: it wants no more answers.
+                // Kirin closed stdin, so the server stops its running requests and exits.
                 Ok(0) | Err(_) => {
                     for pid in children.keys() {
                         // SAFETY: `pid` is a child of this process that has not been reaped.
@@ -118,8 +118,8 @@ pub fn serve(
     }
 }
 
-// Returns the frame that answers a child's request once its pipe closed: its own answer, or
-// why it has none.
+// Returns the frame that answers a child's request once its pipe closed. That frame is the child's
+// own answer, or the failure that explains why the child has no answer.
 fn settle(pid: libc::pid_t, child: Child, limited: bool) -> Vec<u8> {
     let mut status = 0;
     // SAFETY: `pid` is a child of this process, and `status` is a valid out pointer.
@@ -144,16 +144,16 @@ fn settle(pid: libc::pid_t, child: Child, limited: bool) -> Vec<u8> {
     envelope(child.id, Answer::Failed(failure))
 }
 
-// Returns `true` if `bytes` hold exactly one whole frame.
+// Returns `true` if `bytes` contain exactly one whole frame.
 //
 // A child writes its answer frame and then exits, so the whole frame of a child that exited
-// cleanly is its answer. The server relays it without decoding it, because every other
-// answer waits while the single-threaded server decodes one.
+// cleanly is its answer. The server relays that frame without decoding it, because decoding
+// would hold up the other requests that the single-threaded server handles.
 fn whole_frame(bytes: &[u8]) -> bool {
     frame_length(bytes).is_some_and(|length| bytes.len() == length)
 }
 
-// Returns the first whole frame of `bytes`, decoded, with the number of bytes it takes.
+// Returns the first whole frame of `bytes`, decoded, and its length in bytes.
 fn take_frame<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<(std::io::Result<T>, usize)> {
     let length = frame_length(bytes)?;
     Some((frame::decode(bytes.get(4..length)?), length))
@@ -171,14 +171,14 @@ fn send(frames: &mut File, bytes: &[u8]) {
         .and_then(|()| frames.flush())
         .is_err()
     {
-        // Kirin closed the pipe, so there is nobody to answer.
+        // Kirin closed the pipe, so no reader is left for the frame.
         std::process::exit(0);
     }
 }
 
-// Forks a child that writes the answer `work` gives to a pipe.
+// Forks a child that runs `work` and writes its answer to a pipe.
 //
-// With `memory`, the child may allocate that many bytes beyond what the server holds now
+// With `memory`, the child may allocate that many bytes beyond what the server currently uses
 // (Linux `RLIMIT_DATA`). A `background` child runs at background niceness.
 fn spawn(
     id: u64,
@@ -263,8 +263,8 @@ fn spawn(
     }
 }
 
-// Returns the size of the data segment this process holds now (`VmData`, Linux), which a
-// child inherits and its limit must leave room for.
+// Returns the size of the data segment that this process currently uses (`VmData`, Linux). A child
+// inherits that segment, so its limit has to allow for it.
 #[cfg(target_os = "linux")]
 fn data_bytes() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;

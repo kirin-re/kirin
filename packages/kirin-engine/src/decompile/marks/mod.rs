@@ -1,12 +1,12 @@
-//! Kirin's marks on a decompile: splits and union facets applied to it, and what each token
-//! of its code stands for beyond the engine's own token map.
+//! Applies the splits and union facets of a request to a decompile and records what each
+//! token of the code stands for beyond the engine's own token map.
 //!
 //! [`Marks`] is installed as the engine observer for a single decompile request:
 //!
 //! - Before the first pass, it seeds the Symbols of the requested splits and facets.
-//! - On each function that decompiled, it records whether each split and facet holds.
-//! - On each verified token map, it records the split, facet, constant and call of every
-//!   token, by function entry.
+//! - On each function that decompiled, it records whether each split and facet succeeded.
+//! - On each verified token map, it records the split, facet, constant, and call of every
+//!   token. The marks are stored by function entry.
 
 mod callsite;
 mod constant;
@@ -27,8 +27,8 @@ use kuna_decomp::funcdata::Funcdata;
 use kuna_decomp::kirin_splitsymbol;
 use kuna_decomp::kuna_srcmap::CodeToken;
 
-/// Observer of one decompile request: seeds its splits and facets, then records their
-/// outcomes and the marks of each token.
+/// Observer of one decompile request. It seeds the request's splits and facets, then records
+/// their outcomes and the marks of each token.
 pub struct Marks {
     splits: Vec<Split>,
     facets: Vec<UnionField>,
@@ -41,7 +41,7 @@ pub struct Marks {
 /// What one token stands for beyond the engine's own token map.
 #[derive(Clone, Debug, Default)]
 pub struct TokenMarks {
-    /// For a variable token whose variable holds values of several merge groups, the split
+    /// For a variable token whose values belong to several merge groups, the split
     /// that separates its value.
     pub split: Option<Split>,
 
@@ -75,15 +75,16 @@ impl Marks {
         self.split_outcomes.borrow().clone()
     }
 
-    /// Returns, for each facet, whether its field is the one read there.
+    /// Returns, for each facet, whether its field is the one read at its edge.
     ///
     /// The list is empty until a function has decompiled.
     pub fn facet_outcomes(&self) -> Vec<bool> {
         self.facet_outcomes.borrow().clone()
     }
 
-    /// Returns the marks of each token of the function at `entry` (a byte offset), in token
-    /// order, if it was decompiled with tokens.
+    /// Returns the marks of each token of the function at `entry` (a byte offset) in token order.
+    ///
+    /// Returns `None` if the function was not decompiled with tokens.
     pub fn tokens(&self, entry: u64) -> Option<Vec<TokenMarks>> {
         self.tokens.borrow().get(&entry).cloned()
     }
@@ -91,8 +92,8 @@ impl Marks {
 
 impl Observer for Marks {
     fn dynamic_symbols(&self, prog: &ConsoleProgram) -> Vec<DynamicSymbolSpec> {
-        // The scope keeps a split Symbol across analysis restarts only while its hash is
-        // staged, so the hashes stay staged for the whole request and are cleared on drop.
+        // A split Symbol is kept across analysis restarts only while its hash is staged. The hashes
+        // therefore stay staged for the whole request and are cleared on drop.
         kirin_splitsymbol::stage(self.splits.iter().map(|split| split.hash).collect());
         let mut symbols = split::seeds(prog, &self.splits);
         symbols.extend(facet::seeds(prog, &self.facets));
@@ -100,8 +101,7 @@ impl Observer for Marks {
     }
 
     fn decompiled(&self, prog: &ConsoleProgram, fd: &mut Funcdata) {
-        // A request decompiles one function, so the last function recorded is the one the
-        // splits and facets were anchored in.
+        // Each request is for one function, so the splits and facets are checked in that function.
         *self.split_outcomes.borrow_mut() = split::outcomes(prog, fd, &self.splits);
         *self.facet_outcomes.borrow_mut() = facet::outcomes(prog, fd, &self.facets);
     }
@@ -124,15 +124,14 @@ impl Drop for Marks {
     }
 }
 
-// Returns the address in the default code space at which a hash anchored at `address`
-// (in output units) is found.
+// Returns the address in the default code space for `address`, which is given in output units.
 fn anchor(prog: &ConsoleProgram, address: u64) -> Option<Address> {
     let space = prog.arch().manage().get_default_code_space().cloned()?;
     let offset = prog.input_code_offset(address).ok()?;
     Some(Address::new(space, offset))
 }
 
-// Maps each alive op by its time, which is what a token's `opref` names.
+// Indexes the alive ops by time (a token's `opref` is a time).
 fn ops_by_time(fd: &Funcdata) -> BTreeMap<u64, OpId> {
     fd.obank()
         .iter_alive()

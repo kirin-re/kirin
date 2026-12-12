@@ -7,7 +7,7 @@
 use std::fs::File;
 use std::io::Write;
 
-/// Takes the original stdout for frames and sends everything else written to stdout to stderr.
+/// Returns the original stdout as a file for frames and redirects stdout to stderr.
 #[cfg(unix)]
 pub fn take() -> File {
     use std::os::fd::FromRawFd;
@@ -22,7 +22,7 @@ pub fn take() -> File {
     }
 }
 
-/// Takes the original stdout for frames and sends everything else written to stdout to stderr.
+/// Returns the original stdout as a file for frames and redirects stdout to stderr.
 #[cfg(windows)]
 pub fn take() -> File {
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
@@ -30,8 +30,8 @@ pub fn take() -> File {
     std::io::stdout().flush().expect("flush stdout");
     let stdout = std::io::stdout().as_raw_handle();
     let stderr = std::io::stderr().as_raw_handle();
-    // SAFETY: the stdout handle stays open: the returned file owns it from here on, and the
-    // process's standard output now names the stderr handle, which std reads on every write.
+    // SAFETY: the stdout handle stays open because the returned file owns it from here on. The
+    // process's standard output now refers to the stderr handle.
     unsafe {
         assert!(
             SetStdHandle(STD_OUTPUT_HANDLE, stderr) != 0,
@@ -44,7 +44,7 @@ pub fn take() -> File {
 /// Writes `message` as one frame, or exits if Kirin stopped reading.
 pub fn send<T: serde::Serialize>(frames: &mut File, message: &T) {
     if kirin_engine_protocol::frame::write(frames, message).is_err() {
-        // Kirin closed the pipe, so there is nobody to answer.
+        // Kirin closed the pipe, so no reader is left for the frame.
         std::process::exit(0);
     }
 }

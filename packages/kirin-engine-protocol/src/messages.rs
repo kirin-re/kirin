@@ -207,12 +207,12 @@ pub struct ArchiveMember {
 
 /// First message that a server reads.
 ///
-/// It describes the program to load and the work that the server does with it.
+/// It contains the program to load and the work that the server does with it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Open {
     /// Program to load.
     pub input: Input,
-    /// Work that the server does with the program. It also changes how the program is loaded.
+    /// Work that the server does with the program. How the program is loaded also depends on it.
     pub purpose: Purpose,
 
     /// Bytes that each request may allocate beyond the loaded program.
@@ -331,9 +331,9 @@ pub struct WalkedReferences {
 
     /// If true, the walk ended and `references` replaces those of earlier answers.
     ///
-    /// The walk settles some references only after it walked every function, and on
-    /// 32-bit ARM it can walk a function again with another start, so earlier answers are
-    /// provisional.
+    /// Earlier answers are provisional. The walk settles some references only after it has
+    /// walked every function. On 32-bit ARM, it can also walk a function again with another
+    /// start.
     pub complete: bool,
 
     /// Entries of the functions walked since the previous answer.
@@ -536,10 +536,10 @@ pub struct SignatureRecord {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct FidHashes {
     /// Operand-masked digest that does not depend on the position of the function or on its
-    /// relocations. The function-ID database indexes its records by this hash.
+    /// relocations. Records in the function-ID database are indexed by this hash.
     pub full_hash: u64,
-    /// Digest that also folds in usable scalar values. It breaks ties between functions with
-    /// the same `full_hash`.
+    /// Digest that also folds in usable scalar values. It is used to break ties between functions
+    /// with the same `full_hash`.
     pub specific_hash: u64,
     /// Number of code units in the function. Calls are not counted.
     pub code_unit_size: i16,

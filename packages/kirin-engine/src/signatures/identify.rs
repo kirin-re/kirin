@@ -1,13 +1,13 @@
-//! Library names at the caller's function starts.
+//! Identifies library functions at the function starts that the caller gives.
 //!
 //! The engine's FLIRT and function-ID passes run only over the listing that its own discovery
-//! built. This module builds the same listing seeded with the caller's starts, then runs the
+//! builds. This module builds the same listing seeded with the caller's starts, then runs the
 //! passes' own matchers over it:
 //!
 //! - FLIRT: `flirt::match_all` with reference sites, names demangled the way the engine
 //!   demangles a program's own symbols.
-//! - Function ID: the fingerprint of each unnamed start, looked up in every database, Kuna or
-//!   Ghidra format, and named by the pass's own choice (`fid::kirin_fid::select`).
+//! - Function ID: the fingerprint of each unnamed start, looked up in every database in Kuna or
+//!   Ghidra format and named by the pass's own choice (`fid::kirin_fid::select`).
 
 use super::code::Code;
 use kirin_engine_protocol::{Identified, Identify, LibraryName, Matcher, SignatureFile};
@@ -18,7 +18,7 @@ use kuna_console::engine::ConsoleProgram;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-/// Names library functions at the request's function starts.
+/// Identifies library functions at the request's function starts.
 pub fn identify(prog: &ConsoleProgram, code: &Code<'_>, request: &Identify) -> Identified {
     let mut starts: Vec<u64> = request
         .functions
@@ -69,7 +69,8 @@ fn flirt(
     paths: &[impl AsRef<Path>],
     identified: &mut Identified,
 ) {
-    // FLIRT file type numbers. A memory map has no file type, so every signature applies to it.
+    // FLIRT file type numbers. A memory map has no file type, so the format check passes for
+    // every signature.
     let file_type = match code.format() {
         Some(object::BinaryFormat::Elf) => Some(18),
         Some(object::BinaryFormat::Pe) => Some(11),
@@ -114,8 +115,8 @@ fn flirt(
     let found =
         kuna_analysis::flirt::match_all(&matchers, &code.image(), listing, starts, known, true);
 
-    // The matcher answers names only. The file credited is the first loaded one that declares
-    // the name.
+    // `match_all` returns only names, so each name is credited to the first loaded signature
+    // that declares it.
     let mut declared: BTreeMap<&[u8], usize> = BTreeMap::new();
     for (index, signature) in signatures.iter().enumerate() {
         for module in &signature.modules {
@@ -131,8 +132,8 @@ fn flirt(
         let library = signatures[index].header.library_name.trim();
         identified.names.push(LibraryName {
             address,
-            // FLIRT keeps the mangled library symbol. The engine names the program's own
-            // symbols with this demangler.
+            // FLIRT returns the mangled library symbol. It is demangled the way the engine
+            // demangles the program's own symbols.
             name: kuna_analysis::demangle::demangle_name(&name).unwrap_or(name),
             by: Matcher::Flirt,
             file: loaded[index].to_owned(),
@@ -179,9 +180,10 @@ fn fid(
             let Ok(fingerprint) = code.fingerprint(listing, prog, entry) else {
                 continue;
             };
-            // Each database answers on its own. The caller arbitrates between them.
+            // Each database is matched on its own, so one function can get a name from each.
             for (path, database) in &databases {
-                // A veto comes only from strict mode, which no engine session turns on.
+                // Only strict mode vetoes a match, and strict mode is off unless a load option
+                // turns it on.
                 if let Some(selected) = kirin_fid::select(arch, database, &fingerprint.hashes)
                     .filter(|selected| !selected.vetoed)
                 {
@@ -197,8 +199,8 @@ fn fid(
         }
         found
     };
-    // Fingerprinting asks the decoder for the operand mask of every instruction, which is most
-    // of the request on a large program, and the decoder is single-threaded.
+    // Fingerprinting decodes the operand masks of every instruction of each start. That is slow
+    // on a large program, so the starts are divided among forked copies (`shared`).
     identified
         .names
         .extend(shared(unnamed, request.lanes, fingerprint));
@@ -206,8 +208,8 @@ fn fid(
 
 /// Runs `work` over `items` divided among `workers` forked copies of this process.
 ///
-/// Each copy answers with one frame on a pipe. A share whose copy fails is done again here,
-/// so a failed fork costs time and never names.
+/// Each copy writes its names as one frame to a pipe. If a copy fails, this process runs its
+/// share itself. A failed fork therefore costs time but cannot lose names.
 #[cfg(unix)]
 fn shared(
     items: &[u64],
@@ -266,8 +268,8 @@ fn shared(
                 .then(|| frame::decode::<Vec<LibraryName>>(&bytes[4..]).ok())
                 .flatten()
         });
-        // A copy that failed to start, crashed or answered garbage leaves its share to this
-        // process.
+        // A copy that fails to start, crashes, or writes a frame that does not decode leaves its
+        // share to this process.
         found.extend(answer.unwrap_or_else(|| work(share)));
     }
     found

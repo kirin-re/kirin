@@ -1,5 +1,7 @@
-//! Signatures: library names for known functions (FLIRT and function-ID databases), and
-//! fingerprints of named functions written as signature files.
+//! Matches functions against signature files and writes new signature files.
+//!
+//! Identification names the library functions at known starts from FLIRT and function-ID
+//! databases. Export fingerprints named functions and writes them as signature files.
 
 mod code;
 mod export;
@@ -10,7 +12,7 @@ use kirin_engine_protocol::{
     Identified, Identify, SignatureRecord, SignatureRecords, SignaturesWritten, WriteSignatures,
 };
 
-/// Names library functions at the request's function starts.
+/// Identifies library functions at the request's function starts.
 ///
 /// # Errors
 ///
@@ -48,8 +50,9 @@ pub fn write(session: &Session, request: &WriteSignatures) -> Result<SignaturesW
 
 // Sets the number of decode lanes that the listing walk reads from the environment.
 fn set_lanes(lanes: usize) {
-    // SAFETY: every request runs in its own forked, single-threaded process, so no other
-    // thread reads the environment.
+    // SAFETY: no other thread reads the environment. On Unix, the request runs in a forked
+    // child that has no other thread. Elsewhere, requests run one at a time on the main thread,
+    // and Kuna joins its decode lanes before a walk returns.
     unsafe {
         std::env::set_var(
             kuna_analysis::listing::kuna_pdecode::DECODE_JOBS_ENV,

@@ -1,13 +1,13 @@
-//! Splitting a merged local at one of its values, as Ghidra's "Split Out As New Variable" does.
+//! Splits a merged local at one of its values (Ghidra's "Split Out As New Variable").
 //!
 //! The merge pass joins values that share storage into one variable when their lives do not
-//! overlap. Each value keeps the merge group it was given, so a variable whose values carry
-//! more than one group was merged by choice, not by necessity.
+//! overlap. Each value has the merge group it was given, so a variable whose values belong to
+//! several groups is one that the pass chose to merge.
 //!
-//! A split names one value by its data-flow hash and the address the hash is anchored at. The
-//! next decompile maps an unnamed, isolated Symbol over that value without a type lock. The
-//! merge pass then leaves the value, and the values it must stay with, as a variable of their
-//! own, which the naming pass numbers and inference types.
+//! A split is given as the data-flow hash of one value and the address that the hash is anchored
+//! at. The next decompile maps an unnamed, isolated Symbol over that value without a type lock. The
+//! merge pass then gives the value its own variable. Any values that must stay with it join that
+//! variable. The naming pass numbers that variable, and type inference types it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,7 +43,8 @@ pub(super) fn seeds(prog: &ConsoleProgram, splits: &[Split]) -> Vec<DynamicSymbo
         .collect()
 }
 
-// A split holds when the variable of its value holds no value of another merge group.
+// Returns, for each split, whether the variable of its value has no value of another merge
+// group.
 pub(super) fn outcomes(prog: &ConsoleProgram, fd: &mut Funcdata, splits: &[Split]) -> Vec<bool> {
     splits
         .iter()
@@ -68,7 +69,7 @@ pub(super) fn outcomes(prog: &ConsoleProgram, fd: &mut Funcdata, splits: &[Split
         .collect()
 }
 
-// Marks each variable token whose variable holds values of more than one merge group with
+// Marks each variable token whose values belong to more than one merge group with
 // the split that separates its value.
 pub(super) fn mark(
     prog: &ConsoleProgram,
@@ -124,10 +125,10 @@ pub(super) fn mark(
     }
 }
 
-// Every value of a merge group splits out the same variable, so the split is anchored at the
-// earliest value of the group whose hash leads back to it. A later value, such as the output
-// of a call, may not exist yet when the next decompile maps the Symbol, and the merge would
-// go on without it.
+// The merge pass splits out a whole merge group as one variable, so the split is anchored at
+// the earliest value of the group whose hash leads back to it. A later value, such as the
+// output of a call, may not exist yet when the next decompile maps the Symbol. The merge would
+// then go on without it.
 fn group_split(
     prog: &ConsoleProgram,
     fd: &mut Funcdata,

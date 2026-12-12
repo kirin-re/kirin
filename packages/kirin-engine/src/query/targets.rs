@@ -1,5 +1,5 @@
-//! The targets a raw image can be imported for: every byte-addressed SLEIGH language among the
-//! embedded specs that loads as a raw image.
+//! Lists the targets that a raw image can be imported for. They are the byte-addressed SLEIGH
+//! languages of the embedded specs that load as a raw image.
 
 use kirin_core::raw_image::Target;
 use kirin_engine_protocol::{Backing, Input, MemoryMap, Region};
@@ -8,14 +8,14 @@ use kuna_decomp::kuna_memoryspecs::SpecRoot;
 use kuna_decomp::sleigh_arch::{LanguageDatabase, LanguageDescription, register_sleigh_arch_ids};
 use std::collections::BTreeSet;
 
-// Languages are loaded on this many threads, each with an architecture of its own. Loads
-// contend with each other, so more threads than this take longer, not less.
+// Each thread loads its share of the languages, and each load builds an architecture of its
+// own. The count is a fixed limit, not one that depends on the machine.
 const THREADS: usize = 4;
 
 /// Lists every language of the embedded specs that loads as a byte-addressed raw image.
 ///
-/// Left out are Ghidra's `Toy` test processors and x86 real mode, which needs segments that
-/// Kirin does not model.
+/// The `Toy` test processors and the x86 real mode languages are left out. Real mode needs
+/// segments, which Kirin does not model.
 ///
 /// # Errors
 ///
@@ -41,8 +41,9 @@ pub fn run() -> Result<Vec<Target>, String> {
         .map(target)
         .collect();
 
-    // Kuna sizes its analysis mode from the named file even when a memory map replaces it,
-    // so the probes name the engine executable, which always exists.
+    // Kuna sizes the automatic analysis mode from the file's size, even when a memory map
+    // replaces the file. The probes therefore use the engine executable as their file, because it
+    // always exists.
     let file = std::env::current_exe().map_err(|error| error.to_string())?;
     let chunk = candidates.len().div_ceil(THREADS).max(1);
     let loads: Vec<bool> = std::thread::scope(|scope| {
@@ -74,7 +75,8 @@ pub fn run() -> Result<Vec<Target>, String> {
         .collect())
 }
 
-// Returns the target of `language`, with its `default` compiler, or `gcc`, or its first one.
+// Returns the target for `language`. It uses the `default` compiler if the language has one,
+// then `gcc`, and otherwise the first compiler.
 fn target(language: &LanguageDescription) -> Target {
     let compilers: Vec<&str> = (0..language.num_compilers())
         .map(|index| language.get_compiler_index(index).get_id())
@@ -84,7 +86,7 @@ fn target(language: &LanguageDescription) -> Target {
         .find(|preferred| compilers.contains(preferred))
         .or(compilers.first().copied())
         .unwrap_or("default");
-    // ARM and Thumb share a language. Kuna takes the instruction set as a separate setting.
+    // ARM and Thumb share a language. Kuna reads the instruction set as a separate setting.
     let instruction_sets = if language.get_processor() == "ARM" {
         vec!["arm".to_owned(), "thumb".to_owned()]
     } else {
@@ -100,7 +102,7 @@ fn target(language: &LanguageDescription) -> Target {
 
 // Returns `true` if `target` loads as a raw image whose address spaces count bytes.
 //
-// Kirin models byte addresses only, so word-addressed targets such as AVR or PIC are left out.
+// Kirin models byte addresses only, so a target whose spaces count words is left out.
 fn byte_addressed(target: &Target, file: &std::path::Path) -> bool {
     let mut input = Input::file(file);
     input.memory_map = Some(MemoryMap {

@@ -1,4 +1,4 @@
-//! Discovery: the functions of a program and the facts its load established.
+//! Discovers the functions of a program and collects the facts established while loading it.
 
 use kirin_engine_protocol::{Discovery, Function, Input};
 

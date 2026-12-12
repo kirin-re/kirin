@@ -1,10 +1,12 @@
-//! Kirin's engine process: Kuna behind Kirin's protocol (`kirin-engine-protocol`).
+//! Kirin's engine process, which runs Kuna behind the messages of `kirin-engine-protocol`.
 //!
-//! - `kirin-engine` answers one query: it reads a `Query` frame from stdin and writes a
-//!   `Hello` and a reply frame to stdout (`query`).
-//! - `kirin-engine serve` keeps one program loaded and answers requests about it (`server`).
+//! The arguments choose one of three modes:
+//!
+//! - With no arguments, the engine runs one query. It reads a `Query` frame from stdin and
+//!   writes a `Hello` frame and a reply frame to stdout (`query`).
+//! - `serve` loads one program and runs the requests about it (`server`).
 //! - Any other arguments run Kuna's command line. Kuna's parallel discovery re-executes the
-//!   running binary as its workers, so the engine must answer their arguments as `kuna` does.
+//!   running binary as its workers, so the engine must accept their arguments as `kuna` does.
 
 mod decode;
 mod decompile;
@@ -30,8 +32,8 @@ fn main() -> ExitCode {
     }
 }
 
-// Points Kuna at the SLEIGH specs embedded in this binary, unpacked once into the user cache.
-// `KUNA_SPECS`, when already set, names another spec tree to use instead.
+// Sets `KUNA_SPECS` to the SLEIGH specs embedded in this binary, unpacked once into the user
+// cache. A `KUNA_SPECS` that is already set points to another spec tree, which is used instead.
 fn install_specs() -> Result<(), String> {
     if std::env::var_os("KUNA_SPECS").is_some_and(|value| !value.is_empty()) {
         return Ok(());

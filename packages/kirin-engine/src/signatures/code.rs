@@ -1,9 +1,9 @@
-//! Code that the signature requests read: the object file of the loaded program, or the
-//! regions of its memory map.
+//! Reads the code for signature requests from the object file of the loaded program or from
+//! the regions of its memory map.
 //!
 //! Both requests build a listing seeded with the caller's function starts and read function
-//! bytes. An object file provides both through the constructors that the load-time passes
-//! use. A memory map has no object file, so its listing is the headerless one that raw
+//! bytes. For an object file, both come from the constructors that the load-time passes
+//! use. A memory map has no object file. Its listing is the headerless one that raw
 //! discovery builds over its executable regions, and its bytes come from the loaded view.
 
 use crate::decompile::Session;
@@ -15,6 +15,7 @@ use kuna_console::engine::ConsoleProgram;
 use object::{Object, ObjectSection};
 use std::rc::Rc;
 
+/// Code of the loaded program.
 pub enum Code<'a> {
     Object(Box<object::File<'a>>),
     Map(MappedView<'a>),
@@ -47,8 +48,8 @@ pub fn read<R>(session: &Session, work: impl FnOnce(&Code<'_>) -> R) -> Result<R
 impl Code<'_> {
     /// Builds the partition-only listing seeded with `starts`.
     ///
-    /// Extents clip at the next start, so a caller's starts bound functions the same way the
-    /// engine's own starts do.
+    /// Each function's extent ends at the next start, so the caller's starts split the code
+    /// the same way the engine's own starts do.
     pub fn listing(&self, prog: &ConsoleProgram, starts: &[u64]) -> Listing {
         let arch = prog.arch();
         match self {
@@ -117,7 +118,7 @@ impl Code<'_> {
         }
     }
 
-    /// Returns the object file format, which a memory map does not have.
+    /// Returns the object file format, or `None` for a memory map.
     pub fn format(&self) -> Option<object::BinaryFormat> {
         match self {
             Code::Object(file) => Some(file.format()),

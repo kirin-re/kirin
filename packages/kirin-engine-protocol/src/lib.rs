@@ -78,5 +78,5 @@ pub struct Envelope<T> {
 
 /// Unix niceness of background engine work.
 ///
-/// A higher value gives the work a lower priority.
+/// Higher values mean lower priority.
 pub const BACKGROUND_NICENESS: i32 = 10;

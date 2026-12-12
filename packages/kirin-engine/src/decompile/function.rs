@@ -1,4 +1,4 @@
-//! A decompiled function as the engine renders it, converted to Kirin's types.
+//! Converts the engine's rendering of a decompiled function to protocol types.
 
 use super::{Marks, TokenMarks};
 use kirin_core::decompiler::{
@@ -10,9 +10,9 @@ use kuna_console::project::FuncResult;
 use kuna_decomp::kuna_srcmap::CodeToken;
 use kuna_decomp::prettyprint;
 
-/// Converts the engine's result, or returns its error.
+/// Converts a decompile result to the protocol type, or returns the engine's error.
 ///
-/// `comments` holds the address and text of each comment the request placed.
+/// `comments` contains the address and text of each comment the request placed.
 ///
 /// # Errors
 ///
@@ -58,7 +58,7 @@ pub fn convert(
             .iter()
             .map(|warning| {
                 let mut text = format!("{}: {}", warning.kind(), warning.message());
-                // Line 0 is a warning the printer never placed on a line of the code.
+                // A warning on line 0 is one that the printer did not place on a line of the code.
                 if warning.line > 0 {
                     text.push_str(&format!(" · line {}", warning.line));
                 }
@@ -112,7 +112,8 @@ fn line_starts(code: &str) -> Vec<usize> {
 // Returns the byte range of `token` in `code`.
 fn byte_range(code: &str, starts: &[usize], token: &CodeToken) -> std::ops::Range<usize> {
     let start = starts[token.line - 1];
-    // The token's UTF-16 column as a byte offset of its line.
+    // The token's column counts UTF-16 units, so the byte offset is found by walking the
+    // characters of the line.
     let mut units = 0;
     let (column, _) = code[start..]
         .char_indices()
@@ -138,7 +139,8 @@ fn tokens(
         .iter()
         .zip(&detail.token_globals)
         .map(|(token, global)| {
-            // The observer sees only a verified token map, so tokens of another have no marks.
+            // The observer marks every token of a verified token map, so the marks line up with
+            // the tokens. Without marks, no token is marked.
             let marks = match &mut marks {
                 Some(marks) => marks
                     .next()
@@ -166,8 +168,8 @@ fn tokens(
 
 // Returns the span of the text of the comment at `address` in `code`.
 //
-// The printer gives each line of a comment a token at the comment's address: the first
-// opens with `/* ` and the last closes with ` */`.
+// The printer gives each line of a comment its own token at the comment's address. The first
+// token starts with `/* `, and the last one ends with ` */`.
 fn comment_span(
     code: &str,
     starts: &[usize],

@@ -1,10 +1,10 @@
-//! Forcing a union field, as Ghidra's "Force Union Field" does.
+//! Forces a union field at a data-flow edge (Ghidra's "Force Union Field").
 //!
 //! Where code reads or writes a union, the cast pass picks one of its fields for each data-flow
-//! edge (an op and one of its slots), and the printer shows that field. A facet names an edge
-//! by the data-flow hash of its op, with the slot encoded in the hash, and the field to read
-//! there. The next decompile maps a union facet Symbol over the edge, and the cast pass keeps
-//! its locked resolution.
+//! edge (an op and one of its slots), and the printer shows that field. A facet is the field to
+//! read at one edge. The edge is given as the data-flow hash of its op, and that hash also
+//! encodes the slot. The next decompile maps a union facet Symbol over the edge, and
+//! the cast pass does not change its locked resolution.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -33,7 +33,7 @@ pub(super) fn seeds(prog: &ConsoleProgram, facets: &[UnionField]) -> Vec<Dynamic
                 .filter(|&field| field < dtype.num_depend())?;
             let addr = anchor(prog, facet.address)?;
             Some(DynamicSymbolSpec {
-                // The name the engine's `map unionfacet` command gives.
+                // Same name that the engine's `map unionfacet` command uses.
                 name: format!("unionfacet{}_{:x}", field + 1, addr.get_offset()),
                 dtype,
                 flags: varnode_flags::namelock | varnode_flags::typelock,
@@ -48,7 +48,7 @@ pub(super) fn seeds(prog: &ConsoleProgram, facets: &[UnionField]) -> Vec<Dynamic
         .collect()
 }
 
-// A facet holds when its edge resolved to its field.
+// Returns, for each facet, whether the cast pass resolved its edge to the forced field.
 pub(super) fn outcomes(
     prog: &ConsoleProgram,
     fd: &mut Funcdata,

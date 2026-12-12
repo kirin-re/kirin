@@ -1,4 +1,4 @@
-//! One-off runs: one [`Query`] read from stdin, one [`Reply`] written to stdout.
+//! Runs one query. It reads one [`Query`] from stdin and writes one [`Reply`] to stdout.
 
 mod discover;
 mod facts;
@@ -8,7 +8,7 @@ mod targets;
 use kirin_engine_protocol::{ArchiveMember, Failure, Hello, Query, Reply, frame};
 use std::process::ExitCode;
 
-/// Answers the query on stdin.
+/// Runs the query read from stdin and writes its reply to stdout.
 pub fn run() -> ExitCode {
     let mut frames = crate::output::take();
     crate::output::send(&mut frames, &Hello::current());
@@ -57,7 +57,7 @@ fn answer(query: Query) -> Result<Reply, String> {
 }
 
 // Returns the registers the decompiler declares for an SVD file, as the volatile globals that
-// `--svd` adds to a program, sorted by address.
+// `--svd` adds to a program. The list is sorted by address.
 fn svd_registers(path: &std::path::Path) -> Result<Vec<kirin_core::data::DataSymbol>, String> {
     use kuna_console::assertions::Body;
     let mut registers = kuna_cli::kirin::svd_directives(&path.to_string_lossy())?

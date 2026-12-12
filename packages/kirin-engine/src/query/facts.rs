@@ -1,8 +1,9 @@
-//! Load facts: what the loader wrote over the file, and what metadata says about the program.
+//! Load facts are the bytes that the loader wrote over the file and the metadata that
+//! describes the program.
 //!
 //! - Fixups are the slots whose loaded bytes differ from the file. For a relocatable object
 //!   they are the relocations Kuna applied, found by comparing each laid-out section with its
-//!   file content. Otherwise they are the slots that the image's fixup metadata names.
+//!   file content. Otherwise they are the slots that the image's fixup metadata lists.
 //! - Data pointers are the slots that pointer-relocation metadata lists.
 //! - `noreturn` and `function_bodies` are what the load-time passes recorded.
 //! - `object` is where Kuna placed the sections and external symbols of a relocatable object.
@@ -15,7 +16,7 @@ use kuna_cli::kirin::Load;
 use kuna_console::engine::ConsoleProgram;
 use object::{Object, ObjectSection as _, ObjectSegment};
 
-/// Returns the load facts of `prog`, which `load` loaded.
+/// Returns the load facts of `prog`, the program that `load` loaded.
 ///
 /// A memory map has no file metadata, so it lists no fixups or pointers.
 pub fn of(prog: &ConsoleProgram, load: &Load, memory_map: bool) -> LoadFacts {
@@ -113,7 +114,7 @@ fn object_layout(prog: &ConsoleProgram) -> Option<ObjectLayout> {
 }
 
 // Returns the runs of bytes in which each laid-out section of a relocatable object differs
-// from its file content: the relocations Kuna applied.
+// from its file content. These runs are the relocations that Kuna applied.
 fn relocations(prog: &ConsoleProgram, file: &object::File) -> Vec<LoadFixup> {
     let mut fixups = Vec::new();
     for (index, vma, size) in prog.kirin_object_sections() {

@@ -1,9 +1,9 @@
 //! The reference walk of a `Purpose::References` server.
 //!
-//! Kuna's walk keeps its state in a single call, so the walk runs to its end on a thread of
-//! its own. For each function it finishes, it sends the references, decoded instructions
-//! and jump tables through a channel. Requests drain the channel, and can name a function
-//! for the walk to take up next.
+//! Kuna's walk stores its state inside one call, so the walk runs to its end on a thread of
+//! its own. After each function, the walk sends the references, decoded instructions, and
+//! jump tables that it found through a channel. Each `next` call drains that channel and can
+//! pass a function entry for the walk to visit next.
 //!
 //! A server with this thread must never fork, because a child would get only the forking
 //! thread.
@@ -13,7 +13,7 @@ use kirin_engine_protocol::{Input, WalkedReferences};
 use kuna_cli::kirin::{WalkRequests, WalkedBody, Xref, XrefKind};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-// The stack of a main thread, on which `kuna xrefs` walks.
+// Stack size of the walk thread. It matches the main thread stack that `kuna xrefs` walks on.
 const STACK: usize = 8 << 20;
 
 enum Message {
@@ -21,7 +21,7 @@ enum Message {
     Ended(Result<Vec<InstructionReference>, String>),
 }
 
-/// Reference walk running on its own thread.
+/// Reference walk that runs on its own thread and sends its results through channels.
 pub struct Walk {
     messages: Receiver<Message>,
     requests: WalkRequests,
@@ -58,15 +58,16 @@ impl Walk {
     /// Returns what the walk found since the previous call, waiting for at least one
     /// function or the end of the walk.
     ///
-    /// The walk takes up `first` next if that entry waits in its queue when the walk picks
+    /// If `first` is given, the walk visits that entry next if it is queued when the walk picks
     /// its next function.
     ///
     /// # Errors
     ///
     /// Returns the reason the walk failed, or an error if it already ended.
     pub fn next(&mut self, first: Option<u64>) -> Result<WalkedReferences, String> {
-        // Kuna drops a request for an entry it has not queued yet, so the request is made
-        // again with each call until the entry is walked.
+        // The walk consumes the requests when it picks its next function, and it drops those
+        // for entries that are not queued yet. The request is therefore made again with each
+        // call until the entry is walked.
         if let Some(first) = first {
             let mut requests = self
                 .requests
@@ -103,7 +104,7 @@ impl Walk {
                     });
                 }
             }
-            // A disconnected channel answers the next call with the error.
+            // Returns what is ready now. A disconnected channel makes the next call fail.
             match self.messages.try_recv() {
                 Ok(next) => message = next,
                 Err(_) => return Ok(answer),
@@ -113,10 +114,9 @@ impl Walk {
 }
 
 // Loads and walks `input`, reporting the load on `loaded` and the walk on `sender`.
-// Accesses to the `peripherals` ranges are references.
 //
-// A failed send means the server dropped the walk because it is exiting, so nothing is
-// left to report to.
+// A failed send means that the `Walk` was dropped, which happens when the server exits.
+// Nothing is left to receive the message.
 fn walk(
     input: &Input,
     peripherals: Vec<(u64, u64)>,

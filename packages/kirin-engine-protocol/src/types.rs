@@ -390,8 +390,8 @@ mod tests {
         }
     }
 
-    // Builds `struct Node` with a pointer to itself and two bit-fields, `enum Color`, and
-    // `struct List`, which contains two nodes and a color by value.
+    // Builds `struct Node` (with a pointer to itself and two bit-fields), `enum Color`, and
+    // `struct List` (with two nodes and a color by value).
     fn table() -> TypeTable {
         let mut table = TypeTable::default();
         let node = TypeId(1);

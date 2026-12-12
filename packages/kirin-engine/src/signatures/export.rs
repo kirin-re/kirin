@@ -1,13 +1,13 @@
-//! Signature files from named functions, the reverse of [`super::identify()`].
+//! Writes signature files from named functions, the reverse of [`super::identify()`].
 //!
-//! [`records`] builds the listing that identification builds and answers, for each named
-//! function:
+//! [`records`] builds the same listing that identification uses. For each named function, it
+//! produces:
 //!
-//! - Its function-ID hashes, the ones the matcher looks up, so a database built here names
-//!   the same functions back.
-//! - Its FLIRT pattern. A linked image has no relocations to say which bytes vary, so the
-//!   pattern leaves variable every operand byte that encodes an address, as IDA's `idb2pat`
-//!   does.
+//! - Its function-ID hashes. These are the hashes that the matcher looks up, so a database
+//!   built here identifies the same functions.
+//! - Its FLIRT pattern. A linked image has no relocations to say which bytes vary. The
+//!   pattern therefore treats every operand byte that encodes an address as variable (as
+//!   IDA's `idb2pat` does).
 //!
 //! [`write()`] turns records into a `.fid` and a `.sig` file. The records may come from several
 //! servers, since 32-bit ARM loads one per instruction set.
@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 
-/// Fingerprints the request's named functions.
+/// Returns the fingerprint and FLIRT pattern of each of the request's named functions.
 ///
 /// # Errors
 ///
@@ -62,7 +62,7 @@ pub fn records(
 
     let mut records = Vec::with_capacity(request.functions.len());
     for (address, name) in &request.functions {
-        // A pattern covers the code from the start up to the next start.
+        // The pattern is taken from the code between this start and the next.
         let next = listing.next_function_after(*address).map(|f| f.entry);
         let extent: Vec<&Insn> = listing
             .instructions_in_range(*address, next)
@@ -88,7 +88,7 @@ pub fn records(
     Ok(records)
 }
 
-// What a FLIRT pattern reads besides the function's own instructions.
+// The data that a FLIRT pattern reads beyond the function's own instructions.
 struct Patterns<'a> {
     image: kuna_analysis::flirt::Image<'a>,
     mapped: Vec<(u64, u64)>,
@@ -125,8 +125,8 @@ impl Patterns<'_> {
             };
             let next = insn.addr + u64::from(insn.len);
             // A memory operand such as `[rdi]` resolves to an address object too. Only a branch
-            // or call that leaves the function encodes a real address that way. A data address
-            // shows up as a scalar.
+            // or call that leaves the function encodes a real address that way. A data address is
+            // decoded as a scalar instead.
             let transfer = insn.flow.is_call || insn.flow.is_jump;
             let leaves = transfer && insn.flows.iter().any(|&t| !inside(t));
             for operand in &mask.operands {
@@ -169,7 +169,8 @@ impl Patterns<'_> {
     }
 }
 
-/// Writes the request's records as a function-ID database and a FLIRT signature file.
+/// Writes the request's records to the function-ID database and the FLIRT signature file that
+/// it specifies.
 ///
 /// # Errors
 ///
@@ -189,8 +190,7 @@ pub fn write(
         written.fid_records = write_fid(prog, &request.records, path)?;
     }
     if let Some(path) = &request.flirt {
-        // A memory map is marked as ELF: a format the header can name, and one the matcher of a
-        // map accepts like any other.
+        // A memory map has no object format, so its signature is marked as ELF.
         let target = Target {
             architecture: code.architecture(),
             format: code.format().unwrap_or(object::BinaryFormat::Elf),
@@ -231,7 +231,7 @@ fn write_fid(
     records: &[SignatureRecord],
     path: &Path,
 ) -> Result<usize, String> {
-    // One record per name and hash pair, as `kuna fid build` deduplicates.
+    // One record per name and hash pair. `kuna fid build` deduplicates records the same way.
     let mut seen = BTreeSet::new();
     let records: Vec<FidRecord> = records
         .iter()
@@ -246,8 +246,8 @@ fn write_fid(
             name: r.name.as_str().into(),
         })
         .collect();
-    // The header keeps the language id and the compiler spec apart. Matching ignores both the
-    // variant and the spec.
+    // Matching ignores the variant and the compiler spec, but the header still records them. The
+    // first four parts of the archid form the language id, and the fifth identifies the compiler.
     let archid = &prog.arch().archid;
     let (language, compiler) = match archid.split(':').collect::<Vec<_>>().as_slice() {
         [a, b, c, d, compiler, ..] => (format!("{a}:{b}:{c}:{d}"), (*compiler).to_owned()),
@@ -259,8 +259,8 @@ fn write_fid(
     Ok(count)
 }
 
-// Parses a pattern that `Patterns::pattern` wrote: two hex digits per byte, `..` for a
-// variable byte.
+// Parses a pattern that `Patterns::pattern` wrote. Each byte is two hex digits, or `..` if
+// it is variable.
 fn parse_pattern(text: &str) -> Option<Vec<Option<u8>>> {
     text.as_bytes()
         .chunks(2)

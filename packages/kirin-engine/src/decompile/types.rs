@@ -1,14 +1,15 @@
-//! Kirin's types, installed in a program before its load-time passes so debug info and
+//! Installs Kirin's types in a program before its load-time passes run, so that debug info and
 //! analysis adopt them.
 //!
-//! The C grammar lays a record out by the C rules, so a packed record, a misaligned field or
-//! a record padded past its fields cannot be declared in C. A record therefore carries its
-//! size, alignment and every field offset, and only each field type is a C declarator. The
+//! The C grammar lays a record out by the C rules, so a packed record, a misaligned field, or
+//! a record padded past its fields cannot be declared in C. Each record is therefore sent with
+//! its size, alignment, and every field offset. Only the field types are C declarators. The
 //! layout is installed verbatim with `set_fields_struct_raw`, which Kuna's DWARF reader uses.
 //!
 //! Every record is declared first, so that any declaration may point at one. Then the C
-//! declarations (enums, typedefs, function types) are parsed. Last, the records are
-//! completed in the order given, which places a record after those it holds by value.
+//! declarations (enums, typedefs, function types) are parsed. Last, the records are completed
+//! in the order given. `EngineTypes::build` orders them so that a record follows the records
+//! it contains by value.
 
 use kirin_engine_protocol::{EngineRecord, EngineTypes};
 use kuna_base::types::{int4, uint4};
@@ -19,7 +20,8 @@ use kuna_decomp::dtype::{Datatype, TypeBitField, TypeField, flags};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Observer of a program load that installs types before the load-time passes.
+/// Hook that installs a request's types during a program load and records the declarations
+/// that the engine refused.
 pub struct Installer {
     types: EngineTypes,
     refused: RefCell<Option<Vec<(String, String)>>>,
@@ -33,11 +35,10 @@ impl Installer {
         }
     }
 
-    /// Returns the declarations the engine refused, with its reasons, once the load is done.
+    /// Returns the declarations that were refused, each with its reason, once the load is done.
     ///
-    /// Installs the types in `arch` now if the load had no load-time passes. Only native
-    /// objects run them: a memory map, an XML image or a DOS image has no debug info to
-    /// adopt the types, so they go in after the load.
+    /// Installs the types in `arch` now if the load did not call `before_analyses`, which is
+    /// the point where the load-time passes start.
     pub fn finish(&self, arch: &Architecture) -> Vec<(String, String)> {
         self.refused
             .take()
@@ -160,8 +161,8 @@ fn complete(
             ident: 0,
         });
     }
-    // The engine orders bit-fields by storage unit, then from the low bit, with each run of
-    // a big-endian unit reversed (`assign_contiguous_bitfields`).
+    // Bit-fields are ordered by storage unit, then from the low bit, with each run of a
+    // big-endian unit reversed. This matches `Datatype::assign_contiguous_bitfields`.
     bits.sort_by_key(|b| (b.byte_offset, b.byte_size, b.least_sig_bit));
     if big_endian {
         for run in
