@@ -25,8 +25,8 @@ impl Decompiler {
                     .with_untracked(|r| r.as_ref()?.code.get(range.clone()).map(str::to_owned))
             })
             .map_or_else(
-                || "Rename identifier".to_owned(),
-                |name| format!("Rename {name}"),
+                || tr!("decompiler-rename-identifier"),
+                |name| tr!("decompiler-rename", name = name),
             );
         let selected = self
             .selection
@@ -46,28 +46,32 @@ impl Decompiler {
         }
         if let Some(selector) = &selector {
             entries.push(Entry::item(
-                format!("Change type of {selector}…"),
+                tr!("decompiler-change-type-of", variable = selector.as_str()),
                 move || self.retype_identifier(generation, offset),
             ));
             entries.push(match target {
                 Some((_, name)) => Entry::item(
-                    format!("Auto fill {name} from {selector}'s uses"),
+                    tr!(
+                        "decompiler-fill-structure",
+                        structure = name,
+                        variable = selector.as_str(),
+                    ),
                     move || self.auto_fill(generation, offset),
                 ),
                 None => Entry::item(
-                    format!("Create structure from {selector}'s uses"),
+                    tr!("decompiler-create-structure", variable = selector.as_str()),
                     move || self.create_structure(generation, offset),
                 ),
             });
         }
         if self.split_at(offset).is_some() {
-            entries.push(Entry::item("Split out as new variable", move || {
+            entries.push(Entry::item(tr!("decompiler-split-variable"), move || {
                 self.split_variable(generation, offset)
             }));
         }
         if let Some((constant, current)) = self.constant_at(offset) {
             entries.push(Entry::Sub {
-                label: "Display as".into(),
+                label: tr!("decompiler-display-as"),
                 entries: self.display_menu(generation, offset, constant, current),
             });
         }
@@ -76,7 +80,7 @@ impl Decompiler {
             // prints.
             let printed = self.token_text(offset).unwrap_or_default();
             let mut fields = vec![
-                Entry::check("Automatic", forced.is_none(), move || {
+                Entry::check(tr!("automatic"), forced.is_none(), move || {
                     self.force_union_field(generation, offset, None)
                 }),
                 Entry::Separator,
@@ -91,7 +95,7 @@ impl Decompiler {
                 }));
             }
             entries.push(Entry::Sub {
-                label: format!("Force {} field", edge.union),
+                label: tr!("decompiler-force-union-field", union = edge.union.as_str()),
                 entries: fields,
             });
         }
@@ -108,19 +112,21 @@ impl Decompiler {
                     knowledge.as_deref(),
                     address,
                 );
-                entries.push(Entry::item(format!("Go to {name}"), move || {
-                    self.follow_token(generation, offset, false)
-                }));
                 entries.push(Entry::item(
-                    format!("Show references to {name}…"),
+                    tr!("decompiler-go-to", name = name.as_str()),
+                    move || self.follow_token(generation, offset, false),
+                ));
+                entries.push(Entry::item(
+                    tr!("decompiler-show-references-to", name = name),
                     move || self.follow_token(generation, offset, true),
                 ));
                 entries.push(Entry::Separator);
             }
             (Some(Target::Declaration(_)), _) => {
-                entries.push(Entry::item("Go to declaration", move || {
-                    self.follow_token(generation, offset, false)
-                }));
+                entries.push(Entry::item(
+                    tr!("decompiler-go-to-declaration"),
+                    move || self.follow_token(generation, offset, false),
+                ));
                 entries.push(Entry::Separator);
             }
             _ => {}
@@ -133,15 +139,16 @@ impl Decompiler {
             });
             entries.push(Entry::item(
                 match &callee_name {
-                    Some(name) => format!("Edit function {name}…"),
-                    None => "Edit function…".to_owned(),
+                    Some(name) => tr!("decompiler-edit-named-function", name = name.as_str()),
+                    None => kirin_app::commands::EDIT_FUNCTION.label(),
                 },
                 move || self.edit_function(generation, callee, Some(offset)),
             ));
             if self.call_at(offset).is_some() {
-                entries.push(Entry::item("Override call signature…", move || {
-                    self.override_call_signature(generation, offset)
-                }));
+                entries.push(Entry::item(
+                    tr!("decompiler-override-call-signature"),
+                    move || self.override_call_signature(generation, offset),
+                ));
             }
         }
         let command = move |command: Command| {
@@ -153,13 +160,14 @@ impl Decompiler {
         };
         entries.extend([
             Entry::Separator,
-            Entry::item("Cut", command(Command::Cut(Clipboard::Standard)))
+            Entry::item(tr!("cut"), command(Command::Cut(Clipboard::Standard)))
                 .disabled_if(!editable || !selected),
-            Entry::item("Copy", command(Command::Copy(Clipboard::Standard))).disabled_if(!selected),
-            Entry::item("Paste", command(Command::Paste(Clipboard::Standard)))
+            Entry::item(tr!("copy"), command(Command::Copy(Clipboard::Standard)))
+                .disabled_if(!selected),
+            Entry::item(tr!("paste"), command(Command::Paste(Clipboard::Standard)))
                 .disabled_if(!editable),
             Entry::Separator,
-            Entry::item("Select all", command(Command::SelectAll)),
+            Entry::item(tr!("select-all"), command(Command::SelectAll)),
         ]);
         entries
     }
@@ -176,14 +184,14 @@ impl Decompiler {
             move || self.display_constant(generation, offset, display)
         };
         let mut entries = vec![
-            Entry::check("Default", current.is_none(), choose(None)),
+            Entry::check(tr!("number-default"), current.is_none(), choose(None)),
             Entry::Separator,
         ];
         for (label, display) in [
-            ("Hexadecimal", DisplayAs::Hex),
-            ("Decimal", DisplayAs::Decimal),
-            ("Octal", DisplayAs::Octal),
-            ("Binary", DisplayAs::Binary),
+            (tr!("decompiler-display-hexadecimal"), DisplayAs::Hex),
+            (tr!("decompiler-display-decimal"), DisplayAs::Decimal),
+            (tr!("decompiler-display-octal"), DisplayAs::Octal),
+            (tr!("decompiler-display-binary"), DisplayAs::Binary),
         ] {
             entries.push(Entry::check(
                 label,
@@ -199,8 +207,12 @@ impl Decompiler {
             .unwrap_or(OutputLanguage::C);
         let character = Some(DisplayAs::Character);
         entries.push(
-            Entry::check("Character", current == character, choose(character))
-                .disabled_if(!constant.has_character(language) && current != character),
+            Entry::check(
+                tr!("decompiler-display-character"),
+                current == character,
+                choose(character),
+            )
+            .disabled_if(!constant.has_character(language) && current != character),
         );
         // Enumerations whose members name the value.
         let types = self
@@ -221,9 +233,9 @@ impl Decompiler {
         enums.sort_by_key(|(label, _)| label.to_lowercase());
         let mut enumeration = Vec::new();
         if enums.is_empty() {
-            enumeration.push(Entry::disabled(format!(
-                "No enumeration names 0x{:x}",
-                constant.value
+            enumeration.push(Entry::disabled(tr!(
+                "decompiler-no-enumeration-member",
+                value = format!("{:#x}", constant.value),
             )));
         }
         for (label, display) in enums {
@@ -235,7 +247,7 @@ impl Decompiler {
         }
         entries.push(Entry::Separator);
         entries.push(Entry::Sub {
-            label: "Enumeration".into(),
+            label: tr!("decompiler-display-enumeration"),
             entries: enumeration,
         });
         entries

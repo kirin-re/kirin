@@ -35,7 +35,7 @@ impl Knowledge {
         language: Option<OutputLanguage>,
     ) -> Result<Self, String> {
         if !program.functions.starting_at(function).is_some() {
-            return Err("No function starts here".into());
+            return Err(tr!("no-function-starts-here"));
         }
         let key = AssertionKey {
             location: program.location(function),
@@ -49,13 +49,12 @@ impl Knowledge {
         if before == after {
             return Ok(self.clone());
         }
-        let label = match language {
-            Some(language) => format!("Decompile as {}", language.label()),
-            None => "Decompile in the automatic language".into(),
+        let action = Action::DecompileAs {
+            language: language.map(|language| language.label().to_string()),
         };
         self.commit_changes(
             expected_revision,
-            label,
+            action,
             vec![Change { key, before, after }],
         )
     }

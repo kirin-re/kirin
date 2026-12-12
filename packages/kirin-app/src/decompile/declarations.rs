@@ -178,10 +178,12 @@ fn names_in(
     prototype: bool,
     function: &str,
 ) -> Result<Vec<Option<Range<usize>>>, String> {
-    let example = if prototype {
-        "Write a prototype, such as long walk(struct Node *list)"
-    } else {
-        "Write a declaration, such as struct Node *list"
+    let example = || {
+        if prototype {
+            tr!("prototype-example")
+        } else {
+            tr!("declaration-example")
+        }
     };
 
     // A function label need not be a C identifier (e.g. `read_line.part.0`).
@@ -189,31 +191,33 @@ fn names_in(
     let mut parser = tree_sitter::Parser::new();
     parser
         .set_language(&tree_sitter_c::LANGUAGE.into())
-        .map_err(|_| "Output parser unavailable".to_owned())?;
-    let tree = parser.parse(&source, None).ok_or(example)?;
+        .map_err(|_| tr!("decompiled-code-unparsed"))?;
+    let tree = parser.parse(&source, None).ok_or_else(example)?;
     let root = tree.root_node();
     let declaration = root
         .named_child(0)
         .filter(|node| node.kind() == "declaration" && root.named_child_count() == 1)
         .filter(|_| !root.has_error())
-        .ok_or(example)?;
+        .ok_or_else(example)?;
     let mut cursor = declaration.walk();
     let declarators: Vec<_> = declaration
         .children_by_field_name("declarator", &mut cursor)
         .collect();
     let [declarator] = declarators[..] else {
-        return Err(example.into());
+        return Err(example());
     };
     if declarator.kind() == "init_declarator" {
-        return Err(example.into());
+        return Err(example());
     }
-    let name = super::syntax::c_identifier(declarator).ok_or(example)?;
+    let name = super::syntax::c_identifier(declarator).ok_or_else(example)?;
     let mut names = vec![Some(name.byte_range())];
     let function = function_declarator(declarator);
 
     match (prototype, function) {
         (true, Some(function)) => {
-            let parameters = function.child_by_field_name("parameters").ok_or(example)?;
+            let parameters = function
+                .child_by_field_name("parameters")
+                .ok_or_else(example)?;
             names.extend(
                 parameter_names(parameters)
                     .into_iter()
@@ -221,7 +225,7 @@ fn names_in(
             );
         }
         (false, None) => {}
-        _ => return Err(example.into()),
+        _ => return Err(example()),
     }
     Ok(names)
 }
@@ -265,7 +269,7 @@ pub fn plan(
     let original = result
         .code
         .get(region.range.clone())
-        .ok_or("The declaration is no longer in this result")?;
+        .ok_or_else(|| tr!("decompile-declaration-gone"))?;
     let names = names_in(text, region.prototype, &result.name)?;
     let name = |range: &Range<usize>| text[range.clone()].to_owned();
     let mut plan = Plan::default();
@@ -308,12 +312,14 @@ pub fn plan(
     }
     if region.prototype {
         // The function name might not be a C identifier, so a stand-in is parsed in its place.
-        let function = names[0].clone().ok_or("The function needs a name")?;
+        let function = names[0]
+            .clone()
+            .ok_or_else(|| tr!("decompile-function-needs-name"))?;
         let mut stand_in = text.to_owned();
         stand_in.replace_range(function, "__kirin_function");
         let (_, ty) = c::parse_declaration(&stand_in, table, layout)?;
         let TypeExpr::Function(mut signature) = ty else {
-            return Err("Write a prototype, such as long walk(struct Node *list)".into());
+            return Err(tr!("prototype-example"));
         };
 
         // Names of parameters that are locals are saved as local names, so each name is
@@ -327,7 +333,7 @@ pub fn plan(
     } else {
         let field = region.fields[0]
             .clone()
-            .ok_or("This variable cannot be retyped")?;
+            .ok_or_else(|| tr!("decompile-variable-not-retypable"))?;
         let (_, ty) = c::parse_declaration(text, table, layout)?;
         plan.retype = Some((field, ty));
     }

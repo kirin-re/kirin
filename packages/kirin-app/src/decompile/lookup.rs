@@ -54,20 +54,20 @@ impl Token {
 
         match self.outcome {
             Outcome::Address(_) => None,
-            Outcome::Ambiguous(count) => Some(format!(
-                "{count} places are named {text}. Use Go to to choose one."
+            Outcome::Ambiguous(count) => Some(tr!(
+                "decompile-ambiguous-name",
+                count = count,
+                name = text.as_str()
             )),
-            Outcome::Unmapped(address) if text.starts_with(|c: char| c.is_ascii_digit()) => {
-                Some(format!(
-                    "0x{address:x} is not in any mapped memory region, so there is nothing to show."
-                ))
-            }
-            Outcome::Unmapped(address) => Some(format!(
-                "{text} is at 0x{address:x}, which is not in any mapped memory region."
+            Outcome::Unmapped(address) if text.starts_with(|c: char| c.is_ascii_digit()) => Some(
+                tr!("address-not-mapped", address = format!("0x{address:x}")),
+            ),
+            Outcome::Unmapped(address) => Some(tr!(
+                "decompile-name-at-unmapped",
+                name = text.as_str(),
+                address = format!("0x{address:x}")
             )),
-            Outcome::Unknown => Some(format!(
-                "No function or data in this program is named {text}."
-            )),
+            Outcome::Unknown => Some(tr!("decompile-name-unknown", name = text.as_str())),
         }
     }
 }

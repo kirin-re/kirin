@@ -74,7 +74,7 @@ impl State {
     pub fn blocker(&self) -> Option<String> {
         match &self.status {
             Status::Ready => None,
-            Status::Busy => Some("Project storage is busy".into()),
+            Status::Busy => Some(tr!("project-busy")),
             Status::Failed(error) => Some(error.clone()),
         }
     }

@@ -230,7 +230,7 @@ pub(crate) fn ask(
         let server = server(key, cancel, background)?;
 
         match server.ask(&request, cancel, timeout, background) {
-            Err(Error::Engine(_))
+            Err(Error::Engine(_) | Error::TimedOut)
                 if attempt + 1 < attempts && server.dead.load(Ordering::Relaxed) =>
             {
                 log::warn!(target: "kirin::engine", "Engine server stopped; starting another");
@@ -434,7 +434,7 @@ impl Server {
         match self.wait(&answers, cancel, timeout, stop) {
             Ok(Answer::Failed(failure)) => Err(super::failure(failure, self.limit)),
             Ok(answer) => Ok(answer),
-            Err(Error::Engine(_)) if self.dead.load(Ordering::Relaxed) => {
+            Err(Error::Engine(_) | Error::TimedOut) if self.dead.load(Ordering::Relaxed) => {
                 Err(self.failure("the engine server stopped"))
             }
             Err(error) => Err(error),
@@ -466,14 +466,14 @@ impl Server {
                 && watch.resident().is_some_and(|resident| resident > limit)
             {
                 self.stop();
-                return Err(Error::Memory { limit });
+                return Err(Error::Memory { limit: Some(limit) });
             }
             if cancel.is_cancelled() || started.elapsed() > timeout {
                 stop();
                 return Err(if cancel.is_cancelled() {
                     Error::Cancelled
                 } else {
-                    Error::Engine(process::TIMED_OUT.into())
+                    Error::TimedOut
                 });
             }
         }
@@ -497,7 +497,7 @@ impl Server {
         if let Some(limit) = self.limit
             && memory::exhausted_memory(&tail)
         {
-            return Error::Memory { limit };
+            return Error::Memory { limit: Some(limit) };
         }
 
         if last.is_empty() {

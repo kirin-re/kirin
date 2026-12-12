@@ -7,6 +7,7 @@ use crate::state::App;
 use std::sync::Arc;
 
 use kirin_app::navigation::Presentation;
+use kirin_core::note::Note;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
@@ -117,7 +118,9 @@ pub(super) fn start(model: ProgramModel) {
     {
         crate::analysis::classification::on_failed(image.clone(), move |error| {
             model.notes.update(|n| {
-                n.decode_error(0, error);
+                n.extend([Note::ClassificationFailed {
+                    reason: error.to_owned(),
+                }]);
             });
         });
     }

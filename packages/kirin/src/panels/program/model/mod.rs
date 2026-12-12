@@ -23,6 +23,7 @@ use kirin_app::program_view::ProgramView;
 use kirin_app::program_view::linear::Listing;
 use kirin_app::references::Index as References;
 use kirin_core::Selection;
+use kirin_core::note::Note;
 use kirin_core::program::Program;
 use zgui::prelude::*;
 use zgui::view::TimeoutHandle;
@@ -153,12 +154,7 @@ impl ProgramModel {
     ///
     /// Call it inside the owner of the panel (`app.panels.insert(ID, "program", ||
     /// ProgramModel::new(…))`).
-    pub fn new(
-        id: PanelId,
-        view: ProgramView,
-        notes: Vec<String>,
-        source: Option<PathBuf>,
-    ) -> Self {
+    pub fn new(id: PanelId, view: ProgramView, notes: Vec<Note>, source: Option<PathBuf>) -> Self {
         let view = RwSignal::new_local(view);
         let program = Memo::new(move |_| view.with(|v| Shared::new(Arc::clone(&v.program))));
         let listing = Memo::new(move |_| view.with(|v| Shared::new(Arc::clone(&v.listing))));

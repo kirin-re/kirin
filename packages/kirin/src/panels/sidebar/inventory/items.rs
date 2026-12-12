@@ -16,7 +16,6 @@ pub enum Item {
     /// Header of a subgroup in the list of Symbols.
     Header {
         category: Category,
-        title: &'static str,
         count: usize,
         closed: bool,
     },
@@ -134,7 +133,6 @@ mod tests {
                 category,
                 Some(Item::Header {
                     category,
-                    title: "group",
                     count,
                     closed,
                 }),

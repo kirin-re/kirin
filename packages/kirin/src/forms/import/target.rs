@@ -20,12 +20,6 @@ pub enum Destination {
     NewWindow,
 }
 
-/// Toast text for an import whose program is already open. It is shown in the window that started
-/// the import.
-pub const OPEN_ALREADY: &str = "That file is open already.";
-/// Toast text for an import that the project cannot accept right now.
-pub const BUSY: &str = "The project is busy. Import the file again in a moment.";
-
 /// Asks where the import of `file` goes.
 ///
 /// `title` is the name of the project of the window. `then` is called with the choice. Cancel calls
@@ -44,12 +38,13 @@ pub fn ask(
                 then(destination);
             }
         };
-        let heading = format!("Import {file}");
-        let text = format!(
-            "This window holds {title}. Add {file} to it, or import it into a new window as a \
-             project of its own."
+        let heading = tr!("form-import-target-title", file = file.as_str());
+        let text = tr!(
+            "form-import-target-description",
+            file = file.as_str(),
+            project = title.as_str(),
         );
-        let add = format!("Add to {title}");
+        let add = tr!("form-import-target-add", project = title.as_str());
         let strings = StoredValue::new_local((heading, text, add));
         view! {
             AlertDialogContent {
@@ -58,8 +53,8 @@ pub fn ask(
                     AlertDialogDescription {{move || strings.with_value(|s| s.1.clone())}}
                 }
                 AlertDialogFooter {
-                    AlertDialogCancel {"Cancel"}
-                    Button(variant = ButtonVariant::Outline, on:click = move |_| choose(Destination::NewWindow)) {"New window"}
+                    AlertDialogCancel {{tr!("cancel")}}
+                    Button(variant = ButtonVariant::Outline, on:click = move |_| choose(Destination::NewWindow)) {{tr!("form-import-target-new-window")}}
                     Button(on:click = move |_| choose(Destination::Add)) {{move || strings.with_value(|s| s.2.clone())}}
                 }
             }
@@ -88,5 +83,5 @@ pub fn add_programs(
         )?;
         knowledge = Some(next);
     }
-    knowledge.ok_or_else(|| "Nothing to add".to_owned())
+    knowledge.ok_or_else(|| tr!("form-import-nothing-to-add"))
 }

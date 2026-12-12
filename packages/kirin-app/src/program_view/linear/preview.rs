@@ -156,12 +156,18 @@ pub fn target(
         title = format!("{title} · {}", link.describe());
     }
     if let Some(matched) = program.library_functions.get(&address) {
-        title = format!("{title} · {}", matched.describe());
+        title = format!(
+            "{title} · {}",
+            crate::analysis::messages::library_match_text(matched)
+        );
     }
     let Some(first) = listing.row_for_address(address) else {
         return Preview {
             title,
-            lines: vec![Line::plain(None, format!("0x{address:x} is not mapped"))],
+            lines: vec![Line::plain(
+                None,
+                tr!("address-not-mapped", address = format!("0x{address:x}")),
+            )],
         };
     };
 
@@ -263,7 +269,7 @@ pub fn references(
             }
             push_kind(
                 &mut text,
-                &format!("  ; {}", reference.label(program).to_lowercase()),
+                &format!("  ; {}", reference.label(program)),
                 Kind::Comment,
             );
             Line {
@@ -275,14 +281,11 @@ pub fn references(
     if incoming.len() > limit {
         lines.push(Line::plain(
             None,
-            format!("+{} more", incoming.len() - limit),
+            tr!("listing-more-references", count = incoming.len() - limit),
         ));
     }
     Preview {
-        title: match incoming.len() {
-            1 => "1 reference".into(),
-            count => format!("{count} references"),
-        },
+        title: tr!("listing-reference-count", count = incoming.len()),
         lines,
     }
 }
@@ -350,7 +353,7 @@ mod tests {
         let count = index.incoming(helper.start).len();
         assert!(count > 0);
         assert!(preview.title.starts_with(&count.to_string()));
-        assert!(preview.lines[0].as_str().ends_with("; call"));
+        assert!(preview.lines[0].as_str().ends_with("; Call"));
 
         // The referring instruction is shown and leads to its source.
         assert!(preview.lines[0].as_str().contains("call"));

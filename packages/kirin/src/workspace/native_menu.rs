@@ -36,20 +36,15 @@ fn action(workspace: Workspace, id: &'static str, label: String) -> MenuAction {
 }
 
 fn submenu(workspace: Workspace, menu: &'static Menu) -> Submenu {
-    let mut out = Submenu::new(menu.title);
+    let mut out = Submenu::new(menu.title());
     for entry in entries(menu, workspace, true) {
         out = match entry {
             Entry::Separator => out.separator(),
             Entry::Heading(_) => out,
             Entry::Submenu(sub) => {
-                let mut inner = Submenu::new(sub.title);
+                let mut inner = Submenu::new(sub.title());
                 for command in sub.commands() {
-                    let id: &'static str = &command.id;
-                    let label = availability::label(workspace, id);
-                    let label = label
-                        .strip_prefix(&format!("{} ", sub.title))
-                        .map_or(label.clone(), str::to_owned);
-                    inner = inner.with(action(workspace, id, label));
+                    inner = inner.with(action(workspace, &command.id, command.submenu_label()));
                 }
                 out.with(inner)
             }
@@ -74,12 +69,16 @@ pub fn menus() -> AppMenu {
         return AppMenu::new();
     };
     let application = Submenu::new("Kirin")
-        .with(action(workspace, &commands::ABOUT.id, "About Kirin".into()))
+        .with(action(
+            workspace,
+            &commands::ABOUT.id,
+            commands::ABOUT.label(),
+        ))
         .separator()
         .with(action(
             workspace,
             &commands::PREFERENCES.id,
-            "Preferences".into(),
+            commands::PREFERENCES.label(),
         ))
         .separator()
         .with(MenuRole::Services)
@@ -88,13 +87,17 @@ pub fn menus() -> AppMenu {
         .with(MenuRole::HideOthers)
         .with(MenuRole::ShowAll)
         .separator()
-        .with(action(workspace, &commands::QUIT.id, "Quit Kirin".into()));
+        .with(action(
+            workspace,
+            &commands::QUIT.id,
+            tr!("workspace-quit-kirin"),
+        ));
     let mut menu = AppMenu::new().with(application);
     for (index, kirin_menu) in MENUS.iter().enumerate() {
         // macOS places the Window menu before Help, which is the last menu in `MENUS`.
         if index + 1 == MENUS.len() {
             menu = menu.with(
-                Submenu::new("Window")
+                Submenu::new(tr!("workspace-menu-window"))
                     .with(MenuRole::Minimize)
                     .with(MenuRole::Zoom),
             );

@@ -18,22 +18,25 @@ use crate::workspace::workspaces::Workspaces;
 
 mod sky;
 
-/// Label of the menu item that reveals a file. It is named after the file manager of this platform.
-const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
-    "Show in Finder"
-} else if cfg!(target_os = "windows") {
-    "Show in File Explorer"
-} else {
-    "Show in file manager"
-};
+/// Returns the label of the menu item that reveals a file. It names the file manager of this
+/// platform.
+fn show_in_folder() -> String {
+    if cfg!(target_os = "macos") {
+        tr!("welcome-show-in-finder")
+    } else if cfg!(target_os = "windows") {
+        tr!("welcome-show-in-explorer")
+    } else {
+        tr!("welcome-show-in-file-manager")
+    }
+}
 
-/// Commands whose shortcuts the welcome screen teaches, each with its description.
-const TIPS: &[(&Command, &str)] = &[
-    (&commands::FIND, "Go to or find in program"),
-    (&commands::FOLLOW_TARGET, "Follow the selected reference"),
-    (&commands::BACK, "Go back"),
-    (&commands::REFERENCES, "Show references"),
-    (&commands::COMMANDS, "Run a command"),
+/// Commands whose shortcuts the welcome screen teaches.
+const TIPS: &[&Command] = &[
+    &commands::FIND,
+    &commands::FOLLOW_TARGET,
+    &commands::BACK,
+    &commands::REFERENCES,
+    &commands::COMMANDS,
 ];
 
 /// Shows the welcome screen of the window of `workspace`.
@@ -63,17 +66,15 @@ pub fn Welcome(workspace: Workspace) -> impl IntoView {
                     row(class = "kirin-welcome__actions") {
                         ActionCard(
                             workspace = workspace,
-                            command = &commands::IMPORT.id,
+                            command = &commands::IMPORT,
                             icon = icons::FILE_PLUS,
-                            title = "Import binary…",
-                            description = "Import executables, object files, and raw binaries for analysis."
+                            description = tr!("welcome-import-description")
                         )
                         ActionCard(
                             workspace = workspace,
-                            command = &commands::OPEN_PROJECT.id,
+                            command = &commands::OPEN_PROJECT,
                             icon = icons::FOLDER_OPEN,
-                            title = "Open project…",
-                            description = "Continue your work on a previously saved Kirin project."
+                            description = tr!("welcome-open-description")
                         )
                     }
                     row(class = "kirin-welcome__columns") {
@@ -104,14 +105,18 @@ pub fn panel_view() -> AnyView {
 fn Heading(workspace: Workspace) -> impl IntoView {
     let app = App::get();
     let preferences = move || match app.keymap.label(&commands::PREFERENCES.id) {
-        Some(key) => format!("Preferences ({key})"),
-        None => "Preferences".into(),
+        Some(key) => tr!(
+            "label-with-shortcut",
+            label = commands::PREFERENCES.label(),
+            shortcut = key,
+        ),
+        None => commands::PREFERENCES.label(),
     };
     view! {
         row(class = "kirin-welcome__heading") {
             column(class = "kirin-welcome__title") {
-                text(class = "kirin-welcome__headline") {"Welcome to Kirin"}
-                text(class = "kirin-welcome__lede") {"Import a binary or open a project to get started."}
+                text(class = "kirin-welcome__headline") {{tr!("welcome-title")}}
+                text(class = "kirin-welcome__lede") {{tr!("welcome-lede")}}
             }
             Button(
                 variant = ButtonVariant::Ghost,
@@ -120,7 +125,7 @@ fn Heading(workspace: Workspace) -> impl IntoView {
                 on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::PREFERENCES.id)
             ) {
                 Icon(icon = icons::SETTINGS)
-                "Preferences"
+                text {{commands::PREFERENCES.label()}}
             }
         }
     }
@@ -129,19 +134,19 @@ fn Heading(workspace: Workspace) -> impl IntoView {
 #[component]
 fn ActionCard(
     workspace: Workspace,
-    command: &'static str,
+    command: &'static Command,
     icon: &'static str,
-    title: &'static str,
-    description: &'static str,
+    description: String,
 ) -> impl IntoView {
     let app = App::get();
-    let key = move || app.keymap.label(command);
+    let key = move || app.keymap.label(&command.id);
+    let title = command.label();
     view! {
         control(
             class = "kirin-welcome__card",
             tabindex = Focus::Sequential,
-            a11y:label = title,
-            on:click = move |_| crate::workspace::dispatch::run(workspace.frame, command)
+            a11y:label = title.clone(),
+            on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &command.id)
         ) {
             Icon(icon = icon, class = "kirin-welcome__card-icon")
             column(class = "kirin-welcome__card-text") {
@@ -162,21 +167,21 @@ fn RecentProjects(workspace: Workspace) -> impl IntoView {
     view! {
         column(class = "kirin-welcome__section kirin-welcome__recent") {
             row(class = "kirin-welcome__section-head") {
-                text(class = "kirin-welcome__section-title") {"Recent projects"}
+                text(class = "kirin-welcome__section-title") {{tr!("welcome-recent-projects")}}
                 if move || !files.with(Vec::is_empty) {
                     Button(
                         variant = ButtonVariant::Ghost,
                         size = ButtonSize::Xs,
-                        attr:title = "Clear this list; the project files are kept",
+                        attr:title = tr!("welcome-clear-recent-tooltip"),
                         on:click = move |_| recent.update(|r| r.clear())
-                    ) {"Clear"}
+                    ) {{tr!("clear")}}
                 }
             }
             if move || files.with(Vec::is_empty) {
                 column(class = "kirin-welcome__empty") {
                     Icon(icon = icons::INBOX, class = "kirin-welcome__empty-icon")
-                    text {"No recent projects"}
-                    text(class = "kirin-muted") {"Projects you save or open appear here."}
+                    text {{tr!("welcome-no-recent-projects")}}
+                    text(class = "kirin-muted") {{tr!("welcome-no-recent-projects-hint")}}
                 }
             } else {
                 column(class = "kirin-welcome__list") {
@@ -231,7 +236,7 @@ fn RecentRow(workspace: Workspace, path: PathBuf) -> impl IntoView {
                 control(
                     class = "kirin-list-row kirin-welcome__row",
                     tabindex = Focus::Sequential,
-                    a11y:label = format!("Open {}", path.display()),
+                    a11y:label = tr!("welcome-open-recent", path = path.display().to_string()),
                     attr:title = path.to_string_lossy().into_owned(),
                     on:click = open
                 ) {
@@ -259,23 +264,23 @@ fn recent_menu(workspace: Workspace, path: PathBuf) -> impl Fn() -> AnyView + 's
             path.clone(),
         );
         view! {
-            MenuItem(on_select = UnsyncCallback::new(move |()| crate::workspace::projects::open_project(workspace, open.clone()))) {"Open"}
+            MenuItem(on_select = UnsyncCallback::new(move |()| crate::workspace::projects::open_project(workspace, open.clone()))) {{tr!("open")}}
             MenuItem(on_select = UnsyncCallback::new(move |()| {
                 let path = new_window.clone();
                 crate::workspace::startup::open_window_then(move |workspace| crate::workspace::projects::open_project(workspace, path));
-            })) {"Open in new window"}
+            })) {{tr!("open-in-new-window")}}
             MenuSeparator()
-            MenuItem(on_select = UnsyncCallback::new(move |()| crate::desktop::reveal(&show))) {{SHOW_IN_FOLDER}}
+            MenuItem(on_select = UnsyncCallback::new(move |()| crate::desktop::reveal(&show))) {{show_in_folder()}}
             MenuItem(on_select = UnsyncCallback::new(move |()| {
                 if let Some(clipboard) = &clipboard {
                     clipboard.set_text(ClipboardKind::Standard, copy.to_string_lossy().into_owned());
                 }
-            })) {"Copy path"}
+            })) {{tr!("copy-path")}}
             MenuSeparator()
             MenuItem(on_select = UnsyncCallback::new(move |()| {
                 let path = remove.clone();
                 recent.update(move |r| r.remove(&path));
-            })) {"Remove from recent projects"}
+            })) {{tr!("welcome-remove-recent")}}
         }
         .boxed()
     }
@@ -286,7 +291,7 @@ fn Shortcuts(workspace: Workspace) -> impl IntoView {
     let app = App::get();
     let rows = TIPS
         .iter()
-        .map(|(command, label)| {
+        .map(|command| {
             let key = move || app.keymap.label(&command.id);
             view! {
                 row(class = "kirin-welcome__tip") {
@@ -295,7 +300,7 @@ fn Shortcuts(workspace: Workspace) -> impl IntoView {
                         view! { Kbd {{key}} }.into_view()
                     })}}
                     }
-                    text {{*label}}
+                    text {{command.label()}}
                 }
             }
             .into_view()
@@ -304,13 +309,13 @@ fn Shortcuts(workspace: Workspace) -> impl IntoView {
     view! {
         column(class = "kirin-welcome__section kirin-welcome__shortcuts") {
             row(class = "kirin-welcome__section-head") {
-                text(class = "kirin-welcome__section-title") {"Shortcuts"}
+                text(class = "kirin-welcome__section-title") {{tr!("welcome-shortcuts")}}
                 Button(
                     variant = ButtonVariant::Ghost,
                     size = ButtonSize::Xs,
-                    attr:title = "Show and edit every keyboard shortcut",
+                    attr:title = tr!("welcome-all-shortcuts-tooltip"),
                     on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::SHORTCUTS.id)
-                ) {"All shortcuts"}
+                ) {{tr!("welcome-all-shortcuts")}}
             }
             {rows}
         }

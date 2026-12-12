@@ -43,25 +43,25 @@ pub fn CompanionPanel(id: PanelId) -> impl IntoView {
                 Show::NoProgram => AnyView::new(view! {
                     EmptyState(
                         icon = icons::FOLDER_OPEN,
-                        title = "No program open".to_owned(),
-                        detail = Signal::stored_local("Import a binary to explore its contents.".to_owned())
+                        title = tr!("panels-no-program-open"),
+                        detail = Signal::stored_local(tr!("panels-no-program-open-detail"))
                     )
                 }),
                 Show::Unavailable => AnyView::new(view! {
                     EmptyState(
                         icon = icons::CIRCLE_ALERT,
                         tone = Tone::Warning,
-                        title = "Program unavailable".to_owned(),
-                        detail = Signal::stored_local("Reopen its program or choose Follow program view.".to_owned())
+                        title = tr!("program-unavailable"),
+                        detail = Signal::stored_local(tr!("panels-program-unavailable-detail"))
                     )
                 }),
                 Show::Content => AnyView::new(view! {
                     if move || bound.source_closed.get() {
                         Notice(text = Signal::derive_local(move || if bound.pinned() {
-                            "Source closed. Activate a program and choose Follow program view to reconnect."
+                            tr!("panels-followed-view-closed-follow")
                         } else {
-                            "Source closed. Activate a program to reconnect."
-                        }.to_owned()))
+                            tr!("panels-followed-view-closed")
+                        }))
                     } else {}
                     {match companion.role {
                         Role::Inventory => AnyView::new(view! { InventoryView(companion = companion) }),

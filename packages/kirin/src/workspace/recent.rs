@@ -74,7 +74,11 @@ impl Recent {
             let _zone = zgui::reactive::enter_non_reactive_zone();
             if let Err(error) = result {
                 for workspace in Workspaces::get().all() {
-                    workspace.warn("recent", "Recent files not saved", error.to_string());
+                    workspace.warn(
+                        "recent",
+                        &tr!("workspace-recent-not-saved"),
+                        error.to_string(),
+                    );
                 }
             }
         });
@@ -118,14 +122,18 @@ impl Recent {
 /// is `ARM:LE:32:v7:default · Thumb at 0x8000000, /path`. The label is built from the target ID in
 /// `raw`, so no engine run is needed.
 pub fn raw_label(raw: &RawImage, source: &Path) -> String {
-    let processor = &raw.target;
     // ARM and Thumb have the same processor entry, so the instruction set tells them apart.
-    let mode = match raw.isa.as_deref() {
-        Some("thumb") => " · Thumb",
-        Some("arm") => " · ARM",
-        _ => "",
+    let processor = match raw.isa.as_deref() {
+        Some("thumb") => format!("{} · Thumb", raw.target),
+        Some("arm") => format!("{} · ARM", raw.target),
+        _ => raw.target.clone(),
     };
     // The lowest region address is usually the base address of the image.
     let at = raw.regions.iter().map(|r| r.address).min().unwrap_or(0);
-    format!("{processor}{mode} at 0x{at:x}, {}", source.display())
+    tr!(
+        "workspace-recent-raw-detail",
+        processor = processor,
+        address = format!("{at:#x}"),
+        path = source.display().to_string(),
+    )
 }

@@ -63,7 +63,10 @@ fn background_analysis_indexes_the_calls_that_kuna_xrefs_reports() {
             )
             .unwrap();
         assert!(
-            batch.notes.iter().all(|note| !note.contains("References")),
+            batch
+                .notes
+                .iter()
+                .all(|note| !matches!(note, kirin_core::note::Note::ReferencesUnavailable { .. })),
             "{:?}",
             batch.notes
         );

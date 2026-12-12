@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use kirin_app::analysis::open::{OpenRequest, PreparedProgram};
 use kirin_core::analysis::AnalysisOptions;
+use kirin_core::note::Note;
 use kirin_core::program::Program;
 use zgui::prelude::*;
 
@@ -205,7 +206,10 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
                 },
             );
         });
-        hub.set_activity(id, Some(format!("Analyzing {}", target.name)));
+        hub.set_activity(
+            id,
+            Some(tr!("analysis-running", program = target.name.as_str())),
+        );
         let (choice, source, worker) = (choice.clone(), target.source.clone(), request.clone());
         tasks::run(async move {
             let result = zgui::reactive::blocking(move || {
@@ -317,7 +321,6 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
                 let _ = kirin_app::analysis::open::save_cache(&program, &source, &notes);
                 kirin_app::program_view::ProgramView::new(program)
                     .map(|view| (view, notes.as_ref().clone()))
-                    .map_err(str::to_owned)
             })
             .await;
             let image = target.image.clone();
@@ -329,7 +332,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
                     hub.baselines.update(|baselines| {
                         if let Some(baseline) = baselines.get_mut(&image) {
                             Arc::make_mut(&mut baseline.notes)
-                                .push(format!("The analysis options were not applied: {error}"));
+                                .push(Note::OptionsNotApplied { reason: error });
                         }
                     });
                     return;

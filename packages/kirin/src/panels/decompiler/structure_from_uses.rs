@@ -81,7 +81,7 @@ impl Decompiler {
             let request = DecompileRequest::default();
             let found = uses::measure(&request, &source, &program, &baseline, &selector, &table)?;
             let def = uses::structure(&name, id, &found, &table, program.layout)
-                .ok_or("No fields were found")?;
+                .ok_or_else(|| tr!("decompiler-no-fields-found"))?;
             let pointer = TypeExpr::Pointer(Box::new(TypeExpr::Named(id)));
             document.adopt_type(
                 document.revision(),
@@ -100,7 +100,7 @@ impl Decompiler {
                 Err(error) => App::get().toasts.show(
                     here.map(|h| h.id()),
                     Tone::Error,
-                    format!("Could not create the structure: {error}"),
+                    tr!("decompiler-create-structure-failed", error = error),
                 ),
             }
         });
@@ -138,7 +138,10 @@ impl Decompiler {
                 Some(def) => Arc::new(document.edit_types(
                     document.revision(),
                     &program,
-                    &format!("Auto fill {name} from {function}"),
+                    kirin_app::knowledge::action::Action::FillType {
+                        name: name.clone(),
+                        function: function.clone(),
+                    },
                     &[kirin_app::knowledge::types::TypeEdit::Set(id, def.clone())],
                 )?),
                 None => document,
@@ -154,7 +157,7 @@ impl Decompiler {
                     app.toasts.show(
                         window,
                         Tone::Error,
-                        format!("Could not fill the structure: {error}"),
+                        tr!("decompiler-fill-structure-failed", error = error),
                     );
                     return;
                 }
@@ -173,24 +176,19 @@ impl Decompiler {
     }
 }
 
-/// Returns the message that Auto fill shows for the fields that it added and any conflicts that it
+/// Returns the message that Fill shows for the fields that it added and any conflicts that it
 /// found.
 fn fill_report(added: usize, conflicts: &[String]) -> String {
-    let mut message = match added {
-        0 => "No new fields: every access matches a field".to_owned(),
-        1 => "Added 1 field".to_owned(),
-        n => format!("Added {n} fields"),
-    };
-    if !conflicts.is_empty() {
-        message.push_str(&format!(
-            ". {} access{} disagree{} with existing fields: {}",
-            conflicts.len(),
-            if conflicts.len() == 1 { "" } else { "es" },
-            if conflicts.len() == 1 { "s" } else { "" },
-            conflicts.join("; ")
-        ));
+    if conflicts.is_empty() {
+        tr!("decompiler-fill-report", added = added)
+    } else {
+        tr!(
+            "decompiler-fill-report-conflicts",
+            added = added,
+            conflicts = conflicts.len(),
+            list = conflicts.join("; "),
+        )
     }
-    message
 }
 
 #[cfg(test)]
@@ -201,16 +199,16 @@ mod tests {
     fn fill_reports_count_fields_and_conflicts() {
         assert_eq!(
             fill_report(0, &[]),
-            "No new fields: every access matches a field"
+            "No new fields were added. Every access matches an existing field."
         );
         assert_eq!(fill_report(1, &[]), "Added 1 field");
         assert_eq!(
             fill_report(2, &["a".into()]),
-            "Added 2 fields. 1 access disagrees with existing fields: a"
+            "Added 2 fields. 1 access does not match an existing field: a."
         );
         assert_eq!(
             fill_report(0, &["a".into(), "b".into()]),
-            "No new fields: every access matches a field. 2 accesses disagree with existing fields: a; b"
+            "No new fields were added. 2 accesses do not match existing fields: a; b."
         );
     }
 }

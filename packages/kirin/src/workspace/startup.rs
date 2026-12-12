@@ -64,10 +64,10 @@ pub fn start(arguments: Arguments) {
         open_window(Some(state));
     }
     if let Some((title, message)) = startup.warning {
-        first.warn("layout", title, message);
+        first.warn("layout", &title, message);
     }
     for problem in app.startup_problems.get_value() {
-        first.warn("keys", "Shortcuts not loaded", problem);
+        first.warn("keys", &tr!("workspace-shortcuts-not-loaded"), problem);
     }
     if let Some(path) = arguments.import {
         crate::workspace::import::begin(first, path, arguments.raw);
@@ -78,7 +78,7 @@ pub fn start(arguments: Arguments) {
         let session = snapshot();
         workspaces.session.changed(session, |error| {
             if let Some(workspace) = Workspaces::get().all().into_iter().next() {
-                workspace.warn("layout-save", "Layout not saved", error);
+                workspace.warn("layout-save", &tr!("workspace-layout-not-saved"), error);
             }
         });
     });
@@ -138,8 +138,8 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
                 workspaces.session.set_writable(false);
                 workspace.warn(
                     "layout",
-                    "Layout not restored",
-                    format!("{error}. The default layout is shown."),
+                    &tr!("workspace-layout-not-restored"),
+                    tr!("workspace-layout-default-shown", error = error.to_string()),
                 );
                 false
             }

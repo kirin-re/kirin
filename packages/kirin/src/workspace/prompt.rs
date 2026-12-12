@@ -55,14 +55,14 @@ impl Prompt {
     pub fn unsaved(
         title: String,
         description: String,
-        save: &str,
+        save: String,
         then: impl Fn(Decision) + 'static,
     ) -> Self {
         let then: Rc<dyn Fn(Decision)> = Rc::new(then);
-        let choice = |label: &str, emphasis, decision| {
+        let choice = |label: String, emphasis, decision| {
             let then = Rc::clone(&then);
             Choice {
-                label: label.into(),
+                label,
                 emphasis,
                 run: Rc::new(move || then(decision)),
             }
@@ -72,8 +72,8 @@ impl Prompt {
             title,
             description,
             choices: vec![
-                choice("Don't save", Emphasis::Secondary, Decision::Discard),
-                choice("Cancel", Emphasis::Secondary, Decision::Cancel),
+                choice(tr!("dont-save"), Emphasis::Secondary, Decision::Discard),
+                choice(tr!("cancel"), Emphasis::Secondary, Decision::Cancel),
                 choice(save, Emphasis::Primary, Decision::Save),
             ],
             dismiss: Some(Rc::new(move || cancel(Decision::Cancel))),

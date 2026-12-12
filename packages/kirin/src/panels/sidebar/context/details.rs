@@ -47,15 +47,16 @@ pub fn Details(
     let mut parts: Vec<AnyView> = Vec::new();
 
     let selection = match &context.selection {
-        Selection::Range { start, length } => Some(format!(
-            "0x{:x}..0x{:x}, {length} bytes",
-            start.virtual_address,
-            start.virtual_address.saturating_add(*length)
+        Selection::Range { start, length } => Some(tr!(
+            "context-selected-range",
+            start = format!("{:#x}", start.virtual_address),
+            end = format!("{:#x}", start.virtual_address.saturating_add(*length)),
+            length = *length,
         )),
-        Selection::Ranges { ranges, .. } => Some(format!(
-            "{} ranges, {} bytes",
-            ranges.len(),
-            context.selection.byte_len().unwrap_or(0)
+        Selection::Ranges { ranges, .. } => Some(tr!(
+            "context-selected-ranges",
+            ranges = ranges.len(),
+            length = context.selection.byte_len().unwrap_or(0),
         )),
         Selection::Object(_) => None,
     };
@@ -84,7 +85,7 @@ pub fn Details(
         let start = function.start;
         let go = context.clone();
         parts.push(detail(
-            "Function",
+            tr!("context-function"),
             AnyView::new(view! {
                 text(
                     class = "kirin-mono kirin-syntax-function kirin-details__link",
@@ -112,12 +113,9 @@ pub fn Details(
         } else {
             Symbol::Data
         });
-        let mut text = link.describe();
-        if let Some(first) = text.get_mut(..1) {
-            first.make_ascii_uppercase();
-        }
+        let text = link.detail();
         parts.push(detail(
-            "Linkage",
+            tr!("context-linkage"),
             AnyView::new(view! {
                 Icon(icon = icon, class = class)
                 text {{text}}
@@ -126,12 +124,7 @@ pub fn Details(
     }
     // A function named by a signature file shows the library and source that matched it.
     if let Some(matched) = function.and_then(|f| program.library_functions.get(&f.start)) {
-        let source = matched.source();
-        let text = match &matched.library {
-            Some(library) => format!("{library} · {source}"),
-            None if matched.file.is_some() => format!("{source} ({})", matched.by.label()),
-            None => source,
-        };
+        let text = kirin_app::analysis::messages::library_match_source(matched);
         let (icon, class) = symbol_icon(Symbol::Library);
         let row = AnyView::new(view! {
             Icon(icon = icon, class = class)
@@ -149,7 +142,7 @@ pub fn Details(
             }
             None => row,
         };
-        parts.push(detail("Library", row));
+        parts.push(detail(tr!("field-library"), row));
     }
     let region = program
         .regions
@@ -158,7 +151,7 @@ pub fn Details(
         .map(|index| &program.regions[index])
         .filter(|region| region.contains(address));
     parts.push(detail(
-        "Region",
+        tr!("column-region"),
         match region {
             Some(region) => {
                 let permissions = format!(
@@ -172,7 +165,9 @@ pub fn Details(
                     text(class = "kirin-mono kirin-muted") {{permissions}}
                 })
             }
-            None => AnyView::new(view! { text(class = "kirin-mono kirin-muted") {"Unmapped"} }),
+            None => AnyView::new(
+                view! { text(class = "kirin-mono kirin-muted") {{tr!("context-unmapped")}} },
+            ),
         },
     ));
 
@@ -214,14 +209,14 @@ pub fn Details(
             .map(|byte| format!("{byte:02x}"))
             .collect::<Vec<_>>()
             .join(" ");
-        parts.push(section("Instruction", None));
+        parts.push(section(tr!("column-instruction"), None));
         parts.push(AnyView::new(
             view! { Assembly(line = line, class = "kirin-ellipsis") },
         ));
-        parts.push(detail("Bytes", mono(bytes, "kirin-muted")));
+        parts.push(detail(tr!("field-bytes"), mono(bytes, "kirin-muted")));
         if instruction.address != address {
             parts.push(detail(
-                "Starts at",
+                tr!("context-starts-at"),
                 mono(
                     format!("0x{:x}", instruction.address),
                     "kirin-syntax-number",
@@ -232,7 +227,7 @@ pub fn Details(
             let name = kirin_app::symbols::name(&program, knowledge, target).map(str::to_owned);
             let go = context.clone();
             parts.push(detail(
-                "Target",
+                tr!("field-target"),
                 AnyView::new(view! {
                     row(
                         class = "kirin-details__value kirin-details__link",
@@ -257,15 +252,18 @@ pub fn Details(
         let name = kirin_app::symbols::name(&program, knowledge, data.address)
             .unwrap_or(&data.label)
             .to_owned();
-        parts.push(section("Data", None));
-        parts.push(detail("Name", mono(name, "kirin-syntax-variable")));
+        parts.push(section(tr!("context-data"), None));
         parts.push(detail(
-            "Type",
+            tr!("column-name"),
+            mono(name, "kirin-syntax-variable"),
+        ));
+        parts.push(detail(
+            tr!("column-type"),
             mono(data.kind.description(&program.types), "kirin-syntax-type"),
         ));
         let value = data.display.clone();
         parts.push(detail(
-            "Value",
+            tr!("column-value"),
             AnyView::new(view! {
                 box(class = "kirin-details__wrap kirin-details__value-text kirin-mono", class = value_class) {
                     text {{value}}
@@ -273,17 +271,18 @@ pub fn Details(
             }),
         ));
         parts.push(detail(
-            "Size",
-            mono(format!("{} bytes", data.bytes.len()), "kirin-muted"),
+            tr!("column-size"),
+            mono(tr!("size-bytes", count = data.bytes.len()), "kirin-muted"),
         ));
     }
 
     // The buttons in the Annotations header edit the name and comment at the address.
     let image = program.image.clone();
     let editable = Signal::derive_local(move || crate::project::knowledge::ready(&image));
-    let edit = |property: Property, icon: &'static str, tooltip: &'static str| {
+    let edit = |property: Property, icon: &'static str, tooltip: String| {
         let context = context.clone();
         let _here = here.clone();
+        let label = tooltip.clone();
         AnyView::new(view! {
             Tooltip {
                 TooltipTrigger {
@@ -291,7 +290,7 @@ pub fn Details(
                         variant = ButtonVariant::Ghost,
                         size = ButtonSize::IconXs,
                         disabled = Signal::derive_local(move || !editable.get()),
-                        a11y:label = tooltip,
+                        a11y:label = label.clone(),
                         on:click = move |_| {
                             crate::forms::annotation::edit(
                                 context.clone(),
@@ -302,15 +301,19 @@ pub fn Details(
                         Icon(icon = icon)
                     }
                 }
-                TooltipContent {{tooltip}}
+                TooltipContent {{tooltip.clone()}}
             }
         })
     };
     parts.push(section(
-        "Annotations",
+        tr!("section-annotations"),
         Some(vec![
-            edit(Property::Name, icons::PENCIL, "Edit name"),
-            edit(Property::Comment, icons::MESSAGE_SQUARE, "Edit comment"),
+            edit(Property::Name, icons::PENCIL, tr!("context-edit-name")),
+            edit(
+                Property::Comment,
+                icons::MESSAGE_SQUARE,
+                tr!("context-edit-comment"),
+            ),
         ]),
     ));
     let location = program.location(address);
@@ -322,15 +325,18 @@ pub fn Details(
     let (name, comment) = (value(Property::Name), value(Property::Comment));
     if name.is_none() && comment.is_none() {
         parts.push(AnyView::new(view! {
-            text(class = "kirin-details__note") {"No name or comment at this address."}
+            text(class = "kirin-details__note") {{tr!("context-no-annotations")}}
         }));
     }
     if let Some(name) = name {
-        parts.push(detail("Name", mono(name, "kirin-syntax-function")));
+        parts.push(detail(
+            tr!("column-name"),
+            mono(name, "kirin-syntax-function"),
+        ));
     }
     if let Some(comment) = comment {
         parts.push(detail(
-            "Comment",
+            tr!("column-comment"),
             AnyView::new(view! {
                 scroll(class = "kirin-details__comment kirin-mono") { text {{comment}} }
             }),
@@ -348,17 +354,17 @@ pub fn Details(
     }
 
     // Program facts come last, since they do not change with the selection.
-    parts.push(section("Program", None));
+    parts.push(section(tr!("context-program"), None));
     parts.push(detail(
-        "Image",
+        tr!("context-image"),
         AnyView::new(view! { text {{program.name.clone()}} }),
     ));
     parts.push(detail(
-        "Architecture",
+        tr!("field-architecture"),
         mono(program.architecture.clone(), ""),
     ));
     parts.push(detail(
-        "Address space",
+        tr!("field-address-space"),
         mono(program.address_space.clone(), ""),
     ));
 
@@ -366,7 +372,7 @@ pub fn Details(
 }
 
 /// Creates a section with a title and `actions` at its end.
-fn section(label: &'static str, actions: Option<Vec<AnyView>>) -> AnyView {
+fn section(label: String, actions: Option<Vec<AnyView>>) -> AnyView {
     AnyView::new(view! {
         row(class = "kirin-details__section") {
             text {{label}}
@@ -376,7 +382,7 @@ fn section(label: &'static str, actions: Option<Vec<AnyView>>) -> AnyView {
 }
 
 /// Creates a row that shows a label and its value.
-fn detail(label: &'static str, value: AnyView) -> AnyView {
+fn detail(label: String, value: AnyView) -> AnyView {
     AnyView::new(view! {
         row(class = "kirin-details__row") {
             text(class = "kirin-details__label") {{label}}

@@ -45,10 +45,10 @@ pub enum SourceMode {
 }
 
 impl SourceMode {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Linked => "Follow program view",
-            Self::Unlinked => "Unfollow program view",
+            Self::Linked => tr!("follow-program-view"),
+            Self::Unlinked => tr!("unfollow-program-view"),
         }
     }
 
@@ -68,7 +68,7 @@ pub fn SourceToggle(
     on_change: UnsyncCallback<SourceMode>,
 ) -> impl IntoView {
     let mode = Signal::derive_local(move || state.with(SourceState::next));
-    let label = move || mode.get().label().to_owned();
+    let label = move || mode.get().label();
     view! {
         Tooltip {
             TooltipTrigger {
@@ -100,9 +100,9 @@ pub fn SourceToggle(
 
 /// Shows the Follow and Unfollow items of a ⋯ menu.
 ///
-/// The menu first labels the bound source as "{name} at 0x{address}", with " (source closed)" added
-/// once that view has closed. The toggle item is checked while the panel follows, and its label
-/// shows the action that a click performs. Place it inside the content of the menu.
+/// The menu first labels the bound source as "{name} at 0x{address}", followed by a "Program view
+/// closed" label once that view has closed. The toggle item is checked while the panel follows,
+/// and its label shows the action that a click performs. Place it inside the content of the menu.
 #[component]
 pub fn SourceMenuItems(
     #[prop(into)] state: Signal<SourceState, LocalStorage>,
@@ -114,18 +114,20 @@ pub fn SourceMenuItems(
             s.retained
                 .as_ref()
                 .map_or_else(String::new, |(name, address)| {
-                    let closed = if s.source_closed {
-                        " (source closed)"
-                    } else {
-                        ""
-                    };
-                    format!("{name} at 0x{address:x}{closed}")
+                    tr!(
+                        "widget-source-location",
+                        name = name.as_str(),
+                        address = format!("{address:#x}")
+                    )
                 })
         })
     };
     view! {
         if move || state.with(|s| s.retained.is_some()) {
             MenuLabel {{source}}
+        }
+        if move || state.with(|s| s.retained.is_some() && s.source_closed) {
+            MenuLabel {{tr!("widget-program-view-closed")}}
         }
         MenuCheckboxItem(
             checked = zgui_ui::prelude::Binding::controlled(Signal::derive_local(move || !state.with(|s| s.pinned)), |_| {}),

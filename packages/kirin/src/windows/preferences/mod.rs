@@ -47,7 +47,7 @@ pub fn open_shortcuts() {
 /// Opens Preferences, or raises it if it is already open.
 pub fn open() {
     let app = App::get();
-    let options = crate::widgets::window::options("Preferences")
+    let options = crate::widgets::window::options(kirin_app::commands::PREFERENCES.label())
         .with_size(880.0, 640.0)
         .with_min_size(480.0, 480.0);
     if app
@@ -87,14 +87,14 @@ fn PreferencesWindow() -> impl IntoView {
         drop(remember);
     });
     view! {
-        FormFrame(title = "Preferences".to_owned(), focus_window = true) {
+        FormFrame(title = kirin_app::commands::PREFERENCES.label(), focus_window = true) {
             column(class = "kirin-prefs-focus", node_ref = keeper, tabindex = Focus::Programmatic) {
-            Settings(page = page, label = "Preferences", class = "kirin-prefs") {
-                SettingsPages(label = "Pages") {
-                    SettingsPage(value = "appearance") {"Appearance"}
-                    SettingsPage(value = "program-view") {"Program view"}
-                    SettingsPage(value = "analysis") {"Analysis"}
-                    SettingsPage(value = SHORTCUTS) {"Keyboard shortcuts"}
+            Settings(page = page, label = kirin_app::commands::PREFERENCES.label(), class = "kirin-prefs") {
+                SettingsPages(label = tr!("preferences-pages")) {
+                    SettingsPage(value = "appearance") {{tr!("preferences-appearance")}}
+                    SettingsPage(value = "program-view") {{tr!("panel-program-view")}}
+                    SettingsPage(value = "analysis") {{tr!("preferences-analysis")}}
+                    SettingsPage(value = SHORTCUTS) {{kirin_app::commands::SHORTCUTS.label()}}
                 }
                 SettingsPane(value = "appearance") {
                     appearance::AppearancePane()

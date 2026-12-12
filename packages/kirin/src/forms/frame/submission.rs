@@ -73,7 +73,7 @@ pub fn CancelButton(submission: Submission) -> impl IntoView {
             size = ButtonSize::Sm,
             disabled = submission.busy,
             on:click = move |_| close.close()
-        ) {"Cancel"}
+        ) {{tr!("cancel")}}
     }
 }
 
@@ -82,13 +82,13 @@ pub fn CancelButton(submission: Submission) -> impl IntoView {
 pub fn SaveButton(
     submission: Submission,
     on_save: UnsyncCallback<()>,
-    #[prop(default = "Save")] label: &'static str,
-    #[prop(default = "Saving…")] running: &'static str,
+    #[prop(into, default = tr!("save"))] label: String,
+    #[prop(into, default = tr!("saving"))] running: String,
 ) -> impl IntoView {
     let busy = submission.busy;
     view! {
         Button(size = ButtonSize::Sm, disabled = busy, on:click = move |_| on_save.run(())) {
-            {move || if busy.get() { running } else { label }}
+            {move || if busy.get() { running.clone() } else { label.clone() }}
         }
     }
 }

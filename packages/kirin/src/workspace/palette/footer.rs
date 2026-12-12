@@ -4,14 +4,11 @@ use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
 /// Returns the count and its noun (e.g. "12 commands" or "3 results").
-///
-/// A count of 1 uses the singular noun.
 pub fn count_text(find: bool, count: usize) -> String {
-    match (find, count) {
-        (true, 1) => "1 result".to_owned(),
-        (true, n) => format!("{n} results"),
-        (false, 1) => "1 command".to_owned(),
-        (false, n) => format!("{n} commands"),
+    if find {
+        tr!("palette-result-count", count = count)
+    } else {
+        tr!("palette-command-count", count = count)
     }
 }
 
@@ -20,12 +17,12 @@ pub fn Footer(find: bool, #[prop(into)] count: Signal<usize, LocalStorage>) -> i
     view! {
         row(class = "kirin-palette__footer") {
             text(class = "kirin-palette__count") {{move || count_text(find, count.get())}}
-            row(class = "kirin-palette__hint") { Kbd {"↑"} Kbd {"↓"} text {"Select"} }
+            row(class = "kirin-palette__hint") { Kbd {"↑"} Kbd {"↓"} text {{tr!("select")}} }
             row(class = "kirin-palette__hint") {
                 Kbd {"Enter"}
-                text {{if find { "Go to" } else { "Run" }}}
+                text {{if find { tr!("go-to") } else { tr!("run") }}}
             }
-            row(class = "kirin-palette__hint") { Kbd {"Esc"} text {"Close"} }
+            row(class = "kirin-palette__hint") { Kbd {"Esc"} text {{tr!("close")}} }
         }
     }
 }

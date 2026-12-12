@@ -4,8 +4,10 @@
 //! segments and their sections. A view that maps other file bytes than the primary mapping is
 //! stored as an overlay.
 
+use super::malformed;
 use crate::{Error, Result};
 use kirin_core::bytes::Bytes;
+use kirin_core::note::Unsupported;
 use kirin_core::program::{MemoryBlock, MemoryOverlay, Region};
 use object::{Object, ObjectSection, ObjectSegment, SectionFlags, SegmentFlags};
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,10 +52,6 @@ struct Piece {
     permissions: Permissions,
 }
 
-fn invalid(message: impl Into<String>) -> Error {
-    Error::Unsupported(message.into())
-}
-
 //
 // MARK: Formats
 //
@@ -81,7 +79,7 @@ pub(crate) fn elf(
             end: segment
                 .address()
                 .checked_add(segment.size())
-                .ok_or_else(|| invalid("ELF segment address overflow"))?,
+                .ok_or_else(|| malformed("ELF segment address overflow"))?,
             file_offset,
             file_size,
             permissions: Permissions {
@@ -95,9 +93,7 @@ pub(crate) fn elf(
     }
 
     if mappings.is_empty() {
-        return Err(invalid(
-            "ELF has no load segments; relocatable object loading is not supported",
-        ));
+        return Err(Error::Unsupported(Unsupported::NoMappedSegments));
     }
 
     for section in object.sections() {
@@ -108,21 +104,19 @@ pub(crate) fn elf(
             continue;
         }
         if sh_flags & u64::from(object::elf::SHF_COMPRESSED) != 0 {
-            return Err(invalid(
-                "Compressed allocated ELF sections are not supported",
-            ));
+            return Err(Error::Unsupported(Unsupported::CompressedSections));
         }
         let (file_offset, file_size) = section.file_range().unwrap_or((0, 0));
         mappings.push(Mapping {
             name: section
                 .name()
-                .map_err(|e| invalid(format!("Invalid ELF section name: {e}")))?
+                .map_err(|e| malformed(format!("Invalid ELF section name: {e}")))?
                 .to_owned(),
             start: section.address(),
             end: section
                 .address()
                 .checked_add(section.size())
-                .ok_or_else(|| invalid("ELF section address overflow"))?,
+                .ok_or_else(|| malformed("ELF section address overflow"))?,
             file_offset,
             file_size,
             permissions: Permissions {
@@ -170,7 +164,7 @@ pub(crate) fn macho(
             end: segment
                 .address()
                 .checked_add(segment.size())
-                .ok_or_else(|| invalid("Mach-O segment address overflow"))?,
+                .ok_or_else(|| malformed("Mach-O segment address overflow"))?,
             file_offset,
             file_size: file_size.min(segment.size()),
             permissions: Permissions {
@@ -184,7 +178,7 @@ pub(crate) fn macho(
     }
 
     if mappings.is_empty() {
-        return Err(invalid("This Mach-O image has no mapped segments"));
+        return Err(Error::Unsupported(Unsupported::NoMappedSegments));
     }
 
     for section in object.sections() {
@@ -207,13 +201,13 @@ pub(crate) fn macho(
         mappings.push(Mapping {
             name: section
                 .name()
-                .map_err(|e| invalid(format!("Invalid Mach-O section name: {e}")))?
+                .map_err(|e| malformed(format!("Invalid Mach-O section name: {e}")))?
                 .to_owned(),
             start: section.address(),
             end: section
                 .address()
                 .checked_add(section.size())
-                .ok_or_else(|| invalid("Mach-O section address overflow"))?,
+                .ok_or_else(|| malformed("Mach-O section address overflow"))?,
             file_offset,
             file_size,
             permissions: Permissions {
@@ -244,7 +238,7 @@ fn resolve_mappings(
 
     for (index, mapping) in mappings.iter().enumerate() {
         if mapping.end <= mapping.start || mapping.file_size > mapping.end - mapping.start {
-            return Err(invalid(format!("Invalid {format} mapping size")));
+            return Err(malformed(format!("Invalid {format} mapping size")));
         }
         if mapping.file_size > 0
             && mapping
@@ -252,7 +246,7 @@ fn resolve_mappings(
                 .checked_add(mapping.file_size)
                 .is_none_or(|end| end > bytes.len() as u64)
         {
-            return Err(invalid(format!(
+            return Err(malformed(format!(
                 "Mapping {} extends beyond the input file",
                 mapping.name
             )));

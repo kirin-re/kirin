@@ -114,7 +114,11 @@ pub fn rows(
             let mut kind = reference.label(program);
             if incoming && reference.target != selected {
                 // The reference points inside the item (e.g. at `table[2]` or a field).
-                kind = format!("{kind} (offcut +0x{:x})", reference.target - selected);
+                kind = tr!(
+                    "reference-kind-offcut",
+                    kind = kind,
+                    offset = format!("+0x{:x}", reference.target - selected)
+                );
             }
             Row {
                 incoming,

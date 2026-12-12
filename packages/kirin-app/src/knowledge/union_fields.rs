@@ -58,7 +58,7 @@ impl Knowledge {
                 .starting_at(function.virtual_address)
                 .is_none()
         {
-            return Err("The union belongs to a stale or different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         if field.as_ref().is_some_and(|field| !field.at(edge)) {
             return Err("The field is forced at another place".into());
@@ -85,14 +85,14 @@ impl Knowledge {
         if before == after {
             return Ok(self.clone());
         }
-        let label = if after.is_some() {
-            "Force union field"
+        let action = if after.is_some() {
+            Action::ForceUnionField
         } else {
-            "Clear forced union field"
+            Action::ClearUnionField
         };
         self.commit_changes(
             expected_revision,
-            label.into(),
+            action,
             vec![Change { key, before, after }],
         )
     }

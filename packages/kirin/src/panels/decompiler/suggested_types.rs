@@ -84,22 +84,45 @@ impl Decompiler {
     /// Returns one menu entry per suggestion. Each entry adopts the record or uses the matching
     /// type.
     pub(crate) fn suggestions_menu(self, suggestions: Vec<Suggestion>) -> Vec<Entry> {
-        let mut entries = vec![Entry::Label("Recovered by the decompiler".into())];
+        let mut entries = vec![Entry::Label(tr!("decompiler-recovered-by-decompiler"))];
         for suggestion in suggestions {
-            let users = match suggestion.users.as_slice() {
-                [] => String::new(),
-                users => format!(", used by {}", users.join(", ")),
-            };
-            let label = if suggestion.existing.is_some() {
-                format!(
-                    "Use {} for {} (0x{:x} bytes{users})",
-                    suggestion.def.name, suggestion.engine_name, suggestion.size
-                )
-            } else {
-                format!(
-                    "Adopt {} as {} (0x{:x} bytes{users})",
-                    suggestion.engine_name, suggestion.def.name, suggestion.size
-                )
+            let size = format!("{:#x}", suggestion.size);
+            let (ours, engine) = (
+                suggestion.def.name.as_str(),
+                suggestion.engine_name.as_str(),
+            );
+            let users = suggestion.users.join(", ");
+            let label = match (suggestion.existing.is_some(), users.is_empty()) {
+                (true, true) => {
+                    tr!(
+                        "decompiler-use-type",
+                        ours = ours,
+                        engine = engine,
+                        size = size
+                    )
+                }
+                (true, false) => tr!(
+                    "decompiler-use-type-users",
+                    ours = ours,
+                    engine = engine,
+                    size = size,
+                    users = users,
+                ),
+                (false, true) => {
+                    tr!(
+                        "decompiler-adopt-type",
+                        ours = ours,
+                        engine = engine,
+                        size = size
+                    )
+                }
+                (false, false) => tr!(
+                    "decompiler-adopt-type-users",
+                    ours = ours,
+                    engine = engine,
+                    size = size,
+                    users = users,
+                ),
             };
             entries.push(Entry::item(label, move || self.adopt(suggestion.clone())));
         }
@@ -137,7 +160,7 @@ impl Decompiler {
                 Err(error) => App::get().toasts.show(
                     here.map(|h| h.id()),
                     Tone::Error,
-                    format!("Could not adopt the type: {error}"),
+                    tr!("decompiler-adopt-type-failed", error = error),
                 ),
             }
         });

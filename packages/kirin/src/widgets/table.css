@@ -75,6 +75,7 @@
     display: flex;
 }
 .kirin-table__footer {
+    gap: 12px;
     flex: none;
     padding: 3px 8px;
     font-size: var(--zui-type-size-xs);

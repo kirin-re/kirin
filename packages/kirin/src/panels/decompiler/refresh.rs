@@ -245,14 +245,11 @@ impl Decompiler {
         self.status.set(None);
         app.hub.set_activity(
             self.id,
-            Some(
-                if self.result.with_untracked(Option::is_some) {
-                    "Refreshing decompiler (previous text shown)…"
-                } else {
-                    "Decompiling function…"
-                }
-                .into(),
-            ),
+            Some(if self.result.with_untracked(Option::is_some) {
+                tr!("decompiler-refreshing-activity")
+            } else {
+                tr!("decompiler-decompiling-function")
+            }),
         );
         let request = DecompileRequest::default();
         self.inner

@@ -206,10 +206,9 @@ fn set_running(service: Classification, image: &str, running: bool) {
         }
     });
     let any = service.running.with_untracked(|r| !r.is_empty());
-    App::get().hub.set_activity(
-        ACTIVITY,
-        any.then(|| "Applying analysis changes…".to_owned()),
-    );
+    App::get()
+        .hub
+        .set_activity(ACTIVITY, any.then(|| tr!("analysis-applying-changes")));
 }
 
 /// Runs one driver step for `image`.

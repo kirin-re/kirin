@@ -186,12 +186,15 @@ fn programs_load_then_analyze_with_their_options() {
         matched.file.as_deref(),
         Some(root.join("library.sig").as_path())
     );
-    assert_eq!(matched.describe(), "matched by library.sig");
+    assert_eq!(
+        kirin_app::analysis::messages::library_match_text(matched),
+        "matched by library.sig"
+    );
     assert!(
-        identified
-            .notes
-            .iter()
-            .any(|note| note.contains("missing.fid")),
+        identified.notes.iter().any(|note| matches!(
+            note,
+            kirin_core::note::Note::SignatureFileMissing { path } if path.ends_with("missing.fid")
+        )),
         "{:?}",
         identified.notes
     );

@@ -8,6 +8,7 @@ use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
     Location,
     decompiler::{Annotation, Declined, DecompilerOutput, Display, OutputLanguage, Rejection},
+    note::Refusal,
     program::Program,
 };
 use kirin_engine_protocol::{Decompile, DirectiveOutcome, EngineTypes, Purpose};
@@ -29,13 +30,13 @@ fn directive(annotation: &Annotation) -> Result<String> {
     match annotation {
         Annotation::RenameLocal { selector, name } => {
             if !identifier(selector) || !identifier(name) || name.len() > 128 {
-                return Err(Error::Unsupported("Invalid local name or selector".into()));
+                return Err(Error::Refused(Refusal::InvalidLocalName));
             }
             Ok(format!("name {selector} {name}"))
         }
         Annotation::Comment { address, text } => {
             if text.trim().is_empty() || text.len() > 65536 || text.contains('\0') {
-                return Err(Error::Unsupported("Invalid comment text".into()));
+                return Err(Error::Refused(Refusal::InvalidComment));
             }
             // The engine prints the text inside `/* ... */`, so the text may not contain either
             // delimiter.
@@ -50,7 +51,7 @@ fn directive(annotation: &Annotation) -> Result<String> {
             ..
         } => {
             if !identifier(selector) {
-                return Err(Error::Unsupported("Invalid local selector".into()));
+                return Err(Error::Refused(Refusal::InvalidLocalName));
             }
             declaration(text)?;
             Ok(format!("type {selector} {text}"))
@@ -133,7 +134,7 @@ fn declared_name(text: &str) -> &str {
 // Checks that a declaration is one line of C without control characters.
 fn declaration(text: &str) -> Result<()> {
     if text.trim().is_empty() || text.len() > 65536 || text.chars().any(char::is_control) {
-        return Err(Error::Unsupported("Invalid type declaration".into()));
+        return Err(Error::Refused(Refusal::InvalidDeclaration));
     }
     Ok(())
 }
@@ -178,9 +179,9 @@ fn check_assertions(
                 });
                 continue;
             }
-            return Err(Error::Engine(format!(
-                "Annotation was not applied: {detail}"
-            )));
+            return Err(Error::Refused(Refusal::AnnotationRejected {
+                reason: detail,
+            }));
         }
     }
 
@@ -284,12 +285,10 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<DecompilerOutput> {
         if !program.analysis_exclusions.is_empty() {
-            return Err(Error::Unsupported("Decompiler unavailable while primary memory backing differs from the binary; restore the loader layout first".into()));
+            return Err(Error::Refused(Refusal::DecompileWithChangedMapping));
         }
         if !program.functions.iter().any(|f| f.start == address) {
-            return Err(Error::Unsupported(
-                "Select a known function to decompile".into(),
-            ));
+            return Err(Error::Refused(Refusal::NotAFunction));
         }
         let verify =
             || -> Result<()> { crate::source::verify(input, program.source_identity(), cancel) };

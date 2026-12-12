@@ -23,7 +23,7 @@ pub struct SaveFile {
     pub filter: Option<(String, Vec<String>)>,
 }
 
-/// Returns the reason why the desktop cannot show a file picker, or `None` if it can.
+/// Returns the reason why the desktop cannot show a file picker as a message, or `None` if it can.
 ///
 /// The picker returns no file both when the user cancels and when it fails, so this check runs
 /// first. On Linux, the XDG desktop portal must be running or activatable on the session bus.
@@ -45,8 +45,8 @@ fn unavailable() -> Option<String> {
         };
         match check() {
             Ok(true) => None,
-            Ok(false) => Some("the XDG desktop portal is not installed".to_owned()),
-            Err(error) => Some(error.to_string()),
+            Ok(false) => Some(tr!("widget-file-picker-no-portal")),
+            Err(error) => Some(tr!("widget-file-picker-failed", reason = error.to_string())),
         }
     }
     #[cfg(not(target_os = "linux"))]
@@ -60,8 +60,8 @@ fn unavailable() -> Option<String> {
 /// When the desktop cannot show a picker, a toast gives the reason, and no files are returned.
 pub async fn pick_file(request: PickFile) -> Vec<PathBuf> {
     let chosen = zgui::reactive::blocking(move || {
-        if let Some(reason) = unavailable() {
-            return Err(reason);
+        if let Some(message) = unavailable() {
+            return Err(message);
         }
         let mut dialog = rfd::FileDialog::new().set_title(&request.title);
         if let Some(directory) = &request.directory {
@@ -77,8 +77,8 @@ pub async fn pick_file(request: PickFile) -> Vec<PathBuf> {
         })
     })
     .await;
-    chosen.unwrap_or_else(|reason| {
-        report(&reason);
+    chosen.unwrap_or_else(|message| {
+        report(message);
         Vec::new()
     })
 }
@@ -88,8 +88,8 @@ pub async fn pick_file(request: PickFile) -> Vec<PathBuf> {
 /// When the desktop cannot show a picker, a toast shows the reason. The result is `None`.
 pub async fn save_file(request: SaveFile) -> Option<PathBuf> {
     let chosen = zgui::reactive::blocking(move || {
-        if let Some(reason) = unavailable() {
-            return Err(reason);
+        if let Some(message) = unavailable() {
+            return Err(message);
         }
         let mut dialog = rfd::FileDialog::new().set_title(&request.title);
         if let Some(directory) = &request.directory {
@@ -104,18 +104,17 @@ pub async fn save_file(request: SaveFile) -> Option<PathBuf> {
         Ok(dialog.save_file())
     })
     .await;
-    chosen.unwrap_or_else(|reason| {
-        report(&reason);
+    chosen.unwrap_or_else(|message| {
+        report(message);
         None
     })
 }
 
-/// Shows an error toast that says that no picker could be shown. Without an app, the error is
-/// logged instead.
+/// Shows `message`, the reason why no picker could be shown, as an error toast. Without an app, the
+/// message is logged instead.
 ///
 /// The toast goes to the window that registered last.
-fn report(reason: &str) {
-    let message = format!("Could not show the file picker: {reason}");
+fn report(message: String) {
     match crate::state::App::current() {
         Some(app) => app
             .toasts

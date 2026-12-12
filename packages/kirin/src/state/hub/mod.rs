@@ -10,6 +10,7 @@ use std::sync::Arc;
 use kirin_app::context::ProgramContext;
 use kirin_app::navigation::{PanelId, Sources};
 use kirin_app::program_view::ProgramView;
+use kirin_core::note::Note;
 use zgui::prelude::*;
 
 pub use self::projects::{Projects, State as Project, Status as ProjectStatus};
@@ -27,7 +28,7 @@ pub type WindowKey = u64;
 #[derive(Clone)]
 pub struct Baseline {
     pub view: ProgramView,
-    pub notes: Arc<Vec<String>>,
+    pub notes: Arc<Vec<Note>>,
 }
 
 /// Request for the program view `source` to show `address` in the window that contains it.

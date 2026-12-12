@@ -14,10 +14,15 @@ use crate::{
 use kirin_core::{
     analysis::Lanes,
     linkage::SymbolKind,
+    note::{Failure, Note, Refusal},
     program::{Function, Program},
 };
 use kirin_engine_protocol::{Discovery, Input, LoadFacts, PointerCoverage};
 use std::path::{Path, PathBuf};
+
+// Start of the discovery error with which Kuna reports a binary without functions. Kuna follows it
+// with the name of the binary and hints. The protocol has no typed field for this case.
+const NO_FUNCTIONS: &str = "no functions discovered";
 
 /// Result of opening a program with one of the `Engine` entry points.
 pub struct Analysis {
@@ -27,8 +32,8 @@ pub struct Analysis {
     /// Canonical path of the input file.
     pub input: PathBuf,
 
-    /// Messages for the user about parts of the analysis that were limited or unavailable.
-    pub notes: Vec<String>,
+    /// Notes about parts of the analysis that were limited or unavailable.
+    pub notes: Vec<Note>,
 }
 
 impl Engine {
@@ -142,10 +147,9 @@ impl Engine {
 
                 match self.demangle_names(&mut program, macho, cancel) {
                     Err(Error::Cancelled) => return Err(Error::Cancelled),
-                    Err(error) => program
-                        .linkage
-                        .notes
-                        .push(format!("Names could not be demangled: {error}")),
+                    Err(error) => program.linkage.notes.push(Note::NamesNotDemangled {
+                        failure: Failure::from(&error),
+                    }),
                     Ok(()) => {}
                 }
 
@@ -170,7 +174,7 @@ impl Engine {
         if inventory
             .error
             .as_ref()
-            .is_some_and(|error| error.contains("no functions discovered"))
+            .is_some_and(|error| error.starts_with(NO_FUNCTIONS))
         {
             unknown = true;
             inventory.error = None;
@@ -200,14 +204,16 @@ impl Engine {
 
         if let Some(error) = inventory.error {
             if raw.is_some() {
-                notes.push(format!("Function discovery unavailable: {error}"));
+                notes.push(Note::DiscoveryUnavailable { reason: error });
             } else {
                 return Err(Error::Engine(error));
             }
         }
 
         if !program.overlays.is_empty() {
-            notes.push(format!("{} alternative ELF mappings preserved in overlay address spaces; automatic analysis uses the primary load mapping", program.overlays.len()));
+            notes.push(Note::Overlays {
+                count: program.overlays.len(),
+            });
         }
 
         let mut flows = std::collections::BTreeMap::new();
@@ -292,11 +298,9 @@ impl Engine {
                 Err(Error::Cancelled) => return Err(Error::Cancelled),
                 Err(error) => vec![error],
             };
-            notes.extend(
-                failures
-                    .into_iter()
-                    .map(|error| format!("Label decoding unavailable: {error}")),
-            );
+            notes.extend(failures.iter().map(|error| Note::LabelDecodingFailed {
+                failure: error.into(),
+            }));
         }
 
         // Background decoding uses the same decode server key, so the program is loaded once.
@@ -325,17 +329,18 @@ impl Engine {
                 .pop()
                 .expect("a lift answers each window it was asked for");
 
-            if let Some((address, message)) = &listing.error {
-                notes.push(format!(
-                    "Decoding stopped at 0x{address:x}: {message}; remaining bytes are undecoded"
-                ));
+            if let Some((address, reason)) = listing.error {
+                notes.push(Note::DecodingStopped {
+                    range: window.clone(),
+                    address,
+                    reason,
+                });
             }
 
             if listing.truncated {
-                notes.push(format!(
-                    "The engine returned a partial listing for {}",
-                    region.name
-                ));
+                notes.push(Note::DecodingIncomplete {
+                    range: window.clone(),
+                });
             }
             notes.extend(listing.notes);
             let mut decoded = Vec::with_capacity(listing.instructions.len());
@@ -377,9 +382,7 @@ impl Engine {
             .map_err(|error| Error::Protocol(error.into()))?;
 
         if source::Stamp::read(&input)? != source.stamp {
-            return Err(Error::Engine(
-                "Input changed during analysis; reopen it to analyze a consistent image".into(),
-            ));
+            return Err(Error::Refused(Refusal::InputChangedWhileRead));
         }
         Ok(Analysis {
             program,
@@ -421,7 +424,9 @@ impl Engine {
             fixups::apply(&mut program.memory, &program.load_fixups);
         }
         if !program.overlays.is_empty() {
-            notes.push(format!("{} alternative ELF mappings preserved in overlay address spaces; automatic analysis uses the primary load mapping", program.overlays.len()));
+            notes.push(Note::Overlays {
+                count: program.overlays.len(),
+            });
         }
         let regions = &program.regions;
         program
@@ -432,9 +437,7 @@ impl Engine {
             .map_err(|error| Error::Protocol(error.into()))?;
 
         if source::Stamp::read(&input)? != source.stamp {
-            return Err(Error::Engine(
-                "Input changed while it was loaded; import it again".into(),
-            ));
+            return Err(Error::Refused(Refusal::InputChangedWhileRead));
         }
         Ok(Analysis {
             program,
@@ -449,17 +452,13 @@ impl Engine {
 // - The loader's fixups replace the file bytes in memory.
 // - The data pointers become pointer evidence. Only the pointers that have pointer width and are
 //   aligned to it are kept.
-fn apply_load_facts(
-    program: &mut Program,
-    facts: &LoadFacts,
-    notes: &mut Vec<String>,
-) -> Result<()> {
+fn apply_load_facts(program: &mut Program, facts: &LoadFacts, notes: &mut Vec<Note>) -> Result<()> {
     program.load_fixups = facts.fixups.clone();
     crate::load::fixups::apply(&mut program.memory, &program.load_fixups);
     if let Some(reason) = &facts.fixups_incomplete {
-        notes.push(format!(
-            "Some load-time fixups could not be read, so their slots show the file's bytes: {reason}"
-        ));
+        notes.push(Note::FixupsIncomplete {
+            reason: reason.clone(),
+        });
     }
 
     let width = program.layout.pointer_bytes;
@@ -480,9 +479,9 @@ fn apply_load_facts(
         reason: Some(reason),
     } = &facts.pointer_coverage
     {
-        evidence.notes.push(format!(
-            "Stored pointers are not all typed automatically: {reason}"
-        ));
+        evidence.notes.push(Note::PointersIncomplete {
+            reason: reason.clone(),
+        });
     }
     Ok(())
 }

@@ -3,11 +3,8 @@
 //! The listings of the windows are converted into instructions.
 
 use super::{Linear, convert::convert_instructions, pcode::Listing};
-use crate::{
-    Cancellation, Engine, Error, Result,
-    engine::{process, server},
-};
-use kirin_core::program::Program;
+use crate::{Cancellation, Engine, Error, Result, engine::server};
+use kirin_core::{note::Note, program::Program};
 use kirin_engine_protocol::{Answer, Input, Purpose, Request};
 use std::{ops::Range, time::Duration};
 
@@ -46,21 +43,24 @@ impl Engine {
         ranges: &[Range<u64>],
         cancel: &Cancellation,
         verified: bool,
-    ) -> Result<Vec<(Linear, Vec<String>)>> {
+    ) -> Result<Vec<(Linear, Vec<Note>)>> {
         let mut decoded = Vec::with_capacity(ranges.len());
         for (listing, range) in lift(decoder, ranges, cancel, verified)?
             .into_iter()
             .zip(ranges)
         {
-            let shown = format!("0x{:x}-0x{:x}", range.start, range.end);
             let mut notes = listing.notes;
-            if let Some((address, message)) = &listing.error {
-                notes.push(format!(
-                    "Decoding {shown} stopped at 0x{address:x}: {message}"
-                ));
+            if let Some((address, reason)) = listing.error {
+                notes.push(Note::DecodingStopped {
+                    range: range.clone(),
+                    address,
+                    reason,
+                });
             }
             if listing.truncated {
-                notes.push(format!("Decoding {shown} is incomplete"));
+                notes.push(Note::DecodingIncomplete {
+                    range: range.clone(),
+                });
             }
             let instructions = convert_instructions(listing.instructions, program, range.clone())?;
             decoded.push((
@@ -83,7 +83,7 @@ impl Engine {
         windows: &[Range<u64>],
         cancel: &Cancellation,
         verified: bool,
-        notes: &mut Vec<String>,
+        notes: &mut Vec<Note>,
     ) -> Result<Linear> {
         let mut decoded = Vec::new();
         for (listing, range) in lift(decoder, windows, cancel, verified)?
@@ -145,9 +145,7 @@ pub(crate) fn lift(
         // window can exceed its time limit on a busy machine. A timeout is not a fault in the
         // bytes. The window therefore runs again with the foreground limit so that the
         // result never depends on timing.
-        Err(Error::Engine(message)) if background && message == process::TIMED_OUT => {
-            ask(FOREGROUND_TIME)
-        }
+        Err(Error::TimedOut) if background => ask(FOREGROUND_TIME),
         answer => answer,
     }?;
     let (Answer::Lifted(lifted), _) = answer else {

@@ -36,8 +36,8 @@ struct SearchKey {
 pub fn Finder(frame: Frame, source: Option<PanelId>) -> impl IntoView {
     view! {
         CommandInput(
-            placeholder = "Go to an address or offset, or find a symbol, value or annotation…",
-            label = "Find"
+            placeholder = tr!("palette-find-placeholder"),
+            label = tr!("palette-find-input")
         )
         Results(frame = frame, source = source)
     }
@@ -120,7 +120,7 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
         {move || shown.with(|s| s.notice.clone()).map(|(tone, text)| view! {
             AlertStrip(tone = tone, message = text, density = Density::Compact)
         }.into_view())}
-        CommandList(label = "Results", class = "kirin-command-list") {
+        CommandList(label = tr!("palette-results"), class = "kirin-command-list") {
             {move || {
                 let shown = shown.get();
                 let query = shown.query.clone();
@@ -138,11 +138,11 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
                     let shown = shown.get();
                     let searching = shown.searching;
                     let text = if searching {
-                        "Searching…"
+                        tr!("searching")
                     } else if shown.query.is_empty() {
-                        "Type a name, a value, an annotation, an address, or an offset such as main+10 or +20."
+                        tr!("palette-find-hint")
                     } else {
-                        "Nothing in this program matches."
+                        tr!("palette-find-nothing")
                     };
                     view! {
                         row(class = "kirin-palette__empty") {
@@ -198,12 +198,7 @@ impl Shown {
         Self {
             query: String::new(),
             rows: Vec::new(),
-            notice: Some((
-                Tone::Warning,
-                "The program this search belongs to was closed. Open Find from another program \
-                 view."
-                    .into(),
-            )),
+            notice: Some((Tone::Warning, tr!("palette-find-program-closed"))),
             searching: false,
         }
     }
@@ -246,10 +241,7 @@ impl Shown {
             } else if results.truncated {
                 notice = Some((
                     Tone::Info,
-                    format!(
-                        "Showing the best {} matches. Refine the search to see others.",
-                        results.matches.len()
-                    ),
+                    tr!("palette-find-truncated", count = results.matches.len()),
                 ));
             }
             for result in &results.matches {
@@ -312,13 +304,16 @@ fn go_to(
         !lower.starts_with("0x") && u64::from_str_radix(query, 16).is_ok_and(|v| v == address);
     let arithmetic = query.contains(['+', '-']);
     let description = if (lower.starts_with("0x") || bare_hex) && !arithmetic {
-        format!("Address in {}", context.program.address_space)
+        tr!(
+            "search-address-in",
+            space = context.program.address_space.as_str(),
+        )
     } else {
         query.to_owned()
     };
     Ok(Some((
         Match {
-            label: format!("Go to 0x{address:x}"),
+            label: tr!("search-go-to", address = format!("{address:#x}")),
             description,
             kind: MatchKind::Address,
             destination: context.program.location(address),
@@ -363,10 +358,7 @@ fn FindItem(
             {
                 crate::panels::program::navigate(context.source, address);
             }
-            _ => frame.toast(
-                Tone::Warning,
-                "The program changed since this search. Run it again.",
-            ),
+            _ => frame.toast(Tone::Warning, tr!("palette-find-stale")),
         }
     });
     view! {

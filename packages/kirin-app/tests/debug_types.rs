@@ -193,5 +193,8 @@ fn fields_of(table: &TypeTable, name: &str) -> Vec<Field> {
 #[test]
 fn files_without_debug_info_say_so() {
     let error = dwarf::declarations(b"not an object").unwrap_err();
-    assert!(error.starts_with("Not an object file"), "{error}");
+    assert!(
+        matches!(&error, dwarf::DwarfError::Unreadable(text) if text.starts_with("Not an object file")),
+        "{error}"
+    );
 }

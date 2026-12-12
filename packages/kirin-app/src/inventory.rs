@@ -34,6 +34,22 @@ pub enum Category {
     Exports,
 }
 
+impl Category {
+    /// Returns the title of the inventory group of this category.
+    pub fn title(self) -> String {
+        match self {
+            Self::Code => tr!("inventory-code"),
+            Self::Data => tr!("inventory-data"),
+            Self::Annotations => tr!("inventory-annotations"),
+            Self::Regions => tr!("inventory-regions"),
+            Self::Types => tr!("inventory-types"),
+            Self::Symbols => tr!("inventory-symbols"),
+            Self::Imports => tr!("inventory-imports"),
+            Self::Exports => tr!("inventory-exports"),
+        }
+    }
+}
+
 /// Kind of symbol that an inventory row shows. The kind selects the row icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Symbol {
@@ -135,14 +151,14 @@ pub fn rows_with_knowledge(
     let function_ends: std::collections::HashMap<u64, u64> =
         program.functions.iter().map(|f| (f.start, f.end)).collect();
     let mut result = Vec::new();
-    let mut section = |category: Category, title: &str, entries: Vec<Row>| {
+    let mut section = |category: Category, entries: Vec<Row>| {
         if !entries.is_empty() {
             result.push(Row {
                 symbol: None,
                 aside: None,
                 function: false,
                 category,
-                label: format!("{title} ({})", entries.len()),
+                label: format!("{} ({})", category.title(), entries.len()),
                 detail: String::new(),
                 address: None,
                 length: 0,
@@ -152,7 +168,6 @@ pub fn rows_with_knowledge(
     };
     section(
         Category::Imports,
-        "Imports",
         linkage
             .imports
             .iter()
@@ -171,21 +186,7 @@ pub fn rows_with_knowledge(
                     function: reached.function,
                     category: Category::Imports,
                     label: import.display().to_owned(),
-                    detail: format!(
-                        "{}Imported{}; {} at 0x{:x}",
-                        import
-                            .demangled
-                            .as_ref()
-                            .map(|_| format!("{}; ", import.name))
-                            .unwrap_or_default(),
-                        import
-                            .library
-                            .as_ref()
-                            .map(|library| format!(" from {library}"))
-                            .unwrap_or_default(),
-                        if reached.function { "stub" } else { "slot" },
-                        reached.address
-                    ),
+                    detail: import_detail(import, reached),
                     address: Some(reached.address),
                     length: match function_ends.get(&reached.address) {
                         Some(end) => end.saturating_sub(reached.address),
@@ -197,7 +198,6 @@ pub fn rows_with_knowledge(
     );
     section(
         Category::Exports,
-        "Exports",
         program
             .linkage
             .exports
@@ -218,7 +218,11 @@ pub fn rows_with_knowledge(
                     function: end.is_some(),
                     category: Category::Exports,
                     label: export.display().to_owned(),
-                    detail: format!("Exported as {} at 0x{:x}", export.name, export.address),
+                    detail: tr!(
+                        "inventory-export-detail",
+                        name = export.name.as_str(),
+                        address = format!("0x{:x}", export.address)
+                    ),
                     address: Some(export.address),
                     length: end.map_or(1, |end| end.saturating_sub(export.address)),
                 }
@@ -260,11 +264,13 @@ pub fn rows_with_knowledge(
             .binary_search_by_key(&address, |i| i.address)
             .map_or(1, |index| program.instructions[index].bytes.len() as u64);
         let detail = match program.function_at(address) {
-            Some(function) => format!(
-                "Label at 0x{address:x} in {}",
-                crate::symbols::name(program, knowledge, function.start).unwrap_or(&function.name)
+            Some(function) => tr!(
+                "inventory-label-in-function",
+                address = format!("0x{address:x}"),
+                function = crate::symbols::name(program, knowledge, function.start)
+                    .unwrap_or(&function.name)
             ),
-            None => format!("Label at 0x{address:x}"),
+            None => tr!("inventory-label", address = format!("0x{address:x}")),
         };
         Row {
             symbol: Some(Symbol::Label),
@@ -289,10 +295,20 @@ pub fn rows_with_knowledge(
         })
         .map(|f| {
             let matched = program.library_functions.get(&f.start);
-            let mut detail = format!("0x{:x}–0x{:x}, analysis name {}", f.start, f.end, f.name);
-            if let Some(matched) = matched {
-                detail = format!("{detail}, {}", matched.describe());
-            }
+            let range = format!("0x{:x}–0x{:x}", f.start, f.end);
+            let detail = match matched {
+                Some(matched) => tr!(
+                    "inventory-function-detail-matched",
+                    range = range,
+                    name = f.name.as_str(),
+                    file = matched.source()
+                ),
+                None => tr!(
+                    "inventory-function-detail",
+                    range = range,
+                    name = f.name.as_str()
+                ),
+            };
             (
                 f.start,
                 Row {
@@ -331,7 +347,6 @@ pub fn rows_with_knowledge(
     code.sort_by_key(|(address, row)| (*address, !row.function));
     section(
         Category::Code,
-        "Code",
         code.into_iter().map(|(_, row)| row).collect(),
     );
 
@@ -372,7 +387,6 @@ pub fn rows_with_knowledge(
     data.sort_by_key(|(address, _)| *address);
     section(
         Category::Data,
-        "Data",
         data.into_iter().map(|(_, row)| row).collect(),
     );
 
@@ -380,7 +394,6 @@ pub fn rows_with_knowledge(
     types.sort_by_key(|(_, def)| def.name.to_lowercase());
     section(
         Category::Types,
-        "Types",
         types
             .into_iter()
             .filter(|(_, def)| query.is_empty() || def.name.to_lowercase().contains(&query))
@@ -403,11 +416,10 @@ pub fn rows_with_knowledge(
     if let Some(knowledge) = knowledge {
         section(
             Category::Annotations,
-            "Annotations",
             knowledge
                 .annotations(program)
                 .filter(|(location, property, value)| {
-                    matches(value, property.label(), location.virtual_address)
+                    matches(value, &property.kind_name(), location.virtual_address)
                 })
                 .map(|(location, property, value)| Row {
                     symbol: None,
@@ -415,11 +427,7 @@ pub fn rows_with_knowledge(
                     function: false,
                     category: Category::Annotations,
                     label: crate::knowledge::annotation_preview(value),
-                    detail: format!(
-                        "{} annotation at 0x{:x}: {value}",
-                        property.label(),
-                        location.virtual_address
-                    ),
+                    detail: annotation_detail(property, location.virtual_address, value),
                     address: Some(location.virtual_address),
                     length: 1,
                 })
@@ -435,7 +443,6 @@ pub fn rows_with_knowledge(
     );
     section(
         Category::Regions,
-        "Regions",
         program
             .regions
             .iter()
@@ -447,13 +454,55 @@ pub fn rows_with_knowledge(
                 function: false,
                 category: Category::Regions,
                 label: region_labels[i].clone(),
-                detail: format!("0x{:x}..0x{:x}", r.start, r.end().unwrap_or(r.start)),
+                detail: format!("0x{:x}–0x{:x}", r.start, r.end().unwrap_or(r.start)),
                 address: Some(r.start),
                 length: r.length,
             })
             .collect(),
     );
     result
+}
+
+// Returns the detail line of an import row. The demangled name is the label of the row, so the
+// mangled name leads the detail.
+fn import_detail(
+    import: &kirin_core::linkage::Import,
+    reached: &crate::linkage::Reached,
+) -> String {
+    let address = format!("0x{:x}", reached.address);
+    let detail = match (&import.library, reached.function) {
+        (Some(library), true) => tr!(
+            "inventory-import-stub-from",
+            library = library.as_str(),
+            address = address
+        ),
+        (Some(library), false) => tr!(
+            "inventory-import-slot-from",
+            library = library.as_str(),
+            address = address
+        ),
+        (None, true) => tr!("inventory-import-stub", address = address),
+        (None, false) => tr!("inventory-import-slot", address = address),
+    };
+    match import.demangled {
+        Some(_) => format!("{}; {detail}", import.name),
+        None => detail,
+    }
+}
+
+// Returns the detail line of an annotation row.
+fn annotation_detail(property: crate::knowledge::Property, address: u64, value: &str) -> String {
+    use crate::knowledge::Property;
+    let address = format!("0x{address:x}");
+    match property {
+        Property::Name => tr!("inventory-name-detail", address = address, value = value),
+        Property::Comment => tr!("inventory-comment-detail", address = address, value = value),
+        Property::FunctionComment => tr!(
+            "inventory-function-comment-detail",
+            address = address,
+            value = value
+        ),
+    }
 }
 
 #[cfg(test)]

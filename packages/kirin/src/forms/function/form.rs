@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use kirin_app::commands;
 use kirin_app::context::ProgramContext;
 use std::rc::Rc;
 
@@ -42,11 +43,11 @@ pub fn edit(
 ) {
     let app = App::get();
     let Some(function) = context.program.function_at(context.address()).cloned() else {
-        app.toasts.show(
-            at,
-            Tone::Info,
-            "The cursor is not in a function. Create one with P.",
-        );
+        let text = match app.keymap.label(&commands::CREATE_FUNCTION.id) {
+            Some(key) => tr!("form-not-in-function-create-key", key = key),
+            None => tr!("form-not-in-function-create"),
+        };
+        app.toasts.show(at, Tone::Info, text);
         return;
     };
     let Some(document) = super::document(&context, at) else {
@@ -79,7 +80,7 @@ pub fn edit(
         saved: saved.is_some(),
         table,
     };
-    let title = format!("Edit function: {}", start.name);
+    let title = tr!("form-function-title", name = start.name.as_str());
     frame::popover(at, 560.0, move || {
         view! {
             EditForm(context, source, function, start, title)
@@ -186,9 +187,9 @@ fn changes(
     noreturn: bool,
     isa: Option<(bool, Option<String>)>,
 ) -> Result<FunctionEdit, String> {
-    let end = parse_address(end).ok_or("The end must be a hexadecimal address.")?;
+    let end = parse_address(end).ok_or_else(|| tr!("form-function-end-invalid"))?;
     if end <= start {
-        return Err("The end must be after the start.".into());
+        return Err(tr!("form-function-end-before-start"));
     }
     if current.is_none_or(|f| f.end != end) {
         edit.end = Some(end);
@@ -290,7 +291,7 @@ fn EditForm(
             }
             let image = context.program.image.clone();
             let Some(document) = knowledge::document(&image) else {
-                submission.fail("Project knowledge is busy or unavailable.".into());
+                submission.fail(tr!("project-busy"));
                 return;
             };
             let program = Arc::clone(&context.program);
@@ -354,7 +355,7 @@ fn EditForm(
         let program = Arc::clone(&context.program);
         move || {
             let Some(source) = source.clone() else {
-                error.set(Some("Fitting the end requires the original binary.".into()));
+                error.set(Some(tr!("binary-unavailable")));
                 return;
             };
             let program = Arc::clone(&program);
@@ -389,30 +390,30 @@ fn EditForm(
         FormFrame(title = title, busy = busy) {
             FormBody {
                 column(class = "kirin-form-rows", on:key_down = on_key) {
-                    FormRow(label = "Name") {
-                        Input(value = name_value, node_ref = first, disabled = busy, label = "Name")
+                    FormRow(label = tr!("column-name")) {
+                        Input(value = name_value, node_ref = first, disabled = busy, label = tr!("column-name"))
                     }
-                    FormRow(label = "Signature") {
+                    FormRow(label = tr!("field-signature")) {
                         TypeInput(
                             value = signature,
                             types = types,
                             layout = layout,
                             on_submit = on_submit,
-                            placeholder = "Decided by the decompiler",
+                            placeholder = tr!("form-function-signature-placeholder"),
                             disabled = busy,
-                            label = "Signature",
+                            label = tr!("field-signature"),
                             class = "kirin-mono kirin-grow"
                         )
                     }
-                    FormRow(label = "Start") {
+                    FormRow(label = tr!("field-start")) {
                         text(class = "kirin-mono") {{format!("0x{start:x}")}}
                     }
-                    FormRow(label = "End") {
+                    FormRow(label = tr!("field-end")) {
                         Input(
                             value = end,
                             disabled = busy,
-                            placeholder = "Exclusive end address",
-                            label = "End",
+                            placeholder = tr!("form-function-end-placeholder"),
+                            label = tr!("field-end"),
                             class = "kirin-mono"
                         )
                         Tooltip {
@@ -422,20 +423,20 @@ fn EditForm(
                                     size = ButtonSize::Sm,
                                     disabled = busy,
                                     on:click = move |_| fit()
-                                ) {"Fit to code"}
+                                ) {{tr!("form-function-fit")}}
                             }
-                            TooltipContent {"End after the last instruction reachable from the start"}
+                            TooltipContent {{tr!("form-function-fit-tooltip")}}
                         }
                     }
                     FormRow(label = "") {
                         label(class = "kirin-check") {
                             Checkbox(checked = noreturn, disabled = busy)
-                            text {"Does not return"}
+                            text {{tr!("form-function-noreturn")}}
                         }
                     }
                     if move || arm {
-                        FormRow(label = "Instruction set") {
-                            ToggleGroup(value = isa, variant = ToggleVariant::Outline, size = ToggleSize::Sm, disabled = busy, label = "Instruction set") {
+                        FormRow(label = tr!("field-instruction-set")) {
+                            ToggleGroup(value = isa, variant = ToggleVariant::Outline, size = ToggleSize::Sm, disabled = busy, label = tr!("field-instruction-set")) {
                                 ToggleGroupItem(value = "arm") {"ARM"}
                                 ToggleGroupItem(value = "thumb") {"Thumb"}
                             }
@@ -450,7 +451,8 @@ fn EditForm(
                     TooltipTrigger {
                         SaveButton(submission = submission, on_save = UnsyncCallback::new(move |()| save()))
                     }
-                    TooltipContent {"Save (Enter)"}
+                    // Enter is a fixed key of the form, not a command of the keymap.
+                    TooltipContent {{tr!("label-with-shortcut", label = tr!("save"), shortcut = "Enter")}}
                 }
             }
         }

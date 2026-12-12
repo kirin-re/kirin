@@ -29,7 +29,10 @@ pub(crate) use convert::convert;
 pub(crate) use window::lift;
 
 use crate::{Cancellation, Engine, Error, Result};
-use kirin_core::program::Program;
+use kirin_core::{
+    note::{Note, Refusal},
+    program::Program,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -64,7 +67,7 @@ impl Engine {
             .unwrap_or(u64::MAX);
         let end = program
             .mapped_end(start, false)
-            .ok_or_else(|| Error::Protocol(format!("0x{start:x} is not mapped")))?
+            .ok_or(Error::Refused(Refusal::Unmapped { address: start }))?
             .min(next_item)
             .min(start.saturating_add(16 * 1024));
 
@@ -73,7 +76,7 @@ impl Engine {
             .iter()
             .any(|range| range.start < end && start < range.end)
         {
-            return Err(Error::Unsupported("Disassembly of changed memory mappings is unavailable; restore the loader layout first".into()));
+            return Err(Error::Refused(Refusal::DisassemblyInChangedMapping));
         }
         crate::source::verify(input, program.source_identity(), cancel)?;
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
@@ -92,9 +95,7 @@ impl Engine {
         let ranges = reachable(&linear, start);
 
         if ranges.is_empty() {
-            return Err(Error::Engine(format!(
-                "No instruction decodes at 0x{start:x}"
-            )));
+            return Err(Error::Refused(Refusal::NoInstructionAt { address: start }));
         }
 
         Ok(ranges)
@@ -108,20 +109,18 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// - `Error::Protocol` if a range is unmapped, overlaps defined data or another range, or
+    /// - `Error::Refused` if a range is unmapped, overlaps defined data or changed mappings, or
     ///   splits an existing instruction.
-    /// - `Error::Unsupported` if a range overlaps changed mappings.
+    /// - `Error::Protocol` if two ranges overlap.
     pub fn decode_ranges(
         &self,
         input: &Path,
         program: &mut Program,
         ranges: &[Range<u64>],
         cancel: &Cancellation,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Vec<Note>> {
         if ranges.iter().any(|range| program.data_overlaps(range)) {
-            return Err(Error::Protocol(
-                "Disassembly overlaps defined data; undefine the data first".into(),
-            ));
+            return Err(Error::Refused(Refusal::OverlapsData));
         }
         let decoded = self.decode_linear(input, program, ranges, cancel, false)?;
         let notes = apply(program, decoded)?;
@@ -138,9 +137,8 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// - `Error::Protocol` if the range is unmapped, overlaps defined data, or splits an existing
-    ///   instruction.
-    /// - `Error::Unsupported` if the range overlaps changed mappings.
+    /// - `Error::Refused` if the range is unmapped, overlaps defined data or changed mappings, or
+    ///   splits an existing instruction.
     pub(crate) fn decode_range_mut(
         &self,
         input: &Path,
@@ -149,11 +147,9 @@ impl Engine {
         cancel: &Cancellation,
         verified: bool,
         mode: Decoding<'_>,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Vec<Note>> {
         if program.data_overlaps(&requested) {
-            return Err(Error::Protocol(
-                "Disassembly overlaps defined data; undefine the data first".into(),
-            ));
+            return Err(Error::Refused(Refusal::OverlapsData));
         }
         let decoded = self.decode(input, program, requested, cancel, verified, mode)?;
         let notes = apply(program, vec![decoded])?;
@@ -173,8 +169,8 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// - `Error::Protocol` if the range is unmapped or splits an existing instruction.
-    /// - `Error::Unsupported` if the range overlaps changed mappings.
+    /// - `Error::Refused` if the range is unmapped, overlaps changed mappings, or splits an
+    ///   existing instruction.
     pub(crate) fn decode(
         &self,
         input: &Path,
@@ -325,17 +321,15 @@ fn admit(program: &Program, requested: &Range<u64>) -> Result<()> {
         .iter()
         .any(|range| range.start < requested.end && requested.start < range.end)
     {
-        return Err(Error::Unsupported("Disassembly of changed memory mappings is unavailable; restore the loader layout first".into()));
+        return Err(Error::Refused(Refusal::DisassemblyInChangedMapping));
     }
     if !program.contains_range(requested) {
-        return Err(Error::Protocol(
-            "Disassembly range must be nonempty and contained in contiguous mapped memory".into(),
-        ));
+        return Err(Error::Refused(Refusal::RangeUnmapped {
+            range: requested.clone(),
+        }));
     }
     if splits_instruction(program, requested.start) || splits_instruction(program, requested.end) {
-        return Err(Error::Protocol(
-            "Disassembly range splits an existing instruction; undefine it first".into(),
-        ));
+        return Err(Error::Refused(Refusal::SplitsInstruction));
     }
     Ok(())
 }
@@ -344,16 +338,12 @@ fn admit(program: &Program, requested: &Range<u64>) -> Result<()> {
 // boundary of `program`.
 fn finish(program: &Program, requested: &Range<u64>, decoded: Decoded) -> Result<Decoded> {
     if decoded.instructions.is_empty() {
-        return Err(Error::Engine(format!(
-            "No instructions decoded for 0x{:x}-0x{:x}",
-            requested.start, requested.end
-        )));
+        return Err(Error::Refused(Refusal::NoInstructionsIn {
+            range: requested.clone(),
+        }));
     }
     if splits_instruction(program, decoded.replaced.end) {
-        return Err(Error::Protocol(
-            "Partial decoding would split an existing instruction; original analysis was retained"
-                .into(),
-        ));
+        return Err(Error::Refused(Refusal::DecodingSplitsInstruction));
     }
     Ok(decoded)
 }
@@ -394,7 +384,7 @@ impl Engine {
         code: &crate::references::WalkedCode,
         cancel: &Cancellation,
         verified: bool,
-    ) -> Result<(Linear, Vec<String>)> {
+    ) -> Result<(Linear, Vec<Note>)> {
         let mut by_isa: BTreeMap<Option<String>, Vec<Range<u64>>> = BTreeMap::new();
         for window in walked::windows(program, range, code) {
             by_isa
@@ -431,7 +421,7 @@ pub struct Decoded {
     extents: Vec<(u64, u64)>,
 
     /// Notes that the engine recorded while decoding.
-    notes: Vec<String>,
+    notes: Vec<Note>,
 }
 
 /// Adds the code of `decoded` to `program` in a single pass over its instructions. All of `decoded`
@@ -443,7 +433,7 @@ pub struct Decoded {
 ///
 /// Returns `Error::Protocol` if two decoded ranges overlap, and an `OutOfMemory` I/O error if the
 /// instructions do not fit in memory. `program` is unchanged after an error.
-pub(crate) fn apply(program: &mut Program, mut decoded: Vec<Decoded>) -> Result<Vec<String>> {
+pub(crate) fn apply(program: &mut Program, mut decoded: Vec<Decoded>) -> Result<Vec<Note>> {
     decoded.sort_by_key(|d| d.replaced.start);
     if decoded
         .windows(2)
@@ -615,8 +605,13 @@ mod tests {
                     &Cancellation::default(),
                 )
                 .unwrap_err();
-            assert!(matches!(error, Error::Protocol(_)), "{error}");
-            assert!(error.to_string().contains("undefine"), "{error}");
+            assert!(
+                matches!(
+                    error,
+                    Error::Refused(Refusal::OverlapsData | Refusal::SplitsInstruction)
+                ),
+                "{error}"
+            );
         }
     }
 }

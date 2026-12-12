@@ -14,8 +14,6 @@ use zgui::prelude::*;
 use super::model;
 use crate::panels::program::model::ProgramModel;
 
-const NO_PROGRAM: &str = "Open a program first";
-
 /// Returns the active program view of the window that ran the command.
 pub fn active(invocation: &Invocation) -> Option<ProgramModel> {
     let app = App::get();
@@ -42,7 +40,7 @@ fn register_view(
         },
         move |invocation| match active(invocation) {
             Some(model) => CommandState::from_result(state(model)),
-            None => CommandState::disabled(NO_PROGRAM),
+            None => CommandState::disabled(tr!("open-program-first")),
         },
     );
 }
@@ -62,11 +60,7 @@ pub(super) fn register() {
         register_view(
             command,
             move |model, _| model.jump(jump),
-            move |model| {
-                model
-                    .view
-                    .with(|v| v.destination(jump).map(drop).map_err(str::to_owned))
-            },
+            move |model| model.view.with(|v| v.destination(jump).map(drop)),
         );
     }
     register_view(
@@ -87,7 +81,7 @@ pub(super) fn register() {
                 if mapped {
                     Ok(())
                 } else {
-                    Err("No mapped reference destination".to_owned())
+                    Err(tr!("listing-no-mapped-target"))
                 }
             })
         },
@@ -107,7 +101,7 @@ pub(super) fn register() {
                 if available {
                     Ok(())
                 } else {
-                    Err("No location in this direction".to_owned())
+                    Err(tr!("listing-no-more-locations"))
                 }
             },
         );
@@ -126,7 +120,7 @@ pub(super) fn register() {
         },
         move |invocation| {
             let Some(model) = active(invocation) else {
-                return CommandState::disabled(NO_PROGRAM);
+                return CommandState::disabled(tr!("open-program-first"));
             };
             let graph = model.presentation.get() == Presentation::Graph;
             let available = graph
@@ -138,7 +132,7 @@ pub(super) fn register() {
             let state = if available {
                 CommandState::READY
             } else {
-                CommandState::disabled("No decoded control flow at this location")
+                CommandState::disabled(tr!("listing-no-control-flow"))
             };
             state.checked(graph)
         },
@@ -156,7 +150,7 @@ pub(super) fn register() {
         },
         move |invocation| match active(invocation) {
             Some(_) => CommandState::READY,
-            None => CommandState::disabled(NO_PROGRAM),
+            None => CommandState::disabled(tr!("open-program-first")),
         },
     );
 }

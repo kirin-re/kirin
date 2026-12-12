@@ -15,6 +15,8 @@
 //! - `assembly` splits engine assembly text into syntax tokens, and `text` formats numbers, sizes,
 //!   paths, and times.
 //! - `scratch` creates unique temporary file names.
+//! - `i18n` translates the text of the interface. Code in this crate looks up its messages with
+//!   `tr!`.
 //!
 //! # Module folders
 //!
@@ -27,6 +29,13 @@
 //!   output.
 //! - `memory` models the memory map, its region edits, and the memory overview.
 
+// Looks up a message of this crate's catalog. See `i18n`.
+macro_rules! tr {
+    ($($arguments:tt)*) => {
+        $crate::localize!($crate::i18n::CATALOG, $($arguments)*)
+    };
+}
+
 pub mod analysis;
 pub mod assembly;
 pub mod classification;
@@ -35,6 +44,7 @@ pub mod context;
 pub mod decompile;
 pub mod diagnostics;
 pub mod goto;
+pub mod i18n;
 pub mod identity;
 pub mod inventory;
 pub mod keybindings;

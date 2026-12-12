@@ -8,6 +8,7 @@
 
 use super::flow;
 use crate::references::WalkedCode;
+use kirin_core::note::Note;
 use kirin_core::program::{Instruction, MemoryReference, Program, ReferenceKind};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -28,7 +29,7 @@ pub(super) struct Reach {
     /// In an object, a function is listed only when nothing but filler follows its reachable code
     /// within its extent.
     pub(super) extents: Vec<(u64, u64)>,
-    pub(super) notes: Vec<String>,
+    pub(super) notes: Vec<Note>,
 }
 
 type Lifted = BTreeMap<u64, (Instruction, flow::Flow)>;
@@ -235,11 +236,10 @@ pub(super) fn select(
         ..
     } = selection;
     if mismatched > 0 {
-        notes.push(format!(
-            "{mismatched} instructions the reference walk decoded in 0x{:x}-0x{:x} did not \
-             decode the same way",
-            range.start, range.end
-        ));
+        notes.push(Note::WalkMismatch {
+            count: mismatched,
+            range: range.clone(),
+        });
     }
     let (instructions, flows) = kept
         .into_values()
@@ -325,7 +325,7 @@ struct Selection<'a> {
     code: &'a WalkedCode,
     lifted: Lifted,
     kept: Lifted,
-    notes: Vec<String>,
+    notes: Vec<Note>,
     mismatched: usize,
 }
 

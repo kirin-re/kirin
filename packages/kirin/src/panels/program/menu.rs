@@ -3,14 +3,14 @@
 //! The rows of the graph use the same menu.
 //!
 //! The menu offers only actions that apply to the clicked address. An action that applies but
-//! cannot run right now is disabled, and its label shows the reason. Items that run commands show
-//! the key of the command. Opening the menu selects the clicked address unless the selection
-//! already contains it so that the commands act there.
+//! cannot run right now is disabled, and a disabled item at the top of the menu shows the reason.
+//! Items that run commands show the key of the command. Opening the menu selects the clicked
+//! address unless the selection already contains it so that the commands act there.
 
 use crate::state::App;
 use crate::state::commands::Invocation;
 use kirin_app::commands;
-use kirin_app::program_view::linear::{FoldKind, Row};
+use kirin_app::program_view::linear::{FoldKind, ItemKind, Row};
 use kirin_core::Selection;
 use kirin_core::data::{DataType, Encoding, Scalar};
 use zgui::prelude::*;
@@ -33,8 +33,8 @@ use kirin_app::types::FieldTarget;
 struct Facts {
     /// Padding fold at the address as its range and whether it is expanded.
     padding: Option<(std::ops::Range<u64>, bool)>,
-    /// Array or typed item under the menu, as an expanded flag and the lowercase tag of its kind.
-    item: Option<(bool, String)>,
+    /// Array or typed item under the menu, as an expanded flag and its kind.
+    item: Option<(bool, ItemKind)>,
     /// Targets of the references at the address.
     targets: Vec<u64>,
     /// Start of the function that contains the address.
@@ -44,7 +44,7 @@ struct Facts {
     /// Label and text of the copy rows item. The item is disabled if the text is `None`.
     copy_rows: Option<(String, Option<String>)>,
     /// Label and text of the copy bytes item. The item is disabled if the text is `None`.
-    copy_bytes: Option<(&'static str, Option<String>)>,
+    copy_bytes: Option<(String, Option<String>)>,
     range: bool,
     /// If true, a defined instruction or data item overlaps the ranges to which a classification
     /// applies.
@@ -120,9 +120,9 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
                 .join(" ")
         });
     let copy_bytes = match (&bytes, range) {
-        (Some(_), true) => Some(("Copy selected bytes", bytes)),
-        (Some(_), false) => Some(("Copy bytes", bytes)),
-        (None, _) if length > 65536 => Some(("Copy bytes (selection exceeds 64 KiB)", None)),
+        (Some(_), true) => Some((tr!("listing-copy-selected-bytes"), bytes)),
+        (Some(_), false) => Some((tr!("listing-copy-bytes"), bytes)),
+        (None, _) if length > 65536 => Some((tr!("listing-copy-bytes-too-large"), None)),
         _ => None,
     };
     let text = instruction
@@ -150,24 +150,18 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
             knowledge.as_deref(),
         );
         Some(match rows {
-            Some(rows) => ("Copy selected rows".to_owned(), Some(rows)),
-            None => (
-                "Copy selected rows (selection exceeds copy limit)".to_owned(),
-                None,
-            ),
+            Some(rows) => (tr!("listing-copy-selected-rows"), Some(rows)),
+            None => (tr!("listing-copy-selected-rows-too-large"), None),
         })
     } else if instruction.is_some() {
-        Some(("Copy instruction".to_owned(), text))
+        Some((tr!("listing-copy-instruction"), text))
     } else {
-        text.map(|text| ("Copy data".to_owned(), Some(text)))
+        text.map(|text| (tr!("listing-copy-data"), Some(text)))
     };
     // The kind of the item comes from its heading row, as the listing resolves it.
     let item = listing.item_at(address).and_then(|(range, expanded)| {
         match listing.row(listing.row_for_address(range.start)?)? {
-            Row::Item { kind, .. } => Some((
-                expanded,
-                kirin_app::program_view::linear::text::item_tag(kind).to_lowercase(),
-            )),
+            Row::Item { kind, .. } => Some((expanded, kind)),
             _ => None,
         }
     });
@@ -222,7 +216,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
             .is_some_and(|raw| raw.isa.is_some())
             && !range,
         source: model.source.get_untracked().is_some(),
-        retry: crate::analysis::decode::retry_decode_target(program, address).is_ok(),
+        retry: crate::analysis::decode::retry_decode_target(program, address).is_some(),
         field,
     }
 }
@@ -315,38 +309,40 @@ pub fn ListingMenu(
         .with_untracked(|v| v.program.regions.iter().any(|r| r.contains(address)));
     if !mapped {
         return view! {
-            MenuItem(disabled = true) {"Unmapped address"}
-            ActionItem(label = "Copy address", action = action(move || copy(&clipboard, format!("0x{address:x}"))))
+            MenuItem(disabled = true) {{tr!("listing-unmapped-address")}}
+            ActionItem(label = commands::COPY_ADDRESS.label(), action = action(move || copy(&clipboard, format!("0x{address:x}"))))
         }
         .boxed();
     }
     model.focus();
     let facts = facts(model, address, field.as_deref());
     let ready = crate::project::knowledge::ready(&model.image());
-    let suffix = if ready {
-        ""
-    } else {
-        " (annotations unavailable)"
-    };
     let here = try_use_window();
     let mut items: Vec<AnyView> = Vec::new();
     let separator = || view! { MenuSeparator() }.boxed();
+    if !ready {
+        items.push(view! { MenuItem(disabled = true) {{tr!("project-loading")}} }.boxed());
+        items.push(separator());
+    }
 
     if let Some((range, expanded)) = facts.padding.clone() {
         let size = kirin_app::text::byte_size(range.end - range.start);
         let label = if expanded {
-            format!("Collapse padding ({size})")
+            tr!("listing-collapse-padding", size = size)
         } else {
-            format!("Expand padding ({size})")
+            tr!("listing-expand-padding", size = size)
         };
         items.push(view! { ActionItem(label = label, action = action(move || model.toggle_fold(FoldKind::Padding, address))) }.boxed());
         items.push(separator());
     }
-    if let Some((expanded, noun)) = facts.item.clone() {
-        let label = if expanded {
-            format!("Collapse {noun}")
-        } else {
-            format!("Expand {noun}")
+    if let Some((expanded, kind)) = facts.item {
+        let label = match (expanded, kind) {
+            (true, ItemKind::Array) => tr!("listing-collapse-array"),
+            (true, ItemKind::Structure) => tr!("listing-collapse-structure"),
+            (true, ItemKind::Union) => tr!("listing-collapse-union"),
+            (false, ItemKind::Array) => tr!("listing-expand-array"),
+            (false, ItemKind::Structure) => tr!("listing-expand-structure"),
+            (false, ItemKind::Union) => tr!("listing-expand-union"),
         };
         items.push(view! { ActionItem(label = label, action = action(move || model.toggle_fold(FoldKind::Item, address))) }.boxed());
         items.push(separator());
@@ -361,15 +357,16 @@ pub fn ListingMenu(
     let follow_key = app.keymap.label(&commands::FOLLOW_TARGET.id);
     if facts.targets.len() > 1 {
         items.push(view! {
-            MenuItem(shortcut = follow_key, on_select = action(move || model.follow_at(address))) {"Follow target…"}
+            MenuItem(shortcut = follow_key, on_select = action(move || model.follow_at(address))) {{tr!("listing-follow-target-ellipsis")}}
         }.boxed());
         leads = true;
     } else if let Some(target) = facts.targets.first().copied() {
         let mapped = mapped_target(target);
+        let target_text = format!("{target:#x}");
         let label = if mapped {
-            format!("Follow target → 0x{target:x}")
+            tr!("listing-follow-target", target = target_text.as_str())
         } else {
-            format!("Follow target → 0x{target:x} (unmapped)")
+            tr!("listing-follow-target-unmapped", target = target_text)
         };
         items.push(
             view! {
@@ -389,16 +386,17 @@ pub fn ListingMenu(
                 MenuItem(shortcut = key, on_select = action(move || {
                     model.navigate(start);
                     model.focus();
-                })) {"Go to function start"}
+                })) {{commands::FUNCTION_START.label()}}
             }
             .boxed(),
         );
         leads = true;
     }
     if facts.incoming + facts.outgoing > 0 {
-        let label = format!(
-            "Show references… ({} in, {} out)",
-            facts.incoming, facts.outgoing
+        let label = tr!(
+            "listing-show-references",
+            incoming = facts.incoming,
+            outgoing = facts.outgoing,
         );
         let key = app.keymap.label(&commands::REFERENCES.id);
         items.push(view! {
@@ -409,7 +407,7 @@ pub fn ListingMenu(
     if facts.function_start.is_some() {
         // The decompiler shows the function at the cursor, which the menu selected.
         items.push(
-            view! { CommandItem(model = model, id = &commands::SHOW_DECOMPILER.id, label = "Decompile") }
+            view! { CommandItem(model = model, id = &commands::SHOW_DECOMPILER.id, label = tr!("listing-decompile")) }
                 .boxed(),
         );
         leads = true;
@@ -418,15 +416,8 @@ pub fn ListingMenu(
         items.push(separator());
     }
     let copy_address = clipboard.clone();
-    items.push(view! { ActionItem(label = "Copy address", action = action(move || copy(&copy_address, format!("0x{address:x}")))) }.boxed());
-    for entry in [
-        facts.copy_bytes.map(|(l, v)| (l.to_owned(), v)),
-        facts.copy_rows.clone(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let (label, value) = entry;
+    items.push(view! { ActionItem(label = commands::COPY_ADDRESS.label(), action = action(move || copy(&copy_address, format!("0x{address:x}")))) }.boxed());
+    for (label, value) in [facts.copy_bytes, facts.copy_rows].into_iter().flatten() {
         let disabled = value.is_none();
         let clipboard = clipboard.clone();
         items.push(
@@ -442,10 +433,9 @@ pub fn ListingMenu(
     }
     items.push(separator());
     for (label, id) in [
-        ("Rename…", &commands::EDIT_NAME.id),
-        ("Edit comment…", &commands::EDIT_COMMENT.id),
+        (commands::EDIT_NAME.label(), &commands::EDIT_NAME.id),
+        (commands::EDIT_COMMENT.label(), &commands::EDIT_COMMENT.id),
     ] {
-        let label = format!("{label}{suffix}");
         items.push(
             view! { CommandItem(model = model, id = id, label = label, disabled = !ready) }.boxed(),
         );
@@ -455,44 +445,39 @@ pub fn ListingMenu(
     let selected = facts.range;
     if facts.source {
         let label = if selected {
-            "Disassemble selection"
+            tr!("listing-disassemble-selection")
         } else {
-            "Disassemble"
+            commands::DISASSEMBLE.label()
         };
-        items.push(view! { CommandItem(model = model, id = &commands::DISASSEMBLE.id, label = format!("{label}{suffix}"), disabled = !ready) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::DISASSEMBLE.id, label = label, disabled = !ready) }.boxed());
         if facts.modes {
-            items.push(view! { CommandItem(model = model, id = &commands::DISASSEMBLE_ARM.id, label = "Disassemble as ARM", disabled = !ready) }.boxed());
-            items.push(view! { CommandItem(model = model, id = &commands::DISASSEMBLE_THUMB.id, label = "Disassemble as Thumb", disabled = !ready) }.boxed());
+            items.push(view! { CommandItem(model = model, id = &commands::DISASSEMBLE_ARM.id, label = commands::DISASSEMBLE_ARM.label(), disabled = !ready) }.boxed());
+            items.push(view! { CommandItem(model = model, id = &commands::DISASSEMBLE_THUMB.id, label = commands::DISASSEMBLE_THUMB.label(), disabled = !ready) }.boxed());
         }
     }
     if !facts.starts_here {
-        items.push(view! { CommandItem(model = model, id = &commands::CREATE_FUNCTION.id, label = format!("Create function{suffix}"), disabled = !ready) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::CREATE_FUNCTION.id, label = commands::CREATE_FUNCTION.label(), disabled = !ready) }.boxed());
     }
     if facts.defined {
         let label = if selected {
-            "Undefine selection"
+            tr!("listing-undefine-selection")
         } else {
-            "Undefine"
+            commands::UNDEFINE.label()
         };
-        items.push(view! { CommandItem(model = model, id = &commands::UNDEFINE.id, label = format!("{label}{suffix}"), disabled = !ready) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::UNDEFINE.id, label = label, disabled = !ready) }.boxed());
     }
     if facts.overridden {
-        items.push(view! { CommandItem(model = model, id = &commands::RESTORE_CLASSIFICATION.id, label = format!("Restore automatic analysis{suffix}"), disabled = !ready) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::RESTORE_CLASSIFICATION.id, label = commands::RESTORE_CLASSIFICATION.label(), disabled = !ready) }.boxed());
     }
     let here_defines = StoredValue::new_local(here.clone());
-    let define_label = if ready {
-        "Define data"
-    } else {
-        "Define data (annotations unavailable)"
-    };
     items.push(view! {
         MenuSub {
-            MenuSubTrigger {{define_label}}
+            MenuSubTrigger {{tr!("define-data")}}
             MenuSubContent {
                 {move || defines(model, ready, here_defines.get_value())}
                 MenuSeparator()
-                CommandItem(model = model, id = &commands::DEFINE_ARRAY.id, label = "Array…", disabled = !ready)
-                CommandItem(model = model, id = &commands::DEFINE_DATA.id, label = "Change type…", disabled = !ready)
+                CommandItem(model = model, id = &commands::DEFINE_ARRAY.id, label = commands::DEFINE_ARRAY.label(), disabled = !ready)
+                CommandItem(model = model, id = &commands::DEFINE_DATA.id, label = commands::DEFINE_DATA.label(), disabled = !ready)
             }
         }
     }.boxed());
@@ -502,7 +487,7 @@ pub fn ListingMenu(
         let (function, retry) = (facts.function_start.is_some(), facts.retry);
         items.push(view! {
             MenuSub {
-                MenuSubTrigger {"Function"}
+                MenuSubTrigger {{tr!("listing-function-menu")}}
                 MenuSubContent {{move || function_items(model, address, function, retry, ready)}}
             }
         }.boxed());
@@ -510,8 +495,8 @@ pub fn ListingMenu(
     if let Some(target) = facts.field.clone() {
         items.push(separator());
         for (label, part) in [
-            ("Rename field…", Part::Name),
-            ("Field comment…", Part::Comment),
+            (tr!("listing-rename-field"), Part::Name),
+            (tr!("listing-field-comment"), Part::Comment),
         ] {
             let target = target.clone();
             items.push(
@@ -526,7 +511,7 @@ pub fn ListingMenu(
         let owner = target.owner;
         items.push(
             view! {
-                ActionItem(label = "Edit type…", action = action(move || {
+                ActionItem(label = tr!("listing-edit-type"), action = action(move || {
                     crate::windows::types::open(model.context(), Some(owner))
                 }))
             }
@@ -543,18 +528,42 @@ pub fn ListingMenu(
 /// Returns the items of the Define data submenu, which apply a data type to the selection.
 fn defines(model: ProgramModel, ready: bool, here: Option<WindowHandle>) -> Vec<AnyView> {
     let scalars = [
-        ("Byte (u8)", DataType::Scalar(Scalar::Unsigned(1))),
-        ("Word (u16)", DataType::Scalar(Scalar::Unsigned(2))),
-        ("Dword (u32)", DataType::Scalar(Scalar::Unsigned(4))),
-        ("Qword (u64)", DataType::Scalar(Scalar::Unsigned(8))),
-        ("Pointer", DataType::Scalar(Scalar::Pointer)),
+        (
+            tr!("listing-define-byte"),
+            DataType::Scalar(Scalar::Unsigned(1)),
+        ),
+        (
+            tr!("listing-define-word"),
+            DataType::Scalar(Scalar::Unsigned(2)),
+        ),
+        (
+            tr!("listing-define-dword"),
+            DataType::Scalar(Scalar::Unsigned(4)),
+        ),
+        (
+            tr!("listing-define-qword"),
+            DataType::Scalar(Scalar::Unsigned(8)),
+        ),
+        (
+            tr!("listing-define-pointer"),
+            DataType::Scalar(Scalar::Pointer),
+        ),
     ];
     let strings = [
-        ("UTF-8 string", Encoding::Utf8),
-        ("UTF-16 string", Encoding::Utf16),
-        ("UTF-32 string", Encoding::Utf32),
+        (
+            tr!("listing-define-encoded-string", encoding = "UTF-8"),
+            Encoding::Utf8,
+        ),
+        (
+            tr!("listing-define-encoded-string", encoding = "UTF-16"),
+            Encoding::Utf16,
+        ),
+        (
+            tr!("listing-define-encoded-string", encoding = "UTF-32"),
+            Encoding::Utf32,
+        ),
     ];
-    let define = move |label: &'static str, kind: DataType, here: Option<WindowHandle>| {
+    let define = move |label: String, kind: DataType, here: Option<WindowHandle>| {
         view! {
             ActionItem(label = label, disabled = !ready, action = action(move || {
                 crate::forms::classify::apply_to_selection(model.context(), Some(kirin_app::knowledge::Classification::Data(kind)), None, here.as_ref().map(WindowHandle::id))
@@ -566,7 +575,7 @@ fn defines(model: ProgramModel, ready: bool, here: Option<WindowHandle>) -> Vec<
         .into_iter()
         .map(|(label, kind)| define(label, kind, here.clone()))
         .collect();
-    items.push(view! { CommandItem(model = model, id = &commands::DEFINE_STRING.id, label = "String", disabled = !ready) }.boxed());
+    items.push(view! { CommandItem(model = model, id = &commands::DEFINE_STRING.id, label = tr!("listing-define-string"), disabled = !ready) }.boxed());
     items.extend(
         strings
             .into_iter()
@@ -584,27 +593,25 @@ fn function_items(
     retry: bool,
     ready: bool,
 ) -> Vec<AnyView> {
-    let suffix = if ready {
-        ""
-    } else {
-        " (annotations unavailable)"
-    };
     let mut items: Vec<AnyView> = Vec::new();
     if function {
         for (label, id) in [
-            ("Edit function…", &commands::EDIT_FUNCTION.id),
+            (commands::EDIT_FUNCTION.label(), &commands::EDIT_FUNCTION.id),
             (
-                "Edit function comment…",
+                commands::EDIT_FUNCTION_COMMENT.label(),
                 &commands::EDIT_FUNCTION_COMMENT.id,
             ),
         ] {
-            items.push(view! { CommandItem(model = model, id = id, label = format!("{label}{suffix}"), disabled = !ready) }.boxed());
+            items.push(
+                view! { CommandItem(model = model, id = id, label = label, disabled = !ready) }
+                    .boxed(),
+            );
         }
     }
     if retry {
         items.push(
             view! {
-                ActionItem(label = "Retry function decoding", action = action(move || {
+                ActionItem(label = tr!("listing-retry-function-decoding"), action = action(move || {
                     crate::analysis::decode::retry_decoding(&model.program_untracked(), address)
                 }))
             }
@@ -613,7 +620,7 @@ fn function_items(
     }
     if function {
         items.push(view! { MenuSeparator() }.boxed());
-        items.push(view! { CommandItem(model = model, id = &commands::DELETE_FUNCTION.id, label = format!("Delete function{suffix}"), disabled = !ready, destructive = true) }.boxed());
+        items.push(view! { CommandItem(model = model, id = &commands::DELETE_FUNCTION.id, label = commands::DELETE_FUNCTION.label(), disabled = !ready, destructive = true) }.boxed());
     }
     items
 }

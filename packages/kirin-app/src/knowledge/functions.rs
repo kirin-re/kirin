@@ -122,21 +122,21 @@ impl Knowledge {
         code: &[Range<u64>],
     ) -> Result<Self, String> {
         if expected_revision != self.revision() {
-            return Err("Project changed; reopen the form before saving".into());
+            return Err(tr!("project-changed-reopen-form"));
         }
         if !program.regions.iter().any(|r| r.contains(start)) {
-            return Err("The function start is not mapped".into());
+            return Err(tr!("knowledge-function-start-unmapped"));
         }
         if let Some(edit) = &edit {
             if edit.end.is_some_and(|end| end <= start) {
-                return Err("A function must end after its start".into());
+                return Err(tr!("knowledge-function-end-before-start"));
             }
             if edit
                 .isa
                 .as_deref()
                 .is_some_and(|isa| !matches!(isa, "arm" | "thumb"))
             {
-                return Err("Unknown instruction set".into());
+                return Err(tr!("unknown-instruction-set"));
             }
         }
         let mut changes = if code.is_empty() {
@@ -149,11 +149,11 @@ impl Knowledge {
             property: KIND.into(),
         };
         let before = self.project.assertion(&key).cloned();
-        let label = match &edit {
-            Some(edit) if edit.deleted => "Delete function",
-            Some(_) if !program.functions.starting_at(start).is_some() => "Create function",
-            None if before.is_some() => "Restore analysed function",
-            _ => "Edit function",
+        let action = match &edit {
+            Some(edit) if edit.deleted => Action::DeleteFunction,
+            Some(_) if !program.functions.starting_at(start).is_some() => Action::CreateFunction,
+            None if before.is_some() => Action::RestoreFunction,
+            _ => Action::EditFunction,
         };
         let after = edit.map(|edit| Assertion {
             value: serde_json::to_string(&edit).expect("function edits serialize"),
@@ -171,7 +171,7 @@ impl Knowledge {
         if let Some(signature) = &prototype.signature {
             changes.extend(self.signature_change(program, start, signature.as_ref())?);
         }
-        self.commit_changes(expected_revision, label.into(), changes)
+        self.commit_changes(expected_revision, action, changes)
     }
 }
 

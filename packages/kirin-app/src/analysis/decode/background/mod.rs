@@ -5,8 +5,9 @@
 //! whole-program passes. A batch that changed the program returns a `ProgramView` for the caller to
 //! publish.
 
+use crate::analysis::messages::error_text;
 use crate::{knowledge::ClassifiedRange, program_view::ProgramView};
-use kirin_core::program::Program;
+use kirin_core::{note::Note, program::Program};
 use std::{
     collections::BTreeSet,
     path::Path,
@@ -184,7 +185,7 @@ pub struct Batch {
     pub view: Option<ProgramView>,
 
     /// Diagnostics to show the user.
-    pub notes: Vec<String>,
+    pub notes: Vec<Note>,
 
     /// Addresses that this batch finished. `BackgroundAnalysis::reject` queues them again.
     pub attempted: Vec<u64>,
@@ -454,11 +455,11 @@ impl BackgroundAnalysis {
         if initializing {
             *session = Some(
                 kirin_analysis::DecodeSession::new(source, baseline, &self.cancel)
-                    .map_err(|e| e.to_string())?,
+                    .map_err(|e| error_text(&e))?,
             );
         }
         let session = session.as_ref().expect("the session was opened above");
-        session.verify(baseline).map_err(|e| e.to_string())?;
+        session.verify(baseline).map_err(|e| error_text(&e))?;
 
         // The walk restarts when its roots change (e.g. when the user creates or removes a
         // function, or when discovery finds functions through code pointers in data). The walk
@@ -466,7 +467,7 @@ impl BackgroundAnalysis {
         let functions = created | &self.queue.lock().unwrap().pointed;
         self.references
             .start(session, &program, &functions, &self.cancel)
-            .map_err(|error| format!("The reference walk did not start: {error}"))?;
+            .map_err(|error| tr!("analysis-note-references-unavailable", error = error))?;
 
         // Strings come from analysis. A program that was only loaded has none yet.
         if initializing
@@ -474,7 +475,9 @@ impl BackgroundAnalysis {
             && program.evidence.strings.is_empty()
             && let Err(error) = session.discover_strings(&mut program, &self.cancel)
         {
-            notes.push(format!("Strings unavailable: {error}"));
+            notes.push(Note::StringsUnavailable {
+                failure: (&error).into(),
+            });
         }
 
         // Each batch ends with whole-program work: call targets, inference, and publishing the
@@ -492,9 +495,9 @@ impl BackgroundAnalysis {
             self.references.wait(budget);
         }
         if self.cancel.is_cancelled() {
-            return Err("Analysis cancelled".into());
+            return Err(tr!("analysis-cancelled"));
         }
-        session.verify(baseline).map_err(|e| e.to_string())?;
+        session.verify(baseline).map_err(|e| error_text(&e))?;
         let decoded = Instant::now();
 
         self.follow_walk(&mut program);
@@ -517,9 +520,7 @@ impl BackgroundAnalysis {
         }
         changed |= self.match_settled(&mut program, session, source, created, &mut notes)?;
         let snapshot_started = Instant::now();
-        let view = changed
-            .then(|| ProgramView::new(program).map_err(str::to_owned))
-            .transpose()?;
+        let view = changed.then(|| ProgramView::new(program)).transpose()?;
         let snapshot_seconds = snapshot_started.elapsed().as_secs_f64();
         *self.overhead.lock().unwrap() = cloned + decoded.elapsed();
         Ok(Batch {
@@ -574,7 +575,7 @@ impl BackgroundAnalysis {
         session: &kirin_analysis::DecodeSession,
         source: &Path,
         created: &std::collections::BTreeSet<u64>,
-        notes: &mut Vec<String>,
+        notes: &mut Vec<Note>,
     ) -> Result<bool, String> {
         let drained = || {
             let q = self.queue.lock().unwrap();
@@ -666,7 +667,7 @@ impl BackgroundAnalysis {
         &self,
         program: &mut Program,
         session: &kirin_analysis::DecodeSession,
-        notes: &mut Vec<String>,
+        notes: &mut Vec<Note>,
     ) -> Result<bool, String> {
         let candidates = super::pointer_seeds(program);
         let seeds: Vec<_> = {
@@ -690,9 +691,11 @@ impl BackgroundAnalysis {
                 Ok(true)
             }
             Ok(_) => Ok(false),
-            Err(kirin_analysis::Error::Cancelled) => Err("Analysis cancelled".into()),
+            Err(kirin_analysis::Error::Cancelled) => Err(tr!("analysis-cancelled")),
             Err(error) => {
-                notes.push(format!("Function discovery from code pointers: {error}"));
+                notes.push(Note::PointerDiscoveryFailed {
+                    failure: (&error).into(),
+                });
                 Ok(false)
             }
         }

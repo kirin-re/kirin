@@ -41,7 +41,7 @@ pub(crate) fn FindBar(model: Decompiler) -> impl IntoView {
         row(class = "kirin-toolbar kirin-decompiler__find", a11y:role = Role::Search) {
             Filter(
                 value = model.search_query,
-                placeholder = "Find…",
+                placeholder = tr!("find-ellipsis"),
                 node_ref = field,
                 on:key_down:capture = on_key,
                 on_change = UnsyncCallback::new(move |_| model.find(true))
@@ -50,27 +50,27 @@ pub(crate) fn FindBar(model: Decompiler) -> impl IntoView {
                 let (empty, total, index) = counts();
                 match (empty, total, index) {
                     (true, _, _) => String::new(),
-                    (false, 0, _) => "No results".to_owned(),
-                    (false, total, Some(index)) => format!("{} of {total}", index + 1),
-                    (false, total, None) => format!("{total} found"),
+                    (false, 0, _) => tr!("no-results"),
+                    (false, total, Some(index)) => tr!("decompiler-match-position", index = index + 1, total = total),
+                    (false, total, None) => tr!("decompiler-matches-found", total = total),
                 }
             }}}
             ToolButton(
                 icon = icons::CHEVRON_UP,
-                label = "Previous match".to_owned(),
-                tooltip = "Previous match (Shift+Enter)".to_owned(),
+                label = tr!("decompiler-previous-match"),
+                tooltip = tr!("label-with-shortcut", label = tr!("decompiler-previous-match"), shortcut = "Shift+Enter"),
                 on_click = UnsyncCallback::new(move |_| model.find(false))
             )
             ToolButton(
                 icon = icons::CHEVRON_DOWN,
-                label = "Next match".to_owned(),
-                tooltip = "Next match (Enter)".to_owned(),
+                label = tr!("decompiler-next-match"),
+                tooltip = tr!("label-with-shortcut", label = tr!("decompiler-next-match"), shortcut = "Enter"),
                 on_click = UnsyncCallback::new(move |_| model.find(true))
             )
             ToolButton(
                 icon = icons::X,
-                label = "Close search".to_owned(),
-                tooltip = "Close search (Esc)".to_owned(),
+                label = tr!("decompiler-close-search"),
+                tooltip = tr!("label-with-shortcut", label = tr!("decompiler-close-search"), shortcut = "Esc"),
                 on_click = UnsyncCallback::new(move |_| model.close_search())
             )
         }

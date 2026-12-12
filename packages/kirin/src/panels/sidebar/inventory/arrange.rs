@@ -38,7 +38,7 @@ pub fn arrange(inventory: Inventory) -> Arranged {
     let reach = (available / ROW).ceil().max(0.) as usize + 1;
     let mut symbols = Items::new(grouped.0.clone());
     let mut shift = 0.;
-    for &(category, title) in &SYMBOLS {
+    for category in SYMBOLS {
         let entries = grouped.entries(category);
         let (closed, openness) = inventory.state(category);
         let (shown, hidden) = match openness {
@@ -54,7 +54,6 @@ pub fn arrange(inventory: Inventory) -> Arranged {
             category,
             Some(Item::Header {
                 category,
-                title,
                 count: entries.len(),
                 closed,
             }),
@@ -67,7 +66,7 @@ pub fn arrange(inventory: Inventory) -> Arranged {
     // The end of the list is offset by the total shift of the subgroups.
     symbols.finish(shift);
     let mut symbols = Some(symbols);
-    let items: [Rc<Items>; 4] = GROUPS.map(|(category, _)| {
+    let items: [Rc<Items>; 4] = GROUPS.map(|category| {
         Rc::new(if category == Category::Symbols {
             symbols.take().expect("Symbols is listed once")
         } else {
@@ -79,7 +78,7 @@ pub fn arrange(inventory: Inventory) -> Arranged {
     let nodes: Vec<Node> = GROUPS
         .iter()
         .zip(&items)
-        .map(|(&(category, _), items)| {
+        .map(|(&category, items)| {
             let (closed, openness) = inventory.state(category);
             let hidden = if category == Category::Symbols {
                 symbol_hidden
@@ -103,7 +102,7 @@ pub fn arrange(inventory: Inventory) -> Arranged {
             gap: GAP,
         },
     );
-    let totals = GROUPS.map(|(category, _)| {
+    let totals = GROUPS.map(|category| {
         if category == Category::Symbols {
             grouped.symbols
         } else {

@@ -6,6 +6,7 @@
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
     bytes::Bytes,
+    note::{Refusal, Unsupported},
     program::{MemoryBlock, Program, Region},
     raw_image::{RawImage, RawRegion, Target, Targets},
 };
@@ -91,7 +92,7 @@ fn write_cache(path: &Path, cached: &CachedTargets) -> std::io::Result<()> {
 ///
 /// # Errors
 ///
-/// Returns `Error::Engine` if `source_identity` differs from the source recorded in `raw`,
+/// Returns `Error::Refused` if `source_identity` differs from the source recorded in `raw`,
 /// and `Error::Unsupported` if the regions do not fit the files they read.
 pub(crate) fn inspect(
     path: &Path,
@@ -103,11 +104,9 @@ pub(crate) fn inspect(
     raw.validate_with(bytes.len() as u64, &|id| {
         others.get(id).map(|bytes| bytes.len() as u64)
     })
-    .map_err(|e| Error::Unsupported(e.into()))?;
+    .map_err(|problem| Error::Unsupported(Unsupported::RawImage(problem)))?;
     if raw.source_identity != source_identity {
-        return Err(Error::Engine(
-            "Raw image source changed; import the file again".into(),
-        ));
+        return Err(crate::source::changed());
     }
     let target = raw.target.as_str();
     let regions = &raw.regions;
@@ -236,9 +235,9 @@ fn memory(
         let source = region.other_source(raw);
         let bytes = match source {
             None => primary,
-            Some(id) => others.get(id).ok_or_else(|| {
-                Error::Unsupported("A region reads a file that is unavailable".into())
-            })?,
+            Some(id) => others
+                .get(id)
+                .ok_or(Error::Refused(Refusal::RegionFileUnavailable))?,
         };
         let source = source.map(str::to_owned);
         let start = region.address;
@@ -247,7 +246,7 @@ fn memory(
         let window = offset
             .zip(loaded)
             .and_then(|(offset, loaded)| bytes.slice(offset..offset.checked_add(loaded)?))
-            .ok_or_else(|| Error::Unsupported("Region lies outside the file".into()))?;
+            .ok_or_else(|| Error::Protocol("A validated region lies outside its file".into()))?;
 
         if let Some(last) = blocks.last_mut()
             && last.source == source

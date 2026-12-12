@@ -56,9 +56,9 @@ pub struct DataEvidence {
     /// Strings that the engine found. They are sorted and do not overlap.
     pub strings: Vec<StringEvidence>,
 
-    /// Diagnostics for pointer evidence that could not be read completely.
+    /// Notes about pointer evidence that could not be read completely.
     #[serde(default)]
-    pub notes: Vec<String>,
+    pub notes: Vec<crate::note::Note>,
 }
 
 /// Data object that has an entry in a symbol table.
@@ -467,9 +467,23 @@ impl fmt::Display for Scalar {
     }
 }
 
+/// Reason that text is not the spelling of a data type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypeSpellingError {
+    /// `name` is neither a built-in type nor a user type.
+    ///
+    /// If `user_types` is true, the table of user types is not empty, so the user can also choose
+    /// one of those.
+    Unknown { name: String, user_types: bool },
+    /// An array length is missing, zero, or not a number.
+    ArrayLength,
+    /// A `type#` spelling has a malformed identity or brackets.
+    InvalidIdentity,
+}
+
 impl FromStr for Scalar {
-    type Err = String;
-    fn from_str(text: &str) -> Result<Self, String> {
+    type Err = TypeSpellingError;
+    fn from_str(text: &str) -> Result<Self, TypeSpellingError> {
         Ok(match text {
             "u8" | "byte" => Self::Unsigned(1),
             "u16" | "word" => Self::Unsigned(2),
@@ -483,9 +497,10 @@ impl FromStr for Scalar {
             "f64" | "double" => Self::Float(8),
             "ptr" | "pointer" => Self::Pointer,
             _ => {
-                return Err(format!(
-                    "Unknown type “{text}”. Use u8–u64, i8–i64, f32, f64, ptr, string or utf16; add [N] for an array."
-                ));
+                return Err(TypeSpellingError::Unknown {
+                    name: text.to_owned(),
+                    user_types: false,
+                });
             }
         })
     }
@@ -516,9 +531,12 @@ impl DataType {
     ///
     /// # Errors
     ///
-    /// Returns a message for the user if the text is not the name of a known type or has a
+    /// Returns a [`TypeSpellingError`] if the text is not the name of a known type or has a
     /// malformed array length.
-    pub fn parse_with(text: &str, types: &crate::types::TypeTable) -> Result<Self, String> {
+    pub fn parse_with(
+        text: &str,
+        types: &crate::types::TypeTable,
+    ) -> Result<Self, TypeSpellingError> {
         let builtin = text.parse::<Self>();
 
         if builtin.is_ok() {
@@ -538,7 +556,7 @@ impl DataType {
                         )
                     })
                     .filter(|count| *count > 0)
-                    .ok_or("Array length must be a positive number, such as Node[4]")?;
+                    .ok_or(TypeSpellingError::ArrayLength)?;
                 (name.trim(), count)
             }
             None => (text, 1),
@@ -551,15 +569,13 @@ impl DataType {
 
         match types.by_name(name) {
             Some(id) => Ok(Self::Typed { id, count }),
-            // When user types are defined, the error message also suggests the user's own types.
             None if !types.is_empty()
-                && builtin
-                    .as_ref()
-                    .is_err_and(|e| e.starts_with("Unknown type")) =>
+                && matches!(builtin, Err(TypeSpellingError::Unknown { .. })) =>
             {
-                Err(format!(
-                    "Unknown type “{name}”. Use u8–u64, i8–i64, f32, f64, ptr, string, utf16 or one of your types; add [N] for an array."
-                ))
+                Err(TypeSpellingError::Unknown {
+                    name: name.to_owned(),
+                    user_types: true,
+                })
             }
             None => builtin,
         }
@@ -567,8 +583,8 @@ impl DataType {
 }
 
 impl FromStr for DataType {
-    type Err = String;
-    fn from_str(text: &str) -> Result<Self, String> {
+    type Err = TypeSpellingError;
+    fn from_str(text: &str) -> Result<Self, TypeSpellingError> {
         let text = text.trim().to_ascii_lowercase();
 
         match text.as_str() {
@@ -581,15 +597,20 @@ impl FromStr for DataType {
 
         if let Some(rest) = text.strip_prefix("type#") {
             let (id, count) = match rest.split_once('[') {
-                Some((id, count)) => (id, count.strip_suffix(']').ok_or("Missing ]")?),
+                Some((id, count)) => (
+                    id,
+                    count
+                        .strip_suffix(']')
+                        .ok_or(TypeSpellingError::InvalidIdentity)?,
+                ),
                 None => (rest, "1"),
             };
-            let id = id.parse().map_err(|_| "Invalid type identity")?;
+            let id = id.parse().map_err(|_| TypeSpellingError::InvalidIdentity)?;
             let count = count
                 .parse()
                 .ok()
                 .filter(|count| *count > 0)
-                .ok_or("Array length must be a positive number")?;
+                .ok_or(TypeSpellingError::ArrayLength)?;
             return Ok(Self::Typed {
                 id: crate::types::TypeId(id),
                 count,
@@ -609,7 +630,7 @@ impl FromStr for DataType {
                 )
             })
             .filter(|count| *count > 0)
-            .ok_or("Array length must be a positive number, such as u32[16]")?;
+            .ok_or(TypeSpellingError::ArrayLength)?;
 
         Ok(Self::Array { element, count })
     }

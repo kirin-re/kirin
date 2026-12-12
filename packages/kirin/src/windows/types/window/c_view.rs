@@ -45,24 +45,22 @@ pub(crate) fn CView(model: Model) -> impl IntoView {
                 class = "kirin-types-code"
             )
             row(class = "kirin-types-code-bar") {
-                text(class = "kirin-types-hint kirin-ellipsis") {
-                    "// lines above a type describe it; /* 0x10 */ fixes a field's offset"
-                }
+                text(class = "kirin-types-hint kirin-ellipsis") {{tr!("types-c-hint")}}
                 Button(
                     variant = ButtonVariant::Ghost,
                     size = ButtonSize::Sm,
                     disabled = Signal::derive_local(move || !changed.get()),
                     on:click = move |_| model.revert_c()
-                ) {"Revert"}
+                ) {{tr!("revert")}}
                 Tooltip {
                     TooltipTrigger {
                         Button(
                             size = ButtonSize::Sm,
                             disabled = Signal::derive_local(move || !ready.get() || !changed.get()),
                             on:click = move |_| model.apply_c()
-                        ) {"Apply"}
+                        ) {{tr!("apply")}}
                     }
-                    TooltipContent {{format!("Apply ({COMMAND_KEY}S)")}}
+                    TooltipContent {{tr!("label-with-shortcut", label = tr!("apply"), shortcut = format!("{COMMAND_KEY}S"))}}
                 }
             }
         }

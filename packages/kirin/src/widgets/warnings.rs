@@ -21,10 +21,11 @@ const LIST_HEIGHT: f32 = 320.0;
 #[component]
 pub fn WarningsButton(
     /// Popover title and tooltip (e.g. "Analysis notes").
-    title: &'static str,
+    #[prop(into)]
+    title: String,
     /// Muted line under the title.
-    #[prop(optional)]
-    description: Option<&'static str>,
+    #[prop(into, optional)]
+    description: Option<String>,
     #[prop(into)] count: Signal<usize, LocalStorage>,
     line: Rc<dyn Fn(usize) -> String>,
     /// Binding through which the caller controls whether the popover is open. It is optional.
@@ -51,7 +52,9 @@ pub fn WarningsButton(
             }
         });
     };
-    let label = move || format!("{title} ({})", count.get());
+    let title = StoredValue::new_local(title);
+    let description = StoredValue::new_local(description);
+    let label = move || format!("{} ({})", title.get_value(), count.get());
     // The tooltip wraps the whole popover. Inside the tooltip, the popover trigger would respond to
     // the tooltip overlay instead of its own.
     view! {
@@ -71,17 +74,17 @@ pub fn WarningsButton(
                             row(class = "kirin-warnings__header") {
                                 PopoverHeader {
                                     PopoverTitle {{label}}
-                                    {description.map(|d| view! { PopoverDescription {{d}} }.into_view())}
+                                    {description.get_value().map(|d| view! { PopoverDescription {{d}} }.into_view())}
                                 }
                                 Button(variant = ButtonVariant::Ghost, size = ButtonSize::Xs, on:click = copy) {
-                                    Icon(icon = icons::COPY)
-                                    "Copy"
+                                    Icon(icon = icons::COPY) {}
+                                    {{tr!("copy")}}
                                 }
                             }
                             VirtualList(
                                 count = count,
                                 row_size = LINE_HEIGHT,
-                                label = title,
+                                label = title.get_value(),
                                 style:height = move || Some(format!("{}px", (count.get() as f32 * LINE_HEIGHT).min(LIST_HEIGHT))),
                                 row = row
                             )

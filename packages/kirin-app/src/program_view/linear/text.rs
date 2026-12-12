@@ -347,7 +347,7 @@ pub fn label_sources(references: &crate::references::Index, address: u64) -> Opt
     if incoming.len() > SHOWN {
         text.push_str(&format!(", +{}", incoming.len() - SHOWN));
     }
-    Some(format!("from {text}"))
+    Some(tr!("listing-label-sources", sources = text))
 }
 
 /// Returns the tag that an item heading shows in the byte column (e.g. `ARRAY`).
@@ -387,16 +387,17 @@ pub fn padding_text(start: u64, end: u64, fill: &crate::program_view::linear::Fi
     use crate::program_view::linear::Fill;
 
     match fill {
-        Fill::Byte(byte) => format!(
-            "Padding: {byte:02x} × {}",
-            crate::text::byte_size(end - start)
+        Fill::Byte(byte) => tr!(
+            "listing-padding-byte",
+            byte = format!("{byte:02x}"),
+            size = crate::text::byte_size(end - start)
         ),
-        Fill::Code { mnemonic, count } => {
-            format!(
-                "Padding: {mnemonic} × {count} · {}",
-                crate::text::byte_size(end - start)
-            )
-        }
+        Fill::Code { mnemonic, count } => tr!(
+            "listing-padding-code",
+            mnemonic = mnemonic.as_str(),
+            count = *count,
+            size = crate::text::byte_size(end - start)
+        ),
     }
 }
 
@@ -467,10 +468,18 @@ pub fn selection_parts(
             if bytes.unavailable == 0 {
                 String::new()
             } else {
-                format!("{} of {} bytes unavailable", bytes.unavailable, end - start)
+                tr!(
+                    "listing-bytes-unavailable",
+                    unavailable = bytes.unavailable,
+                    total = end - start
+                )
             }
         }
-        Row::Unmapped { start, end } => format!("Unmapped to 0x{end:x} ({} bytes)", end - start),
+        Row::Unmapped { start, end } => tr!(
+            "listing-unmapped",
+            end = format!("0x{end:x}"),
+            count = end - start
+        ),
         // These rows draw their text in the byte column beside the hex, so the body is empty.
         Row::Gap { .. } | Row::Padding { .. } | Row::Region { .. } => String::new(),
         Row::Field { .. } => field_line(program, knowledge, row).text,

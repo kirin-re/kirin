@@ -152,9 +152,10 @@ pub fn measure(
     )?;
     let found = accesses(&probe, selector, table, program.layout);
     if found.is_empty() {
-        return Err(format!(
-            "{} has no constant-offset reads or writes through {selector}",
-            baseline.name
+        return Err(tr!(
+            "type-uses-none",
+            function = baseline.name.as_str(),
+            variable = selector
         ));
     }
     Ok(found)
@@ -186,7 +187,7 @@ pub fn structure(
     let mut def = TypeDef {
         name: name.to_owned(),
         kind: TypeKind::Struct { size: 1, fields },
-        comment: "Created from how the decompiled code uses a pointer".into(),
+        comment: tr!("type-uses-comment"),
         provenance: Provenance::User,
     };
     let end = def
@@ -242,7 +243,7 @@ pub fn fill(id: TypeId, accesses: &[Access], table: &TypeTable, layout: DataLayo
     };
     let TypeKind::Struct { size, fields } = &def.kind else {
         return Fill {
-            conflicts: vec![format!("{} is not a structure", def.name)],
+            conflicts: vec![tr!("type-uses-not-structure", name = def.name.as_str())],
             ..Fill::default()
         };
     };
@@ -313,12 +314,12 @@ fn merge(
                 .iter()
                 .any(|e| e.offset == field.offset && e.name == field.name)
             {
-                conflicts.push(format!(
-                    "0x{:x}: read as {} but {} is {}",
-                    access.offset,
-                    table.declare(&ty, "", kirin_core::types::Spelling::Short),
-                    field.name,
-                    table.declare(&field.ty, "", kirin_core::types::Spelling::Short),
+                conflicts.push(tr!(
+                    "type-uses-conflict",
+                    offset = format!("0x{:x}", access.offset),
+                    read = table.declare(&ty, "", kirin_core::types::Spelling::Short),
+                    field = field.name.as_str(),
+                    field_type = table.declare(&field.ty, "", kirin_core::types::Spelling::Short)
                 ));
             }
             continue;

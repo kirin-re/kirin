@@ -23,10 +23,7 @@ pub fn RegionList(editor: RegionEditor) -> impl IntoView {
         editor.selected.get_untracked()
     });
     let locked = move || editor.busy.get() || editor.editing();
-    let header = move || match count.get() {
-        1 => "1 region".to_owned(),
-        n => format!("{n} regions"),
-    };
+    let header = move || tr!("region-count", count = count.get());
     view! {
         column(class = "ki-region-list") {
             row(class = "ki-region-list__head") {
@@ -38,8 +35,8 @@ pub fn RegionList(editor: RegionEditor) -> impl IntoView {
                         disabled = Signal::derive_local(move || !editor.ready.get() || locked()),
                         on:click = move |_| editor.open(Page::Create)
                     ) {
-                        Icon(icon = icons::PLUS)
-                        "New region"
+                        Icon(icon = icons::PLUS) {}
+                        {{tr!("region-new")}}
                     }
                 } else {}
             }
@@ -48,7 +45,7 @@ pub fn RegionList(editor: RegionEditor) -> impl IntoView {
                     VirtualList(
                         count = count,
                         row_size = ROW,
-                        label = "Memory regions",
+                        label = tr!("window-memory-regions"),
                         node_ref = port,
                         class = "ki-region-list__rows",
                         row = move |index: usize| view! { RegionRow(editor, index, menu) }

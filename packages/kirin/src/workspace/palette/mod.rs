@@ -86,7 +86,7 @@ pub fn Palette(frame: Frame) -> impl IntoView {
     );
     view! {
         ModalSurface(state = state, role = {Role::Dialog}, scrim = false, class = surface, {..named}) {
-            DialogTitle(a11y:hidden = true) {"Command palette"}
+            DialogTitle(a11y:hidden = true) {{tr!("palette-title")}}
             // The query field of zgui draws its own magnifier. The stylesheet hides that one so
             // that only this icon is shown.
             Icon(icon = icons::SEARCH, class = "kirin-palette__icon")

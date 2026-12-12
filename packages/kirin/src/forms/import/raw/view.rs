@@ -18,18 +18,21 @@ pub fn RawWizard(wizard: Wizard) -> impl IntoView {
     crate::widgets::controls::install();
     let root = NodeRef::new();
     let search = NodeRef::new();
-    let title = StoredValue::new_local(format!("Import {} as raw binary", wizard.name()));
+    let title = StoredValue::new_local(tr!("form-raw-title", file = wizard.name()));
     let summary = move || match wizard.step.get() {
-        Step::Processor if wizard.detected => format!(
-            "{} bytes with no executable header. Select the architecture of your binary.",
-            wizard.length
-        ),
-        Step::Processor => format!("{} bytes", wizard.length),
+        Step::Processor if wizard.detected => {
+            tr!("form-raw-summary-headerless", bytes = wizard.length)
+        }
+        Step::Processor => tr!("form-raw-summary", bytes = wizard.length),
         Step::Memory => {
             let target = wizard
                 .chosen()
                 .expect("the memory step follows a chosen processor");
-            format!("{} bytes, {}", wizard.length, target.description)
+            tr!(
+                "form-raw-summary-processor",
+                bytes = wizard.length,
+                processor = target.description,
+            )
         }
     };
     let editing = move || wizard.step.get() == Step::Memory && wizard.regions.editing();
@@ -85,20 +88,20 @@ pub fn RawWizard(wizard: Wizard) -> impl IntoView {
                 }
                 ErrorLine(error = wizard.error)
                 row(class = "ki-dialog-actions") {
-                    Button(variant = ButtonVariant::Ghost, on:click = move |_| wizard.cancel()) {"Cancel"}
+                    Button(variant = ButtonVariant::Ghost, on:click = move |_| wizard.cancel()) {{tr!("cancel")}}
                     box(class = "kirin-spacer") {}
                     Button(
                         variant = ButtonVariant::Ghost,
                         disabled = Signal::derive_local(move || wizard.step.get() == Step::Processor || editing()),
                         on:click = move |_| wizard.back()
                     ) {
-                        Icon(icon = icons::CHEVRON_LEFT)
-                        "Back"
+                        Icon(icon = icons::CHEVRON_LEFT) {}
+                        {tr!("wizard-back")}
                     }
                     Button(
                         disabled = Signal::derive_local(editing),
                         on:click = move |_| wizard.next()
-                    ) {{move || if wizard.step.get() == Step::Memory { "Import" } else { "Next" }}}
+                    ) {{move || if wizard.step.get() == Step::Memory { tr!("import") } else { tr!("wizard-next") }}}
                 }
             }
         }

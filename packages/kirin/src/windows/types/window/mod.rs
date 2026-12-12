@@ -90,7 +90,7 @@ fn request(context: ProgramContext, request: Option<Request>) {
     if let (Some(model), Some(request)) = (model, request) {
         apply(model, request);
     }
-    let title = format!("Types: {}", context.program.name);
+    let title = tr!("types-title", program = context.program.name.as_str());
     let options = crate::widgets::window::options(title)
         .with_size(1020.0, 640.0)
         .with_min_size(640.0, 400.0);

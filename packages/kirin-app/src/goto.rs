@@ -34,7 +34,11 @@ fn symbol(
         }
     }
     if addresses.len() > 1 {
-        return Err(format!("Symbol {query:?} is ambiguous; enter an address"));
+        return Err(tr!(
+            "goto-ambiguous-name",
+            count = addresses.len(),
+            name = query
+        ));
     }
     Ok(addresses.into_iter().next())
 }
@@ -47,7 +51,7 @@ fn hex(text: &str) -> Result<u64, String> {
             .unwrap_or(text),
         16,
     )
-    .map_err(|_| "Enter a hexadecimal address or exact symbol name".into())
+    .map_err(|_| tr!("goto-invalid-address"))
 }
 
 // Parses an address operand. A `0x` prefix forces hexadecimal. Without it, a symbol is preferred
@@ -80,7 +84,7 @@ pub fn resolve(
 ) -> Result<u64, String> {
     let query = query.trim();
     if query.is_empty() {
-        return Err("Enter an address or symbol".into());
+        return Err(tr!("goto-empty"));
     }
     let address = evaluate(program, knowledge, origin, query)?;
     if !program
@@ -88,7 +92,10 @@ pub fn resolve(
         .iter()
         .any(|region| region.contains(address))
     {
-        return Err(format!("Address 0x{address:x} is not mapped in this image"));
+        return Err(tr!(
+            "address-not-mapped",
+            address = format!("0x{address:x}")
+        ));
     }
     Ok(address)
 }
@@ -124,7 +131,7 @@ fn evaluate(
     } else {
         start.checked_sub(offset)
     }
-    .ok_or_else(|| "Address arithmetic exceeds the 64-bit address space".into())
+    .ok_or_else(|| tr!("goto-address-overflow"))
 }
 
 #[cfg(test)]
@@ -162,7 +169,7 @@ mod tests {
         assert!(
             resolve(&program, None, 0x1000, "helper")
                 .unwrap_err()
-                .contains("ambiguous")
+                .contains("places are named")
         );
 
         std::sync::Arc::make_mut(&mut program.data)[0].label = "dead".into();

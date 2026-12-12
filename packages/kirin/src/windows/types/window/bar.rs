@@ -90,12 +90,10 @@ pub(crate) fn LayoutBar(model: Model) -> impl IntoView {
                 selected.iter().map(|s| s.1).max(),
             ) {
                 (Some(start), Some(end)) if selected.len() > 1 => {
-                    format!(
-                        "{} fields selected  ·  0x{start:x}–0x{end:x}",
-                        selected.len()
-                    )
+                    let count = tr!("types-fields-selected", count = selected.len());
+                    format!("{count}  ·  0x{start:x}–0x{end:x}")
                 }
-                _ => "Hover over the bar to identify a field".into(),
+                _ => tr!("types-bar-hover"),
             }
         }))
     };
@@ -103,9 +101,13 @@ pub(crate) fn LayoutBar(model: Model) -> impl IntoView {
         let bar = bar.get()?;
         let undefined = bar.total.saturating_sub(covered(&bar.spans));
         Some(if undefined == 0 {
-            format!("0x{:x} bytes", bar.total)
+            tr!("type-size-hex", size = format!("{:#x}", bar.total))
         } else {
-            format!("0x{:x} bytes, 0x{undefined:x} undefined", bar.total)
+            tr!(
+                "types-bar-size-undefined",
+                size = format!("{:#x}", bar.total),
+                undefined = format!("{undefined:#x}")
+            )
         })
     };
     let at = move |x: f32| -> Option<usize> {

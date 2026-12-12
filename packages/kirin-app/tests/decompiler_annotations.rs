@@ -222,7 +222,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .display
             .warnings
             .iter()
-            .any(|w| w.contains("Saved local label"))
+            .any(|w| w.contains("The saved name"))
     );
 
     // The rejected record is kept in the project so that it can be corrected.
@@ -359,7 +359,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
             .display
             .warnings
             .iter()
-            .any(|warning| warning.contains("Saved function label was not applied"))
+            .any(|warning| warning.contains("The saved function name was not applied"))
     );
 
     let (headed, output) = request

@@ -28,8 +28,17 @@ pub(crate) fn EdgeLabel(edge: Edge, cx: Ctx, requests: Requests) -> impl IntoVie
     let place = move |axis: usize, offset: f32| {
         px(snap_to_device(start[axis] * cx.scale.get(), cx.device.get()) + offset)
     };
-    let tip = format!("{} → 0x{destination:x}", edge.label);
-    let name = format!("Follow {} edge to 0x{destination:x}", edge.label);
+    let target = format!("{destination:#x}");
+    let tip = tr!(
+        "graph-edge-tooltip",
+        kind = edge.label.as_str(),
+        destination = target.as_str(),
+    );
+    let name = tr!(
+        "graph-follow-edge",
+        kind = edge.label.as_str(),
+        destination = target,
+    );
     view! {
         box(
             class = "kirin-graph-edge-label",

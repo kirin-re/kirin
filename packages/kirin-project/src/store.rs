@@ -21,20 +21,64 @@ pub enum Error {
     Sql(rusqlite::Error),
     /// A file system error.
     Io(std::io::Error),
-    /// Input that the store does not accept. The string is the reason.
-    Invalid(String),
-    /// The project does not have the state that the operation expects. The string is a message
-    /// for the user.
-    Conflict(&'static str),
+    /// The file is an SQLite database, but not a Kirin project of schema [`PROJECT_VERSION`].
+    ///
+    /// `application` and `schema` are the application ID and schema version of the file.
+    NotAProject { application: i64, schema: i64 },
+    /// The project is no longer at the revision that the caller expects.
+    StaleRevision,
+    /// An assertion differs from the `before` value of a change to commit.
+    AssertionChanged,
+    /// There is no transaction to undo.
+    NothingToUndo,
+    /// There is no undone transaction to redo.
+    NothingToRedo,
+    /// An assertion differs from the value that the transaction to undo or redo expects.
+    HistoryConflict,
+    /// A transaction changes the same assertion key more than once.
+    DuplicateKey,
+    /// An extension namespace has no dot.
+    UnqualifiedNamespace,
+    /// An extension payload cannot be written or read as JSON.
+    Payload(serde_json::Error),
+    /// The project has no source file with this identity.
+    MissingSource(String),
+    /// The size of a source file differs from the length of its bytes.
+    SourceSizeMismatch,
+    /// A source file is larger than SQLite can store.
+    SourceTooLarge,
+    /// The path to save a project to has no file name.
+    MissingFileName,
+    /// The revision counter reached its maximum.
+    RevisionExhausted,
 }
 
+// English text for logs. `kirin-app` shows the user a translated message instead.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Sql(e) => write!(f, "{e}"),
             Self::Io(e) => write!(f, "{e}"),
-            Self::Invalid(e) => f.write_str(e),
-            Self::Conflict(e) => f.write_str(e),
+            Self::NotAProject {
+                application,
+                schema,
+            } => write!(
+                f,
+                "Unsupported Kirin database (application {application:#x}, schema {schema})"
+            ),
+            Self::StaleRevision => f.write_str("Project changed since its revision was read"),
+            Self::AssertionChanged => f.write_str("Assertion changed before the commit"),
+            Self::NothingToUndo => f.write_str("No project edit to undo"),
+            Self::NothingToRedo => f.write_str("No project edit to redo"),
+            Self::HistoryConflict => f.write_str("History conflicts with current assertions"),
+            Self::DuplicateKey => f.write_str("Duplicate assertion key in transaction"),
+            Self::UnqualifiedNamespace => f.write_str("Extension namespace must be qualified"),
+            Self::Payload(e) => write!(f, "Invalid extension payload: {e}"),
+            Self::MissingSource(id) => write!(f, "The project has no source {id}"),
+            Self::SourceSizeMismatch => f.write_str("Source size does not match its bytes"),
+            Self::SourceTooLarge => f.write_str("Source is too large"),
+            Self::MissingFileName => f.write_str("A project file needs a name"),
+            Self::RevisionExhausted => f.write_str("Project revision exhausted"),
         }
     }
 }
@@ -120,17 +164,18 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// - [`Error::Invalid`] if the file does not have the Kirin application ID and current schema
-    ///   version.
+    /// - [`Error::NotAProject`] if the file does not have the Kirin application ID and current
+    ///   schema version.
     /// - [`Error::Sql`] if the file cannot be read as a database.
     pub fn open(path: &Path) -> Result<Self> {
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         let app: i64 = connection.pragma_query_value(None, "application_id", |r| r.get(0))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if app != APPLICATION_ID || version != PROJECT_VERSION as i64 {
-            return Err(Error::Invalid(format!(
-                "Unsupported Kirin database (application {app:#x}, schema {version})"
-            )));
+            return Err(Error::NotAProject {
+                application: app,
+                schema: version,
+            });
         }
         configure(&connection)?;
         Ok(Self { connection })
@@ -158,9 +203,10 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// - [`Error::Conflict`] if the revision differs from `expected`.
-    /// - [`Error::Conflict`] if the current value of an assertion differs from its `before` value.
-    /// - [`Error::Invalid`] if the transaction repeats a key.
+    /// - [`Error::StaleRevision`] if the revision differs from `expected`.
+    /// - [`Error::AssertionChanged`] if the current value of an assertion differs from its
+    ///   `before` value.
+    /// - [`Error::DuplicateKey`] if the transaction repeats a key.
     pub fn commit(&mut self, expected: u64, transaction: Transaction) -> Result<u64> {
         let tx = self
             .connection
@@ -171,12 +217,10 @@ impl Store {
 
         for change in &transaction.changes {
             if !keys.insert(&change.key) {
-                return Err(Error::Invalid(
-                    "Duplicate semantic key in transaction".into(),
-                ));
+                return Err(Error::DuplicateKey);
             }
             if assertion(&tx, &change.key)? != change.before {
-                return Err(Error::Conflict("Assertion changed; resolve the conflict"));
+                return Err(Error::AssertionChanged);
             }
         }
 
@@ -222,9 +266,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// - [`Error::Conflict`] if the revision differs from `expected`.
-    /// - [`Error::Conflict`] if there is no transaction to undo.
-    /// - [`Error::Conflict`] if an assertion no longer matches the history.
+    /// - [`Error::StaleRevision`] if the revision differs from `expected`.
+    /// - [`Error::NothingToUndo`] if there is no transaction to undo.
+    /// - [`Error::HistoryConflict`] if an assertion no longer matches the history.
     pub fn undo(&mut self, expected: u64) -> Result<u64> {
         self.history(expected, false)
     }
@@ -233,9 +277,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// - [`Error::Conflict`] if the revision differs from `expected`.
-    /// - [`Error::Conflict`] if there is no undone transaction to redo.
-    /// - [`Error::Conflict`] if an assertion no longer matches the history.
+    /// - [`Error::StaleRevision`] if the revision differs from `expected`.
+    /// - [`Error::NothingToRedo`] if there is no undone transaction to redo.
+    /// - [`Error::HistoryConflict`] if an assertion no longer matches the history.
     pub fn redo(&mut self, expected: u64) -> Result<u64> {
         self.history(expected, true)
     }
@@ -256,11 +300,11 @@ impl Store {
         } else {
             (cursor != 0).then_some(cursor)
         };
-        let id = id.ok_or(Error::Conflict(if redo {
-            "No project edit to redo"
+        let id = id.ok_or(if redo {
+            Error::NothingToRedo
         } else {
-            "No project edit to undo"
-        }))?;
+            Error::NothingToUndo
+        })?;
         let transaction = read_transaction(&tx, id)?;
 
         for change in &transaction.changes {
@@ -270,7 +314,7 @@ impl Store {
                 (&change.after, &change.before)
             };
             if assertion(&tx, &change.key)? != *before {
-                return Err(Error::Conflict("History conflicts with current assertions"));
+                return Err(Error::HistoryConflict);
             }
             put(&tx, &change.key, after.as_ref())?;
         }
@@ -331,8 +375,7 @@ impl Store {
             ))
         })? {
             let (name, schema, payload) = row?;
-            let value = serde_json::from_str(&payload)
-                .map_err(|e| Error::Invalid(format!("Invalid extension payload: {e}")))?;
+            let value = serde_json::from_str(&payload).map_err(Error::Payload)?;
             extensions.insert(name, ExtensionData { schema, value });
         }
         drop(stmt);
@@ -409,8 +452,7 @@ impl Store {
         )?;
 
         for (namespace, data) in extensions {
-            let payload =
-                serde_json::to_string(&data.value).map_err(|e| Error::Invalid(e.to_string()))?;
+            let payload = serde_json::to_string(&data.value).map_err(Error::Payload)?;
             tx.execute("INSERT INTO extension_data VALUES(?1,?2,?3) ON CONFLICT(namespace) DO UPDATE SET schema_version=excluded.schema_version,payload=excluded.payload",params![namespace,data.schema,payload])?;
         }
         let next = advance(&tx, revision, cursor)?;
@@ -423,13 +465,13 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Invalid`] if the project has no source with `id`.
+    /// Returns [`Error::MissingSource`] if the project has no source with `id`.
     pub fn read_source(&self, id: &str, out: &mut impl std::io::Write) -> Result<u64> {
         let row: i64 = self
             .connection
             .query_row("SELECT rowid FROM sources WHERE id=?1", [id], |r| r.get(0))
             .optional()?
-            .ok_or_else(|| Error::Invalid(format!("The project has no source {id}")))?;
+            .ok_or_else(|| Error::MissingSource(id.to_owned()))?;
         let mut blob =
             self.connection
                 .blob_open(rusqlite::MAIN_DB, "sources", "bytes", row, true)?;
@@ -446,9 +488,7 @@ impl Store {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        let name = path
-            .file_name()
-            .ok_or_else(|| Error::Invalid("A project file needs a name".into()))?;
+        let name = path.file_name().ok_or(Error::MissingFileName)?;
         let temporary = directory.join(format!(
             ".{}.saving-{}",
             name.to_string_lossy(),
@@ -486,8 +526,8 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// - [`Error::Conflict`] if the revision differs from `expected`.
-    /// - [`Error::Invalid`] if `namespace` has no dot. A valid namespace looks like
+    /// - [`Error::StaleRevision`] if the revision differs from `expected`.
+    /// - [`Error::UnqualifiedNamespace`] if `namespace` has no dot. A valid namespace looks like
     ///   `example.findings`.
     pub fn set_extension(
         &mut self,
@@ -496,12 +536,9 @@ impl Store {
         data: &ExtensionData,
     ) -> Result<u64> {
         if !namespace.contains('.') {
-            return Err(Error::Invalid(
-                "Extension namespace must be qualified".into(),
-            ));
+            return Err(Error::UnqualifiedNamespace);
         }
-        let payload =
-            serde_json::to_string(&data.value).map_err(|e| Error::Invalid(e.to_string()))?;
+        let payload = serde_json::to_string(&data.value).map_err(Error::Payload)?;
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -523,12 +560,9 @@ impl Store {
 // file.
 fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()> {
     if bytes.len() as u64 != source.size {
-        return Err(Error::Invalid(
-            "Source size does not match its bytes".into(),
-        ));
+        return Err(Error::SourceSizeMismatch);
     }
-    let size =
-        i64::try_from(source.size).map_err(|_| Error::Invalid("Source is too large".into()))?;
+    let size = i64::try_from(source.size).map_err(|_| Error::SourceTooLarge)?;
     c.execute(
         "INSERT INTO sources VALUES(?1,?2,?3,?4,zeroblob(?4))",
         params![source.id, source.name, source.original_path, size],
@@ -584,7 +618,7 @@ fn check_revision(actual: u64, expected: u64) -> Result<()> {
     if actual == expected {
         Ok(())
     } else {
-        Err(Error::Conflict("Project changed; reload before editing"))
+        Err(Error::StaleRevision)
     }
 }
 
@@ -592,7 +626,7 @@ fn advance(c: &Connection, revision: u64, cursor: i64) -> Result<u64> {
     let next = revision
         .checked_add(1)
         .filter(|v| *v <= i64::MAX as u64)
-        .ok_or_else(|| Error::Invalid("Project revision exhausted".into()))?;
+        .ok_or(Error::RevisionExhausted)?;
     c.execute(
         "UPDATE project_meta SET revision=?1,cursor=?2 WHERE singleton=1",
         params![next as i64, cursor],

@@ -39,13 +39,13 @@ pub fn begin_for(invocation: &Invocation, path: PathBuf, raw: bool) {
 /// If `raw` is set, the raw-import wizard opens even for files with a recognized format.
 pub fn choose(workspace: Workspace, raw: bool) {
     let title = if raw {
-        "Import as raw binary"
+        tr!("import-raw-title")
     } else {
-        "Import binary"
+        tr!("workspace-import-dialog-title")
     };
     spawn_local(async move {
         let chosen = pick_file(PickFile {
-            title: title.into(),
+            title,
             ..PickFile::default()
         })
         .await;
@@ -144,9 +144,9 @@ pub fn run(workspace: Workspace, path: PathBuf, raw: Option<RawImage>) {
                 workspace.show_banner(Banner {
                     key: "open",
                     tone: Tone::Error,
-                    title: Some(format!(
-                        "Could not import {}",
-                        kirin_app::text::file_name(&retry.0)
+                    title: Some(tr!(
+                        "workspace-import-failed",
+                        file = kirin_app::text::file_name(&retry.0),
                     )),
                     message: error,
                     retry: Some(retry),
@@ -212,7 +212,7 @@ fn import_members(workspace: Workspace, path: PathBuf, selectors: Vec<String>) {
                     }
                     _ => workspace
                         .frame
-                        .toast(Tone::Info, "Those members are open already."),
+                        .toast(Tone::Info, tr!("members-already-open")),
                 },
                 Some(knowledge) => {
                     let stem = path
@@ -231,9 +231,9 @@ fn import_members(workspace: Workspace, path: PathBuf, selectors: Vec<String>) {
             Err(error) => workspace.show_banner(Banner {
                 key: "open",
                 tone: Tone::Error,
-                title: Some(format!(
-                    "Could not import {}",
-                    kirin_app::text::file_name(&path)
+                title: Some(tr!(
+                    "workspace-import-failed",
+                    file = kirin_app::text::file_name(&path),
                 )),
                 message: error,
                 retry: None,
@@ -264,7 +264,7 @@ pub fn finish(workspace: Workspace, prepared: Vec<PreparedProgram>) {
         crate::workspace::projects::show_open_project(
             workspace,
             &image,
-            crate::forms::import::target::OPEN_ALREADY,
+            crate::workspace::projects::AlreadyOpen::File,
         );
         return;
     }
@@ -295,7 +295,7 @@ fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedP
     let Some((Some(document), file)) = state else {
         workspace
             .frame
-            .toast(Tone::Info, crate::forms::import::target::BUSY);
+            .toast(Tone::Info, tr!("workspace-project-busy-import"));
         return;
     };
     crate::project::knowledge::set_busy(&project, true);
@@ -336,10 +336,9 @@ fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedP
         }
         match result {
             Ok(()) => show(workspace, prepared, file),
-            Err(error) => workspace.frame.toast(
-                Tone::Error,
-                format!("The file could not be added to the project: {error}"),
-            ),
+            Err(error) => workspace
+                .frame
+                .toast(Tone::Error, tr!("project-file-not-added", error = error)),
         }
     });
 }

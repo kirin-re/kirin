@@ -53,7 +53,7 @@ fn RowList(state: TypeCompletion, on_pick: UnsyncCallback<usize>) -> impl IntoVi
         VirtualList(
             count = count,
             row_size = ROW,
-            label = "Types",
+            label = tr!("section-types"),
             node_ref = viewport,
             style:height = move || Some(format!("{}px", count.get().min(VISIBLE) as f32 * ROW)),
             row = move |index: usize| view! { CompletionRow(state = state, index = index, on_pick = on_pick) }

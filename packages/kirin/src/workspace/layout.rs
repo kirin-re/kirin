@@ -200,9 +200,10 @@ fn lay_out_home(workspace: Workspace) {
     }
     let shown_right = firsts.get(&Column::Right).copied();
     if let Err(error) = dock.load(state) {
-        workspace
-            .frame
-            .toast(Tone::Error, format!("Could not reset the layout: {error}"));
+        workspace.frame.toast(
+            Tone::Error,
+            tr!("workspace-layout-reset-failed", error = error.to_string()),
+        );
         return;
     }
     if let Some(decompiler) = shown_right {
@@ -226,7 +227,7 @@ pub fn restore(workspace: Workspace) {
     if let Err(error) = dock.load(previous.dock) {
         workspace.frame.toast(
             Tone::Error,
-            format!("Could not restore the previous layout: {error}"),
+            tr!("workspace-layout-restore-failed", error = error.to_string()),
         );
         return;
     }

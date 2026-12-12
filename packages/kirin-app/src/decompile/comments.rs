@@ -52,9 +52,9 @@ pub(super) fn apply_locals(
                 .unwrap_or(baseline.function.virtual_address);
             inserts.push((position, follows_line_comment, address, record));
         } else {
-            result.warnings.push(format!(
-                "Saved comment for local {} could not be placed in this result",
-                record.selector
+            result.warnings.push(tr!(
+                "decompile-local-comment-unplaced",
+                name = record.selector.as_str()
             ));
         }
     }

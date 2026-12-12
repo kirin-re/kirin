@@ -9,6 +9,7 @@
 use crate::state::App;
 use crate::state::keys::Scopes;
 use crate::widgets::icons;
+use kirin_app::analysis::messages::note_text;
 use kirin_app::commands;
 use kirin_app::navigation::Presentation;
 use zgui::prelude::*;
@@ -20,10 +21,10 @@ use crate::widgets::controls::{SwitchPillProps, ToolButtonProps};
 use crate::widgets::warnings::WarningsButtonProps;
 
 /// Returns "label (key)", or the label alone when the command has no key.
-fn with_key(label: &str, key: Option<String>) -> String {
+fn with_key(label: String, key: Option<String>) -> String {
     match key {
-        Some(key) => format!("{label} ({key})"),
-        None => label.to_owned(),
+        Some(key) => tr!("label-with-shortcut", label = label, shortcut = key),
+        None => label,
     }
 }
 
@@ -31,9 +32,17 @@ fn with_key(label: &str, key: Option<String>) -> String {
 fn HistoryButton(model: ProgramModel, back: bool) -> impl IntoView {
     let app = App::get();
     let (label, command, icon) = if back {
-        ("Previous location", &commands::BACK.id, icons::CHEVRON_LEFT)
+        (
+            tr!("listing-previous-location"),
+            &commands::BACK.id,
+            icons::CHEVRON_LEFT,
+        )
     } else {
-        ("Next location", &commands::FORWARD.id, icons::CHEVRON_RIGHT)
+        (
+            tr!("listing-next-location"),
+            &commands::FORWARD.id,
+            icons::CHEVRON_RIGHT,
+        )
     };
     let disabled = move || {
         model.view.with(|v| {
@@ -47,8 +56,8 @@ fn HistoryButton(model: ProgramModel, back: bool) -> impl IntoView {
     view! {
         ToolButton(
             icon = icon,
-            label = label.to_owned(),
-            tooltip = Signal::derive_local(move || with_key(label, app.keymap.label(command))),
+            label = label.clone(),
+            tooltip = Signal::derive_local(move || with_key(label.clone(), app.keymap.label(command))),
             disabled = Signal::derive_local(disabled),
             on_click = UnsyncCallback::new(move |()| {
                 model.history(back);
@@ -116,9 +125,9 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
     let key = move || app.keymap.label(&commands::TOGGLE_GRAPH.id);
     let graph_tip = move || {
         if graph_available.get() {
-            with_key("Show this function’s control flow", key())
+            with_key(tr!("listing-show-graph"), key())
         } else {
-            "No decoded control flow at this location".to_owned()
+            tr!("listing-no-control-flow")
         }
     };
     view! {
@@ -146,20 +155,20 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
             if move || decoding() {
                 Tooltip {
                     TooltipTrigger(class = "kl-toolbar-spinner") {
-                        Spinner(label = "Decoding functions")
+                        Spinner(label = tr!("listing-decoding-functions"))
                     }
-                    TooltipContent {"Decoding functions"}
+                    TooltipContent {{tr!("listing-decoding-functions")}}
                 }
             }
             WarningsButton(
-                title = "Analysis notes",
-                description = "Analysis coverage and diagnostics for this binary.",
+                title = tr!("listing-analysis-notes"),
+                description = tr!("listing-analysis-notes-description"),
                 count = Signal::derive_local(move || model.notes.with(|n| n.len())),
                 line = std::rc::Rc::new(move |index: usize| {
-                    model.notes.with(|n| n.list().get(index).cloned().unwrap_or_default())
+                    model.notes.with(|n| n.list().get(index).map(note_text).unwrap_or_default())
                 })
             )
-            Tabs(value = presentation, label = "Presentation", class = "kl-presentation") {
+            Tabs(value = presentation, label = tr!("listing-presentation"), class = "kl-presentation") {
                 TabsList(class = "kirin-view-switch") {
                     SwitchPill(index = Signal::derive_local(move || usize::from(model.presentation.get() == Presentation::Graph)))
                     Tooltip {
@@ -167,9 +176,9 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
                             TabsTrigger(
                                 value = "linear",
                                 on:pointer_down = move |ev| press(ev, Presentation::Linear)
-                            ) {"Linear"}
+                            ) {{tr!("listing-linear")}}
                         }
-                        TooltipContent {{move || with_key("Show the linear listing", key())}}
+                        TooltipContent {{move || with_key(tr!("listing-show-linear"), key())}}
                     }
                     Tooltip {
                         TooltipTrigger {
@@ -177,7 +186,7 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
                                 value = "graph",
                                 disabled = Signal::derive_local(move || !graph_available.get()),
                                 on:pointer_down = move |ev| press(ev, Presentation::Graph)
-                            ) {"Graph"}
+                            ) {{tr!("listing-graph")}}
                         }
                         TooltipContent {{graph_tip}}
                     }

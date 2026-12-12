@@ -61,7 +61,7 @@ impl Knowledge {
         signature: Option<&Signature>,
     ) -> Result<Self, String> {
         if program.functions.starting_at(function).is_none() {
-            return Err("The call belongs to a stale or different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         let key = AssertionKey {
             location: program.location(function),
@@ -84,14 +84,14 @@ impl Knowledge {
         if before == after {
             return Ok(self.clone());
         }
-        let label = if signature.is_some() {
-            "Override call signature"
+        let action = if signature.is_some() {
+            Action::OverrideCallSignature
         } else {
-            "Remove call signature override"
+            Action::RemoveCallSignature
         };
         self.commit_changes(
             expected_revision,
-            label.into(),
+            action,
             vec![Change { key, before, after }],
         )
     }

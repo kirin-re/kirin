@@ -2,7 +2,10 @@
 
 use super::{Decoded, Decoding, LARGEST_FUNCTION, free_seeds};
 use crate::{Cancellation, Engine, Error, Result, engine::process, references::WalkedCode};
-use kirin_core::program::Program;
+use kirin_core::{
+    note::{Note, Refusal},
+    program::Program,
+};
 use kirin_engine_protocol::{Query, Reply};
 use std::{ops::Range, path::Path, time::Duration};
 
@@ -191,18 +194,20 @@ impl DecodeSession {
     ///
     /// # Errors
     ///
-    /// Returns `Error::Unsupported` if `range` is larger than 64 KiB.
+    /// Returns `Error::Refused` if `range` is larger than 64 KiB.
     pub fn decode_range(
         &self,
         program: &mut Program,
         range: Range<u64>,
         cancel: &Cancellation,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Vec<Note>> {
         if program.image != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
         if range.end.saturating_sub(range.start) > 64 * 1024 {
-            return Err(Error::Unsupported("Function exceeds the automatic 64 KiB job budget; disassemble a smaller range manually".into()));
+            return Err(Error::Refused(Refusal::FunctionTooLarge {
+                limit: 64 * 1024,
+            }));
         }
         let notes = self.engine.decode_range_mut(
             &self.source,
@@ -229,7 +234,7 @@ impl DecodeSession {
     ///
     /// # Errors
     ///
-    /// Returns `Error::Unsupported` if `range` is larger than `LARGEST_FUNCTION`, or larger than 64
+    /// Returns `Error::Refused` if `range` is larger than `LARGEST_FUNCTION`, or larger than 64
     /// KiB when it contains several functions.
     pub fn decode_walked(
         &self,
@@ -251,8 +256,9 @@ impl DecodeSession {
             .get(1)
             .is_none_or(|next| next.start >= range.end);
 
-        if size > LARGEST_FUNCTION || (size > 64 * 1024 && !alone) {
-            return Err(Error::Unsupported("Function exceeds the automatic 1 MiB job budget; disassemble a smaller range manually".into()));
+        let limit = if alone { LARGEST_FUNCTION } else { 64 * 1024 };
+        if size > limit {
+            return Err(Error::Refused(Refusal::FunctionTooLarge { limit }));
         }
         self.engine.decode(
             &self.source,
@@ -273,7 +279,7 @@ impl DecodeSession {
     /// Returns an error if `program` is not from the image of this session, or if the source file
     /// changed since the code was decoded. Returns an `OutOfMemory` I/O error if the instructions
     /// do not fit in memory. `program` is unchanged after an error.
-    pub fn apply(&self, program: &mut Program, decoded: Vec<Decoded>) -> Result<Vec<String>> {
+    pub fn apply(&self, program: &mut Program, decoded: Vec<Decoded>) -> Result<Vec<Note>> {
         self.verify(program)?;
         crate::decode::apply(program, decoded)
     }

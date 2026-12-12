@@ -150,20 +150,20 @@ pub(crate) fn Overview(
                     ev.release_pointer();
                 }
             ) {
-                text {"Overview"}
+                text {{tr!("graph-overview")}}
                 Tooltip {
                     TooltipTrigger {
                         Button(
                             variant = ButtonVariant::Ghost,
                             size = ButtonSize::IconXs,
-                            a11y:label = "Hide overview",
+                            a11y:label = tr!("graph-hide-overview"),
                             on:pointer_down = move |ev| ev.stop_propagation(),
                             on:click = move |_| state.overview.update(|o| o.visible = false)
                         ) {
                             Icon(icon = icons::X)
                         }
                     }
-                    TooltipContent {"Hide overview"}
+                    TooltipContent {{tr!("graph-hide-overview")}}
                 }
             }
             box(

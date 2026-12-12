@@ -91,7 +91,7 @@ fn WindowControl(
         Signal<&'static str, LocalStorage>,
         Signal<String, LocalStorage>,
     ) = match button {
-        TitleButton::Minimize => (icons::MINUS.into(), "Minimize".to_owned().into()),
+        TitleButton::Minimize => (icons::MINUS.into(), tr!("minimize").into()),
         TitleButton::Maximize => (
             Signal::derive_local(move || {
                 if maximized.get() {
@@ -102,14 +102,13 @@ fn WindowControl(
             }),
             Signal::derive_local(move || {
                 if maximized.get() {
-                    "Restore"
+                    tr!("restore-window")
                 } else {
-                    "Maximize"
+                    tr!("maximize")
                 }
-                .to_owned()
             }),
         ),
-        TitleButton::Close => (icons::X.into(), "Close".to_owned().into()),
+        TitleButton::Close => (icons::X.into(), tr!("close").into()),
     };
     let disabled =
         Signal::derive_local(move || button == TitleButton::Close && close_disabled.get());

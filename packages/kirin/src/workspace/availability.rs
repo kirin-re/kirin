@@ -25,19 +25,23 @@ pub fn label(workspace: Workspace, id: &str) -> String {
         && let Some(image) = workspace.active_image()
         && let Some(document) = App::get().hub.knowledge(&image)
     {
-        let (verb, label) = if undo {
-            ("Undo", document.undo_label())
+        let text = if undo {
+            document
+                .undo_label()
+                .map(|action| tr!("undo-action", action = action))
         } else {
-            ("Redo", document.redo_label())
+            document
+                .redo_label()
+                .map(|action| tr!("redo-action", action = action))
         };
-        if let Some(label) = label {
-            return format!("{verb} {label}");
+        if let Some(text) = text {
+            return text;
         }
     }
     App::get()
         .commands
         .command(id)
-        .map_or_else(|| id.to_owned(), |c| c.label.into_owned())
+        .map_or_else(|| id.to_owned(), |c| c.label())
 }
 
 /// Returns `true` if `id` applies to the active program at all.
@@ -59,7 +63,7 @@ pub fn applies(workspace: Workspace, id: &str) -> bool {
 pub fn reason(workspace: Workspace, id: &str, here: Option<WindowHandle>) -> Option<String> {
     let app = App::get();
     let Some(Command { requires, .. }) = app.commands.command(id) else {
-        return Some(format!("Unknown command {id}"));
+        return Some(tr!("workspace-unknown-command", id = id));
     };
     if let Some(reason) = requires
         .iter()
@@ -83,22 +87,25 @@ pub fn checked(workspace: Workspace, id: &str, here: Option<WindowHandle>) -> Op
 
 // Returns the reason why `requirement` does not hold in `workspace`, or `None` if it holds.
 fn unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
-    const NO_PROGRAM: &str = "Open a program first";
     let reason = match requirement {
-        Requirement::Program if workspace.active_context().is_none() => NO_PROGRAM,
+        Requirement::Program if workspace.active_context().is_none() => {
+            tr!("open-program-first")
+        }
         // The welcome screen replaces the dock, so there is no layout to change until a program is
         // open.
         Requirement::Views | Requirement::MovablePanel | Requirement::PreviousLayout
             if !workspace.has_views() =>
         {
-            NO_PROGRAM
+            tr!("open-program-first")
         }
-        Requirement::MovablePanel if workspace.dock().panels().is_empty() => "Open a panel first",
+        Requirement::MovablePanel if workspace.dock().panels().is_empty() => {
+            tr!("workspace-open-panel-first")
+        }
         Requirement::PreviousLayout if workspace.previous.with(Option::is_none) => {
-            "No previous layout to restore"
+            tr!("workspace-no-previous-layout")
         }
         Requirement::ImportOrAnalysis if !workspace.opening.running() && !analyzing(workspace) => {
-            "Nothing is being imported or analyzed"
+            tr!("workspace-nothing-running")
         }
         Requirement::Knowledge
         | Requirement::Undo
@@ -107,19 +114,19 @@ fn unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
         | Requirement::ArmRawImage => return program_unmet(workspace, requirement),
         _ => return None,
     };
-    Some(reason.into())
+    Some(reason)
 }
 
 // Returns the reason why a requirement about the active program does not hold in `workspace`.
 fn program_unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
     let Some(context) = workspace.active_context() else {
-        return Some("Open a program first".into());
+        return Some(tr!("open-program-first"));
     };
     let image = &context.program.image;
     let reason = match requirement {
         Requirement::Knowledge => return crate::project::knowledge::edit_blocker(image),
         Requirement::InFunction if context.program.function_at(context.address()).is_none() => {
-            "Select a location inside a known function"
+            tr!("not-in-function")
         }
         Requirement::ArmRawImage
             if !context
@@ -128,21 +135,21 @@ fn program_unmet(workspace: Workspace, requirement: Requirement) -> Option<Strin
                 .as_ref()
                 .is_some_and(|raw| raw.isa.is_some()) =>
         {
-            "Only ARM raw images choose an instruction set"
+            tr!("workspace-instruction-set-arm-raw-only")
         }
         Requirement::Undo | Requirement::Redo => {
             let document = App::get().hub.knowledge(image)?;
             if requirement == Requirement::Undo && document.undo_label().is_none() {
-                "No project edit to undo"
+                tr!("project-error-nothing-to-undo")
             } else if requirement == Requirement::Redo && document.redo_label().is_none() {
-                "No project edit to redo"
+                tr!("project-error-nothing-to-redo")
             } else {
                 return None;
             }
         }
         _ => return None,
     };
-    Some(reason.into())
+    Some(reason)
 }
 
 // Returns `true` while the active program is being analyzed.

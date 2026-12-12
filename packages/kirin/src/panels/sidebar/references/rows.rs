@@ -86,12 +86,13 @@ impl Rows {
             return String::new();
         };
         match column {
-            0 => if row.incoming { "From" } else { "To" }.into(),
+            0 if row.incoming => tr!("direction-from"),
+            0 => tr!("direction-to"),
             1 => row.kind.clone(),
-            2 => format!(
-                "0x{:x}{}",
-                row.address,
-                if row.mapped { "" } else { " (unmapped)" }
+            2 if row.mapped => format!("{:#x}", row.address),
+            2 => tr!(
+                "references-address-unmapped",
+                address = format!("{:#x}", row.address),
             ),
             3 => row.symbol.clone(),
             _ => row.instruction.clone(),
@@ -101,14 +102,22 @@ impl Rows {
     /// Returns the footer text.
     ///
     /// When every row is visible, the footer counts the incoming and outgoing references.
-    /// Otherwise, it counts the matching references. `note` is appended to either form.
-    pub fn footer(&self, note: &str) -> String {
+    /// Otherwise, it counts the matching references.
+    pub fn footer(&self) -> String {
         let incoming = self.rows.iter().filter(|row| row.incoming).count();
         let total = self.rows.len();
         if self.visible.len() == total {
-            format!("{incoming} incoming, {} outgoing{note}", total - incoming)
+            tr!(
+                "references-footer",
+                incoming = incoming,
+                outgoing = total - incoming,
+            )
         } else {
-            format!("{} of {total} references{note}", self.visible.len())
+            tr!(
+                "references-footer-filtered",
+                shown = self.visible.len(),
+                total = total,
+            )
         }
     }
 }
@@ -162,11 +171,8 @@ mod tests {
         };
         let mut rows = Rows::new(vec![row(true), row(true), row(false)], None);
         rows.filter("");
-        assert_eq!(rows.footer(""), "2 incoming, 1 outgoing");
+        assert_eq!(rows.footer(), "2 incoming, 1 outgoing");
         rows.filter("to");
-        assert_eq!(
-            rows.footer(". Source view closed"),
-            "1 of 3 references. Source view closed"
-        );
+        assert_eq!(rows.footer(), "1 of 3 references");
     }
 }

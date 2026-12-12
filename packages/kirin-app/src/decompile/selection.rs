@@ -51,14 +51,16 @@ pub(super) fn unclassified_warning(
     found.sort_by_key(|range| range.start);
     let first = found.first()?;
     let bytes: u64 = found.iter().map(|range| range.end - range.start).sum();
-    let more = match found.len() {
-        1 => String::new(),
-        count => format!(" and {} more ranges", count - 1),
-    };
-    Some(format!(
-        "Includes {bytes} bytes marked unclassified, at 0x{:x}..0x{:x}{more}; the decompiler reads them as code",
-        first.start, first.end
-    ))
+    let range = format!("0x{:x}–0x{:x}", first.start, first.end);
+    Some(match found.len() - 1 {
+        0 => tr!("decompile-unclassified-bytes", bytes = bytes, range = range),
+        more => tr!(
+            "decompile-unclassified-ranges",
+            bytes = bytes,
+            range = range,
+            more = more
+        ),
+    })
 }
 
 /// Returns the selection of the instructions that the text range `text` maps to.
@@ -282,7 +284,7 @@ mod tests {
         let warning = unclassified_warning(&program, &knowledge, function.start, &[]).unwrap();
         assert!(
             warning.contains(&format!(
-                "2 bytes marked unclassified, at 0x{:x}..0x{:x}",
+                "2 unclassified bytes at 0x{:x}–0x{:x}",
                 inside.start, inside.end
             )),
             "{warning}"

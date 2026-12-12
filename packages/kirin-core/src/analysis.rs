@@ -137,11 +137,6 @@ impl LibraryMatch {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.by.label().to_owned())
     }
-
-    /// Returns a lowercase phrase such as `matched by libc.sig` for headings and titles.
-    pub fn describe(&self) -> String {
-        format!("matched by {}", self.source())
-    }
 }
 
 #[cfg(test)]

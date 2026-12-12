@@ -8,11 +8,15 @@
 //! code pointers in data, and on a raw image from its entry. It starts again when those roots
 //! change. A walk from more roots reuses the code of the walk that it replaces.
 
+use crate::analysis::messages::error_text;
 use kirin_analysis::{
     Cancellation, DecodeSession,
     references::{ReferenceWalk, WalkedCode},
 };
-use kirin_core::program::{InstructionReferences, Program};
+use kirin_core::{
+    note::{Failure, Note},
+    program::{InstructionReferences, Program},
+};
 use std::{
     collections::BTreeSet,
     sync::{Arc, Condvar, Mutex, RwLock},
@@ -52,7 +56,7 @@ struct State {
     ended: bool,
 
     /// Answers of the current walk that no batch has merged yet, in arrival order.
-    answers: Vec<Result<Answer, String>>,
+    answers: Vec<Result<Answer, Failure>>,
 
     /// Code that the current walk decoded. It is `None` before a walk starts.
     code: Option<Arc<RwLock<WalkedCode>>>,
@@ -126,7 +130,7 @@ impl References {
         state.ended = true;
         // A walk that did not start clears its roots, so the next batch tries again.
         state.declared = None;
-        let walk = walk.map_err(|error| error.to_string())?;
+        let walk = walk.map_err(|error| error_text(&error))?;
         state.declared = Some(declared.clone());
         state.publish = program.analysis.is_some()
             && !(program.references.is_complete() && program.references.declared() == declared);
@@ -186,7 +190,7 @@ impl References {
                 .map_err(|error| {
                     // Decoding stops waiting for a walk that failed.
                     code.write().unwrap().end();
-                    error.to_string()
+                    Failure::from(&error)
                 });
             let ended = !matches!(answer, Ok(Answer::Provisional(_)));
             let mut state = self.state.lock().unwrap();
@@ -250,7 +254,7 @@ impl References {
     /// # Returns
     ///
     /// Returns whether the references of `program` changed, together with any notes for the user.
-    pub(super) fn merge(&self, program: &mut Program) -> (bool, Vec<String>) {
+    pub(super) fn merge(&self, program: &mut Program) -> (bool, Vec<Note>) {
         let mut state = self.state.lock().unwrap();
         let mut changed = false;
         let mut notes = Vec::new();
@@ -269,7 +273,7 @@ impl References {
                     program.references = references;
                     changed = true;
                 }
-                Err(error) => notes.push(format!("References unavailable: {error}")),
+                Err(failure) => notes.push(Note::ReferencesUnavailable { failure }),
             }
         }
         (changed, notes)

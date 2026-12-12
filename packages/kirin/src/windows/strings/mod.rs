@@ -13,14 +13,15 @@ use std::sync::Arc;
 
 use crate::state::App;
 use crate::widgets::icons;
+use kirin_app::commands;
 use kirin_app::context::ProgramContext;
 use kirin_app::navigation::PanelId;
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
 
-use self::rows::{COLUMNS, Rows};
+use self::rows::Rows;
 use crate::widgets::filter::FilterProps;
-use crate::widgets::table::{Column, TableProps, TableState};
+use crate::widgets::table::{TableProps, TableState};
 use crate::widgets::window::{WindowBarProps, WindowFrameProps};
 
 /// Open Strings window of a program view. `open` raises it or points it at a new context.
@@ -50,7 +51,7 @@ pub fn open(context: ProgramContext) {
         handle.focus();
         return;
     }
-    let title = format!("Strings: {}", context.program.name);
+    let title = tr!("strings-title", program = context.program.name.as_str());
     let options = crate::widgets::window::options(title.clone())
         .with_size(900., 600.)
         .with_min_size(480., 300.);
@@ -74,13 +75,7 @@ fn Strings(context: ProgramContext) -> impl IntoView {
     on_cleanup_local(move || {
         OPEN.with_borrow_mut(|o| o.remove(&source));
     });
-    let columns: Vec<Column> = COLUMNS
-        .iter()
-        .map(|(label, width)| Column {
-            label: (*label).to_owned(),
-            width: *width,
-        })
-        .collect();
+    let columns = rows::columns();
     let table = TableState::new(&columns);
     let query = RwSignal::new_local(String::new());
     let rows = StoredValue::new_local(Rows::default());
@@ -213,17 +208,12 @@ fn Strings(context: ProgramContext) -> impl IntoView {
             if !r.visible.is_empty() {
                 None
             } else if r.rows.is_empty() {
-                Some((
-                    icons::INBOX,
-                    "No strings".to_owned(),
-                    "Analysis found no strings, and none are defined. Press A at an address to define one."
-                        .to_owned(),
-                ))
+                Some((icons::INBOX, tr!("strings-none"), none_detail()))
             } else {
                 Some((
                     icons::SEARCH,
-                    "No matching strings".to_owned(),
-                    "Try a different filter.".to_owned(),
+                    tr!("strings-no-matches"),
+                    tr!("try-different-filter"),
                 ))
             }
         })
@@ -257,8 +247,7 @@ fn Strings(context: ProgramContext) -> impl IntoView {
     });
     let footer = move || {
         generation.track();
-        let closed = closed.get();
-        rows.with_value(|r| r.footer(closed))
+        rows.with_value(Rows::footer)
     };
     // Down from the filter moves into the table.
     let on_filter_key = move |ev: &mut EventCx<'_, events::KeyDown>| {
@@ -273,7 +262,7 @@ fn Strings(context: ProgramContext) -> impl IntoView {
             table.reveal(0);
         }
     };
-    let title = move || format!("Strings: {}", latest.with(|c| c.program.name.clone()));
+    let title = move || latest.with(|c| tr!("strings-title", program = c.program.name.as_str()));
     let close = handle.clone();
     let escape = handle.clone();
     let filter = NodeRef::new();
@@ -298,7 +287,7 @@ fn Strings(context: ProgramContext) -> impl IntoView {
                 row(class = "kirin-table__toolbar") {
                     Filter(
                         value = query,
-                        placeholder = "Filter strings…",
+                        placeholder = tr!("strings-filter"),
                         node_ref = filter,
                         on:key_down = on_filter_key
                     )
@@ -313,10 +302,27 @@ fn Strings(context: ProgramContext) -> impl IntoView {
                     empty = empty,
                     on_select = select,
                     on_activate = activate,
-                    label = "Strings"
+                    label = tr!("window-strings")
                 )
-                text(class = "kirin-table__footer") {{footer}}
+                row(class = "kirin-table__footer") {
+                    text {{footer}}
+                    if move || closed.get() {
+                        text {{tr!("widget-program-view-closed")}}
+                    } else {}
+                }
             }
         }
     }
+}
+
+/// Returns the detail of the empty table of a program without strings.
+///
+/// The Define string command is given with its current key, if it has one.
+fn none_detail() -> String {
+    let label = commands::DEFINE_STRING.label();
+    let command = match App::get().keymap.label(&commands::DEFINE_STRING.id) {
+        Some(key) => tr!("label-with-shortcut", label = label, shortcut = key),
+        None => label,
+    };
+    tr!("strings-none-detail", command = command)
 }

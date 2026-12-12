@@ -14,8 +14,8 @@ use crate::project::knowledge;
 
 /// Label, tooltip, and enabled state of the language button.
 pub(crate) struct LanguageState {
-    pub label: &'static str,
-    pub tooltip: &'static str,
+    pub label: String,
+    pub tooltip: String,
     /// If true, no language can be chosen for the function now. Saving, an open draft, a preview,
     /// or knowledge that is not ready prevents a choice.
     pub disabled: bool,
@@ -58,11 +58,13 @@ impl Decompiler {
                 self.key.with(Option::is_some) && crate::project::knowledge::ready(&image)
             });
         LanguageState {
-            label: shown.or(chosen).map_or("Language", OutputLanguage::label),
+            label: shown
+                .or(chosen)
+                .map_or_else(|| tr!("decompiler-language"), |l| l.label().to_owned()),
             tooltip: if chosen.is_some() {
-                "Output language chosen for this function"
+                tr!("decompiler-language-chosen")
             } else {
-                "Output language (automatic: follows the binary)"
+                tr!("decompiler-language-automatic")
             },
             // A choice is saved per function, so a preview cannot take one.
             disabled: !ready
@@ -79,16 +81,15 @@ impl Decompiler {
         let Some((context, (_, _, function))) = target else {
             return Vec::new();
         };
-        let mut entries = vec![Entry::Label("Decompile this function as".into())];
-        let choices = std::iter::once((None, "Automatic".to_owned())).chain(
-            OutputLanguage::ALL.map(|language| {
+        let mut entries = vec![Entry::Label(tr!("decompiler-language-menu"))];
+        let choices =
+            std::iter::once((None, tr!("automatic"))).chain(OutputLanguage::ALL.map(|language| {
                 let label = match language {
-                    OutputLanguage::C => "C (also for C++)".to_owned(),
+                    OutputLanguage::C => tr!("decompiler-language-c"),
                     _ => language.label().to_owned(),
                 };
                 (Some(language), label)
-            }),
-        );
+            }));
         for (language, label) in choices {
             let program = context.program.clone();
             entries.push(Entry::check(label, chosen == language, move || {

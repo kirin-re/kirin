@@ -123,7 +123,7 @@ pub fn path() -> PathBuf {
 pub struct Startup {
     pub windows: Vec<WindowState>,
     /// Problem to show in the first window.
-    pub warning: Option<(&'static str, String)>,
+    pub warning: Option<(String, String)>,
     /// Controls whether the file may be written. A damaged file is kept unchanged.
     pub writable: bool,
     /// Project files that the program views of the session had open. The recent files list uses
@@ -141,7 +141,7 @@ pub fn read() -> Startup {
     };
     let damaged = |startup: &mut Startup, message: String| {
         startup.writable = false;
-        startup.warning = Some(("Layout not restored", message));
+        startup.warning = Some((tr!("workspace-layout-not-restored"), message));
     };
     match std::fs::read(path()) {
         Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
@@ -152,33 +152,29 @@ pub fn read() -> Startup {
                             startup.sources = session.sources();
                             startup.windows = session.windows;
                         }
-                        Err(error) => {
-                            damaged(&mut startup, format!("{error}. The saved file is kept."))
-                        }
+                        Err(error) => damaged(
+                            &mut startup,
+                            tr!("workspace-layout-file-kept", error = error.to_string()),
+                        ),
                     },
-                    Err(_) => damaged(
-                        &mut startup,
-                        "The saved layout is damaged. It is kept unchanged.".into(),
-                    ),
+                    Err(_) => damaged(&mut startup, tr!("workspace-layout-damaged")),
                 }
             }
             // A layout from an older version is replaced by the default layout instead of being
             // converted.
             Ok(value) if value["version"].is_u64() => {
                 startup.warning = Some((
-                    "Layout reset",
-                    "The saved layout was from an older version of Kirin, so the default layout \
-                     is shown."
-                        .into(),
+                    tr!("workspace-layout-reset"),
+                    tr!("workspace-layout-from-older-version"),
                 ));
             }
-            _ => damaged(
-                &mut startup,
-                "The saved layout is damaged. It is kept unchanged.".into(),
-            ),
+            _ => damaged(&mut startup, tr!("workspace-layout-damaged")),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => damaged(&mut startup, format!("{error}. The saved file is kept.")),
+        Err(error) => damaged(
+            &mut startup,
+            tr!("workspace-layout-file-kept", error = error.to_string()),
+        ),
     }
     startup
 }

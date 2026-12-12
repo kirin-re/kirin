@@ -15,7 +15,6 @@ use crate::windows::types::NewKind;
 
 #[component]
 pub fn Group(context: Context, index: usize) -> impl IntoView {
-    let (_category, _) = GROUPS[index];
     let arranged = context.arranged;
     let height = move || arranged.with(|a| a.placed[index].height);
     view! {
@@ -36,24 +35,24 @@ pub fn Group(context: Context, index: usize) -> impl IntoView {
 /// The Regions and Types headers also have an Edit button. Every header has a context menu.
 #[component]
 fn Header(context: Context, index: usize) -> impl IntoView {
-    let (category, title) = GROUPS[index];
+    let category = GROUPS[index];
     let inventory = context.inventory;
     let closed = move || inventory.active_collapsed().with(|c| c.contains(&category));
     let label = move || {
         let count = context.arranged.with(|a| a.totals[index]);
-        format!("{title} ({count})")
+        format!("{} ({count})", category.title())
     };
     let toggle_label = move || {
-        format!(
-            "{} {}",
-            if closed() { "Expand" } else { "Collapse" },
-            label()
-        )
+        if closed() {
+            tr!("inventory-expand-group", group = label())
+        } else {
+            tr!("inventory-collapse-group", group = label())
+        }
     };
     let source_closed = context.companion.bound.source_closed;
     let action = match category {
-        Category::Regions => Some((icons::MAP, "Edit memory regions")),
-        Category::Types => Some((icons::BRACES, "Edit types")),
+        Category::Regions => Some((icons::MAP, tr!("inventory-edit-memory-regions"))),
+        Category::Types => Some((icons::BRACES, tr!("inventory-edit-types"))),
         _ => None,
     };
     let edit = move || match category {
@@ -98,7 +97,7 @@ fn Header(context: Context, index: usize) -> impl IntoView {
                         on:click = move |_| edit()
                     ) {
                         Icon(icon = icon)
-                        "Edit"
+                        text {{tr!("inventory-edit-button")}}
                     }
                 }))}
             }
@@ -114,7 +113,7 @@ fn Header(context: Context, index: usize) -> impl IntoView {
 /// The actions of the group come first, and then the expand and collapse items.
 #[component]
 fn HeaderMenu(context: Context, index: usize) -> impl IntoView {
-    let (category, _) = GROUPS[index];
+    let category = GROUPS[index];
     let inventory = context.inventory;
     let disabled = Signal::derive_local(move || context.companion.bound.source_closed.get());
     let closed = inventory
@@ -122,12 +121,18 @@ fn HeaderMenu(context: Context, index: usize) -> impl IntoView {
         .with_untracked(|c| c.contains(&category));
     let mut items: Vec<AnyView> = Vec::new();
     if category == Category::Types {
-        for (kind, label) in NewKind::ALL {
+        for kind in NewKind::ALL {
+            let label = match kind {
+                NewKind::Struct => tr!("inventory-new-structure"),
+                NewKind::Union => tr!("inventory-new-union"),
+                NewKind::Enum => tr!("inventory-new-enumeration"),
+                NewKind::Typedef => tr!("inventory-new-typedef"),
+            };
             items.push(AnyView::new(view! {
                 MenuItem(
                     disabled = disabled,
                     on_select = UnsyncCallback::new(move |()| super::open::create_type(context, kind))
-                ) {{format!("New {}", label.to_lowercase())}}
+                ) {{label}}
             }));
         }
         items.push(AnyView::new(view! { MenuSeparator() }));
@@ -135,7 +140,7 @@ fn HeaderMenu(context: Context, index: usize) -> impl IntoView {
             MenuItem(
                 disabled = disabled,
                 on_select = UnsyncCallback::new(move |()| super::open::types(context, None))
-            ) {"Edit types…"}
+            ) {{tr!("inventory-edit-types-ellipsis")}}
         }));
         items.push(AnyView::new(view! { MenuSeparator() }));
     }
@@ -144,20 +149,20 @@ fn HeaderMenu(context: Context, index: usize) -> impl IntoView {
             MenuItem(
                 disabled = disabled,
                 on_select = UnsyncCallback::new(move |()| super::open::memory(context, None))
-            ) {"Edit memory regions…"}
+            ) {{tr!("inventory-edit-memory-regions-ellipsis")}}
         }));
         items.push(AnyView::new(view! { MenuSeparator() }));
     }
     items.push(AnyView::new(view! {
         MenuItem(on_select = UnsyncCallback::new(move |()| inventory.toggle(category))) {
-            {if closed { "Expand section" } else { "Collapse section" }}
+            {if closed { tr!("expand-section") } else { tr!("collapse-section") }}
         }
     }));
     items.push(AnyView::new(view! {
-        MenuItem(on_select = UnsyncCallback::new(move |()| inventory.toggle_all(true))) {"Expand all sections"}
+        MenuItem(on_select = UnsyncCallback::new(move |()| inventory.toggle_all(true))) {{tr!("inventory-expand-all-sections")}}
     }));
     items.push(AnyView::new(view! {
-        MenuItem(on_select = UnsyncCallback::new(move |()| inventory.toggle_all(false))) {"Collapse all sections"}
+        MenuItem(on_select = UnsyncCallback::new(move |()| inventory.toggle_all(false))) {{tr!("inventory-collapse-all-sections")}}
     }));
     let _ = SYMBOLS;
     items

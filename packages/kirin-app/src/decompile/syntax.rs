@@ -10,17 +10,17 @@ use kirin_core::decompiler::DecompilerOutput;
 ///
 /// Returns an error if the language has no grammar here, or if the output does not parse
 /// without syntax errors.
-pub(super) fn parse(result: &DecompilerOutput) -> Result<tree_sitter::Tree, &'static str> {
+pub(super) fn parse(result: &DecompilerOutput) -> Result<tree_sitter::Tree, String> {
     let language = match result.language.as_str() {
         "c" => tree_sitter_c::LANGUAGE.into(),
         "rust" => tree_sitter_rust::LANGUAGE.into(),
         "go" => tree_sitter_go::LANGUAGE.into(),
-        _ => return Err("Identifier resolution is unavailable for this output language"),
+        _ => return Err(tr!("decompile-language-not-editable")),
     };
     let mut parser = tree_sitter::Parser::new();
     parser
         .set_language(&language)
-        .map_err(|_| "Output parser unavailable")?;
+        .map_err(|_| tr!("decompiled-code-unparsed"))?;
     // Kuna's C printer can emit native linker names, which the C grammar cannot read. Passes a
     // copy with those names replaced to the parser while keeping the document's original spelling.
     let source = if result.language == "c" {
@@ -38,9 +38,9 @@ pub(super) fn parse(result: &DecompilerOutput) -> Result<tree_sitter::Tree, &'st
     };
     let tree = parser
         .parse(&source, None)
-        .ok_or("Could not parse the decompiler output")?;
+        .ok_or_else(|| tr!("decompiled-code-unparsed"))?;
     if tree.root_node().has_error() {
-        return Err("DecompilerOutput syntax is unresolved");
+        return Err("DecompilerOutput syntax is unresolved".into());
     }
     Ok(tree)
 }

@@ -6,8 +6,9 @@
 //! The engine loads a member as an object file by its selector. A selector is the member name, or
 //! `name#K` for the K-th of several members with the same name.
 
+use super::malformed;
 use crate::{Cancellation, Engine, Error, Result};
-use kirin_core::{bytes::Bytes, program::ArchiveMember};
+use kirin_core::{bytes::Bytes, note::Unsupported, program::ArchiveMember};
 use kirin_engine_protocol::{Query, Reply};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -62,13 +63,12 @@ pub fn is_archive(bytes: &[u8]) -> bool {
 ///
 /// # Errors
 ///
-/// Returns `Error::Unsupported` if `archive` cannot be read or the member file is missing.
+/// Returns `Error::Io` if `archive` cannot be read, and `Error::Unsupported` if the member file is
+/// missing.
 pub fn thin_member(archive: &Path, selector: &str) -> Result<Option<std::path::PathBuf>> {
     use std::io::Read;
     let mut header = [0u8; 8];
-    std::fs::File::open(archive)
-        .and_then(|mut file| file.read_exact(&mut header))
-        .map_err(|e| Error::Unsupported(format!("{}: {e}", archive.display())))?;
+    std::fs::File::open(archive).and_then(|mut file| file.read_exact(&mut header))?;
     if &header != b"!<thin>\n" {
         return Ok(None);
     }
@@ -79,10 +79,7 @@ pub fn thin_member(archive: &Path, selector: &str) -> Result<Option<std::path::P
     };
 
     if !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) {
-        return Err(Error::Unsupported(format!(
-            "The thin archive's member {} is missing",
-            path.display()
-        )));
+        return Err(Error::Unsupported(Unsupported::ThinMemberMissing { path }));
     }
 
     Ok(Some(path))
@@ -126,23 +123,25 @@ impl Engine {
 /// Returns `Error::Unsupported` for a thin or malformed archive, or if no member matches.
 pub fn member_bytes(archive: &Bytes, selector: &str) -> Result<(Bytes, u64)> {
     let file = object::read::archive::ArchiveFile::parse(&**archive)
-        .map_err(|e| Error::Unsupported(format!("Invalid archive: {e}")))?;
+        .map_err(|e| malformed(format!("Invalid archive: {e}")))?;
     if file.is_thin() {
-        return Err(Error::Unsupported(
-            "Thin archives name their members' files instead of holding them; import those files"
-                .into(),
-        ));
+        return Err(Error::Unsupported(Unsupported::ThinArchive));
     }
     let mut members = Vec::new();
 
     for member in file.members() {
-        let member = member.map_err(|e| Error::Unsupported(format!("Invalid archive: {e}")))?;
+        let member = member.map_err(|e| malformed(format!("Invalid archive: {e}")))?;
         members.push(member);
     }
     let name = |member: &object::read::archive::ArchiveMember| {
         String::from_utf8_lossy(member.name()).into_owned()
     };
     let wanted = member_name(selector);
+    let no_member = || {
+        Error::Unsupported(Unsupported::NoMember {
+            selector: selector.into(),
+        })
+    };
     let same: Vec<_> = members.iter().filter(|m| name(m) == wanted).collect();
     let member = match same.as_slice() {
         [only] if selector == wanted => *only,
@@ -151,25 +150,18 @@ pub fn member_bytes(archive: &Bytes, selector: &str) -> Result<(Bytes, u64)> {
                 .strip_prefix(wanted)
                 .and_then(|rest| rest.strip_prefix('#'))
                 .and_then(|k| k.parse().ok())
-                .ok_or_else(|| {
-                    Error::Unsupported(format!("The archive has no member {selector}"))
-                })?;
-            same.get(k.wrapping_sub(1)).copied().ok_or_else(|| {
-                Error::Unsupported(format!("The archive has no member {selector}"))
-            })?
+                .ok_or_else(no_member)?;
+            same.get(k.wrapping_sub(1)).copied().ok_or_else(no_member)?
         }
     };
     let (offset, size) = member.file_range();
-    let start =
-        usize::try_from(offset).map_err(|_| Error::Unsupported("Member too large".into()))?;
+    let start = usize::try_from(offset).map_err(|_| malformed("Member too large"))?;
     let end = start
-        .checked_add(
-            usize::try_from(size).map_err(|_| Error::Unsupported("Member too large".into()))?,
-        )
-        .ok_or_else(|| Error::Unsupported("Member too large".into()))?;
+        .checked_add(usize::try_from(size).map_err(|_| malformed("Member too large"))?)
+        .ok_or_else(|| malformed("Member too large"))?;
     let bytes = archive
         .slice(start..end)
-        .ok_or_else(|| Error::Unsupported("Member lies outside the archive".into()))?;
+        .ok_or_else(|| malformed("Member lies outside the archive"))?;
 
     Ok((bytes, offset))
 }

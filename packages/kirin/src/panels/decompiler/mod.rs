@@ -49,7 +49,7 @@ pub fn register() {
             title: Rc::new(move |id| {
                 app.panels
                     .get::<Decompiler>(id)
-                    .map_or_else(|| "Decompiler".to_owned(), Decompiler::title)
+                    .map_or_else(|| tr!("panel-decompiler"), Decompiler::title)
             }),
             tooltip: Rc::new(|_| None),
             view: Rc::new(|id| AnyView::new(view! { DecompilerView(panel = id) })),

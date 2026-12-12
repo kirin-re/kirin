@@ -6,7 +6,7 @@
 //! other programs built from the same code.
 
 use crate::{Cancellation, Engine, Error, Result};
-use kirin_core::{analysis::SignatureKind, program::Program};
+use kirin_core::{analysis::SignatureKind, note::Refusal, program::Program};
 use kirin_engine_protocol::EngineTypes;
 use kirin_engine_protocol::{Answer, Request, SignatureRecords, WriteSignatures};
 use std::{collections::BTreeMap, path::Path, time::Duration};
@@ -44,7 +44,7 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// Returns `Error::Unsupported` if `functions` is empty or if no function is long enough
+    /// Returns `Error::Refused` if `functions` is empty or if no function is long enough
     /// to fingerprint.
     #[allow(clippy::too_many_arguments)]
     pub fn export_signatures(
@@ -59,9 +59,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Exported> {
         if functions.is_empty() {
-            return Err(Error::Unsupported(
-                "The program has no named functions".into(),
-            ));
+            return Err(Error::Refused(Refusal::NoNamedFunctions));
         }
         crate::source::verify(input, program.source_identity(), cancel)?;
 
@@ -100,9 +98,7 @@ impl Engine {
             .collect();
 
         if skipped.len() == records.len() {
-            return Err(Error::Unsupported(
-                "None of the named functions is long enough to fingerprint".into(),
-            ));
+            return Err(Error::Refused(Refusal::NothingToFingerprint));
         }
 
         // The partial file sits beside the destination, so the rename stays on one filesystem.

@@ -7,6 +7,7 @@
 //! instruction has its own operations with the kind of each space. An instruction can then be read
 //! outside its window.
 
+use kirin_core::note::Note;
 use kirin_engine_protocol::{Lifted, Opcode};
 use smallvec::SmallVec;
 
@@ -90,7 +91,7 @@ pub(crate) struct Listing {
     pub truncated: bool,
 
     /// Notes that the engine recorded about the window.
-    pub notes: Vec<String>,
+    pub notes: Vec<Note>,
 }
 
 impl Listing {
@@ -158,7 +159,7 @@ impl Listing {
             instructions,
             error: lifted.error.map(|error| (error.address, error.message)),
             truncated: lifted.truncated,
-            notes: lifted.notes,
+            notes: lifted.notes.into_iter().map(Note::Engine).collect(),
         })
     }
 }

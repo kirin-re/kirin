@@ -39,7 +39,7 @@ fn rows(frame: Frame) -> Vec<Row> {
         .filter(|c| c.id != commands::COMMANDS.id && availability::applies(workspace, &c.id))
         .map(|command| Row {
             label: availability::label(workspace, &command.id),
-            description: command.description.into_owned(),
+            description: command.description(),
             key: app.keymap.label(&command.id),
             reason: availability::reason(workspace, &command.id, here.clone()),
             id: command.id.into_owned(),
@@ -54,7 +54,7 @@ pub fn Commands(frame: Frame) -> impl IntoView {
     let rows = StoredValue::new_local(rows(frame));
     let recent = App::get().commands.recent.get_untracked();
     view! {
-        CommandInput(placeholder = "Run a command…", label = "Command")
+        CommandInput(placeholder = tr!("palette-command-placeholder"), label = tr!("palette-command-input"))
         Groups(frame = frame, rows = rows.get_value(), recent = recent)
         Counted(rows = rows.get_value())
     }
@@ -114,7 +114,7 @@ fn Groups(frame: Frame, rows: Vec<Row>, recent: Vec<String>) -> impl IntoView {
         recent.with_value(|recent| {
             first.sort_by_key(|row| recent.iter().position(|id| *id == row.id));
         });
-        let group = |label: &'static str, rows: Vec<Row>| {
+        let group = |label: String, rows: Vec<Row>| {
             (!rows.is_empty()).then(|| {
                 let items = rows
                     .into_iter()
@@ -124,15 +124,15 @@ fn Groups(frame: Frame, rows: Vec<Row>, recent: Vec<String>) -> impl IntoView {
             })
         };
         view! {
-            {group("Recently used", first)}
-            {group(if empty { "All commands" } else { "Commands" }, rest)}
-            {group("Unavailable now", unavailable)}
+            {group(tr!("palette-recently-used"), first)}
+            {group(if empty { tr!("palette-all-commands") } else { tr!("palette-commands") }, rest)}
+            {group(tr!("palette-unavailable-now"), unavailable)}
         }
     };
     view! {
-        CommandList(label = "Commands", class = "kirin-command-list") {
+        CommandList(label = tr!("palette-commands"), class = "kirin-command-list") {
             {move || build(empty.get())}
-            CommandEmpty {"No command matches."}
+            CommandEmpty {{tr!("palette-no-command-matches")}}
         }
     }
 }

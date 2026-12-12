@@ -34,14 +34,14 @@ pub fn original_local(
     baseline: &DecompilerOutput,
     display: &DecompilerOutput,
     field: &LocalField,
-) -> Result<(kirin_core::decompiler::Variable, String), &'static str> {
+) -> Result<(kirin_core::decompiler::Variable, String), String> {
     if baseline.function != display.function || baseline.revision != display.revision {
-        return Err("Local variable belongs to a different result");
+        return Err(tr!("decompiled-function-changed"));
     }
     let displayed = display
         .variables
         .get(field.variable)
-        .ok_or("Local variable is unavailable")?;
+        .ok_or_else(|| tr!("variable-not-found"))?;
     let identity = |variable: &kirin_core::decompiler::Variable| {
         let mut evidence = crate::knowledge::locals::evidence(variable);
         evidence.name.clear();
@@ -55,7 +55,7 @@ pub fn original_local(
         .count()
         != 1
     {
-        return Err("Local variable is ambiguous in this result");
+        return Err(tr!("variable-ambiguous"));
     }
     let index = unique(
         baseline
@@ -65,14 +65,12 @@ pub fn original_local(
             .filter(|(_, variable)| identity(variable) == wanted)
             .map(|(index, _)| index),
     )
-    .ok_or("Original local variable is absent or ambiguous")?;
+    .ok_or_else(|| tr!("variable-not-found"))?;
     let fields = local_fields(baseline)?;
     let mut originals = fields.iter().filter(|field| field.variable == index);
-    let original = originals
-        .next()
-        .ok_or("Original local selector is unavailable")?;
+    let original = originals.next().ok_or_else(|| tr!("variable-not-found"))?;
     if originals.any(|field| field.selector != original.selector) {
-        return Err("Original local selector is ambiguous");
+        return Err(tr!("variable-ambiguous"));
     }
     Ok((baseline.variables[index].clone(), original.selector.clone()))
 }

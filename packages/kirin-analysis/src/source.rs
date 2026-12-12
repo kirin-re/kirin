@@ -10,7 +10,7 @@
 //! output that way.
 
 use crate::{Cancellation, Error, Result};
-use kirin_core::bytes::Bytes;
+use kirin_core::{bytes::Bytes, note::Refusal};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -118,14 +118,13 @@ pub fn location(identity: &str) -> Option<PathBuf> {
 ///
 /// # Errors
 ///
-/// Returns `Error::Engine` if no file is registered for `identity`, or if the registered
+/// Returns `Error::Refused` if no file is registered for `identity`, or if the registered
 /// file no longer has that content hash.
 pub fn by_identity(identity: &str, cancel: &Cancellation) -> Result<Source> {
     let path = location(identity).ok_or_else(|| {
-        Error::Engine(format!(
-            "The file {} is not available; open the project that holds it",
-            short(identity)
-        ))
+        Error::Refused(Refusal::FileUnavailable {
+            identity: short(identity).into(),
+        })
     })?;
 
     verified(&path, identity, cancel)
@@ -176,7 +175,7 @@ pub(crate) fn load(path: &Path) -> Result<(Bytes, Stamp)> {
 ///
 /// # Errors
 ///
-/// Returns `Error::Cancelled` if `cancel` fires while hashing, and `Error::Engine` if the
+/// Returns `Error::Cancelled` if `cancel` fires while hashing, and `Error::Refused` if the
 /// file changes while it is read.
 pub fn open(path: &Path, cancel: &Cancellation) -> Result<Source> {
     let (bytes, stamp) = load(path)?;
@@ -198,9 +197,7 @@ pub fn open(path: &Path, cancel: &Cancellation) -> Result<Source> {
         hash.update(chunk);
     }
     if Stamp::read(path)? != stamp || bytes.len() as u64 != stamp.length {
-        return Err(Error::Engine(
-            "Input changed while it was read; try again".into(),
-        ));
+        return Err(Error::Refused(Refusal::InputChangedWhileRead));
     }
     let identity = format!("sha256:{:x}", hash.finalize());
     remember(path, stamp, &identity);
@@ -225,7 +222,7 @@ pub fn identity(path: &Path, cancel: &Cancellation) -> Result<String> {
 ///
 /// # Errors
 ///
-/// - `Error::Engine` if the hash differs.
+/// - `Error::Refused` if the hash differs.
 /// - `Error::Cancelled` if `cancel` fires while the file is hashed.
 pub fn verify(path: &Path, expected: &str, cancel: &Cancellation) -> Result<()> {
     if identity(path, cancel)? != expected {
@@ -238,7 +235,7 @@ pub fn verify(path: &Path, expected: &str, cancel: &Cancellation) -> Result<()> 
 ///
 /// # Errors
 ///
-/// - `Error::Engine` if the hash differs.
+/// - `Error::Refused` if the hash differs.
 /// - `Error::Cancelled` if `cancel` fires while the file is hashed.
 pub fn verified(path: &Path, expected: &str, cancel: &Cancellation) -> Result<Source> {
     let source = open(path, cancel)?;
@@ -260,7 +257,7 @@ pub(crate) fn verified_stamp(path: &Path, expected: &str, cancel: &Cancellation)
 }
 
 pub(crate) fn changed() -> Error {
-    Error::Engine("Input changed since it was imported; import it again".into())
+    Error::Refused(Refusal::InputChanged)
 }
 
 #[cfg(test)]

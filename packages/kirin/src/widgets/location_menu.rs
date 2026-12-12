@@ -126,34 +126,34 @@ pub fn LocationMenuItems(
     let show_item = view! {
         MenuItem(disabled = Signal::derive_local(move || !available.get()), on_select = show) {
             {{move || if available.get() {
-                "Show in program view"
+                tr!("show-in-program-view")
             } else {
-                "Show in program view (source unavailable)"
+                tr!("widget-show-in-closed-program-view")
             }}}
         }
     };
     let references_item = edit_region.is_none().then(|| {
         AnyView::new(view! {
             MenuItem(disabled = Signal::derive_local(move || !available.get()), on_select = references) {
-                "Show references…"
+                {{kirin_app::commands::REFERENCES.label()}}
             }
         })
     });
     let copy_items = view! {
         MenuSeparator()
-        MenuItem(on_select = copy(format!("0x{address:x}"))) { "Copy address" }
-        {name.map(|name| AnyView::new(view! { MenuItem(on_select = copy(name)) { "Copy name" } }))}
+        MenuItem(on_select = copy(format!("0x{address:x}"))) {{kirin_app::commands::COPY_ADDRESS.label()}}
+        {name.map(|name| AnyView::new(view! { MenuItem(on_select = copy(name)) {{tr!("copy-name")}} }))}
         MenuSeparator()
     };
     let edits = match edit_region {
         Some(edit) => AnyView::new(view! {
-            MenuItem(disabled = unavailable, on_select = edit) { "Edit region…" }
+            MenuItem(disabled = unavailable, on_select = edit) {{tr!("widget-edit-region-ellipsis")}}
         }),
         None => {
             let has_inline = rename.is_some();
             let rename_item = rename.map(|rename| {
                 AnyView::new(view! {
-                    MenuItem(disabled = unavailable, on_select = rename) { "Rename" }
+                    MenuItem(disabled = unavailable, on_select = rename) {{tr!("rename")}}
                 })
             });
             let rename_form = (!has_inline).then(|| {
@@ -163,7 +163,7 @@ pub fn LocationMenuItems(
                         on_select = form(|context, _| {
                             crate::forms::annotation::edit(context, Property::Name)
                         })
-                    ) { "Rename…" }
+                    ) {{kirin_app::commands::EDIT_NAME.label()}}
                 })
             });
             let comment = view! {
@@ -172,7 +172,7 @@ pub fn LocationMenuItems(
                     on_select = form(|context, _| {
                         crate::forms::annotation::edit(context, Property::Comment)
                     })
-                ) { "Edit comment…" }
+                ) {{kirin_app::commands::EDIT_COMMENT.label()}}
             };
             // The edits of a function or data item itself, as in the listing.
             let own = if is_function {
@@ -190,13 +190,13 @@ pub fn LocationMenuItems(
                 };
                 Some(AnyView::new(view! {
                     MenuSeparator()
-                    MenuItem(disabled = unavailable, on_select = edit) { "Edit function…" }
+                    MenuItem(disabled = unavailable, on_select = edit) {{kirin_app::commands::EDIT_FUNCTION.label()}}
                     MenuSeparator()
                     MenuItem(
                         disabled = unavailable,
                         destructive = true,
                         on_select = form(crate::forms::function::delete)
-                    ) { "Delete function" }
+                    ) {{kirin_app::commands::DELETE_FUNCTION.label()}}
                 }))
             } else if is_data {
                 Some(AnyView::new(view! {
@@ -204,7 +204,7 @@ pub fn LocationMenuItems(
                     MenuItem(
                         disabled = unavailable,
                         on_select = form(|context, _| crate::forms::classify::change_type(context, None))
-                    ) { "Change type…" }
+                    ) {{kirin_app::commands::DEFINE_DATA.label()}}
                 }))
             } else {
                 None

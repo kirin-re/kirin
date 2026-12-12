@@ -15,13 +15,14 @@ use crate::widgets::controls::ErrorLineProps;
 use crate::widgets::settings::SettingsCardProps;
 
 fn gib(bytes: u64) -> String {
-    format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
+    let size = format!("{:.1}", bytes as f64 / (1u64 << 30) as f64);
+    tr!("size-gib", size = size)
 }
 
 #[component]
 pub fn AnalysisPane() -> impl IntoView {
     view! {
-        PaneHeading(title = "Analysis", description = "Applies to analysis and decompilation started from now on.")
+        PaneHeading(title = tr!("preferences-analysis"), description = tr!("preferences-analysis-description"))
         SignaturesGroup()
         EnginesGroup()
         AnalysisMemoryGroup()
@@ -39,21 +40,23 @@ fn SignaturesGroup() -> impl IntoView {
         error.set(None);
         spawn_local(async move {
             if let Err(failure) = crate::desktop::open_folder(folder.clone()).await {
-                error.try_set(Some(failure.describe("signature folder", &folder)));
+                error.try_set(Some(
+                    failure.describe(crate::desktop::Folder::Signatures, &folder),
+                ));
             }
         });
     };
     view! {
-        SettingsCard(title = "Library signatures") {
+        SettingsCard(title = tr!("library-signatures")) {
             SettingsItem(
-                label = "Signature folder",
-                description = "FLIRT (.sig) and Function ID (.fid) files in this folder and its subfolders name library functions when analyzing."
+                label = tr!("signature-folder"),
+                description = tr!("preferences-signature-folder-description")
             ) {
                 Tooltip {
                     TooltipTrigger {
                         Button(variant = ButtonVariant::Outline, size = ButtonSize::Sm, on:click = open) {
                             Icon(icon = icons::FOLDER_OPEN)
-                            text {"Open folder"}
+                            text {{tr!("open-folder")}}
                         }
                     }
                     TooltipContent {{tooltip.clone()}}
@@ -75,16 +78,16 @@ fn EnginesGroup() -> impl IntoView {
     let engines = move || app.prefs.values.with(|v| v.background_engines);
     let memory = move || app.prefs.values.with(|v| v.engine_memory);
     let automatic = preferences::automatic_memory_limit().map_or_else(
-        || "40% of free memory".to_owned(),
-        |bytes| format!("{} now", gib(bytes)),
+        || tr!("preferences-engine-memory-fallback"),
+        |bytes| tr!("preferences-engine-memory-now", size = gib(bytes)),
     );
 
     let engine_choices = vec![
         (
             "automatic".to_owned(),
-            format!("Automatic (up to {ceiling})"),
+            tr!("preferences-engines-automatic", ceiling = ceiling),
         ),
-        ("custom".to_owned(), "Custom".to_owned()),
+        ("custom".to_owned(), tr!("custom")),
     ];
     let choose_engines = UnsyncCallback::new(move |mode: String| {
         app.prefs.edit(|values| {
@@ -98,9 +101,12 @@ fn EnginesGroup() -> impl IntoView {
         })
     });
     let memory_choices = vec![
-        ("automatic".to_owned(), format!("Automatic ({automatic})")),
-        ("custom".to_owned(), "Custom".to_owned()),
-        ("unlimited".to_owned(), "No limit".to_owned()),
+        (
+            "automatic".to_owned(),
+            tr!("preferences-engine-memory-automatic", limit = automatic),
+        ),
+        ("custom".to_owned(), tr!("custom")),
+        ("unlimited".to_owned(), tr!("no-limit")),
     ];
     let choose_memory = UnsyncCallback::new(move |mode: String| {
         app.prefs.edit(|values| {
@@ -127,22 +133,22 @@ fn EnginesGroup() -> impl IntoView {
         })
     });
     view! {
-        SettingsCard(title = "Engine processes") {
+        SettingsCard(title = tr!("preferences-engine-processes")) {
             SettingsItem(
-                label = "Engine path",
-                description = "Path of the kirin-engine executable. Leave empty to use KIRIN_ENGINE, a kirin-engine beside Kirin, or kirin-engine on the search path."
+                label = tr!("preferences-engine-path"),
+                description = tr!("preferences-engine-path-description")
             ) {
                 Input(
                     value = path,
                     on_change = path_changed,
-                    placeholder = "Search for kirin-engine",
-                    label = "Engine path",
+                    placeholder = tr!("preferences-engine-path-placeholder"),
+                    label = tr!("preferences-engine-path"),
                     class = "kirin-prefs__control kirin-prefs__path kirin-mono"
                 )
             }
             SettingsItem(
-                label = "Engines",
-                description = "Engines decoding in the background at once. Automatic adds one while analysis waits for them and removes one while their results wait, using every core but one. No more than fit in memory run at once."
+                label = tr!("preferences-engines"),
+                description = tr!("preferences-engines-description")
             ) {
                 Choice(
                     choices = Signal::stored_local(engine_choices),
@@ -154,7 +160,7 @@ fn EnginesGroup() -> impl IntoView {
                 )
             }
             if move || matches!(engines(), BackgroundEngines::Fixed(_)) {
-                SettingsItem(label = "Count", description = "At most this many, as memory allows.") {
+                SettingsItem(label = tr!("field-count"), description = tr!("preferences-engine-count-description")) {
                     Number(
                         initial = match engines() {
                             BackgroundEngines::Fixed(count) => count as f64,
@@ -172,8 +178,8 @@ fn EnginesGroup() -> impl IntoView {
                 }
             }
             SettingsItem(
-                label = "Memory limit",
-                description = "Memory one engine process may use; background engines running together share it. A process that needs more stops with an error instead of exhausting system memory."
+                label = tr!("preferences-engine-memory"),
+                description = tr!("preferences-engine-memory-description")
             ) {
                 Choice(
                     choices = Signal::stored_local(memory_choices),
@@ -186,7 +192,7 @@ fn EnginesGroup() -> impl IntoView {
                 )
             }
             if move || matches!(memory(), EngineMemory::Limit(_)) {
-                SettingsItem(label = "Limit (GiB)", description = "Memory each engine process may use.") {
+                SettingsItem(label = tr!("field-limit-gib"), description = tr!("preferences-engine-memory-limit-description")) {
                     Number(
                         initial = match memory() {
                             EngineMemory::Limit(gib) => gib,
@@ -201,7 +207,7 @@ fn EnginesGroup() -> impl IntoView {
                 }
             }
             if move || memory() == EngineMemory::Unlimited {
-                Warning(text = "Without a limit, a large binary can exhaust memory and close other applications.")
+                Warning(text = tr!("preferences-no-memory-limit-warning"))
             }
         }
     }
@@ -212,15 +218,15 @@ fn EnginesGroup() -> impl IntoView {
 fn AnalysisMemoryGroup() -> impl IntoView {
     let app = App::get();
     let automatic = kirin_app::analysis::decode::background::allowance::automatic_allowance()
-        .map_or_else(|| "60% of memory".to_owned(), gib);
+        .map_or_else(|| tr!("preferences-analysis-memory-fallback"), gib);
     let mode = move || app.prefs.values.with(|v| v.analysis_memory);
     let choices = vec![
         (
             "automatic".to_owned(),
-            format!("Automatic (up to {automatic})"),
+            tr!("preferences-analysis-memory-automatic", limit = automatic),
         ),
-        ("custom".to_owned(), "Custom".to_owned()),
-        ("unlimited".to_owned(), "No limit".to_owned()),
+        ("custom".to_owned(), tr!("custom")),
+        ("unlimited".to_owned(), tr!("no-limit")),
     ];
     let choose = UnsyncCallback::new(move |chosen: String| {
         app.prefs.edit(|values| {
@@ -235,10 +241,10 @@ fn AnalysisMemoryGroup() -> impl IntoView {
         })
     });
     view! {
-        SettingsCard(title = "Background analysis") {
+        SettingsCard(title = tr!("preferences-background-analysis")) {
             SettingsItem(
-                label = "Analysis memory",
-                description = "Memory Kirin may hold for decoded code before background analysis pauses. It also pauses while less than a tenth of the machine's memory is free. Resuming from the status bar goes on past it."
+                label = tr!("preferences-analysis-memory"),
+                description = tr!("preferences-analysis-memory-description")
             ) {
                 Choice(
                     choices = Signal::stored_local(choices),
@@ -251,7 +257,7 @@ fn AnalysisMemoryGroup() -> impl IntoView {
                 )
             }
             if move || matches!(mode(), AnalysisMemory::Limit(_)) {
-                SettingsItem(label = "Limit (GiB)") {
+                SettingsItem(label = tr!("field-limit-gib")) {
                     Number(
                         initial = match mode() {
                             AnalysisMemory::Limit(gib) => gib,
@@ -266,7 +272,7 @@ fn AnalysisMemoryGroup() -> impl IntoView {
                 }
             }
             if move || mode() == AnalysisMemory::Unlimited {
-                Warning(text = "Without a limit, analysing a large binary can exhaust memory and close other applications.")
+                Warning(text = tr!("preferences-no-memory-limit-warning"))
             }
         }
     }
@@ -274,7 +280,7 @@ fn AnalysisMemoryGroup() -> impl IntoView {
 
 /// Shows a warning under a setting.
 #[component]
-fn Warning(text: &'static str) -> impl IntoView {
+fn Warning(#[prop(into)] text: String) -> impl IntoView {
     view! {
         row(class = "kirin-prefs__warning", a11y:role = Role::Alert) {
             Icon(icon = icons::TRIANGLE_ALERT)

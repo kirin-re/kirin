@@ -7,6 +7,7 @@
 
 use super::classification::diff;
 use super::*;
+use crate::types::problems::problem_text;
 use kirin_core::{
     data::DataType,
     types::{TypeDef, TypeId, TypeTable},
@@ -155,14 +156,14 @@ impl Knowledge {
         &self,
         expected_revision: u64,
         program: &Program,
-        label: &str,
+        action: Action,
         edits: &[TypeEdit],
     ) -> Result<Self, String> {
         if expected_revision != self.revision() {
-            return Err("Project changed; reload before editing types".into());
+            return Err(tr!("project-changed-retry"));
         }
         let changes = self.type_changes(program, edits)?;
-        self.commit_changes(expected_revision, label.into(), changes)
+        self.commit_changes(expected_revision, action, changes)
     }
 
     /// Validates `edits` the same way as [`Self::edit_types`] and returns their assertion changes.
@@ -186,9 +187,14 @@ impl Knowledge {
                 TypeEdit::Remove(id) if debug.get(*id).is_some() => Some(*id),
                 _ => None,
             }) {
-                let name = debug.get(id).map_or("This type", |d| d.name.as_str());
-                return Err(format!(
-                    "{name} comes from {language} debug info, which the decompiler reads itself, so it is shown for reference and cannot be edited"
+                let name = &debug
+                    .get(id)
+                    .expect("the edit is of a debug-info type")
+                    .name;
+                return Err(tr!(
+                    "knowledge-debug-type-read-only",
+                    name = name.as_str(),
+                    language = language.as_str()
                 ));
             }
         }
@@ -225,17 +231,21 @@ impl Knowledge {
                 let mut others = after.clone();
                 others.remove(*id);
                 if let Some(problem) = others.problems(*id, def, program.layout).first() {
-                    return Err(format!("{}: {}", def.name, problem.message));
+                    return Err(format!("{}: {}", def.name, problem_text(&problem.kind)));
                 }
             }
         }
         for id in &removed {
             if let Some(user) = after.users(*id).first() {
-                let name = before.get(*id).map_or("This type", |d| d.name.as_str());
-                return Err(format!(
-                    "{name} is still used by {}; change or delete that first",
-                    after.get(*user).map_or("another type", |d| d.name.as_str())
-                ));
+                let user = after
+                    .get(*user)
+                    .expect("users are types of the table")
+                    .name
+                    .as_str();
+                return Err(match before.get(*id) {
+                    Some(def) => tr!("type-in-use", name = def.name.as_str(), user = user),
+                    None => tr!("type-in-use-unnamed", user = user),
+                });
             }
         }
         let mut changes = Vec::new();
@@ -305,7 +315,7 @@ impl Knowledge {
                         .range
                         .start
                         .checked_add(items * new)
-                        .ok_or("Resized data overflows")?;
+                        .ok_or_else(|| tr!("knowledge-resized-data-overflow"))?;
                     next.push(ClassifiedRange {
                         range: entry.range.start..end,
                         classification: entry.classification,
@@ -318,7 +328,7 @@ impl Knowledge {
         for edit in edits {
             if let TypeEdit::Apply(range, kind) = edit {
                 if kind.unit(program.layout, &after).is_none() {
-                    return Err("This type has no size to apply".into());
+                    return Err(tr!("knowledge-type-has-no-size"));
                 }
                 next.retain(|entry| {
                     entry.range.end <= range.start || entry.range.start >= range.end
@@ -333,17 +343,18 @@ impl Knowledge {
 
         for pair in next.windows(2) {
             if pair[0].range.end > pair[1].range.start {
-                return Err(format!(
-                    "Typed data at 0x{:x} would overlap data at 0x{:x}",
-                    pair[0].range.start, pair[1].range.start
+                return Err(tr!(
+                    "knowledge-typed-data-overlap",
+                    address = format!("0x{:x}", pair[0].range.start),
+                    other = format!("0x{:x}", pair[1].range.start)
                 ));
             }
         }
         for entry in &next {
             if !typed.contains_range(&entry.range) {
-                return Err(format!(
-                    "Typed data at 0x{:x} would extend past mapped memory",
-                    entry.range.start
+                return Err(tr!(
+                    "knowledge-typed-data-unmapped",
+                    address = format!("0x{:x}", entry.range.start)
                 ));
             }
         }
@@ -407,14 +418,24 @@ mod tests {
 
         // The edit keeps the debug-info ID, and reopening the project keeps the edit.
         let edited = knowledge
-            .edit_types(0, &program, "Edit", &[TypeEdit::Set(derived, header(8))])
+            .edit_types(
+                0,
+                &program,
+                Action::AddType,
+                &[TypeEdit::Set(derived, header(8))],
+            )
             .unwrap();
         let reopened = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
         assert_eq!(reopened.types(&program).get(derived), Some(&header(8)));
 
         // Setting the debug-info definition again stores no assertion.
         let restored = edited
-            .edit_types(1, &program, "Restore", &[TypeEdit::Set(derived, header(4))])
+            .edit_types(
+                1,
+                &program,
+                Action::AddType,
+                &[TypeEdit::Set(derived, header(4))],
+            )
             .unwrap();
 
         assert!(
@@ -426,7 +447,7 @@ mod tests {
 
         // Deleting the type hides it, and undo restores it.
         let deleted = restored
-            .edit_types(2, &program, "Delete", &[TypeEdit::Remove(derived)])
+            .edit_types(2, &program, Action::AddType, &[TypeEdit::Remove(derived)])
             .unwrap();
         assert!(deleted.types(&program).get(derived).is_none());
         let undone = deleted.undo(3).unwrap();
@@ -446,14 +467,16 @@ mod tests {
             .edit_types(
                 0,
                 &program,
-                "Create struct Header",
+                Action::CreateType {
+                    name: "Header".into(),
+                },
                 &[
                     TypeEdit::Set(id, header(8)),
                     TypeEdit::Apply(0x2000..0x2010, typed),
                 ],
             )
             .unwrap();
-        assert_eq!(created.undo_label(), Some("Create struct Header"));
+        assert_eq!(created.undo_label().as_deref(), Some("create type Header"));
         let reopened = Knowledge::load_at(&program, None, path.0.clone()).unwrap();
         assert_eq!(reopened.types(&program).get(id), Some(&header(8)));
         assert_eq!(
@@ -466,7 +489,7 @@ mod tests {
             .edit_types(
                 1,
                 &program,
-                "Edit struct Header",
+                Action::AddType,
                 &[TypeEdit::Set(id, header(12))],
             )
             .unwrap();
@@ -487,22 +510,22 @@ mod tests {
             .edit_types(
                 2,
                 &program,
-                "Create Wrapper",
+                Action::AddType,
                 &[TypeEdit::Set(TypeId(2), user)],
             )
             .unwrap();
         let refused = wrapped
-            .edit_types(3, &program, "Delete Header", &[TypeEdit::Remove(id)])
+            .edit_types(3, &program, Action::AddType, &[TypeEdit::Remove(id)])
             .err()
             .unwrap();
-        assert!(refused.contains("still used by Wrapper"), "{refused}");
+        assert!(refused.contains("is used by Wrapper"), "{refused}");
 
         // Removing both types releases their data, and undo restores it.
         let removed = wrapped
             .edit_types(
                 3,
                 &program,
-                "Delete types",
+                Action::AddType,
                 &[TypeEdit::Remove(id), TypeEdit::Remove(TypeId(2))],
             )
             .unwrap();
@@ -520,7 +543,7 @@ mod tests {
         bad.name = "Header".into();
         assert!(
             restored
-                .edit_types(5, &program, "Edit", &[TypeEdit::Set(id, bad)])
+                .edit_types(5, &program, Action::AddType, &[TypeEdit::Set(id, bad)])
                 .err()
                 .unwrap()
                 .contains("past the end")

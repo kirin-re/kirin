@@ -552,7 +552,7 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
                         on_event = on_event,
                         on_key = on_key,
                         style:font-size = move || Some(format!("{}px", CODE_SIZE * model.zoom.get())),
-                        a11y:label = "Decompiled code"
+                        a11y:label = tr!("decompiler-code")
                     )
                     CompletionPopup(model = model)
                     ThemeColors(colors = colors)

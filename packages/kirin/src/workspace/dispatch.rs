@@ -29,11 +29,11 @@ pub fn run(frame: Frame, id: &str) {
         return;
     };
     let Some(command) = app.commands.command(id) else {
-        frame.toast(Tone::Error, format!("Unknown command {id}"));
+        frame.toast(Tone::Error, tr!("workspace-unknown-command", id = id));
         return;
     };
     if command.discards_edits && app.hub.annotation_drafts.with_untracked(|d| !d.is_empty()) {
-        frame.toast(Tone::Warning, "Save or cancel the decompiler edit first.");
+        frame.toast(Tone::Warning, tr!("finish-decompiler-edit"));
         return;
     }
     let here = frame.handle();

@@ -51,7 +51,7 @@ pub fn open(context: ProgramContext, source: Option<PathBuf>, edit: bool) {
         }
         return;
     }
-    let title = format!("Memory regions: {}", context.program.name);
+    let title = tr!("memory-title", program = context.program.name.as_str());
     let options = crate::widgets::window::options(title.clone())
         .with_size(980.0, 620.0)
         .with_min_size(640.0, 420.0);
@@ -87,9 +87,9 @@ fn files(document: &Knowledge, program: &Program) -> Vec<FileChoice> {
         .find(|source| source.id == primary);
     let mut files = vec![FileChoice {
         id: None,
-        name: format!(
-            "{} (program)",
-            own.map_or(program.name.as_str(), |source| source.name.as_str())
+        name: tr!(
+            "memory-program-file",
+            name = own.map_or(program.name.as_str(), |source| source.name.as_str())
         ),
         length: own.map(|source| source.size),
     }];
@@ -248,8 +248,7 @@ impl Manager {
         let image = self.image();
         let open = self.source_open_untracked();
         let (Some(baseline), true) = (self.baseline_untracked(), open) else {
-            self.editor
-                .finished(Err("Reopen the program to edit its memory regions.".into()));
+            self.editor.finished(Err(tr!("memory-reopen-program")));
             return;
         };
         let Some(document) = self.document() else {
@@ -284,7 +283,7 @@ impl Manager {
         }
         spawn_local(async move {
             let picked = pick_file(PickFile {
-                title: "Add file".into(),
+                title: tr!("add-file"),
                 ..PickFile::default()
             })
             .await;
@@ -375,7 +374,7 @@ fn MemoryWindow(manager: Manager, title: String) -> impl IntoView {
         let program = manager.context.with_value(|c| c.program.clone());
         document().is_some_and(|d| d.memory_layout(&program).ok().flatten().is_some())
     };
-    let undo_label = move || document().and_then(|d| d.undo_label().map(str::to_owned));
+    let undo_label = move || document().and_then(|d| d.undo_label());
     let locked = move || !ready.get() || manager.busy.get() || editor.editing();
     // Focus starts in the window so that Escape reaches it.
     let root = NodeRef::new();
@@ -409,28 +408,28 @@ fn MemoryWindow(manager: Manager, title: String) -> impl IntoView {
                 WindowBar(title = title, on_close = UnsyncCallback::new(move |()| close_button.close()))
                 RegionEditorView(editor = editor)
                 row(class = "kirin-memory__foot") {
-                    Tip(text = "Discard all region edits for this program") {
+                    Tip(text = tr!("memory-restore-loader-layout-tip")) {
                         Button(
                             variant = ButtonVariant::Ghost,
                             disabled = Signal::derive_local(move || locked() || !customized()),
                             on:click = move |_| manager.commit(None)
-                        ) {"Restore loader layout"}
+                        ) {{tr!("memory-restore-loader-layout")}}
                     }
-                    Tip(text = Signal::derive_local(move || undo_label().map(|l| format!("Undo {}", l.to_lowercase())).unwrap_or_default())) {
+                    Tip(text = Signal::derive_local(move || undo_label().map(|action| tr!("undo-action", action = action)).unwrap_or_default())) {
                         Button(
                             variant = ButtonVariant::Ghost,
                             disabled = Signal::derive_local(move || locked() || undo_label().is_none()),
                             on:click = move |_| manager.undo()
                         ) {
-                            Icon(icon = icons::UNDO)
-                            "Undo"
+                            Icon(icon = icons::UNDO) {}
+                            {{tr!("undo")}}
                         }
                     }
                     box(class = "kirin-spacer") {}
                     text(class = "kirin-hint") {{move || if manager.busy.get() {
-                        "Saving…"
+                        tr!("saving")
                     } else {
-                        "Edits are saved to the project. The file is never changed."
+                        tr!("memory-saved-hint")
                     }}}
                 }
             }

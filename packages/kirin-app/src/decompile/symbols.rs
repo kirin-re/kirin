@@ -36,18 +36,18 @@ pub(super) fn validate_local_reference_collisions(
     program: &Program,
     knowledge: &Knowledge,
     name: &str,
-) -> Result<(), &'static str> {
+) -> Result<(), String> {
     if super::labels::matches_declaration_name(result, name)
         || crate::symbols::user_name(program, Some(knowledge), result.function.virtual_address)
             == Some(name)
     {
-        return Err("That name is already used by this function");
+        return Err(tr!("name-used-by-function"));
     }
     if fields(result, program).iter().any(|field| {
         &result.code[field.range.clone()] == name
             || crate::symbols::user_name(program, Some(knowledge), field.address) == Some(name)
     }) {
-        return Err("That name is already used by a referenced function or global");
+        return Err(tr!("name-used-by-global"));
     }
     Ok(())
 }
@@ -62,7 +62,7 @@ pub(super) fn validate(
     knowledge: &Knowledge,
     address: u64,
     name: &str,
-) -> Result<(), &'static str> {
+) -> Result<(), String> {
     let bindings = super::fields::bindings(result);
     let fields = fields(result, program);
     validate_fields(
@@ -78,27 +78,27 @@ fn validate_fields(
     name: &str,
     fields: &[Field],
     bindings: &std::collections::BTreeSet<String>,
-) -> Result<(), &'static str> {
+) -> Result<(), String> {
     super::labels::validate_label(name)?;
     if bindings.contains(name) {
-        return Err("That name is already used by a local in this function");
+        return Err(tr!("name-used-by-local"));
     }
     if address != result.function.virtual_address
         && super::labels::matches_declaration_name(result, name)
     {
-        return Err("That name is already used by this function");
+        return Err(tr!("name-used-by-function"));
     }
     let declaration = address == result.function.virtual_address
         && super::labels::declaration_name(result).is_ok();
     if !declaration && !fields.iter().any(|field| field.address == address) {
-        return Err("This reference could not be resolved in the current function");
+        return Err(tr!("decompile-reference-not-found"));
     }
     if fields.iter().any(|field| {
         field.address != address
             && (&result.code[field.range.clone()] == name
                 || crate::symbols::user_name(program, Some(knowledge), field.address) == Some(name))
     }) {
-        return Err("That name already identifies another reference in this function");
+        return Err(tr!("decompile-name-used-by-reference"));
     }
     Ok(())
 }
@@ -153,9 +153,10 @@ pub(super) fn apply(
             if saved.is_none() {
                 continue;
             }
-            let warning = format!(
-                "Saved symbol label at 0x{:x} was not applied: {error}",
-                field.address
+            let warning = tr!(
+                "decompile-saved-symbol-name-not-applied",
+                address = format!("0x{:x}", field.address),
+                error = error
             );
             if !result.warnings.contains(&warning) {
                 result.warnings.push(warning);
@@ -553,7 +554,7 @@ mod tests {
             result
                 .warnings
                 .iter()
-                .any(|warning| warning.contains("already used by a local"))
+                .any(|warning| warning.contains("already used by another variable"))
         );
 
         let mut retained = baseline.clone();

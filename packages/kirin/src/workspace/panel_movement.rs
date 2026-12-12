@@ -17,21 +17,23 @@ pub fn open(workspace: Workspace) {
     if workspace.dock().panels().is_empty() {
         workspace.frame.toast(
             crate::widgets::alerts::Tone::Info,
-            "Open a panel before moving it.",
+            tr!("workspace-move-no-panel"),
         );
         return;
     }
     workspace.moving.set(true);
 }
 
-/// Placement labels. `apply` picks a placement by index, so the order of these labels matters.
-const PLACEMENTS: [&str; 5] = [
-    "Join tab group",
-    "Split left",
-    "Split right",
-    "Split above",
-    "Split below",
-];
+/// Returns the placement labels. `apply` picks a placement by index, so their order matters.
+fn placements() -> Vec<String> {
+    vec![
+        tr!("workspace-move-join-group"),
+        tr!("workspace-move-split-left"),
+        tr!("workspace-move-split-right"),
+        tr!("workspace-move-split-above"),
+        tr!("workspace-move-split-below"),
+    ]
+}
 
 /// Appends an ordinal such as " (2)" to each label that occurs more than once.
 ///
@@ -77,16 +79,16 @@ fn apply(
     source: PanelId,
     target: PanelId,
     placement: usize,
-) -> Result<(), &'static str> {
+) -> Result<(), String> {
     let dock = workspace.dock();
     if !dock.contains(source) {
-        return Err("The source panel has closed. Reopen Move panel.");
+        return Err(tr!("workspace-move-source-closed"));
     }
     if target == source {
-        return Err("Choose a different destination panel.");
+        return Err(tr!("workspace-move-same-panel"));
     }
     if !dock.contains(target) {
-        return Err("The destination has closed. Reopen Move panel.");
+        return Err(tr!("workspace-move-destination-closed"));
     }
     let place = match placement {
         0 => Place::Group(target),
@@ -94,7 +96,7 @@ fn apply(
         2 => Place::Split(target, Edge::Right),
         3 => Place::Split(target, Edge::Top),
         4 => Place::Split(target, Edge::Bottom),
-        _ => return Err("Choose a placement."),
+        _ => return Err(tr!("workspace-move-choose-placement")),
     };
     dock.move_to(source, place);
     Ok(())
@@ -129,9 +131,7 @@ fn MoveForm(workspace: Workspace) -> impl IntoView {
     let placement = RwSignal::new_local("0".to_owned());
     let error = RwSignal::new_local(None::<String>);
     let choices = StoredValue::new_local(choices);
-    let select = |value: RwSignal<String, LocalStorage>,
-                  name: &'static str,
-                  labels: Vec<String>| {
+    let select = |value: RwSignal<String, LocalStorage>, name: String, labels: Vec<String>| {
         let items = move || {
             labels
                 .iter()
@@ -151,7 +151,7 @@ fn MoveForm(workspace: Workspace) -> impl IntoView {
     };
     let labels: Vec<String> = choices.with_value(|c| c.iter().map(|(_, l)| l.clone()).collect());
     let destinations = labels.clone();
-    let placements: Vec<String> = PLACEMENTS.iter().map(|s| (*s).to_owned()).collect();
+    let placements = placements();
     let submit = move || {
         let index = |s: RwSignal<String, LocalStorage>| s.get_untracked().parse::<usize>().ok();
         let (Some(from), Some(to), Some(at)) =
@@ -161,34 +161,34 @@ fn MoveForm(workspace: Workspace) -> impl IntoView {
         };
         let picked = choices.with_value(|c| Some((c.get(from)?.0, c.get(to)?.0)));
         let Some((from, to)) = picked else {
-            error.set(Some("Destination unavailable.".into()));
+            error.set(Some(tr!("workspace-move-destination-unavailable")));
             return;
         };
         match apply(workspace, from, to, at) {
             Ok(()) => workspace.moving.set(false),
-            Err(reason) => error.set(Some(reason.into())),
+            Err(reason) => error.set(Some(reason)),
         }
     };
     view! {
-        DialogHeader { DialogTitle {"Move panel"} }
+        DialogHeader { DialogTitle {{tr!("workspace-move-title")}} }
         column(class = "ki-dialog-body") {
             Field {
-                FieldLabel {"Panel to move"}
-                {select(source, "Panel to move", labels)}
+                FieldLabel {{tr!("workspace-move-panel")}}
+                {select(source, tr!("workspace-move-panel"), labels)}
             }
             Field {
-                FieldLabel {"Destination"}
-                {select(destination, "Destination", destinations)}
+                FieldLabel {{tr!("workspace-move-destination")}}
+                {select(destination, tr!("workspace-move-destination"), destinations)}
             }
             Field(invalid = Signal::derive_local(move || error.with(Option::is_some))) {
-                FieldLabel {"Placement"}
-                {select(placement, "Placement", placements)}
+                FieldLabel {{tr!("workspace-move-placement")}}
+                {select(placement, tr!("workspace-move-placement"), placements)}
                 {move || error.get().map(|e| view! { FieldError {{e}} }.into_view())}
             }
         }
         DialogFooter {
-            Button(variant = ButtonVariant::Outline, on:click = move |_| workspace.moving.set(false)) {"Cancel"}
-            Button(on:click = move |_| submit()) {"Move"}
+            Button(variant = ButtonVariant::Outline, on:click = move |_| workspace.moving.set(false)) {{tr!("cancel")}}
+            Button(on:click = move |_| submit()) {{tr!("move")}}
         }
     }
 }

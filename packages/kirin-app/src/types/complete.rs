@@ -17,7 +17,7 @@ pub struct Candidate {
     pub name: String,
 
     /// Kind label: `struct`, `union`, `enum`, `typedef`, `opaque`, `function`, or `built-in`.
-    pub kind: &'static str,
+    pub kind: String,
 
     /// Size text such as `0x18 bytes`. A built-in also has a note after the size.
     ///
@@ -43,51 +43,90 @@ pub struct Completion {
 
 // Built-in C names, their sizes in bytes, and a note for each. Kirin's short spellings come first.
 // A size of 0 means pointer-sized, except for `void`.
-const BUILT_INS: &[(&str, u64, &str)] = &[
-    ("u8", 1, "unsigned"),
-    ("u16", 2, "unsigned"),
-    ("u32", 4, "unsigned"),
-    ("u64", 8, "unsigned"),
-    ("i8", 1, "signed"),
-    ("i16", 2, "signed"),
-    ("i32", 4, "signed"),
-    ("i64", 8, "signed"),
-    ("f32", 4, "float"),
-    ("f64", 8, "float"),
-    ("char", 1, "character"),
-    ("bool", 1, "boolean"),
-    ("void", 0, "no value; use void * for an untyped pointer"),
-    ("ptr", 0, "untyped pointer (void *)"),
-    ("size_t", 0, "unsigned, pointer-sized"),
-    ("intptr_t", 0, "signed, pointer-sized"),
-    ("wchar_t", 2, "UTF-16 character"),
-    ("int", 4, "signed"),
-    ("unsigned", 4, "unsigned int"),
-    ("short", 2, "signed"),
-    ("long", 0, "signed, pointer-sized"),
-    ("float", 4, "float"),
-    ("double", 8, "float"),
+const BUILT_INS: &[(&str, u64, Note)] = &[
+    ("u8", 1, Note::Unsigned),
+    ("u16", 2, Note::Unsigned),
+    ("u32", 4, Note::Unsigned),
+    ("u64", 8, Note::Unsigned),
+    ("i8", 1, Note::Signed),
+    ("i16", 2, Note::Signed),
+    ("i32", 4, Note::Signed),
+    ("i64", 8, Note::Signed),
+    ("f32", 4, Note::Float),
+    ("f64", 8, Note::Float),
+    ("char", 1, Note::Character),
+    ("bool", 1, Note::Boolean),
+    ("void", 0, Note::Void),
+    ("ptr", 0, Note::UntypedPointer),
+    ("size_t", 0, Note::UnsignedPointerSized),
+    ("intptr_t", 0, Note::SignedPointerSized),
+    ("wchar_t", 2, Note::Utf16Character),
+    ("int", 4, Note::Signed),
+    ("unsigned", 4, Note::UnsignedInt),
+    ("short", 2, Note::Signed),
+    ("long", 0, Note::SignedPointerSized),
+    ("float", 4, Note::Float),
+    ("double", 8, Note::Float),
 ];
 
 // Built-in names that a data definition accepts, their sizes in bytes, and a note for each. A size
 // of 0 means pointer-sized for `ptr` and variable-length for strings.
-const DATA_BUILT_INS: &[(&str, u64, &str)] = &[
-    ("u8", 1, "unsigned"),
-    ("u16", 2, "unsigned"),
-    ("u32", 4, "unsigned"),
-    ("u64", 8, "unsigned"),
-    ("i8", 1, "signed"),
-    ("i16", 2, "signed"),
-    ("i32", 4, "signed"),
-    ("i64", 8, "signed"),
-    ("f32", 4, "float"),
-    ("f64", 8, "float"),
-    ("ptr", 0, "pointer"),
-    ("string", 0, "NUL-terminated ASCII"),
-    ("utf8", 0, "NUL-terminated UTF-8"),
-    ("utf16", 0, "NUL-terminated UTF-16"),
-    ("utf32", 0, "NUL-terminated UTF-32"),
+const DATA_BUILT_INS: &[(&str, u64, Note)] = &[
+    ("u8", 1, Note::Unsigned),
+    ("u16", 2, Note::Unsigned),
+    ("u32", 4, Note::Unsigned),
+    ("u64", 8, Note::Unsigned),
+    ("i8", 1, Note::Signed),
+    ("i16", 2, Note::Signed),
+    ("i32", 4, Note::Signed),
+    ("i64", 8, Note::Signed),
+    ("f32", 4, Note::Float),
+    ("f64", 8, Note::Float),
+    ("ptr", 0, Note::Pointer),
+    ("string", 0, Note::String("ASCII")),
+    ("utf8", 0, Note::String("UTF-8")),
+    ("utf16", 0, Note::String("UTF-16")),
+    ("utf32", 0, Note::String("UTF-32")),
 ];
+
+// Description of a built-in name that completion shows after its size.
+#[derive(Clone, Copy)]
+enum Note {
+    Unsigned,
+    Signed,
+    Float,
+    Character,
+    Boolean,
+    Void,
+    UntypedPointer,
+    UnsignedPointerSized,
+    SignedPointerSized,
+    Utf16Character,
+    UnsignedInt,
+    Pointer,
+    // A NUL-terminated string in the named encoding.
+    String(&'static str),
+}
+
+impl Note {
+    fn text(self) -> String {
+        match self {
+            Self::Unsigned => tr!("type-note-unsigned"),
+            Self::Signed => tr!("type-note-signed"),
+            Self::Float => tr!("type-note-float"),
+            Self::Character => tr!("type-note-character"),
+            Self::Boolean => tr!("type-note-boolean"),
+            Self::Void => tr!("type-note-void"),
+            Self::UntypedPointer => tr!("type-note-untyped-pointer"),
+            Self::UnsignedPointerSized => tr!("type-note-unsigned-pointer-sized"),
+            Self::SignedPointerSized => tr!("type-note-signed-pointer-sized"),
+            Self::Utf16Character => tr!("type-note-utf16-character"),
+            Self::UnsignedInt => tr!("type-note-unsigned-int"),
+            Self::Pointer => tr!("type-note-pointer"),
+            Self::String(encoding) => tr!("type-note-string", encoding = encoding),
+        }
+    }
+}
 
 /// Grammar of the text being completed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -185,12 +224,14 @@ pub fn complete_in(
 
     for (id, def) in table.iter() {
         let kind = match (&def.kind, record) {
-            (TypeKind::Struct { .. }, None | Some("struct")) => "struct",
-            (TypeKind::Union { .. }, None | Some("union")) => "union",
-            (TypeKind::Enum { .. }, None | Some("enum")) => "enum",
-            (TypeKind::Typedef(_), None) => "typedef",
-            (TypeKind::Opaque { .. }, None | Some("struct")) => "opaque",
-            (TypeKind::Function(_), None) if vocabulary == Vocabulary::C => "function",
+            (TypeKind::Struct { .. }, None | Some("struct")) => "struct".to_owned(),
+            (TypeKind::Union { .. }, None | Some("union")) => "union".to_owned(),
+            (TypeKind::Enum { .. }, None | Some("enum")) => "enum".to_owned(),
+            (TypeKind::Typedef(_), None) => "typedef".to_owned(),
+            (TypeKind::Opaque { .. }, None | Some("struct")) => tr!("type-kind-opaque"),
+            (TypeKind::Function(_), None) if vocabulary == Vocabulary::C => {
+                tr!("type-kind-function")
+            }
             _ => continue,
         };
         if def.name.starts_with("__anon_") {
@@ -200,7 +241,7 @@ pub fn complete_in(
             continue;
         };
         let detail = match table.def_size(id, layout) {
-            Ok(size) => format!("0x{size:x} bytes"),
+            Ok(size) => tr!("type-size-hex", size = format!("0x{size:x}")),
             Err(_) => String::new(),
         };
         ranked.push((
@@ -228,15 +269,14 @@ pub fn complete_in(
                 (size, _) => size,
             };
             let detail = match size {
-                0 => note.to_string(),
-                1 => format!("1 byte, {note}"),
-                n => format!("{n} bytes, {note}"),
+                0 => note.text(),
+                size => tr!("type-size-note", size = size, note = note.text()),
             };
             ranked.push((
                 score,
                 Candidate {
                     name: name.to_string(),
-                    kind: "built-in",
+                    kind: tr!("type-kind-built-in"),
                     detail,
                     user: false,
                 },
@@ -397,7 +437,7 @@ mod tests {
         });
         let candidate = Candidate {
             name: "Node".into(),
-            kind: "struct",
+            kind: "struct".into(),
             detail: String::new(),
             user: true,
         };

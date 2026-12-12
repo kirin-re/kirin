@@ -49,12 +49,6 @@ const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
 // The strings of a large Rust program total several times the size of the program.
 const STRINGS_OUTPUT_LIMIT: u64 = 1024 * 1024 * 1024;
 
-/// Error message for a run that was stopped because it exceeded its time limit.
-pub(crate) const TIMED_OUT: &str = "Engine query timed out";
-
-/// Error message for a run whose output exceeded its size limit.
-const OUTPUT_OVERFLOW: &str = "Engine output exceeded the query limit";
-
 // Reads at most `limit` bytes of `stream`. Sets `overflow` if the stream contains more.
 fn drain(mut stream: impl Read, limit: u64, overflow: Arc<AtomicBool>) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -74,6 +68,7 @@ fn drain(mut stream: impl Read, limit: u64, overflow: Arc<AtomicBool>) -> std::i
 ///
 /// - `Error::Cancelled` if the run is cancelled.
 /// - `Error::Memory` if the engine reaches its memory cap.
+/// - `Error::TimedOut` or `Error::OutputLimit` if the run exceeds its time or output limit.
 /// - `Error::Engine` with the engine's message if the engine fails.
 /// - `Error::Unsupported` if the engine uses another protocol.
 pub(crate) fn query(
@@ -228,14 +223,10 @@ fn log_outcome(query: &Query, result: &Result<std::process::Output>) {
         Query::Targets => "raw-image targets",
     };
     match result {
-        Err(Error::Memory { limit }) => log::warn!(
-            target: "kirin::engine",
-            "Engine {command} stopped at its memory limit ({} MiB)",
-            limit >> 20
-        ),
-        Err(Error::Engine(message)) => {
-            log::warn!(target: "kirin::engine", "Engine {command}: {message}")
-        }
+        Err(
+            error
+            @ (Error::Memory { .. } | Error::Engine(_) | Error::TimedOut | Error::OutputLimit),
+        ) => log::warn!(target: "kirin::engine", "Engine {command}: {error}"),
         Ok(output) => {
             #[cfg(not(unix))]
             let _ = output;
@@ -313,7 +304,7 @@ fn run(
                 if background {
                     record_peak(limit);
                 }
-                break Err(Error::Memory { limit });
+                break Err(Error::Memory { limit: Some(limit) });
             }
         }
         if cancel.is_cancelled() || overflow.load(Ordering::Relaxed) || started.elapsed() > timeout
@@ -323,9 +314,9 @@ fn run(
             break Err(if cancel.is_cancelled() {
                 Error::Cancelled
             } else if overflow.load(Ordering::Relaxed) {
-                Error::Engine(OUTPUT_OVERFLOW.into())
+                Error::OutputLimit
             } else {
-                Error::Engine(TIMED_OUT.into())
+                Error::TimedOut
             });
         }
         match child.try_wait() {
@@ -353,7 +344,7 @@ fn run(
         if background {
             record_peak(limit);
         }
-        return Err(Error::Memory { limit });
+        return Err(Error::Memory { limit: Some(limit) });
     }
 
     if background && peak > 0 {
@@ -362,7 +353,7 @@ fn run(
     drop(permit);
 
     if overflow.load(Ordering::Relaxed) {
-        return Err(Error::Engine(OUTPUT_OVERFLOW.into()));
+        return Err(Error::OutputLimit);
     }
     Ok(std::process::Output {
         status,
@@ -461,7 +452,12 @@ mod tests {
             "echo 'memory allocation of 8 bytes failed' >&2; exit 134",
         );
         let exhausted = run_script(&aborted, &cancel, Duration::from_secs(5));
-        assert!(matches!(exhausted, Err(Error::Memory { limit }) if limit == MINIMUM_LIMIT));
+        assert!(matches!(
+            exhausted,
+            Err(Error::Memory {
+                limit: Some(MINIMUM_LIMIT)
+            })
+        ));
 
         set_memory_policy(MemoryPolicy::Automatic);
         assert!(memory_limit().is_some_and(|limit| limit >= 512 << 20));

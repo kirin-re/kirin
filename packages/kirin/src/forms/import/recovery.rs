@@ -163,21 +163,18 @@ impl Startup {
     }
 }
 
-/// Returns the cause of a crash as a phrase that follows "because of".
-fn cause(report: &CrashReport) -> String {
+/// Returns the description of a crash. `more` counts the reports saved after `report`.
+fn crash_description(report: &CrashReport, more: usize) -> String {
+    let time = ago(report.time);
     if report.message.is_empty() {
-        "an internal error".to_owned()
+        tr!("form-crash-description", ago = time, more = more)
     } else {
-        format!("an internal error: {}", report.message)
-    }
-}
-
-/// Returns a sentence that counts the reports saved after the one shown, or an empty string.
-fn more_reports(more: usize) -> String {
-    match more {
-        0 => String::new(),
-        1 => " One more report was saved since.".into(),
-        n => format!(" {n} more reports were saved since."),
+        tr!(
+            "form-crash-description-message",
+            ago = time,
+            message = report.message.as_str(),
+            more = more,
+        )
     }
 }
 
@@ -185,30 +182,28 @@ fn more_reports(more: usize) -> String {
 fn StartupDialog(startup: Startup) -> impl IntoView {
     crate::widgets::controls::install();
     let crashed = startup.crash.with_value(Option::is_some);
-    let title = if crashed {
-        "Kirin quit unexpectedly"
+    let title = StoredValue::new_local(if crashed {
+        tr!("form-crash-title")
     } else {
-        "Recover unsaved changes"
-    };
+        tr!("form-recover-title")
+    });
     let has_rows = startup.orphans.with_value(|o| !o.is_empty());
     view! {
         DialogContent(class = "ki-dialog-medium") {
             column(class = "ki-dialog-body") {
                 DialogHeader {
-                    DialogTitle {{title}}
+                    DialogTitle {{title.get_value()}}
                 }
                 if move || crashed {
                     CrashPart(startup)
                 } else {}
                 if move || has_rows {
-                    SettingsGroup(a11y:label = "Unsaved changes", class = "ki-dialog-fill") {
+                    SettingsGroup(a11y:label = tr!("unsaved-changes"), class = "ki-dialog-fill") {
                         // The dialog title already labels the section when nothing crashed.
                         if move || crashed {
-                            SettingsGroupLabel {"Unsaved changes"}
+                            SettingsGroupLabel {{tr!("unsaved-changes")}}
                         } else {}
-                        SettingsGroupDescription {
-                            "These projects had changes that were not saved when Kirin stopped. Recover opens a project with them, still unsaved."
-                        }
+                        SettingsGroupDescription {{tr!("form-recover-description")}}
                         ItemGroup(class = "kirin-item-list ki-dialog-fill ki-dialog-scroll") {
                             for index in move || (0..startup.orphans.with_value(Vec::len)).collect::<Vec<_>>(), key = |index: &usize| *index {
                                 OrphanRow(startup, index)
@@ -218,9 +213,9 @@ fn StartupDialog(startup: Startup) -> impl IntoView {
                 } else {}
                 row(class = "ki-dialog-actions") {
                     text(class = "kirin-hint kirin-spacer") {
-                        {move || if startup.pending() { "Projects left as they are are offered again next time." } else { "" }}
+                        {move || if startup.pending() { tr!("form-recover-later") } else { String::new() }}
                     }
-                    DialogClose(variant = ButtonVariant::Outline) {"Close"}
+                    DialogClose(variant = ButtonVariant::Outline) {{tr!("close")}}
                 }
             }
         }
@@ -230,15 +225,9 @@ fn StartupDialog(startup: Startup) -> impl IntoView {
 #[component]
 fn CrashPart(startup: Startup) -> impl IntoView {
     let text = startup.crash.with_value(|report| {
-        report.as_ref().map(|report| {
-            format!(
-                "Kirin stopped {} because of {}. A crash report with the details was saved on \
-                 this computer; nothing was sent anywhere.{}",
-                ago(report.time),
-                cause(report),
-                more_reports(startup.more)
-            )
-        })
+        report
+            .as_ref()
+            .map(|report| crash_description(report, startup.more))
     });
     let clipboard = try_use_clipboard();
     view! {
@@ -254,7 +243,7 @@ fn CrashPart(startup: Startup) -> impl IntoView {
                             startup.copied.set(true);
                         }
                     }
-                ) {{move || if startup.copied.get() { "Copied" } else { "Copy report" }}}
+                ) {{move || if startup.copied.get() { tr!("copied") } else { tr!("form-crash-copy-report") }}}
                 Button(
                     size = ButtonSize::Sm,
                     variant = ButtonVariant::Ghost,
@@ -263,7 +252,7 @@ fn CrashPart(startup: Startup) -> impl IntoView {
                             crate::desktop::open(&report.path);
                         }
                     }
-                ) {"Show report"}
+                ) {{tr!("form-crash-show-report")}}
             }
         }
     }
@@ -278,8 +267,12 @@ fn OrphanRow(startup: Startup, index: usize) -> impl IntoView {
     let place = orphan
         .file
         .as_deref()
-        .map_or_else(|| "Untitled project".to_owned(), tilde);
-    let detail = format!("{place} · changed {}", ago(orphan.changed));
+        .map_or_else(|| tr!("project-untitled"), tilde);
+    let detail = tr!(
+        "form-recover-detail",
+        place = place,
+        ago = ago(orphan.changed),
+    );
     let state = move || startup.state(index);
     let open = move || state().open();
     let busy = Signal::derive_local(move || state().busy());
@@ -295,7 +288,7 @@ fn OrphanRow(startup: Startup, index: usize) -> impl IntoView {
                 ItemActions {
                     Button(size = ButtonSize::Sm, disabled = busy, on:click = move |_| startup.recover(index)) {
                         if move || state() == State::Recovering { Spinner() } else {}
-                        "Recover"
+                        {{tr!("recover")}}
                     }
                     if move || confirming() {
                         Button(
@@ -305,7 +298,7 @@ fn OrphanRow(startup: Startup, index: usize) -> impl IntoView {
                             on:click = move |_| startup.discard(index)
                         ) {
                             if move || state() == State::Discarding { Spinner() } else {}
-                            "Discard project?"
+                            {{tr!("form-recover-discard-confirm")}}
                         }
                     } else {
                         Button(
@@ -313,11 +306,11 @@ fn OrphanRow(startup: Startup, index: usize) -> impl IntoView {
                             variant = ButtonVariant::Ghost,
                             disabled = busy,
                             on:click = move |_| startup.discard(index)
-                        ) {"Discard"}
+                        ) {{tr!("discard")}}
                     }
                 }
             } else {
-                text(class = "kirin-hint") {{move || if state() == State::Recovered { "Recovered" } else { "Discarded" }}}
+                text(class = "kirin-hint") {{move || if state() == State::Recovered { tr!("form-recover-recovered") } else { tr!("form-recover-discarded") }}}
             }
         }
     }
@@ -329,14 +322,24 @@ mod tests {
 
     #[test]
     fn further_reports_are_counted() {
-        assert_eq!(more_reports(0), "");
-        assert_eq!(more_reports(1), " One more report was saved since.");
-        assert_eq!(more_reports(3), " 3 more reports were saved since.");
-        let report = CrashReport {
+        let mut report = CrashReport {
             path: "/x".into(),
             time: std::time::SystemTime::now(),
             message: String::new(),
         };
-        assert_eq!(cause(&report), "an internal error");
+        let saved = "A crash report was saved on this computer and was not sent anywhere.";
+        assert_eq!(
+            crash_description(&report, 0),
+            format!("Kirin stopped just now because of an internal error. {saved}")
+        );
+        report.message = "index out of bounds".into();
+        assert_eq!(
+            crash_description(&report, 1),
+            format!(
+                "Kirin stopped just now because of an internal error: index out of bounds. \
+                 {saved} One more report was saved since then."
+            )
+        );
+        assert!(crash_description(&report, 3).ends_with(" 3 more reports were saved since then."));
     }
 }

@@ -144,7 +144,7 @@ impl Inventory {
             let generation = this.generation.with_value(|g| g + 1);
             this.generation.set_value(generation);
             this.loading.set(true);
-            app.hub.set_activity(id, Some("Updating Inventory…".into()));
+            app.hub.set_activity(id, Some(tr!("inventory-updating")));
             this.wanted.set_value(Some(Wanted {
                 generation,
                 program: Arc::clone(&program.0),
@@ -260,7 +260,7 @@ impl Inventory {
 
     /// Opens every group and subgroup if `open` is true, and closes them otherwise.
     pub fn toggle_all(self, open: bool) {
-        for group in GROUPS.iter().chain(SYMBOLS.iter()).map(|(group, _)| *group) {
+        for group in GROUPS.into_iter().chain(SYMBOLS) {
             if self
                 .active_collapsed_untracked()
                 .with_untracked(|c| c.contains(&group))
@@ -306,7 +306,7 @@ impl Inventory {
         let grouped = self.grouped.get_untracked();
         let mut position = None;
         let mut rows = 0;
-        for &(child, _) in &SYMBOLS {
+        for child in SYMBOLS {
             if child == category {
                 position = Some(rows);
             }

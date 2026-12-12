@@ -12,6 +12,7 @@ use super::{
     selection::unclassified_warning,
     symbols,
 };
+use crate::knowledge::action::Action;
 use kirin_core::{
     decompiler::{Annotation, DecompilerOutput},
     program::Program,
@@ -180,7 +181,7 @@ impl DecompileRequest {
             .count()
             != 1
         {
-            return Err("Local variable changed since this draft was opened".into());
+            return Err(tr!("decompile-variable-changed"));
         }
         let (annotations, warnings) = prepare_annotations(program, knowledge, &baseline)?;
         let (types, same_types) = display_types(program, knowledge);
@@ -218,10 +219,10 @@ impl DecompileRequest {
             })
             .count();
         if matches != 1 && !edit.text.trim().is_empty() {
-            return Err("The local declaration could not be resolved for this comment".into());
+            return Err(tr!("decompile-comment-variable-not-found"));
         }
         if self.cancellation.is_cancelled() {
-            return Err("Comment edit cancelled".into());
+            return Err(tr!("edit-cancelled"));
         }
         let saved = knowledge.edit_local_comment(
             knowledge.revision(),
@@ -268,7 +269,7 @@ impl DecompileRequest {
             || edit.baseline.function.address_space != program.address_space
             || edit.baseline.revision != program.revision
         {
-            return Err("Symbol reference belongs to a stale or different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         let mut output = self.run_with_knowledge(
             source,
@@ -287,7 +288,7 @@ impl DecompileRequest {
             labels::rename_declaration(&mut output.display, edit.name)?;
         }
         if self.cancellation.is_cancelled() {
-            return Err("Rename cancelled".into());
+            return Err(tr!("edit-cancelled"));
         }
         let saved = knowledge.edit(
             knowledge.revision(),
@@ -327,10 +328,10 @@ impl DecompileRequest {
                 .iter()
                 .any(|function| function.start == baseline.function.virtual_address)
         {
-            return Err("Function comment target is not current".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         if text.len() > 65536 || text.contains('\0') {
-            return Err("Invalid comment text".into());
+            return Err(tr!("comment-invalid"));
         }
         let output = self.run_with_knowledge_inner(
             source,
@@ -340,7 +341,7 @@ impl DecompileRequest {
             Some(text),
         )?;
         if self.cancellation.is_cancelled() {
-            return Err("Comment edit cancelled".into());
+            return Err(tr!("edit-cancelled"));
         }
         let saved = knowledge.edit(
             knowledge.revision(),
@@ -382,7 +383,7 @@ impl DecompileRequest {
                 .iter()
                 .any(|function| function.start == baseline.function.virtual_address)
         {
-            return Err("Function label target is not current".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         let mut output = self.run_with_knowledge(
             source,
@@ -404,11 +405,12 @@ impl DecompileRequest {
             knowledge,
             Some((baseline.function.virtual_address, name)),
         );
-        output.display.warnings.retain(|warning| {
-            !warning.starts_with("Saved function label was not applied to the declaration:")
-        });
+        output
+            .display
+            .warnings
+            .retain(|warning| !labels::is_name_warning(warning));
         if self.cancellation.is_cancelled() {
-            return Err("Rename cancelled".into());
+            return Err(tr!("edit-cancelled"));
         }
         let saved = knowledge.edit(
             knowledge.revision(),
@@ -447,7 +449,7 @@ impl DecompileRequest {
                 .iter()
                 .any(|m| m.addresses.contains(&edit.address))
         {
-            return Err("Comment target is not mapped in the current function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         let (mut annotations, warnings) = prepare_annotations(program, knowledge, edit.baseline)?;
         annotations.retain(|annotation| {
@@ -469,7 +471,7 @@ impl DecompileRequest {
             &annotations,
         )?;
         if self.cancellation.is_cancelled() {
-            return Err("Comment edit cancelled".into());
+            return Err(tr!("edit-cancelled"));
         }
         let saved = knowledge.edit(
             knowledge.revision(),
@@ -531,28 +533,30 @@ impl DecompileRequest {
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
         {
-            return Err("The field belongs to a stale or different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         let table = knowledge.types(program);
         members::validate_rename(&table, owner, index, name)?;
         let mut def = table
             .get(owner)
             .cloned()
-            .ok_or("The type no longer exists")?;
+            .ok_or_else(|| tr!("type-deleted"))?;
         let (kirin_core::types::TypeKind::Struct { fields, .. }
         | kirin_core::types::TypeKind::Union { fields, .. }) = &mut def.kind
         else {
-            return Err("The type is no longer a structure".into());
+            return Err(tr!("decompile-type-not-structure"));
         };
-        let label = format!("Rename field {} to {name}", fields[index].name);
-        fields[index].name = name.to_owned();
+        let from = std::mem::replace(&mut fields[index].name, name.to_owned());
         if self.cancellation.is_cancelled() {
-            return Err("Rename cancelled".into());
+            return Err(tr!("edit-cancelled"));
         }
         let saved = knowledge.edit_types(
             knowledge.revision(),
             program,
-            &label,
+            Action::RenameField {
+                from,
+                to: name.to_owned(),
+            },
             &[crate::knowledge::types::TypeEdit::Set(owner, def)],
         )?;
         let function = baseline.function.virtual_address;
@@ -594,10 +598,10 @@ impl DecompileRequest {
         splits.push(edit.split);
         let after = this.run_split(source, program, function, &splits)?;
         if after.declined(&Annotation::Split(edit.split)) {
-            return Err("The decompiler cannot split this variable here".into());
+            return Err(tr!("decompile-split-declined"));
         }
         if self.cancellation.is_cancelled() {
-            return Err("Split cancelled".into());
+            return Err(tr!("edit-cancelled"));
         }
         let saved = knowledge.split_local(
             knowledge.revision(),
@@ -639,7 +643,7 @@ impl DecompileRequest {
             .field
             .is_some_and(|field| field >= edit.edge.fields.len())
         {
-            return Err("The union has no such field".into());
+            return Err(tr!("decompile-union-field-missing"));
         }
         let forced = edit.field.map(|field| edit.edge.force(field));
         if let Some(forced) = &forced {
@@ -654,10 +658,10 @@ impl DecompileRequest {
             let display =
                 this.run_with_annotations(source, program, function, &types, &annotations)?;
             if display.declined(&sent) {
-                return Err("The decompiler cannot read the union through that field here".into());
+                return Err(tr!("decompile-union-field-declined"));
             }
             if self.cancellation.is_cancelled() {
-                return Err("Cancelled".into());
+                return Err(tr!("edit-cancelled"));
             }
         }
         let saved = knowledge.force_union_field(
@@ -699,7 +703,7 @@ impl DecompileRequest {
         if let Some(display_as) = edit.display {
             let display = display_as
                 .display(&knowledge.types(program), &constant)
-                .ok_or("The enumeration has no member for this value")?;
+                .ok_or_else(|| tr!("decompile-enumeration-member-missing"))?;
             let splits = knowledge.local_splits(location);
             let baseline = this.run_split(source, program, function, &splits)?;
             let (mut annotations, _) = prepare_annotations(program, knowledge, &baseline)?;
@@ -712,10 +716,10 @@ impl DecompileRequest {
             let display =
                 this.run_with_annotations(source, program, function, &types, &annotations)?;
             if display.declined(&sent) {
-                return Err("The decompiler cannot print this constant that way".into());
+                return Err(tr!("decompile-display-declined"));
             }
             if self.cancellation.is_cancelled() {
-                return Err("Cancelled".into());
+                return Err(tr!("edit-cancelled"));
             }
         }
         let saved = knowledge.display_constant(
@@ -772,7 +776,7 @@ impl DecompileRequest {
                 && crate::knowledge::locals::evidence(&output.display.variables[field.variable])
                     != identity
         }) {
-            return Err("This name is already used by another local or argument".into());
+            return Err(tr!("name-used-by-local"));
         }
         symbols::validate_local_reference_collisions(
             &output.display,
@@ -788,7 +792,7 @@ impl DecompileRequest {
             Some((rename.selector, rename.name)),
         )?;
         if self.cancellation.is_cancelled() {
-            return Err("Rename cancelled".into());
+            return Err(tr!("edit-cancelled"));
         }
         let saved = knowledge.edit_local_name(
             knowledge.revision(),
@@ -834,7 +838,7 @@ impl DecompileRequest {
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
         {
-            return Err("The declaration belongs to a stale or different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         let plan = declarations::plan(
             display,
@@ -876,7 +880,7 @@ impl DecompileRequest {
                 .collect(),
         };
         if self.cancellation.is_cancelled() {
-            return Err("Edit cancelled".into());
+            return Err(tr!("edit-cancelled"));
         }
         let saved = knowledge.edit_declaration(knowledge.revision(), program, baseline, &parts)?;
 

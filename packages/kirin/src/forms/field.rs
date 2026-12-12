@@ -4,6 +4,7 @@
 //! new name or comment.
 
 use kirin_app::context::ProgramContext;
+use kirin_app::knowledge::action::Action;
 use kirin_app::knowledge::types::TypeEdit;
 use kirin_app::types::FieldTarget;
 use kirin_core::types::{Field as TypeField, TypeKind};
@@ -57,8 +58,16 @@ pub fn edit(context: ProgramContext, target: FieldTarget, part: Part) {
 
 fn title(owner: &str, field: &TypeField, part: Part) -> String {
     match part {
-        Part::Name => format!("Rename field {owner}.{}", field.name),
-        Part::Comment => format!("Comment on {owner}.{}", field.name),
+        Part::Name => tr!(
+            "form-field-rename-title",
+            owner = owner,
+            field = field.name.as_str()
+        ),
+        Part::Comment => tr!(
+            "form-field-comment-title",
+            owner = owner,
+            field = field.name.as_str()
+        ),
     }
 }
 
@@ -71,30 +80,34 @@ fn change(
     target: &FieldTarget,
     part: Part,
     text: String,
-) -> Result<(String, TypeEdit), String> {
+) -> Result<(Action, TypeEdit), String> {
     let table = document.types(&context.program);
     let mut def = table
         .get(target.owner)
         .cloned()
-        .ok_or("The type no longer exists.")?;
+        .ok_or_else(|| tr!("type-deleted"))?;
     let (TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) = &mut def.kind else {
-        return Err("The type no longer exists.".into());
+        return Err(tr!("type-deleted"));
     };
     let field = fields
         .get_mut(target.index)
-        .ok_or("The field no longer exists.")?;
-    let label = match part {
+        .ok_or_else(|| tr!("field-deleted"))?;
+    let action = match part {
         Part::Name => {
-            let label = format!("Rename field {} to {text}", field.name);
-            field.name = text;
-            label
+            let from = std::mem::replace(&mut field.name, text);
+            Action::RenameField {
+                from,
+                to: field.name.clone(),
+            }
         }
         Part::Comment => {
             field.comment = text;
-            format!("Comment on field {}", field.name)
+            Action::CommentField {
+                name: field.name.clone(),
+            }
         }
     };
-    Ok((label, TypeEdit::Set(target.owner, def)))
+    Ok((action, TypeEdit::Set(target.owner, def)))
 }
 
 #[component]
@@ -120,7 +133,7 @@ fn FieldForm(
             return;
         };
         let text = value.get_untracked().trim().to_owned();
-        let (label, edit) = match change(&context, &document, &target, part, text) {
+        let (action, edit) = match change(&context, &document, &target, part, text) {
             Ok(change) => change,
             Err(failed) => {
                 submission.fail(failed);
@@ -130,14 +143,14 @@ fn FieldForm(
         let program = crate::windows::types::program_untracked(&context.program);
         let window = window.clone();
         submission.run(
-            crate::windows::types::commit(program, label, vec![edit]),
+            crate::windows::types::commit(program, action, vec![edit]),
             move || window.close(),
         );
     };
     let on_key = on_enter(submit.clone());
     let placeholder = match part {
-        Part::Name => "Field name",
-        Part::Comment => "Comment",
+        Part::Name => tr!("form-field-name"),
+        Part::Comment => tr!("column-comment"),
     };
     view! {
         FormFrame(title = title, busy = busy) {
@@ -146,11 +159,11 @@ fn FieldForm(
                     value = value,
                     node_ref = input,
                     disabled = busy,
-                    placeholder = placeholder,
+                    placeholder = placeholder.clone(),
                     label = placeholder,
                     on:key_down = on_key
                 )
-                Hint(text = "Changes the type, so every item and function using it follows.".to_owned())
+                Hint(text = tr!("form-field-hint"))
                 ErrorLine(error = submission.error)
             }
             FormFooter {

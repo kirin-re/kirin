@@ -17,9 +17,12 @@ pub fn parse_hex(text: &str) -> Option<u64> {
 /// Formats a byte count as bytes below 1 KiB and as KiB or MiB with one decimal place above that.
 pub fn byte_size(bytes: u64) -> String {
     match bytes {
-        0..1024 => format!("{bytes} bytes"),
-        1024..1_048_576 => format!("{:.1} KiB", bytes as f64 / 1024.),
-        _ => format!("{:.1} MiB", bytes as f64 / 1_048_576.),
+        0..1024 => tr!("size-bytes", count = bytes),
+        1024..1_048_576 => tr!("size-kib", size = format!("{:.1}", bytes as f64 / 1024.)),
+        _ => tr!(
+            "size-mib",
+            size = format!("{:.1}", bytes as f64 / 1_048_576.)
+        ),
     }
 }
 
@@ -28,15 +31,15 @@ pub fn byte_size(bytes: u64) -> String {
 /// A single byte is shown as `1 byte`. For other counts, the exact value in hexadecimal is shown as
 /// well.
 pub fn exact_size(bytes: u64) -> String {
+    let hex = format!("0x{bytes:x}");
     match bytes {
-        1 => "1 byte".into(),
         n if n >= 1 << 20 && n.is_multiple_of(1 << 20) => {
-            format!("{} MiB (0x{n:x} bytes)", n >> 20)
+            tr!("size-exact-mib", size = n >> 20, hex = hex)
         }
         n if n >= 1 << 10 && n.is_multiple_of(1 << 10) => {
-            format!("{} KiB (0x{n:x} bytes)", n >> 10)
+            tr!("size-exact-kib", size = n >> 10, hex = hex)
         }
-        n => format!("{n} bytes (0x{n:x})"),
+        n => tr!("size-exact-bytes", count = n, hex = hex),
     }
 }
 
@@ -64,11 +67,6 @@ pub fn tilde(path: &Path) -> String {
     }
 }
 
-/// Formats a count of `n` things. The noun is `one` for a single thing and `many` otherwise.
-pub fn count(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 /// Returns how long ago `time` was (e.g. "2 hours ago").
 ///
 /// A time less than a minute ago, or a time in the future, is shown as "just now".
@@ -76,13 +74,12 @@ pub fn ago(time: SystemTime) -> String {
     let seconds = SystemTime::now()
         .duration_since(time)
         .map_or(0, |elapsed| elapsed.as_secs());
-    let (count, unit) = match seconds {
-        0..60 => return "just now".into(),
-        60..3600 => (seconds / 60, "minute"),
-        3600..86_400 => (seconds / 3600, "hour"),
-        _ => (seconds / 86_400, "day"),
-    };
-    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+    match seconds {
+        0..60 => tr!("time-just-now"),
+        60..3600 => tr!("time-minutes-ago", count = seconds / 60),
+        3600..86_400 => tr!("time-hours-ago", count = seconds / 3600),
+        _ => tr!("time-days-ago", count = seconds / 86_400),
+    }
 }
 
 #[cfg(test)]

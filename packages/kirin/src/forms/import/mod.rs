@@ -65,7 +65,7 @@ pub fn register() {
         },
         move |invocation: &Invocation| match App::get().hub.active_context(invocation.window) {
             Some(context) if crate::analysis::runs::running(&context.program.image) => {
-                CommandState::disabled("The program is being analyzed")
+                CommandState::disabled(tr!("form-program-analyzing"))
             }
             _ => CommandState::READY,
         },

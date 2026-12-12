@@ -15,6 +15,7 @@ pub use working::{
     working_directory,
 };
 
+use crate::analysis::messages::error_text;
 use crate::knowledge::Knowledge;
 use kirin_core::{program::Program, raw_image::RawImage};
 use kirin_project::{ImageIdentity, SourceFile, Store};
@@ -117,6 +118,30 @@ pub fn distinct_names(paths: &[&Path]) -> Vec<String> {
     }
 }
 
+/// Returns the description of a project database error for the user.
+///
+/// SQLite, file system, and JSON errors keep the English text of their library as a detail.
+pub fn store_error_text(error: &kirin_project::Error) -> String {
+    use kirin_project::Error;
+    match error {
+        Error::Sql(error) => tr!("project-error-database", detail = error.to_string()),
+        Error::Io(error) => tr!("project-error-file", detail = error.to_string()),
+        Error::NotAProject { .. } => tr!("project-error-not-a-project"),
+        Error::StaleRevision | Error::AssertionChanged => tr!("project-changed-retry"),
+        Error::NothingToUndo => tr!("project-error-nothing-to-undo"),
+        Error::NothingToRedo => tr!("project-error-nothing-to-redo"),
+        Error::HistoryConflict => tr!("project-error-history-conflict"),
+        Error::DuplicateKey => tr!("project-error-duplicate-key"),
+        Error::UnqualifiedNamespace => tr!("project-error-unqualified-namespace"),
+        Error::Payload(error) => tr!("project-error-payload", detail = error.to_string()),
+        Error::MissingSource(id) => tr!("project-error-missing-source", id = id.as_str()),
+        Error::SourceSizeMismatch => tr!("project-error-source-size-mismatch"),
+        Error::SourceTooLarge => tr!("project-error-source-too-large"),
+        Error::MissingFileName => tr!("project-error-missing-file-name"),
+        Error::RevisionExhausted => tr!("project-error-revision-exhausted"),
+    }
+}
+
 //
 // MARK: Creating
 //
@@ -163,7 +188,7 @@ pub fn create_in(
     let file = source
         .map(|source| {
             kirin_analysis::source::verified(source, program.source_identity(), &cancel)
-                .map_err(|e| format!("The imported file changed: {e}"))
+                .map_err(|e| error_text(&e))
                 .map(|file| (source, file))
         })
         .transpose()?;
@@ -191,12 +216,12 @@ pub fn create_in(
     );
     let working = new_working_path(&dirs.working)?;
     let mut store = Store::create(&working, &sources, &[identity])
-        .map_err(|e| format!("The project could not be created: {e}"))?;
+        .map_err(|e| tr!("project-not-created", error = store_error_text(&e)))?;
     if let Some(raw) = &program.raw_image {
         let raws = std::collections::BTreeMap::from([(program.image.clone(), raw.clone())]);
         store
             .set_extension(0, RAW_IMPORT, &raw_data(&raws))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| store_error_text(&e))?;
     }
     if let Some(options) = &program.analysis {
         let analyses = Analyses {
@@ -205,22 +230,22 @@ pub fn create_in(
         };
         store
             .set_extension(
-                store.revision().map_err(|e| e.to_string())?,
+                store.revision().map_err(|e| store_error_text(&e))?,
                 ANALYSIS,
                 &analysis_data(&analyses),
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| store_error_text(&e))?;
     }
     if let Some(member) = &program.member {
         let members =
             std::collections::BTreeMap::from([(program.image.clone(), member.selector.clone())]);
         store
             .set_extension(
-                store.revision().map_err(|e| e.to_string())?,
+                store.revision().map_err(|e| store_error_text(&e))?,
                 MEMBERS,
                 &members_data(&members),
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| store_error_text(&e))?;
     }
     drop(store);
     if let Some((path, file)) = &file {
@@ -259,11 +284,9 @@ fn raws_of(
     extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
 ) -> Result<std::collections::BTreeMap<String, RawImage>, String> {
     match extensions.get(RAW_IMPORT) {
-        Some(data) if data.schema != RAW_IMPORT_SCHEMA => Err(
-            "This project was saved by an older version of Kirin. Import the binary again.".into(),
-        ),
+        Some(data) if data.schema != RAW_IMPORT_SCHEMA => Err(tr!("project-older-version")),
         Some(data) => serde_json::from_value(data.value["images"].clone())
-            .map_err(|e| format!("The project's import settings are invalid: {e}")),
+            .map_err(|e| tr!("project-import-settings-invalid", error = e.to_string())),
         None => Ok(Default::default()),
     }
 }
@@ -286,9 +309,9 @@ fn other_files(
         .chain(program.analysis.iter().flat_map(|o| o.svd.as_deref()))
         .map(|id| {
             let path = kirin_analysis::source::location(id)
-                .ok_or_else(|| format!("A file that the program reads is unavailable ({id})"))?;
+                .ok_or_else(|| tr!("project-file-unavailable", id = id))?;
             let file = kirin_analysis::source::verified(&path, id, cancel)
-                .map_err(|e| format!("{} changed: {e}", path.display()))?;
+                .map_err(|e| format!("{}: {}", path.display(), error_text(&e)))?;
             Ok((
                 SourceFile {
                     id: id.to_owned(),
@@ -325,7 +348,7 @@ fn members_of(
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
     match extensions.get(MEMBERS) {
         Some(data) => serde_json::from_value(data.value["members"].clone())
-            .map_err(|e| format!("The project's archive members are invalid: {e}")),
+            .map_err(|e| tr!("project-archive-members-invalid", error = e.to_string())),
         None => Ok(Default::default()),
     }
 }
@@ -362,7 +385,7 @@ fn analyses_of(
 ) -> Result<Analyses, String> {
     match extensions.get(ANALYSIS) {
         Some(data) => serde_json::from_value(data.value.clone())
-            .map_err(|e| format!("The project's analysis options are invalid: {e}")),
+            .map_err(|e| tr!("project-analysis-options-invalid", error = e.to_string())),
         None => Ok(Default::default()),
     }
 }
@@ -376,8 +399,8 @@ fn analyses_of(
 ///
 /// Returns a message if the project cannot be read or written.
 pub fn set_manual(knowledge: &Knowledge, image: &str, manual: bool) -> Result<Knowledge, String> {
-    let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
-    let snapshot = store.snapshot().map_err(|e| e.to_string())?;
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
+    let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
     let mut analyses = analyses_of(&snapshot.extensions)?;
     let changed = if manual {
         analyses.manual.insert(image.to_owned())
@@ -389,7 +412,7 @@ pub fn set_manual(knowledge: &Knowledge, image: &str, manual: bool) -> Result<Kn
     }
     store
         .set_extension(knowledge.revision(), ANALYSIS, &analysis_data(&analyses))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| store_error_text(&e))?;
     drop(store);
     Knowledge::open_working(knowledge.project_path())
 }
@@ -410,8 +433,8 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
         return Ok(knowledge.clone());
     };
     let cancel = kirin_analysis::Cancellation::default();
-    let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
-    let snapshot = store.snapshot().map_err(|e| e.to_string())?;
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
+    let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
     let mut analyses = analyses_of(&snapshot.extensions)?;
 
     // An image labeled by hand is not unchanged, so analyzing it clears that mark.
@@ -428,9 +451,12 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
     let mut revision = knowledge.revision();
 
     for (file, bytes) in &missing {
-        revision = store
-            .add_source(revision, file, bytes)
-            .map_err(|e| format!("A file the analysis read could not be added: {e}"))?;
+        revision = store.add_source(revision, file, bytes).map_err(|e| {
+            tr!(
+                "project-analysis-file-not-added",
+                error = store_error_text(&e)
+            )
+        })?;
     }
 
     if !unchanged {
@@ -440,7 +466,7 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
         analyses.manual.remove(&program.image);
         store
             .set_extension(revision, ANALYSIS, &analysis_data(&analyses))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| store_error_text(&e))?;
     }
 
     drop(store);
@@ -476,7 +502,7 @@ pub fn add_program(
     }
     let cancel = kirin_analysis::Cancellation::default();
     let file = kirin_analysis::source::verified(source, program.source_identity(), &cancel)
-        .map_err(|e| format!("The imported file changed: {e}"))?;
+        .map_err(|e| error_text(&e))?;
     let embedded = SourceFile {
         id: file.identity.clone(),
         name: crate::text::file_name(source),
@@ -484,8 +510,8 @@ pub fn add_program(
         size: file.bytes.len() as u64,
     };
     let others = other_files(program, &cancel)?;
-    let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
-    let snapshot = store.snapshot().map_err(|e| e.to_string())?;
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
+    let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
     let mut extensions = Vec::new();
     if let Some(member) = &program.member {
         let mut members = members_of(&snapshot.extensions)?;
@@ -517,7 +543,7 @@ pub fn add_program(
             &sources,
             &extensions,
         )
-        .map_err(|e| format!("The program could not be added to the project: {e}"))?;
+        .map_err(|e| tr!("project-program-not-added", error = store_error_text(&e)))?;
     drop(store);
     kirin_analysis::source::register(&file.identity, source);
     Knowledge::open_working(knowledge.project_path())
@@ -592,13 +618,13 @@ pub struct Opened {
 pub fn images_of(file: &Path) -> Result<Vec<String>, String> {
     let images: Vec<_> = Store::open(file)
         .and_then(|store| store.snapshot())
-        .map_err(|e| e.to_string())?
+        .map_err(|e| store_error_text(&e))?
         .images
         .into_iter()
         .map(|image| image.id)
         .collect();
     if images.is_empty() {
-        return Err("The project describes no program".into());
+        return Err(tr!("project-has-no-program"));
     }
     Ok(images)
 }
@@ -626,17 +652,23 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
     // is copied.
     let snapshot = Store::open(file)
         .and_then(|store| store.snapshot())
-        .map_err(|e| format!("{} is not a Kirin project: {e}", file.display()))?;
+        .map_err(|e| {
+            tr!(
+                "project-not-a-project",
+                file = file.display().to_string(),
+                error = store_error_text(&e)
+            )
+        })?;
     if snapshot.images.is_empty() {
-        return Err("The project describes no program".into());
+        return Err(tr!("project-has-no-program"));
     }
 
     let members = members_of(&snapshot.extensions)?;
     let working = new_working_path(&dirs.working)?;
-    std::fs::copy(file, &working).map_err(|e| format!("The project could not be read: {e}"))?;
+    std::fs::copy(file, &working).map_err(|e| tr!("project-unreadable", error = e.to_string()))?;
     let result = (|| {
         let knowledge = Knowledge::open_working(&working)?;
-        let store = Store::open(&working).map_err(|e| e.to_string())?;
+        let store = Store::open(&working).map_err(|e| store_error_text(&e))?;
 
         // Every embedded file is located, because programs and memory regions may read any of them.
         let mut located = std::collections::BTreeMap::new();
@@ -684,12 +716,12 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
                 let primary = image
                     .primary_source
                     .as_ref()
-                    .ok_or("The project has no embedded source file")?;
+                    .ok_or_else(|| tr!("project-missing-file"))?;
                 let member = members.get(&image.id).cloned();
                 let name = member
                     .clone()
                     .or_else(|| file_names.get(&image.id).cloned())
-                    .unwrap_or_else(|| "program".into());
+                    .unwrap_or_else(|| tr!("project-program-name"));
                 Ok(ProjectProgram {
                     image: image.id.clone(),
                     name,
@@ -697,7 +729,7 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
                         located
                             .get(primary)
                             .cloned()
-                            .ok_or("The project is missing a program's source")?,
+                            .ok_or_else(|| tr!("project-missing-file"))?,
                     ),
                     raw: raws.get(&image.id).cloned(),
                     analysis: analyses.images.get(&image.id).cloned(),
@@ -760,7 +792,7 @@ fn find(
     let source = sources
         .iter()
         .find(|source| source.id == id)
-        .ok_or_else(|| format!("The project is missing its source {id}"))?;
+        .ok_or_else(|| tr!("project-missing-file-of", id = id))?;
     let original = PathBuf::from(&source.original_path);
     if !source.original_path.is_empty()
         && original.is_file()
@@ -771,7 +803,7 @@ fn find(
     let hash = id
         .strip_prefix("sha256:")
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or("The project's source identity is invalid")?;
+        .ok_or_else(|| tr!("project-identity-invalid"))?;
     let directory = unpacked.join(hash);
     let unpacked = directory.join(&source.name);
     if unpacked.is_file() && kirin_analysis::source::verify(&unpacked, id, &cancel).is_ok() {
@@ -781,18 +813,18 @@ fn find(
     let partial = directory.join(format!(".{}.{}", source.name, std::process::id()));
     let written = (|| {
         let mut out = std::fs::File::create(&partial).map_err(|e| e.to_string())?;
-        store.read_source(id, &mut out).map_err(|e| e.to_string())?;
+        store
+            .read_source(id, &mut out)
+            .map_err(|e| store_error_text(&e))?;
         out.sync_all().map_err(|e| e.to_string())?;
         std::fs::rename(&partial, &unpacked).map_err(|e| e.to_string())
     })();
     if let Err(error) = written {
         let _ = std::fs::remove_file(&partial);
-        return Err(format!(
-            "The project's source could not be unpacked: {error}"
-        ));
+        return Err(tr!("project-file-not-unpacked", error = error));
     }
     kirin_analysis::source::verify(&unpacked, id, &cancel)
-        .map_err(|e| format!("The project's embedded source is damaged: {e}"))?;
+        .map_err(|e| tr!("project-file-damaged", error = error_text(&e)))?;
     Ok(unpacked)
 }
 
@@ -810,9 +842,15 @@ fn find(
 /// Returns a message if the file cannot be read or is empty.
 pub fn identify(path: &Path) -> Result<SourceFile, String> {
     let file = kirin_analysis::source::open(path, &kirin_analysis::Cancellation::default())
-        .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+        .map_err(|e| {
+            tr!(
+                "file-unreadable",
+                file = path.display().to_string(),
+                error = error_text(&e)
+            )
+        })?;
     if file.bytes.is_empty() {
-        return Err(format!("{} is empty", path.display()));
+        return Err(tr!("file-empty", file = path.display().to_string()));
     }
     kirin_analysis::source::register(&file.identity, path);
     Ok(SourceFile {
@@ -839,10 +877,15 @@ pub fn registered_name(id: &str) -> Option<String> {
 /// Returns a message if the file cannot be read, is empty, or cannot be added.
 pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, SourceFile), String> {
     let cancel = kirin_analysis::Cancellation::default();
-    let file = kirin_analysis::source::open(path, &cancel)
-        .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+    let file = kirin_analysis::source::open(path, &cancel).map_err(|e| {
+        tr!(
+            "file-unreadable",
+            file = path.display().to_string(),
+            error = error_text(&e)
+        )
+    })?;
     if file.bytes.is_empty() {
-        return Err(format!("{} is empty", path.display()));
+        return Err(tr!("file-empty", file = path.display().to_string()));
     }
 
     let source = SourceFile {
@@ -857,10 +900,10 @@ pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, Sour
         return Ok((knowledge.clone(), existing.clone()));
     }
 
-    let mut store = Store::open(knowledge.project_path()).map_err(|e| e.to_string())?;
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
     store
         .add_source(knowledge.revision(), &source, &file.bytes)
-        .map_err(|e| format!("The file could not be added: {e}"))?;
+        .map_err(|e| tr!("project-file-not-added", error = store_error_text(&e)))?;
 
     drop(store);
     kirin_analysis::source::register(&source.id, path);
@@ -882,7 +925,7 @@ pub fn save(knowledge: &Knowledge, file: &Path) -> Result<(), String> {
         .and_then(|store| store.save_to(file))
         .map_err(|e| {
             log::warn!(target: "kirin::project", "Saving {} failed: {e}", file.display());
-            format!("The project could not be saved: {e}")
+            tr!("project-not-saved", error = store_error_text(&e))
         })?;
     log::info!(target: "kirin::project", "Saved {}", file.display());
     record_owner(

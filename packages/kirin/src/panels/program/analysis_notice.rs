@@ -41,7 +41,7 @@ pub fn AnalysisNotice(
     move || {
         let program = program.get();
         let image = program.image.clone();
-        let analyze = |label: &'static str| {
+        let analyze = |label: String| {
             let prompt = prompt.clone();
             source.with(Option::is_some).then(|| {
                 AnyView::new(view! {
@@ -55,20 +55,20 @@ pub fn AnalysisNotice(
         };
         let view = match runs::run(&image) {
             Some(RunState::Running) => {
-                let message = format!("Analyzing {}…", program.name);
+                let message = tr!("analysis-running", program = program.name.as_str());
                 AnyView::new(view! {
                     AlertStrip(tone = Tone::Progress, message = message, density = Density::Compact) {
                         Button(
                             variant = ButtonVariant::Ghost,
                             size = ButtonSize::Xs,
                             on:click = move |_| runs::cancel(&image)
-                        ) { "Cancel" }
+                        ) { {{tr!("cancel")}} }
                     }
                 })
             }
             Some(RunState::Failed(error)) => {
-                let message = format!("Analysis failed: {error}");
-                let retry = analyze("Try again");
+                let message = tr!("listing-analysis-failed", error = error.as_str());
+                let retry = analyze(tr!("try-again"));
                 AnyView::new(view! {
                     AlertStrip(tone = Tone::Error, message = message, density = Density::Compact) {
                         {retry}
@@ -76,12 +76,13 @@ pub fn AnalysisNotice(
                 })
             }
             None if runs::offered(&program) => {
-                let start = analyze("Analyze");
-                let dismiss = "Label by hand: don't offer analysis for this program";
+                let start = analyze(tr!("analyze"));
+                let dismiss = tr!("listing-skip-analysis");
+                let dismiss_label = dismiss.clone();
                 AnyView::new(view! {
                     AlertStrip(
                         tone = Tone::Info,
-                        message = "This program hasn't been analyzed yet, so the program listing remains unclassified.".to_owned(),
+                        message = tr!("listing-not-analyzed"),
                         density = Density::Compact
                     ) {
                         {start}
@@ -90,13 +91,13 @@ pub fn AnalysisNotice(
                                 Button(
                                     variant = ButtonVariant::Ghost,
                                     size = ButtonSize::IconXs,
-                                    a11y:label = dismiss,
+                                    a11y:label = dismiss_label.clone(),
                                     on:click = move |_| runs::label_by_hand(image.clone())
                                 ) {
                                     Icon(icon = icons::X)
                                 }
                             }
-                            TooltipContent { {dismiss} }
+                            TooltipContent { {dismiss.clone()} }
                         }
                     }
                 })

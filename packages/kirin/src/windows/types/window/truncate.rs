@@ -13,24 +13,25 @@ fn wording(t: &Truncation) -> (String, String, String) {
     let listed = if count <= 4 {
         t.names.join(", ")
     } else {
-        format!("{}, and {} more", t.names[..3].join(", "), count - 3)
+        tr!(
+            "types-list-and-more",
+            names = t.names[..3].join(", "),
+            count = count - 3
+        )
     };
-    let description = format!(
-        "{} no longer fit{} in 0x{:x} bytes and will be removed: {listed}. You can undo this.",
-        if count == 1 {
-            "One field"
-        } else {
-            "These fields"
-        },
-        if count == 1 { "s" } else { "" },
-        t.size,
+    let size = format!("{:#x}", t.size);
+    let description = tr!(
+        "types-truncate-description",
+        count = count,
+        size = size.as_str(),
+        fields = listed
     );
-    let title = format!("Truncate {} to 0x{:x} bytes?", t.def.name, t.size);
-    let ok = if count == 1 {
-        "Remove field".to_owned()
-    } else {
-        format!("Remove {count} fields")
-    };
+    let title = tr!(
+        "types-truncate-title",
+        name = t.def.name.as_str(),
+        size = size.as_str()
+    );
+    let ok = tr!("types-truncate-remove", count = count);
     (title, description, ok)
 }
 
@@ -58,7 +59,7 @@ pub(crate) fn TruncateDialog(model: Model) -> impl IntoView {
                     AlertDialogDescription {{move || words().1}}
                 }
                 AlertDialogFooter {
-                    AlertDialogCancel {"Cancel"}
+                    AlertDialogCancel {{tr!("cancel")}}
                     AlertDialogAction(variant = ButtonVariant::Destructive, on:click = move |_| model.truncate()) {
                         {move || words().2}
                     }
@@ -91,7 +92,7 @@ mod tests {
         };
         let (title, description, ok) = wording(&t);
         assert_eq!(title, "Truncate S to 0x8 bytes?");
-        assert!(description.starts_with("These fields no longer fit in 0x8 bytes"));
+        assert!(description.starts_with("5 fields no longer fit in 0x8 bytes"));
         assert!(description.contains("a, b, c, and 2 more"));
         assert_eq!(ok, "Remove 5 fields");
     }

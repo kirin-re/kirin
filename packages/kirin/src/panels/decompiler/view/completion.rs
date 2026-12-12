@@ -19,7 +19,7 @@ pub(crate) fn CompletionPopup(model: Decompiler) -> impl IntoView {
             column(
                 class = "kirin-decompiler__completion",
                 a11y:role = Role::ListBox,
-                a11y:label = "Types",
+                a11y:label = tr!("decompiler-type-suggestions"),
                 style:left = move || place().map(|rect| format!("{}px", rect.x)),
                 style:top = move || place().map(|rect| format!("{}px", rect.y + rect.height + 2.0))
             ) {

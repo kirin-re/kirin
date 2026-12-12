@@ -34,18 +34,16 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
         return view! { box() }.into_any_view();
     };
     model.here.set_value(try_use_window());
-    let create_key = move || {
-        app.keymap
-            .label(&commands::CREATE_FUNCTION.id)
-            .map_or_else(String::new, |key| format!(" ({key})"))
+    let preview_notice = move || match app.keymap.label(&commands::CREATE_FUNCTION.id) {
+        Some(key) => tr!("decompiler-preview-key", key = key),
+        None => tr!("decompiler-preview"),
     };
     let closed_notice = move || {
         if model.binding.with(|b| matches!(b, Binding::Pinned { .. })) {
-            "Source closed. Activate a program and choose Follow program view to reconnect."
+            tr!("panels-followed-view-closed-follow")
         } else {
-            "Source closed. Activate a program to reconnect."
+            tr!("panels-followed-view-closed")
         }
-        .to_owned()
     };
     // Forms open below the caret. Without a caret rectangle, they open near the top of the panel.
     let root = NodeRef::new();
@@ -67,7 +65,7 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
     let has_result = move || model.result.with(Option::is_some);
     let editing = move || model.edit.with(Option::is_some);
     view! {
-        column(class = "kirin-decompiler", node_ref = root, a11y:role = Role::Region, a11y:label = "Decompiler") {
+        column(class = "kirin-decompiler", node_ref = root, a11y:role = Role::Region, a11y:label = tr!("panel-decompiler")) {
             Toolbar(model = model)
             if move || model.search_open.get() && has_result() {
                 FindBar(model = model)
@@ -76,20 +74,17 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
                 Notice(text = Signal::derive_local(closed_notice))
             }
             if move || model.preview.with(Option::is_some) && has_result() {
-                Notice(text = Signal::derive_local(move || format!(
-                    "Preview: this code isn't assigned a function. Create a function at its start{} to edit it.",
-                    create_key()
-                )))
+                Notice(text = Signal::derive_local(preview_notice))
             }
             // The retained text stays on screen while the code refreshes and after a failed
             // refresh.
             if move || !editing() && has_result() && model.pending.get() {
-                Notice(text = "Refreshing…".to_owned(), busy = true)
+                Notice(text = tr!("decompiler-refreshing"), busy = true)
             }
             if move || !editing() && has_result() && !model.pending.get() && model.status.with(Option::is_some) {
                 Notice(
                     text = Signal::derive_local(move || model.status.with(|s| {
-                        s.as_ref().map(|s| format!("{}. Showing the previous text.", s.title())).unwrap_or_default()
+                        s.as_ref().map(|s| tr!("decompiler-previous-code-shown", status = s.title())).unwrap_or_default()
                     })),
                     tone = model.status.with_untracked(|s| s.as_ref().map_or(Tone::Neutral, |s| s.tone()))
                 )
@@ -99,7 +94,7 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
             } else {
                 if move || model.pending.get() {
                     Loading(
-                        title = "Decompiling…".to_owned(),
+                        title = tr!("decompiler-decompiling"),
                         detail = Signal::derive_local(move || model.function_name().unwrap_or_default())
                     )
                 } else {
@@ -107,8 +102,8 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
                         EmptyState(
                             icon = status.icon(),
                             tone = status.tone(),
-                            title = status.title().to_owned(),
-                            detail = Signal::stored_local(status.detail().unwrap_or_default())
+                            title = status.title(),
+                            detail = Signal::stored_local(status.detail())
                         )
                     }.into_any_view())}
                 }
@@ -135,7 +130,7 @@ pub(crate) fn panel_menu(panel: PanelId) -> AnyView {
     };
     if model.edit.with_untracked(Option::is_some) {
         return view! {
-            MenuItem(disabled = Signal::stored_local(true)) {"Save or cancel the edit first"}
+            MenuItem(disabled = Signal::stored_local(true)) {{tr!("finish-decompiler-edit")}}
         }
         .into_any_view();
     }

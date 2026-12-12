@@ -75,7 +75,7 @@ pub fn export(
             &types,
             &Default::default(),
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| super::messages::error_text(&error))
 }
 
 #[cfg(test)]

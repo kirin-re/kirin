@@ -90,10 +90,25 @@ impl Link<'_> {
     pub fn describe(&self) -> String {
         match self {
             Link::Import(import) => match &import.library {
-                Some(library) => format!("imported from {library}"),
-                None => "imported".into(),
+                Some(library) => tr!("linkage-imported-from", library = library.as_str()),
+                None => tr!("linkage-imported"),
             },
-            Link::Export(export) => format!("exported as {}", export.name),
+            Link::Export(export) => tr!("linkage-exported-as", name = export.name.as_str()),
+        }
+    }
+
+    /// Returns a sentence-case phrase such as "Imported from libc.so.6" that the Context panel shows.
+    pub fn detail(&self) -> String {
+        match self {
+            Link::Import(import) => match &import.library {
+                Some(library) => {
+                    tr!("linkage-detail-imported-from", library = library.as_str())
+                }
+                None => tr!("linkage-detail-imported"),
+            },
+            Link::Export(export) => {
+                tr!("linkage-detail-exported-as", name = export.name.as_str())
+            }
         }
     }
 }

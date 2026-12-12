@@ -248,7 +248,7 @@ fn adopted(
     Some(TypeDef {
         name: unique,
         kind,
-        comment: format!("Recovered by the decompiler as {name}"),
+        comment: tr!("type-recovered-comment", name = name),
         provenance: Provenance::Adopted(name.to_owned()),
     })
 }

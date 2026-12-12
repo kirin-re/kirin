@@ -19,25 +19,28 @@ pub(crate) fn RowMenu(model: Model, shape: Memo<Option<Shape>>) -> impl IntoView
     let on_item = item(cursor).is_some();
     let count = model.selection().len();
     let many = count > 1;
-    let noun = if shape.enumeration { "member" } else { "field" };
-    let plural = if many {
-        format!("{count} {noun}s")
+    let (copy, delete, add) = if shape.enumeration {
+        (
+            tr!("types-copy-members-as-c", count = count),
+            tr!("types-delete-members", count = count),
+            tr!("types-add-member"),
+        )
     } else {
-        noun.to_owned()
+        (
+            tr!("types-copy-fields-as-c", count = count),
+            tr!("types-delete-fields", count = count),
+            tr!("types-add-field"),
+        )
     };
     let act = move |action: fn(Model)| UnsyncCallback::new(move |()| action(model));
-    let copy = StoredValue::new_local(format!("Copy {plural} as C"));
-    let delete = StoredValue::new_local(format!("Delete {plural}"));
-    let first = if on_item {
-        "Edit cell".to_owned()
-    } else {
-        format!("Add {noun}")
-    };
+    let copy = StoredValue::new_local(copy);
+    let delete = StoredValue::new_local(delete);
+    let first = if on_item { tr!("types-edit-cell") } else { add };
     AnyView::new(view! {
         MenuItem(disabled = many, on_select = act(|m| m.start_edit(None))) {{first}}
         if move || on_item && shape.movable {
-            MenuItem(disabled = many, on_select = act(|m| m.move_item(-1))) {"Move up"}
-            MenuItem(disabled = many, on_select = act(|m| m.move_item(1))) {"Move down"}
+            MenuItem(disabled = many, on_select = act(|m| m.move_item(-1))) {{tr!("move-up")}}
+            MenuItem(disabled = many, on_select = act(|m| m.move_item(1))) {{tr!("move-down")}}
         } else {}
         if move || on_item {
             MenuSeparator()
@@ -48,7 +51,7 @@ pub(crate) fn RowMenu(model: Model, shape: Memo<Option<Shape>>) -> impl IntoView
         } else {}
         if move || !shape.enumeration {
             MenuSeparator()
-            MenuItem(on_select = act(Model::pack)) {"Pack fields"}
+            MenuItem(on_select = act(Model::pack)) {{tr!("types-pack-fields")}}
         } else {}
     })
 }

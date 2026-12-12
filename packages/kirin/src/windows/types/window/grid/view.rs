@@ -24,7 +24,7 @@ pub(crate) struct Shape {
     pub rows: Shared<Vec<Row>>,
     /// Indices of the fields that have a problem.
     pub problems: Arc<Vec<usize>>,
-    pub titles: Vec<&'static str>,
+    pub titles: Vec<String>,
 }
 
 /// Draws the layout table of the selected type.
@@ -79,7 +79,7 @@ pub(crate) fn Grid(model: Model) -> impl IntoView {
             node_ref = model.grid.focus,
             tabindex = Focus::Programmatic,
             a11y:role = Role::Grid,
-            a11y:label = "Layout",
+            a11y:label = tr!("types-layout"),
             on:key_down = move |ev| {
                 if model.grid_key(ev) {
                     ev.prevent_default();
@@ -88,8 +88,8 @@ pub(crate) fn Grid(model: Model) -> impl IntoView {
             }
         ) {
             row(class = "kirin-types-grid-head") {
-                for heading in move || heading(), key = |heading: &(Column, &'static str)| *heading {
-                    text(class = "kirin-types-cell", attr:data-column = column_key(heading.0)) {{heading.1}}
+                for heading in move || heading(), key = |heading: &(Column, String)| heading.clone() {
+                    text(class = "kirin-types-cell", attr:data-column = column_key(heading.0)) {{heading.1.clone()}}
                 }
             }
             ContextMenu {
@@ -97,7 +97,7 @@ pub(crate) fn Grid(model: Model) -> impl IntoView {
                     VirtualList(
                         count = count,
                         row_size = ROW,
-                        label = "Fields",
+                        label = tr!("types-fields"),
                         node_ref = model.grid.viewport,
                         class = "kirin-types-grid-rows",
                         row = move |index: usize| view! {

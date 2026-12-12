@@ -264,8 +264,8 @@ impl Decompiler {
     /// Returns the tab title.
     pub fn title(self) -> String {
         self.result.with(|result| match result {
-            Some(result) => format!("Decompiler: {}", result.name),
-            None => "Decompiler".into(),
+            Some(result) => tr!("decompiler-title", function = result.name.as_str()),
+            None => tr!("panel-decompiler"),
         })
     }
 

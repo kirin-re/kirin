@@ -50,7 +50,7 @@ pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
             state.notice.set(None);
         }
     };
-    let label = command.label.trim_end_matches('…').to_owned();
+    let label = command.label().trim_end_matches('…').to_owned();
     view! {
         column(class = "kirin-shortcut") {
             row(class = "kirin-shortcut__row") {
@@ -60,10 +60,10 @@ pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
                         KeyChip(command = id.clone(), key = key.clone(), state = state)
                     }
                     if move || recording.get() {
-                        text(class = "kirin-shortcut__recording") {"Press a key… (Esc cancels)"}
+                        text(class = "kirin-shortcut__recording") {{tr!("shortcuts-press-key")}}
                     }
                     if move || keys.with(Vec::is_empty) && !recording.get() {
-                        text(class = "kirin-hint") {"No shortcut"}
+                        text(class = "kirin-hint") {{tr!("shortcuts-none")}}
                     }
                 }
                 row(class = "kirin-shortcut__actions") {
@@ -73,13 +73,13 @@ pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
                                 variant = ButtonVariant::Ghost,
                                 size = ButtonSize::IconXs,
                                 disabled = recording,
-                                a11y:label = "Add a shortcut",
+                                a11y:label = tr!("shortcuts-add"),
                                 on:click = add
                             ) {
                                 Icon(icon = icons::PLUS)
                             }
                         }
-                        TooltipContent {"Add a shortcut"}
+                        TooltipContent {{tr!("shortcuts-add")}}
                     }
                     Tooltip {
                         TooltipTrigger {
@@ -87,13 +87,13 @@ pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
                                 variant = ButtonVariant::Ghost,
                                 size = ButtonSize::IconXs,
                                 disabled = Signal::derive_local(move || !customized.get()),
-                                a11y:label = "Restore the default shortcut",
+                                a11y:label = tr!("shortcuts-restore-default"),
                                 on:click = reset
                             ) {
                                 Icon(icon = icons::UNDO_2)
                             }
                         }
-                        TooltipContent {"Restore the default shortcut"}
+                        TooltipContent {{tr!("shortcuts-restore-default")}}
                     }
                 }
             }
@@ -108,7 +108,7 @@ pub(super) fn CommandRow(command: Command, state: State) -> impl IntoView {
 #[component]
 fn KeyChip(command: String, key: String, state: State) -> impl IntoView {
     let shown = display(&key);
-    let tooltip = format!("Remove {shown}");
+    let tooltip = tr!("shortcuts-remove-key", key = shown.as_str());
     let label = tooltip.clone();
     let remove = move |_: &mut EventCx<'_, events::Click>| {
         state.edit(|bindings| bindings.remove(&command, &key));

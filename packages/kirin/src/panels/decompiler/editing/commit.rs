@@ -36,7 +36,7 @@ impl Decompiler {
             return;
         }
         if let Err(error) = edit.draft.validate_commit() {
-            self.edit_error.set(Some(error.into()));
+            self.edit_error.set(Some(error));
             return;
         }
         let app = App::get();
@@ -113,22 +113,19 @@ impl Decompiler {
         self.edit_error.set(None);
         app.hub.set_activity(
             self.id,
-            Some(
-                if declaration {
-                    "Saving declaration…"
-                } else if comment_address.is_some() {
-                    "Saving comment…"
-                } else if symbol_address.is_some() {
-                    "Saving symbol name…"
-                } else if member_field.is_some() {
-                    "Saving field name…"
-                } else if function_name {
-                    "Saving function name…"
-                } else {
-                    "Saving local name…"
-                }
-                .into(),
-            ),
+            Some(if declaration {
+                tr!("decompiler-saving-declaration")
+            } else if comment_address.is_some() {
+                tr!("decompiler-saving-comment")
+            } else if symbol_address.is_some() {
+                tr!("decompiler-saving-symbol-name")
+            } else if member_field.is_some() {
+                tr!("decompiler-saving-field-name")
+            } else if function_name {
+                tr!("decompiler-saving-function-name")
+            } else {
+                tr!("decompiler-saving-local-name")
+            }),
         );
         let worker = program.clone();
         let saved = knowledge::edit(&image, move || {

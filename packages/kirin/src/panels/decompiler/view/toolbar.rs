@@ -59,14 +59,14 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
             }
     });
     view! {
-        row(class = "kirin-toolbar kirin-decompiler__toolbar", a11y:role = Role::Toolbar, a11y:label = "Decompiler") {
+        row(class = "kirin-toolbar kirin-decompiler__toolbar", a11y:role = Role::Toolbar, a11y:label = tr!("panel-decompiler")) {
             ToolButton(
                 icon = icons::ROTATE_CW,
-                label = "Refresh decompilation".to_owned(),
+                label = tr!("decompiler-refresh"),
                 tooltip = Signal::derive_local(move || if source_available.get() {
-                    "Decompile this function again".to_owned()
+                    tr!("decompiler-refresh-tooltip")
                 } else {
-                    "Open the source binary to decompile".to_owned()
+                    tr!("binary-unavailable")
                 }),
                 disabled = Signal::derive_local(move || {
                     model.pending.get() || model.key.with(Option::is_none) || !source_available.get()
@@ -98,7 +98,7 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
                             DropdownMenuTrigger(
                                 variant = ButtonVariant::Ghost,
                                 size = ButtonSize::Sm,
-                                a11y:label = move || format!("{} suggested types", suggestions.get()),
+                                a11y:label = move || tr!("decompiler-recovered-types", count = suggestions.get()),
                                 disabled = Signal::derive_local(move || {
                                     model.saving.get() || model.edit.with(Option::is_some)
                                 })
@@ -111,21 +111,18 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
                             }
                         }
                     }
-                    TooltipContent {{move || match suggestions.get() {
-                        1 => "1 recovered type to adopt".to_owned(),
-                        n => format!("{n} recovered types to adopt"),
-                    }}}
+                    TooltipContent {{move || tr!("decompiler-recovered-types-to-adopt", count = suggestions.get())}}
                 }
             }
             ToolButton(
                 icon = icons::MESSAGE_SQUARE,
-                label = "Edit statement comment".to_owned(),
-                tooltip = "Add or edit statement comment".to_owned(),
+                label = tr!("decompiler-edit-statement-comment"),
+                tooltip = tr!("decompiler-edit-statement-comment-tooltip"),
                 disabled = comment_disabled,
                 on_click = UnsyncCallback::new(move |_| model.begin_comment())
             )
             WarningsButton(
-                title = "Decompiler warnings",
+                title = tr!("decompiler-warnings"),
                 count = Signal::derive_local(move || warnings.get()),
                 line = std::rc::Rc::new(move |index: usize| {
                     model.result.with(|r| r.as_ref().and_then(|r| r.warnings.get(index).cloned()).unwrap_or_default())
@@ -134,8 +131,8 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
             )
             ToolButton(
                 icon = icons::COPY,
-                label = "Copy function".to_owned(),
-                tooltip = "Copy decompiled function".to_owned(),
+                label = tr!("decompiler-copy-function"),
+                tooltip = tr!("decompiler-copy-function-tooltip"),
                 disabled = Signal::derive_local(move || !current.get()),
                 on_click = UnsyncCallback::new(move |_| model.copy_function())
             )
@@ -147,11 +144,11 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
             )
             ToolButton(
                 icon = icons::SEARCH,
-                label = "Find in decompiled text".to_owned(),
+                label = tr!("decompiler-find"),
                 tooltip = Signal::derive_local(move || if model.search_open.get() {
-                    "Close search (Esc)".to_owned()
+                    tr!("label-with-shortcut", label = tr!("decompiler-close-search"), shortcut = "Esc")
                 } else {
-                    format!("Find ({COMMAND_KEY}F)")
+                    tr!("label-with-shortcut", label = tr!("decompiler-find-short"), shortcut = format!("{COMMAND_KEY}F"))
                 }),
                 pressed = Signal::derive_local(move || model.search_open.get()),
                 disabled = Signal::derive_local(move || model.result.with(Option::is_none)),

@@ -92,7 +92,7 @@ impl ProgramView {
     /// # Errors
     ///
     /// Returns an error if the listing cannot be built or the program has no mapped content.
-    pub fn new(program: Program) -> Result<Self, &'static str> {
+    pub fn new(program: Program) -> Result<Self, String> {
         program.functions.prepare_index();
         program.instructions.prepare_coverage();
 
@@ -112,7 +112,7 @@ impl ProgramView {
         let references = Arc::new(references);
         let first = listing
             .row(0)
-            .ok_or("Program has no mapped content")?
+            .ok_or_else(|| tr!("program-view-nothing-mapped"))?
             .address();
         let navigation = Navigation::new(program.location(first));
         let overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
@@ -431,7 +431,7 @@ impl ProgramView {
     /// - There is no destination.
     /// - The destination is not mapped.
     /// - A `Jump::Target` has several destinations to choose from.
-    pub fn destination(&self, jump: Jump) -> Result<u64, &'static str> {
+    pub fn destination(&self, jump: Jump) -> Result<u64, String> {
         let address = self.selected_address();
         let function = self.program.function_at(address);
 
@@ -490,12 +490,12 @@ impl ProgramView {
             Jump::Target => {
                 let targets = self.references.targets(&self.program, address);
                 if targets.len() > 1 {
-                    return Err("Multiple destinations; choose a reference");
+                    return Err(tr!("program-view-several-targets"));
                 }
                 targets.first().map(|reference| reference.target)
             }
         }
-        .ok_or("No navigation destination")?;
+        .ok_or_else(|| tr!("program-view-no-target"))?;
 
         if !self
             .program
@@ -503,7 +503,7 @@ impl ProgramView {
             .iter()
             .any(|region| region.contains(target))
         {
-            return Err("Destination is not mapped");
+            return Err(tr!("program-view-target-unmapped"));
         }
 
         Ok(target)
@@ -733,7 +733,7 @@ mod tests {
         view.select(0x1002).unwrap();
         assert_eq!(
             view.destination(Jump::Target),
-            Err("Multiple destinations; choose a reference")
+            Err(tr!("program-view-several-targets"))
         );
     }
 
@@ -779,7 +779,7 @@ mod tests {
         view.select(0x1009).unwrap();
         assert_eq!(
             view.destination(Jump::Target),
-            Err("Destination is not mapped")
+            Err(tr!("program-view-target-unmapped"))
         );
         assert!(!view.navigation.can_go_back());
     }

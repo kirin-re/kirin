@@ -4,6 +4,7 @@
 //! tests are ignored by default because they need `kirin-engine` and a C toolchain.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
+use kirin_app::knowledge::action::Action;
 use kirin_app::{
     classification::ClassificationRequest,
     decompile::DecompileRequest,
@@ -94,7 +95,7 @@ fn typed_globals_decompile_with_their_field_names() {
         .edit_types(
             knowledge.revision(),
             baseline,
-            "Define Config",
+            Action::AddType,
             &[
                 TypeEdit::Set(id, def),
                 TypeEdit::Apply(config..config + 24, DataType::Typed { id, count: 1 }),
@@ -189,7 +190,7 @@ fn local_types_and_signatures_name_fields() {
         .edit_types(
             knowledge.revision(),
             baseline_program,
-            "Define Node",
+            Action::AddType,
             &[TypeEdit::Set(id, def)],
         )
         .unwrap();
@@ -364,7 +365,7 @@ fn recovered_records_adopt_and_rename_fields() {
         .edit_types(
             knowledge.revision(),
             program,
-            "Name kind",
+            Action::AddType,
             &[TypeEdit::Set(id, def)],
         )
         .unwrap();
@@ -407,7 +408,10 @@ fn recovered_records_adopt_and_rename_fields() {
             &locals,
         )
         .unwrap();
-    assert_eq!(knowledge.undo_label(), Some("Use type score_rec0"));
+    assert_eq!(
+        knowledge.undo_label().as_deref(),
+        Some("use type score_rec0")
+    );
 
     // The second rename of `size` appears in both functions, since each function reads `kind` and
     // `size`.
@@ -420,7 +424,7 @@ fn recovered_records_adopt_and_rename_fields() {
         .edit_types(
             knowledge.revision(),
             program,
-            "Name size",
+            Action::AddType,
             &[TypeEdit::Set(id, def)],
         )
         .unwrap();
@@ -530,7 +534,7 @@ fn installed_binary_records_share_adopted_names() {
         .edit_types(
             knowledge.revision(),
             program,
-            "Rename fields",
+            Action::AddType,
             &[TypeEdit::Set(id, def)],
         )
         .unwrap();
@@ -670,7 +674,7 @@ fn structures_from_uses_and_auto_fill() {
         .edit_types(
             knowledge.revision(),
             program,
-            "Auto fill",
+            Action::AddType,
             &[TypeEdit::Set(id, def)],
         )
         .unwrap();
@@ -740,7 +744,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         .edit_types(
             knowledge.revision(),
             baseline_program,
-            "Define Node",
+            Action::AddType,
             &[TypeEdit::Set(id, def)],
         )
         .unwrap();
@@ -778,7 +782,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         "edited:\n{code}\n{:?}",
         output.display.warnings
     );
-    assert_eq!(saved.undo_label(), Some("Edit prototype"));
+    assert_eq!(saved.undo_label().as_deref(), Some("edit prototype"));
 
     // Renaming the member `val` in the body renames the field of the structure.
     let saved = {
@@ -826,20 +830,23 @@ fn prototype_drafts_save_and_undo_as_one_change() {
             renamed_code.contains("list->value") && !renamed_code.contains("->val;"),
             "{renamed_code}"
         );
-        assert_eq!(renamed.undo_label(), Some("Rename field val to value"));
+        assert_eq!(
+            renamed.undo_label().as_deref(),
+            Some("rename field val to value")
+        );
         assert!(
             members::members(&after.display, &renamed.types(&program))
                 .iter()
                 .any(|m| &renamed_code[m.range.clone()] == "value")
         );
         let restored = renamed.undo(renamed.revision()).unwrap();
-        assert_eq!(restored.undo_label(), Some("Edit prototype"));
+        assert_eq!(restored.undo_label().as_deref(), Some("edit prototype"));
         restored
     };
     let undone = saved.undo(saved.revision()).unwrap();
 
     // One undo takes back the whole edit.
-    assert_eq!(undone.undo_label(), Some("Define Node"));
+    assert_eq!(undone.undo_label().as_deref(), Some("add type"));
     assert!(undone.signature(&program.location(walk)).is_none());
     let after = request
         .run_with_knowledge(&binary, &program, walk, Some(&undone))
@@ -940,7 +947,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         .edit_types(
             knowledge.revision(),
             baseline,
-            "Edit struct node",
+            Action::AddType,
             &[TypeEdit::Set(node, def)],
         )
         .unwrap();
@@ -966,7 +973,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
         .edit_types(
             edited.revision(),
             baseline,
-            "Rename struct node",
+            Action::AddType,
             &[TypeEdit::Set(node, def)],
         )
         .unwrap();
@@ -1288,7 +1295,7 @@ fn callee_signatures_type_their_callers() {
         .edit_types(
             knowledge.revision(),
             program,
-            "Define Pair",
+            Action::AddType,
             &[TypeEdit::Set(id, def)],
         )
         .unwrap();

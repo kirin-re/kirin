@@ -12,6 +12,7 @@
 //! `DebugInfo::engine_language`).
 
 use super::c;
+use crate::analysis::messages::error_text;
 use kirin_analysis::debug_info::{dwarf, pdb, separate};
 use kirin_core::{
     program::Program,
@@ -46,10 +47,8 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
     let (declarations, files) = match read(source, member, options.dwarf, options.pdb) {
         Ok(found) => found,
         // A file without debug sections is common and is not an error. The layer stays empty.
-        Err(error) if error.contains("no debug info") || error.contains("No debug") => {
-            return Ok(DebugInfo::default());
-        }
-        Err(error) => return Err(error),
+        Err(Unread::Absent(_)) => return Ok(DebugInfo::default()),
+        Err(Unread::Failed(error)) => return Err(error),
     };
     let engine_language = engine_language(&declarations.languages);
 
@@ -63,7 +62,7 @@ pub fn layer(program: &Program, source: &Path) -> Result<DebugInfo, String> {
             Provenance::Imported(PROVENANCE.into()),
             TypeId(DERIVED_BASE),
         )
-        .map_err(|e| format!("Debug info types could not be read: {e}"))?
+        .map_err(|e| tr!("debug-types-unreadable", error = e.to_string()))?
         .merged(&TypeTable::default())
     };
     let mut info = DebugInfo {
@@ -277,7 +276,7 @@ pub fn available(program: &Program, source: &Path) -> Available {
 /// (see [`separate::choose`]).
 pub fn choose_debug_file(source: &Path, file: &Path) -> Result<(), String> {
     let cancel = kirin_analysis::Cancellation::default();
-    let program = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let program = kirin_analysis::source::open(source, &cancel).map_err(|e| error_text(&e))?;
     separate::choose(&program.bytes, file)
 }
 
@@ -289,7 +288,7 @@ pub fn choose_debug_file(source: &Path, file: &Path) -> Result<(), String> {
 /// (see [`pdb::choose`]).
 pub fn choose_pdb(source: &Path, pdb: &Path) -> Result<(), String> {
     let cancel = kirin_analysis::Cancellation::default();
-    let file = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let file = kirin_analysis::source::open(source, &cancel).map_err(|e| error_text(&e))?;
     pdb::choose(&file.bytes, pdb)
 }
 
@@ -307,13 +306,41 @@ pub fn choose_pdb(source: &Path, pdb: &Path) -> Result<(), String> {
 ///
 /// # Errors
 ///
-/// Returns an error that contains "no debug info" when the program has no debug info. Returns an
+/// Returns a message that says where Kirin looked when the program has no debug info. Returns an
 /// error about the file if a file cannot be read.
 pub fn declarations(
     source: &Path,
     member: Option<&str>,
 ) -> Result<(dwarf::Declarations, Vec<String>), String> {
-    read(source, member, true, true)
+    read(source, member, true, true).map_err(|unread| match unread {
+        Unread::Absent(message) | Unread::Failed(message) => message,
+    })
+}
+
+// Reason that `read` returns no declarations. Each variant contains a message for the user.
+enum Unread {
+    // The program has no debug info that Kirin can find. The message says where Kirin looked.
+    Absent(String),
+    // Debug info is present, but a file cannot be read.
+    Failed(String),
+}
+
+impl From<dwarf::DwarfError> for Unread {
+    fn from(error: dwarf::DwarfError) -> Self {
+        match error {
+            dwarf::DwarfError::Missing => Self::Absent(tr!("analysis-dwarf-missing")),
+            dwarf::DwarfError::Source(error) => Self::Failed(error_text(&error)),
+            dwarf::DwarfError::Unreadable(detail) => {
+                Self::Failed(tr!("analysis-dwarf-unreadable", detail = detail))
+            }
+        }
+    }
+}
+
+impl From<kirin_analysis::Error> for Unread {
+    fn from(error: kirin_analysis::Error) -> Self {
+        Self::Failed(error_text(&error))
+    }
 }
 
 // Reads debug info as `declarations` does, but tries only the formats that are enabled.
@@ -322,33 +349,33 @@ fn read(
     member: Option<&str>,
     dwarf: bool,
     pdb: bool,
-) -> Result<(dwarf::Declarations, Vec<String>), String> {
-    let error = if dwarf {
+) -> Result<(dwarf::Declarations, Vec<String>), Unread> {
+    let absent = if dwarf {
         let own = match member {
-            Some(_) => dwarf::from_source(source, member).map(|d| (d, Vec::new())),
+            Some(_) => dwarf::from_source(source, member)
+                .map(|d| (d, Vec::new()))
+                .map_err(Unread::from),
             None => own_dwarf(source),
         };
 
         match own {
             Ok(found) => return Ok(found),
-            Err(error) if member.is_none() && error.contains("no debug info") => {
-                match separate_dwarf(source)? {
-                    Some(found) => return Ok(found),
-                    None => error,
-                }
-            }
-            Err(error) => return Err(error),
+            Err(Unread::Absent(message)) if member.is_none() => match separate_dwarf(source)? {
+                Some(found) => return Ok(found),
+                None => message,
+            },
+            Err(unread) => return Err(unread),
         }
     } else {
-        "No debug info read: DWARF is off in the analysis options".to_owned()
+        tr!("debug-dwarf-off")
     };
     if !pdb || member.is_some() {
-        return Err(error);
+        return Err(Unread::Absent(absent));
     }
     let cancel = kirin_analysis::Cancellation::default();
-    let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let object = kirin_analysis::source::open(source, &cancel)?;
     let Some(record) = pdb::record(&object.bytes) else {
-        return Err(error);
+        return Err(Unread::Absent(absent));
     };
     let Some((path, bytes)) = pdb::locate(&object.bytes, source) else {
         let name = record
@@ -357,38 +384,27 @@ fn read(
             .next()
             .unwrap_or_default()
             .to_owned();
-        return Err(format!(
-            "This program has no debug info here: its PDB ({name}) was not found beside it"
-        ));
+        return Err(Unread::Absent(tr!("debug-file-not-found", name = name)));
     };
-    let declarations = pdb::declarations(&object.bytes, &bytes)?;
-    let identity = kirin_analysis::source::identity(&path, &cancel).map_err(|e| e.to_string())?;
+    let declarations = pdb::declarations(&object.bytes, &bytes).map_err(Unread::Failed)?;
+    let identity = kirin_analysis::source::identity(&path, &cancel)?;
     kirin_analysis::source::register(&identity, &path);
     Ok((declarations, vec![identity]))
 }
 
 // Reads the DWARF in `source` itself and its dwz supplementary file if it refers to one. The result
 // lists an identity only for that supplementary file.
-fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String> {
+fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), Unread> {
     let cancel = kirin_analysis::Cancellation::default();
-    let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
-    let sup = separate::supplementary(
-        &object.bytes,
-        source,
-        &separate::roots(),
-    )
-    .map_err(|name| {
-        format!(
-            "This program's debug info refers to a supplementary file ({name}) that was not found"
-        )
-    })?;
+    let object = kirin_analysis::source::open(source, &cancel)?;
+    let sup = separate::supplementary(&object.bytes, source, &separate::roots())
+        .map_err(|name| Unread::Failed(tr!("debug-supplementary-missing", name = name)))?;
     let declarations =
         dwarf::declarations_with(&object.bytes, sup.as_ref().map(|(_, bytes)| &bytes[..]))?;
     let mut files = Vec::new();
 
     if let Some((path, _)) = &sup {
-        let identity =
-            kirin_analysis::source::identity(path, &cancel).map_err(|e| e.to_string())?;
+        let identity = kirin_analysis::source::identity(path, &cancel)?;
         kirin_analysis::source::register(&identity, path);
         files.push(identity);
     }
@@ -398,17 +414,15 @@ fn own_dwarf(source: &Path) -> Result<(dwarf::Declarations, Vec<String>), String
 
 // Reads the separate debug file of `source` with its supplementary file and returns their
 // identities. Returns `None` if the program does not refer to a separate debug file. If the file is
-// missing, returns an error that contains "no debug info here", the same as for a missing PDB.
-fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<String>)>, String> {
+// missing, returns `Unread::Absent`, the same as for a missing PDB.
+fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<String>)>, Unread> {
     let cancel = kirin_analysis::Cancellation::default();
-    let object = kirin_analysis::source::open(source, &cancel).map_err(|e| e.to_string())?;
+    let object = kirin_analysis::source::open(source, &cancel)?;
 
     let found = match separate::locate(&object.bytes, source) {
         None => return Ok(None),
         Some(separate::Located::Missing(name)) => {
-            return Err(format!(
-                "This program has no debug info here: its separate debug file ({name}) was not found"
-            ));
+            return Err(Unread::Absent(tr!("debug-file-not-found", name = name)));
         }
         Some(separate::Located::Found(found)) => found,
     };
@@ -419,8 +433,7 @@ fn separate_dwarf(source: &Path) -> Result<Option<(dwarf::Declarations, Vec<Stri
     let mut files = Vec::new();
 
     for path in std::iter::once(&found.path).chain(found.sup.as_ref().map(|(path, _)| path)) {
-        let identity =
-            kirin_analysis::source::identity(path, &cancel).map_err(|e| e.to_string())?;
+        let identity = kirin_analysis::source::identity(path, &cancel)?;
         kirin_analysis::source::register(&identity, path);
         files.push(identity);
     }

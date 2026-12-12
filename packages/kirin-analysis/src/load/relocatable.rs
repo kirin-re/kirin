@@ -10,11 +10,13 @@
 //!
 //! Only ELF and COFF objects are read.
 
+use super::malformed;
 use crate::{Error, Result};
 use kirin_core::{
     bytes::Bytes,
     data::{DataEvidence, DataSymbol},
     linkage::{Export, Import, Linkage, SymbolKind},
+    note::Unsupported,
     program::{MemoryBlock, ObjectSection, Program, Region},
 };
 use kirin_engine_protocol::ObjectLayout;
@@ -34,9 +36,9 @@ pub(crate) fn is_relocatable(object: &object::File) -> bool {
 pub(crate) fn check_format(object: &object::File) -> Result<()> {
     match object.format() {
         object::BinaryFormat::Elf | object::BinaryFormat::Coff => Ok(()),
-        format => Err(Error::Unsupported(format!(
-            "{format:?} object files are not supported yet; ELF and COFF objects load"
-        ))),
+        format => Err(Error::Unsupported(Unsupported::ObjectFormat {
+            format: format!("{format:?}"),
+        })),
     }
 }
 
@@ -67,9 +69,7 @@ pub(crate) fn program(
     layout: &ObjectLayout,
 ) -> Result<Program> {
     if layout.sections.is_empty() {
-        return Err(Error::Unsupported(
-            "This object file has no allocated sections".into(),
-        ));
+        return Err(Error::Unsupported(Unsupported::NoAllocatedSections));
     }
     let (regions, memory) = sections(object, bytes, offset, &layout.sections)?;
     let (evidence, linkage) = symbols(object, layout);
@@ -134,7 +134,7 @@ pub(crate) fn program(
             executable: false,
         });
     }
-    program.check().map_err(|e| Error::Unsupported(e.into()))?;
+    program.check().map_err(malformed)?;
     Ok(program)
 }
 
@@ -173,12 +173,10 @@ fn sections(
     for placed in placed {
         let section = object
             .section_by_index(SectionIndex(placed.index))
-            .map_err(|e| Error::Unsupported(e.to_string()))?;
+            .map_err(|e| malformed(e.to_string()))?;
         if matches!(section.flags(), SectionFlags::Elf { sh_flags } if sh_flags & u64::from(object::elf::SHF_COMPRESSED) != 0)
         {
-            return Err(Error::Unsupported(
-                "Compressed allocated ELF sections are not supported".into(),
-            ));
+            return Err(Error::Unsupported(Unsupported::CompressedSections));
         }
         let (writable, executable) = permissions(&section);
         let name = section
@@ -207,7 +205,7 @@ fn sections(
             .ok()
             .zip(usize::try_from(file_size.min(placed.length)).ok())
             .and_then(|(start, size)| bytes.slice(start..start.checked_add(size)?))
-            .ok_or_else(|| Error::Unsupported("Section bytes lie outside the object".into()))?;
+            .ok_or_else(|| malformed("Section bytes lie outside the object"))?;
         memory.push(MemoryBlock {
             start: placed.start,
             length: placed.length,

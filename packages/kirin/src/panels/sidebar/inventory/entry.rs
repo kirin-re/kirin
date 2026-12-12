@@ -87,21 +87,18 @@ fn EntryButton(context: Context, row: usize) -> impl IntoView {
     let icon = data.symbol.map(symbol_icon);
     let label = data.label.clone();
     let accessible = move || {
-        format!(
-            "Go to {} at 0x{address:x}{}",
-            data.label,
-            if selected() {
-                ", contains current selection"
-            } else {
-                ""
-            }
-        )
+        let (name, address) = (data.label.as_str(), format!("{address:#x}"));
+        if selected() {
+            tr!("inventory-go-to-selected", name = name, address = address)
+        } else {
+            tr!("inventory-go-to", name = name, address = address)
+        }
     };
     let detail = data.detail.clone();
     // A type row already shows its whole detail (kind and size), so it has no tooltip.
     let tooltip = move || {
         if closed.get_untracked() {
-            Some("Source closed; reconnect this panel to navigate.".to_owned())
+            Some(tr!("panels-followed-view-closed"))
         } else {
             (category != Category::Types).then(|| detail.clone())
         }

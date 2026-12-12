@@ -31,7 +31,7 @@ use crate::state::hub::{Baseline, Hub};
 use kirin_app::analysis::decode::automatic_target;
 use kirin_app::analysis::decode::background::{BackgroundAnalysis, Batch, Progress};
 use kirin_app::program_view::ProgramView;
-use kirin_core::program::Program;
+use kirin_core::{note::Note, program::Program};
 use zgui::prelude::*;
 
 use crate::state::App;
@@ -221,7 +221,7 @@ impl Decode {
                 if !analysis.progress().budget_paused {
                     analysis.stop();
                 }
-                add_note(hub, image, error);
+                add_note(hub, image, Note::AnalysisStopped { reason: error });
                 false
             }
         }
@@ -241,7 +241,7 @@ fn decode() -> Decode {
 ///
 /// Keeps the existing baseline if background work already published one. A program view calls this
 /// when it opens and when it learns its source file. Decoding starts from this baseline.
-pub fn adopt(view: &ProgramView, notes: &[String], source: Option<PathBuf>) {
+pub fn adopt(view: &ProgramView, notes: &[Note], source: Option<PathBuf>) {
     let decode = decode();
     let image = view.program.image.clone();
     if !decode
@@ -328,16 +328,21 @@ pub fn toggle_pause(image: &str) {
 ///
 /// `program` is the program of the view, which contains the user's exclusions from analysis.
 ///
-/// # Errors
+/// # Returns
 ///
-/// Returns the reason if no function at `address` can be decoded again.
-pub fn retry_decode_target(program: &Program, address: u64) -> Result<u64, &'static str> {
+/// Returns `None` in these cases:
+///
+/// - The binary of the program is not available.
+/// - `address` is excluded from analysis because the user edited the memory regions.
+/// - No function contains `address`.
+/// - Decoding never attempted that function.
+/// - [`automatic_target`] rejects the function, for example because it is complete.
+/// - The inputs of the analysis are not prepared yet, or the classifications could not be read.
+pub fn retry_decode_target(program: &Program, address: u64) -> Option<u64> {
     let decode = decode();
     decode.tick.track();
     let image = &program.image;
-    if source(image).is_none() {
-        return Err("Source binary unavailable");
-    }
+    source(image)?;
     let attempted_of = decode
         .states
         .with_value(|s| s.get(image).map(|s| s.analysis.clone()));
@@ -346,35 +351,27 @@ pub fn retry_decode_target(program: &Program, address: u64) -> Result<u64, &'sta
         .iter()
         .any(|range| range.contains(&address))
     {
-        return Err("Restore the loader mapping before retrying decoding here");
+        return None;
     }
     let baseline = decode
         .hub
         .baselines
         .with(|b| b.get(image).map(|b| b.view.program.clone()));
     let baseline = baseline.as_deref().unwrap_or(program);
-    let function = baseline
-        .function_at(address)
-        .map(|function| function.start)
-        .ok_or("No incomplete function at this location")?;
+    let function = baseline.function_at(address)?.start;
     if !attempted_of.is_some_and(|analysis| analysis.attempted(function)) {
-        return Err("No previous decoding attempt to retry");
+        return None;
     }
     // The driver prepares these inputs on a worker and rejects stale snapshots. This menu reads the
     // prepared inputs instead of parsing the knowledge again.
-    let prepared = decode
-        .current_inputs(image)
-        .ok_or("Analysis state is being prepared")?;
-    let input = prepared
-        .result
-        .as_ref()
-        .map_err(|_| "Manual classifications are unavailable")?;
-    automatic_target(baseline, address, &input.ranges)
+    let prepared = decode.current_inputs(image)?;
+    let input = prepared.result.as_ref().ok()?;
+    automatic_target(baseline, address, &input.ranges).ok()
 }
 
 /// Decodes the function at `address` again ahead of other work. Retry function decoding uses this.
 pub fn retry_decoding(program: &Program, address: u64) {
-    let Ok(function) = retry_decode_target(program, address) else {
+    let Some(function) = retry_decode_target(program, address) else {
         return;
     };
     let decode = decode();
@@ -389,7 +386,7 @@ pub fn retry_decoding(program: &Program, address: u64) {
 /// allocation from being reused while `previous` contains it.
 ///
 /// A view that merges the notes of an image passes its anchor and the baseline notes.
-pub fn changed_notes(previous: &mut Option<Weak<Vec<String>>>, notes: &Arc<Vec<String>>) -> bool {
+pub fn changed_notes(previous: &mut Option<Weak<Vec<Note>>>, notes: &Arc<Vec<Note>>) -> bool {
     let current = Arc::downgrade(notes);
     if previous
         .as_ref()
@@ -405,7 +402,7 @@ pub fn changed_notes(previous: &mut Option<Weak<Vec<String>>>, notes: &Arc<Vec<S
 ///
 /// This is used when a program is analyzed after it was loaded. Background decoding of the old
 /// baseline stops, and a new session starts from this baseline.
-pub fn replace_baseline(image: &str, view: ProgramView, notes: Vec<String>, source: PathBuf) {
+pub fn replace_baseline(image: &str, view: ProgramView, notes: Vec<Note>, source: PathBuf) {
     let decode = decode();
     let old = decode
         .states
@@ -600,11 +597,14 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
     }
 }
 
-/// Returns `true` while a decompile or a save runs, as shown in the activity of the status bar.
+/// Returns `true` while a decompiler panel decompiles or saves an edit.
+///
+/// A decompiler panel shows an activity in the status bar under its own ID for exactly that time.
 fn interactive(hub: Hub) -> bool {
+    let panels = App::get().panels;
     hub.activity.with_untracked(|a| {
-        a.values()
-            .any(|s| s.contains("Decompil") || s.contains("Saving"))
+        a.keys()
+            .any(|owner| panels.kind(*owner) == Some(crate::panels::decompiler::KIND))
     })
 }
 
@@ -689,11 +689,7 @@ fn start(image: String, source: PathBuf) {
                     })
                     .await;
                     if let Err(error) = saved {
-                        add_note(
-                            hub,
-                            &image,
-                            format!("Analysis checkpoint could not be saved: {error}"),
-                        );
+                        add_note(hub, &image, Note::CacheNotSaved { reason: error });
                     }
                 }
                 dirty = false;
@@ -731,7 +727,7 @@ fn set_decoding(hub: Hub, image: &str, decoding: bool) {
 }
 
 /// Adds `note` to the baseline of `image` if the baseline exists and does not have it yet.
-fn add_note(hub: Hub, image: &str, note: String) {
+fn add_note(hub: Hub, image: &str, note: Note) {
     let present = hub
         .baselines
         .with_untracked(|b| b.get(image).is_none_or(|entry| entry.notes.contains(&note)));
@@ -812,11 +808,7 @@ fn rebuild(image: String, source: PathBuf) {
             }
             // The image remains in the resetting state. Its old baseline remains without automatic
             // analysis until the program is reopened.
-            Err(error) => add_note(
-                hub,
-                &image,
-                format!("Analysis could not be rebuilt: {error}"),
-            ),
+            Err(error) => add_note(hub, &image, Note::RebuildFailed { reason: error }),
         }
         decode.wake();
     });
@@ -825,22 +817,24 @@ fn rebuild(image: String, source: PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::changed_notes;
+    use kirin_core::note::Note;
     use std::sync::Arc;
 
     #[test]
     fn note_tracking_detects_unique_and_shared_updates_but_skips_unchanged_frames() {
-        let mut notes = Arc::new(vec!["first".to_owned()]);
+        let note = |text: &str| Note::Engine(text.to_owned());
+        let mut notes = Arc::new(vec![note("first")]);
         let mut previous = None;
         assert!(changed_notes(&mut previous, &notes));
         assert!(!changed_notes(&mut previous, &notes));
         // A weak observer must detect a mutation even without another strong owner.
-        Arc::make_mut(&mut notes).push("second".to_owned());
+        Arc::make_mut(&mut notes).push(note("second"));
         assert!(changed_notes(&mut previous, &notes));
         assert!(!changed_notes(&mut previous, &notes));
         let old = notes.clone();
-        Arc::make_mut(&mut notes)[0] = "replacement".to_owned();
+        Arc::make_mut(&mut notes)[0] = note("replacement");
         assert!(changed_notes(&mut previous, &notes));
-        assert_eq!(old[0], "first");
+        assert_eq!(old[0], note("first"));
         let replacement = Arc::new(notes.as_ref().clone());
         assert!(changed_notes(&mut previous, &replacement));
         assert!(!changed_notes(&mut previous, &replacement));

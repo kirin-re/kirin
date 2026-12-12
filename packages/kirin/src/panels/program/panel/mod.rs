@@ -20,6 +20,7 @@ use crate::state::panels::KindSpec;
 use kirin_app::identity;
 use kirin_app::navigation::PanelId;
 use kirin_app::program_view::ProgramView;
+use kirin_core::note::Note;
 use zgui::prelude::*;
 
 pub use self::view::ProgramPanelProps;
@@ -62,7 +63,7 @@ pub fn model(id: PanelId) -> Option<ProgramModel> {
 pub fn create(
     id: PanelId,
     view: ProgramView,
-    notes: Vec<String>,
+    notes: Vec<Note>,
     source: Option<PathBuf>,
 ) -> ProgramModel {
     let app = App::get();

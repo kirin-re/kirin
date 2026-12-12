@@ -8,6 +8,7 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
+use kirin_app::knowledge::action::Action;
 use kirin_app::{
     decompile::{ConstantDisplayEdit, Decompilation, DecompileRequest},
     knowledge::Knowledge,
@@ -88,7 +89,7 @@ fn constants_display_as_formats_and_enumerations() {
         .edit_types(
             knowledge.revision(),
             &program,
-            "Define mode",
+            Action::AddType,
             &[kirin_app::knowledge::types::TypeEdit::Set(mode, def)],
         )
         .unwrap();

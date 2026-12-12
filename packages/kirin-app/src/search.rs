@@ -122,19 +122,19 @@ pub fn search_with_knowledge(
             if program.regions.iter().any(|r| r.contains(address)) {
                 add(
                     0,
-                    format!("Go to 0x{address:x}"),
-                    format!("Address in {}", program.address_space),
+                    tr!("search-go-to", address = format!("0x{address:x}")),
+                    tr!("search-address-in", space = program.address_space.as_str()),
                     MatchKind::Address,
                     address,
                 );
             } else if query.starts_with("0x") || query.starts_with("0X") {
-                result.diagnostic = Some(format!(
-                    "Virtual address 0x{address:x} is not mapped in this image."
+                result.diagnostic = Some(tr!(
+                    "address-not-mapped",
+                    address = format!("0x{address:x}")
                 ));
             }
         } else if query.starts_with("0x") || query.starts_with("0X") {
-            result.diagnostic =
-                Some("Enter a hexadecimal virtual address of at most 64 bits.".into());
+            result.diagnostic = Some(tr!("search-address-too-long"));
         }
     }
     let mut named = std::collections::HashSet::new();
@@ -155,9 +155,9 @@ pub fn search_with_knowledge(
                 rank,
                 shown.to_owned(),
                 if renamed {
-                    format!("Function, originally {}", function.name)
+                    tr!("search-function-renamed", name = function.name.as_str())
                 } else {
-                    "Function".into()
+                    tr!("search-function")
                 },
                 MatchKind::Function,
                 function.start,
@@ -194,7 +194,7 @@ pub fn search_with_knowledge(
             add(
                 rank,
                 label.clone(),
-                "Label".into(),
+                tr!("search-label"),
                 MatchKind::Label,
                 *address,
             );
@@ -213,7 +213,7 @@ pub fn search_with_knowledge(
                 add(
                     rank.max(1) + 4,
                     crate::knowledge::annotation_preview(value),
-                    format!("{} annotation", property.label()),
+                    property.kind_name(),
                     MatchKind::Annotation,
                     location.virtual_address,
                 );

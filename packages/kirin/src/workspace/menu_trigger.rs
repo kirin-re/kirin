@@ -20,7 +20,7 @@ use crate::Boxed;
 ///
 /// Outside a menubar menu, it renders a plain `MenubarTrigger`.
 #[component]
-pub fn PressTrigger(title: &'static str) -> impl IntoView {
+pub fn PressTrigger(title: String) -> impl IntoView {
     let Some(menu) = MenubarMenuContext::current() else {
         return view! { MenubarTrigger {{title}} }.boxed();
     };

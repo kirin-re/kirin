@@ -19,8 +19,8 @@ use crate::widgets::controls::{ErrorLineProps, TipProps};
 use crate::widgets::settings::SettingsCardProps;
 use crate::widgets::{IconProps, icons};
 
-const AUTOMATIC: &str = "Automatic";
-const CUSTOM: &str = "Custom";
+const AUTOMATIC: &str = "automatic";
+const CUSTOM: &str = "custom";
 
 /// Shows a settings row in the layout of zgui-ui's `SettingsItem` with a description that changes.
 ///
@@ -58,13 +58,11 @@ pub fn AnalysisDialog(form: Form, title: String) -> impl IntoView {
         });
         on_cleanup_local(move || drop(rescan));
     }
-    let intro = if form.analyzed() {
-        "Apply changes how functions are automatically labeled for analysis-related actions. \
-         \"Reanalyze\" will rerun the analysis sweep across the whole program again."
+    let intro = StoredValue::new_local(if form.analyzed() {
+        tr!("form-analysis-intro-analyzed")
     } else {
-        "Analysis uses available information to identify code and data in the program. Settings \
-         configured here will also affect future actions through the Analysis menu."
-    };
+        tr!("form-analysis-intro")
+    });
     view! {
         DialogContent(dismiss_on_outside_press = false, class = "ki-dialog-medium") {
             column(
@@ -79,7 +77,7 @@ pub fn AnalysisDialog(form: Form, title: String) -> impl IntoView {
             ) {
                 DialogHeader {
                     DialogTitle {{move || title.get_value()}}
-                    DialogDescription {{intro}}
+                    DialogDescription {{intro.get_value()}}
                 }
                 scroll(class = "ki-scroll-body") {
                     column(class = "ki-dialog-body") {
@@ -103,16 +101,16 @@ pub fn AnalysisDialog(form: Form, title: String) -> impl IntoView {
 fn EntryGroup(form: Form, entry: RwSignal<String, LocalStorage>) -> impl IntoView {
     let footer = Signal::derive_local(move || {
         form.entry_changed()
-            .then(|| "A new entry point applies by reanalyzing.".to_owned())
+            .then(|| tr!("form-analysis-entry-reanalyze"))
     });
     let changed = UnsyncCallback::new(move |_: String| form.error.set(None));
     view! {
-        SettingsCard(title = "Code", footer = footer) {
+        SettingsCard(title = tr!("section-code"), footer = footer) {
             Setting(
-                title = "Entry point",
-                description = "Where analysis starts, in hexadecimal. Without one, it starts where you disassemble."
+                title = tr!("field-entry-point"),
+                description = tr!("form-analysis-entry-description")
             ) {
-                Input(value = entry, on_change = changed, placeholder = "None", label = "Entry point", class = "ki-narrow-input")
+                Input(value = entry, on_change = changed, placeholder = tr!("none-placeholder"), label = tr!("field-entry-point"), class = "ki-narrow-input")
             }
         }
     }
@@ -122,7 +120,7 @@ fn EntryGroup(form: Form, entry: RwSignal<String, LocalStorage>) -> impl IntoVie
 fn DebugGroup(form: Form) -> impl IntoView {
     let footer = Signal::derive_local(move || {
         (form.analyzed() && !form.applicable() && !form.entry_changed())
-            .then(|| "Debug information changes apply by reanalyzing.".to_owned())
+            .then(|| tr!("form-analysis-debug-reanalyze"))
     });
     let rows = move || {
         form.debug.with(|debug| {
@@ -138,16 +136,16 @@ fn DebugGroup(form: Form) -> impl IntoView {
             })
         })
     };
-    let empty = if form.single() {
-        "No debug information available for this program."
+    let empty = StoredValue::new_local(if form.single() {
+        tr!("form-analysis-no-debug")
     } else {
-        "No debug information available for these programs."
-    };
+        tr!("form-analysis-no-debug-many")
+    });
     view! {
-        SettingsCard(title = "Debug information", footer = footer) {
+        SettingsCard(title = tr!("form-analysis-debug"), footer = footer) {
             {move || match rows() {
-                None => AnyView::new(view! { text(class = "kirin-hint") {"Reading debug information…"} }),
-                Some(rows) if rows.is_empty() => AnyView::new(view! { text(class = "kirin-hint") {{empty}} }),
+                None => AnyView::new(view! { text(class = "kirin-hint") {{tr!("form-analysis-debug-reading")}} }),
+                Some(rows) if rows.is_empty() => AnyView::new(view! { text(class = "kirin-hint") {{empty.get_value()}} }),
                 Some(rows) => AnyView::new(view! {
                     for row in move || rows.clone(), key = |row: &(Separate, Option<DebugFile>)| row.0 {
                         DebugRow(form, kind = row.0, file = row.1)
@@ -186,7 +184,7 @@ fn DebugRow(form: Form, kind: Separate, file: Option<DebugFile>) -> impl IntoVie
         None => AnyView::new(view! {
             Setting(
                 title = title,
-                description = "Import types, function signatures and labels from the program's DWARF debug information."
+                description = tr!("form-analysis-dwarf-description")
             ) {
                 Switch(checked = on, a11y:label = title)
             }
@@ -194,9 +192,9 @@ fn DebugRow(form: Form, kind: Separate, file: Option<DebugFile>) -> impl IntoVie
         Some(DebugFile::Found(path)) => AnyView::new(view! {
             Setting(
                 title = title,
-                description = format!(
-                    "Import types, function signatures and labels from {}.",
-                    kirin_app::text::file_name(&path)
+                description = tr!(
+                    "form-analysis-debug-file-description",
+                    file = kirin_app::text::file_name(&path),
                 )
             ) {
                 Switch(checked = on, a11y:label = title)
@@ -204,12 +202,8 @@ fn DebugRow(form: Form, kind: Separate, file: Option<DebugFile>) -> impl IntoVie
         }),
         Some(DebugFile::Missing { name }) => {
             let description = match kind {
-                Separate::Pdb => format!(
-                    "This program was linked with {name}, which was not found beside it. Choose it to import its types, function signatures and labels."
-                ),
-                Separate::Dwarf => format!(
-                    "This program's debug information is in a separate file, {name}, which was not found. Install its debug package or choose the file."
-                ),
+                Separate::Pdb => tr!("form-analysis-pdb-missing", file = name),
+                Separate::Dwarf => tr!("form-analysis-debug-file-missing", file = name),
             };
             AnyView::new(view! {
                 Setting(title = title, description = description) {
@@ -217,7 +211,7 @@ fn DebugRow(form: Form, kind: Separate, file: Option<DebugFile>) -> impl IntoVie
                         variant = ButtonVariant::Outline,
                         size = ButtonSize::Sm,
                         on:click = move |_| form.choose_debug_file(kind)
-                    ) {"Choose…"}
+                    ) {{tr!("choose-ellipsis")}}
                 }
             })
         }
@@ -240,9 +234,9 @@ fn SignatureGroup(form: Form) -> impl IntoView {
             .with(|o| o.signatures.iter().cloned().enumerate().collect::<Vec<_>>())
     };
     view! {
-        SettingsCard(title = "Library signatures") {
-            Setting(title = "Signature folder", description = summary) {
-                Tip(text = "Show the folder to add signature files to it") {
+        SettingsCard(title = tr!("library-signatures")) {
+            Setting(title = tr!("signature-folder"), description = summary) {
+                Tip(text = tr!("form-analysis-signature-folder-tip")) {
                     Button(
                         variant = ButtonVariant::Ghost,
                         size = ButtonSize::Sm,
@@ -252,19 +246,19 @@ fn SignatureGroup(form: Form) -> impl IntoView {
                             let _ = std::fs::create_dir_all(&folder);
                             crate::desktop::open(&folder);
                         }
-                    ) {"Open"}
+                    ) {{tr!("open")}}
                 }
-                Switch(checked = folder, a11y:label = "Signature folder")
+                Switch(checked = folder, a11y:label = tr!("signature-folder"))
             }
             Setting(
-                title = "This program's files",
-                description = "FLIRT .sig and Function ID .fid files matched here only."
+                title = tr!("form-analysis-program-signatures"),
+                description = tr!("form-analysis-program-signatures-description")
             ) {
                 Button(
                     variant = ButtonVariant::Outline,
                     size = ButtonSize::Sm,
                     on:click = move |_| form.add_files()
-                ) {"Add…"}
+                ) {{tr!("add-ellipsis")}}
             }
             if move || form.options.with(|o| !o.signatures.is_empty()) {
                 ItemGroup(class = "kirin-item-list") {
@@ -291,11 +285,11 @@ fn SignatureFile(form: Form, index: usize, path: PathBuf) -> impl IntoView {
             }
             ItemActions {
                 text(class = "kirin-hint") {{kind}}
-                Tip(text = "Remove") {
+                Tip(text = tr!("remove")) {
                     Button(
                         variant = ButtonVariant::Ghost,
                         size = ButtonSize::IconXs,
-                        a11y:label = "Remove",
+                        a11y:label = tr!("remove"),
                         on:click = move |_| form.options.update(|o| {
                             if index < o.signatures.len() {
                                 o.signatures.remove(index);
@@ -315,24 +309,22 @@ fn SignatureFile(form: Form, index: usize, path: PathBuf) -> impl IntoView {
 #[component]
 fn PeripheralGroup(form: Form) -> impl IntoView {
     let chosen = move || form.options.with(|o| o.svd.clone());
-    let description = Signal::derive_local(move || {
-        match chosen() {
-        None => "Name and type memory-mapped peripheral registers from the CMSIS-SVD file of the device.".to_owned(),
+    let description = Signal::derive_local(move || match chosen() {
+        None => tr!("form-analysis-svd-description"),
         Some(id) => match kirin_app::project::registered_name(&id) {
-            Some(name) => format!("Peripheral registers are named and typed from {name}."),
-            None => "The SVD file is unavailable. Choose it again.".to_owned(),
+            Some(name) => tr!("form-analysis-svd-chosen", file = name),
+            None => tr!("form-analysis-svd-unavailable"),
         },
-    }
     });
     view! {
-        SettingsCard(title = "Peripherals") {
-            Setting(title = "SVD file", description = description) {
+        SettingsCard(title = tr!("form-analysis-peripherals")) {
+            Setting(title = tr!("form-analysis-svd-file"), description = description) {
                 if move || chosen().is_some() {
-                    Tip(text = "Remove the SVD file") {
+                    Tip(text = tr!("form-analysis-svd-remove")) {
                         Button(
                             variant = ButtonVariant::Ghost,
                             size = ButtonSize::IconXs,
-                            a11y:label = "Remove the SVD file",
+                            a11y:label = tr!("form-analysis-svd-remove"),
                             on:click = move |_| form.options.update(|o| o.svd = None)
                         ) {
                             Icon(icon = icons::X)
@@ -343,7 +335,7 @@ fn PeripheralGroup(form: Form) -> impl IntoView {
                     variant = ButtonVariant::Outline,
                     size = ButtonSize::Sm,
                     on:click = move |_| form.choose_svd()
-                ) {"Choose…"}
+                ) {{tr!("choose-ellipsis")}}
             }
         }
     }
@@ -366,24 +358,24 @@ fn DiscoveryGroup(form: Form) -> impl IntoView {
         },
     );
     view! {
-        SettingsCard(title = "Function discovery") {
+        SettingsCard(title = tr!("form-analysis-discovery")) {
             Setting(
-                title = "Lanes",
-                description = "Function discovery analyzes code in parallel. Fewer lanes use less memory, but will be slower."
+                title = tr!("form-analysis-lanes"),
+                description = tr!("form-analysis-lanes-description")
             ) {
                 box(class = "ki-narrow-input") {
                     Select(value = mode) {
-                        SelectTrigger(size = SelectTriggerSize::Sm, label = "Lanes") {SelectValue()}
+                        SelectTrigger(size = SelectTriggerSize::Sm, label = tr!("form-analysis-lanes")) {SelectValue()}
                         SelectContent {
-                            SelectItem(value = AUTOMATIC) {"Automatic"}
-                            SelectItem(value = CUSTOM) {"Custom"}
+                            SelectItem(value = AUTOMATIC) {{tr!("automatic")}}
+                            SelectItem(value = CUSTOM) {{tr!("custom")}}
                         }
                     }
                 }
             }
             if move || custom() {
-                Setting(title = "Count", description = "From 1 to 256.") {
-                    Input(value = form.count, label = "Count", class = "ki-count-input")
+                Setting(title = tr!("field-count"), description = tr!("form-analysis-lanes-range")) {
+                    Input(value = form.count, label = tr!("field-count"), class = "ki-count-input")
                 }
             } else {}
         }
@@ -398,17 +390,17 @@ fn Footer(form: Form) -> impl IntoView {
     view! {
         row(class = "ki-dialog-actions ki-dialog-actions--end") {
             Button(variant = ButtonVariant::Outline, on:click = move |_| form.modal.close()) {
-                {if analyzed { "Cancel" } else { "Not now" }}
+                {if analyzed { tr!("cancel") } else { tr!("not-now") }}
             }
             if move || !analyzed {
-                Button(on:click = move |_| form.analyze()) {"Analyze"}
+                Button(on:click = move |_| form.analyze()) {{tr!("analyze")}}
             } else {
-                Button(variant = ButtonVariant::Outline, on:click = move |_| form.analyze()) {"Reanalyze"}
+                Button(variant = ButtonVariant::Outline, on:click = move |_| form.analyze()) {{tr!("reanalyze")}}
                 if move || applicable() {
-                    Button(on:click = move |_| form.apply()) {"Apply"}
+                    Button(on:click = move |_| form.apply()) {{tr!("apply")}}
                 } else {
-                    Tip(text = "Debug information and entry point changes need Reanalyze") {
-                        Button(disabled = true) {"Apply"}
+                    Tip(text = tr!("form-analysis-apply-unavailable")) {
+                        Button(disabled = true) {{tr!("apply")}}
                     }
                 }
             }

@@ -23,9 +23,9 @@ pub struct Linkage {
     #[serde(default)]
     pub noreturn: Vec<u64>,
 
-    /// Messages for the parts of the metadata that the loader could not read.
+    /// Notes about the parts of the metadata that the loader could not read.
     #[serde(default)]
-    pub notes: Vec<String>,
+    pub notes: Vec<crate::note::Note>,
 }
 
 /// Symbol that code in the image uses from another module or library.

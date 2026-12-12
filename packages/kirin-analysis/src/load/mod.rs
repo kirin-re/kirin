@@ -27,6 +27,7 @@ mod segment_memory;
 use crate::{Cancellation, Engine, Error, Result, source};
 use kirin_core::{
     bytes::Bytes,
+    note::Unsupported,
     program::{ArchiveMember, ObjectSection, Program},
 };
 use kirin_engine_protocol::ObjectLayout;
@@ -79,7 +80,7 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// Returns `Error::Engine` if `input` no longer has the image of `program`.
+    /// Returns `Error::Refused` if `input` no longer has the image of `program`.
     pub fn loaded_memory(
         input: &Path,
         program: &Program,
@@ -99,7 +100,7 @@ impl Engine {
         let mut loaded = object.load(input, Some(&layout))?;
 
         if loaded.image != program.image {
-            return Err(Error::Engine("Source image changed".into()));
+            return Err(crate::source::changed());
         }
 
         fixups::apply(&mut loaded.memory, &program.load_fixups);
@@ -146,9 +147,7 @@ impl Object {
         let (bytes, offset) = match member {
             Some(selector) => archive::member_bytes(&source.bytes, selector)?,
             None if archive::is_archive(&source.bytes) => {
-                return Err(Error::Unsupported(
-                    "This is a static library; import it to choose its members".into(),
-                ));
+                return Err(Error::Unsupported(Unsupported::StaticLibrary));
             }
             None => (source.bytes.clone(), 0),
         };
@@ -207,9 +206,19 @@ impl Object {
     }
 }
 
+// Returns the error for a container that its format reader rejects. `detail` is the reader's text.
+fn malformed(detail: impl Into<String>) -> Error {
+    Error::Unsupported(Unsupported::Malformed {
+        detail: detail.into(),
+    })
+}
+
 fn parse(bytes: &Bytes) -> Result<object::File<'_>> {
-    object::File::parse(&**bytes)
-        .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))
+    object::File::parse(&**bytes).map_err(|e| {
+        Error::Unsupported(Unsupported::UnknownContainer {
+            detail: e.to_string(),
+        })
+    })
 }
 
 // Returns the name of each symbol keyed by the address of the symbol.

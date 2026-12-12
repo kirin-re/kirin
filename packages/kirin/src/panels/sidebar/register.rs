@@ -109,7 +109,7 @@ fn availability(invocation: &Invocation) -> CommandState {
     if open {
         CommandState::READY
     } else {
-        CommandState::disabled("Open a program first")
+        CommandState::disabled(tr!("open-program-first"))
     }
 }
 
@@ -125,7 +125,7 @@ pub fn add_panel(role: Role, window: WindowKey) -> PanelId {
 
 fn kind(role: Role) -> KindSpec {
     KindSpec {
-        title: Rc::new(move |_| role.title().to_owned()),
+        title: Rc::new(move |_| role.title()),
         tooltip: Rc::new(|_| None),
         view: Rc::new(|id| AnyView::new(view! { CompanionPanel(id = id) })),
         menu: Some(Rc::new(move |id| {

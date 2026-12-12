@@ -24,9 +24,7 @@ pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge:
         )
         .and_then(|_| rename_declaration(result, name))
     {
-        result.warnings.push(format!(
-            "Saved function label was not applied to the declaration: {error}"
-        ));
+        result.warnings.push(name_warning(&error));
     }
 
     // Without a saved name, the name that analysis gave the address replaces the engine's
@@ -45,6 +43,17 @@ pub(super) fn apply(result: &mut DecompilerOutput, program: &Program, knowledge:
     {
         let _ = rename_declaration(result, name);
     }
+}
+
+// Returns the warning that `apply` adds when the saved function name cannot be applied.
+fn name_warning(error: &str) -> String {
+    tr!("decompile-saved-function-name-not-applied", error = error)
+}
+
+/// Returns `true` if `warning` is the warning that [`apply`] adds when the saved function name
+/// cannot be applied.
+pub(super) fn is_name_warning(warning: &str) -> bool {
+    super::is_message(warning, &name_warning(super::ARGUMENT))
 }
 
 /// Returns the range of the function name in its own definition.
@@ -94,12 +103,12 @@ pub(super) fn matches_declaration_name(result: &DecompilerOutput, name: &str) ->
 ///
 /// - The label is empty, has surrounding whitespace, or contains a control character.
 /// - The label has more than 128 characters.
-pub(crate) fn validate_label(name: &str) -> Result<(), &'static str> {
+pub(crate) fn validate_label(name: &str) -> Result<(), String> {
     if name.is_empty() || name.trim() != name || name.chars().any(char::is_control) {
-        return Err("Enter a nonempty label without control characters");
+        return Err(tr!("decompile-function-name-invalid"));
     }
     if name.chars().count() > 128 {
-        return Err("Names must be at most 128 characters");
+        return Err(tr!("name-too-long"));
     }
     Ok(())
 }
@@ -112,12 +121,12 @@ pub(crate) fn validate_label(name: &str) -> Result<(), &'static str> {
 ///
 /// - The name is empty, or contains whitespace or a control character.
 /// - The name has more than 128 characters.
-pub(crate) fn validate_local_label(name: &str) -> Result<(), &'static str> {
+pub(crate) fn validate_local_label(name: &str) -> Result<(), String> {
     if name.is_empty() || name.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err("Enter a valid identifier");
+        return Err(tr!("decompile-local-name-invalid"));
     }
     if name.chars().count() > 128 {
-        return Err("Names must be at most 128 characters");
+        return Err(tr!("name-too-long"));
     }
     Ok(())
 }
@@ -134,10 +143,7 @@ pub(crate) fn validate_local_label(name: &str) -> Result<(), &'static str> {
 /// - `name` is not a valid function label.
 /// - The declaration name cannot be found.
 /// - A comment overlaps the name.
-pub(super) fn rename_declaration(
-    result: &mut DecompilerOutput,
-    name: &str,
-) -> Result<(), &'static str> {
+pub(super) fn rename_declaration(result: &mut DecompilerOutput, name: &str) -> Result<(), String> {
     validate_label(name)?;
     let range = declaration_name(result)?;
     let mut renamed = result.clone();
@@ -156,7 +162,7 @@ pub(super) fn rename_declaration(
             comment.range = comment.range.start - range.len() + name.len()
                 ..comment.range.end - range.len() + name.len();
         } else if comment.range.end > range.start {
-            return Err("Comment overlaps the function declaration name");
+            return Err("Comment overlaps the function declaration name".into());
         }
     }
     *result = renamed;
@@ -171,11 +177,14 @@ mod tests {
     #[test]
     fn invalid_identifier_messages_match_for_labels_and_drafts() {
         for name in ["", "two words", "bad\nname", "bad\0name"] {
-            assert_eq!(validate_local_label(name), Err("Enter a valid identifier"));
+            assert_eq!(
+                validate_local_label(name),
+                Err(tr!("decompile-local-name-invalid"))
+            );
         }
         assert_eq!(
             validate_local_label(&"a".repeat(129)),
-            Err("Names must be at most 128 characters")
+            Err(tr!("name-too-long"))
         );
         assert!(validate_local_label("valid_name2").is_ok());
     }

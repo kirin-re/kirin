@@ -2,6 +2,7 @@
 //!
 //! [`App`] is that handle. The application provides it once, above every window.
 
+use kirin_app::preferences::Preferences;
 use zgui::prelude::*;
 
 use crate::analysis::classification::Classification;
@@ -50,8 +51,10 @@ pub struct App {
 impl App {
     /// Creates the shared state and provides it to every window.
     ///
+    /// `preferences` is the result of reading the preferences file, with the reason as the error.
     /// Call it in the root scope of the application (`app().with_context`).
-    pub fn provide(fonts: Fonts) -> Self {
+    pub fn provide(fonts: Fonts, preferences: Result<Preferences, String>) -> Self {
+        let prefs = Prefs::new(preferences);
         let (keymap, keymap_problem) = Keymap::load();
         let hub = Hub::new();
         let app = Self {
@@ -59,7 +62,7 @@ impl App {
             panels: Panels::new(),
             commands: Commands::new(),
             keymap,
-            prefs: Prefs::load(),
+            prefs,
             themes: Themes::load(fonts),
             toasts: Toasts::new(),
             dialogs: DialogWindows::new(),

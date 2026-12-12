@@ -7,6 +7,10 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    /// Language of the interface as a BCP 47 tag (e.g. `de`), or `None` to follow the system.
+    ///
+    /// A change takes effect after a restart.
+    pub language: Option<String>,
     /// Name of the selected theme, or `System` to follow the system appearance.
     pub theme: String,
     /// Font for the interface.
@@ -139,6 +143,7 @@ impl EngineMemory {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            language: None,
             theme: "System".into(),
             ui_font: FontChoice::System,
             mono_font: FontChoice::Bundled,
@@ -188,13 +193,13 @@ pub fn path() -> PathBuf {
 ///
 /// # Errors
 ///
-/// Returns a message for the user if the file cannot be read or parsed.
+/// Returns the reason if the file cannot be read or parsed. The caller formats the message, because
+/// the preferences choose the language that it is shown in.
 pub fn load() -> Result<Preferences, String> {
     match std::fs::read(path()) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|error| format!("Could not read preferences: {error}")),
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Preferences::default()),
-        Err(error) => Err(format!("Could not read preferences: {error}")),
+        Err(error) => Err(error.to_string()),
     }
 }
 

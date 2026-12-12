@@ -3,8 +3,9 @@
 
 use super::BackgroundAnalysis;
 use crate::analysis::decode;
+use crate::analysis::messages::error_text;
 use crate::knowledge::ClassifiedRange;
-use kirin_core::program::Program;
+use kirin_core::{note::Note, program::Program};
 use std::{
     sync::Mutex,
     time::{Duration, Instant},
@@ -109,10 +110,10 @@ impl BackgroundAnalysis {
                     finished.push((job, true));
                 }
                 Err(error) => {
-                    done.notes.push(format!(
-                        "Automatic decoding at 0x{:x}: {error}",
-                        job.range.start
-                    ));
+                    done.notes.push(Note::AutomaticDecodingFailed {
+                        address: job.range.start,
+                        failure: (&error).into(),
+                    });
                     finished.push((job, false));
                 }
             }
@@ -144,11 +145,11 @@ impl BackgroundAnalysis {
                     && error.kind() == std::io::ErrorKind::OutOfMemory
                 {
                     self.pause_for_allocation(&done.attempted, &groups);
-                    return Err(format!("Automatic analysis paused: {error}"));
+                    return Err(tr!("analysis-paused-error", error = error.to_string()));
                 }
                 // The batch stops here. Its functions are queued again for a retry.
                 self.requeue(&groups);
-                return Err(error.to_string());
+                return Err(error_text(&error));
             }
         }
 
@@ -263,7 +264,7 @@ struct Job {
 pub(super) struct Outcome {
     // Functions and seeds that the batch finished, whether decoding succeeded or failed.
     pub(super) attempted: Vec<u64>,
-    pub(super) notes: Vec<String>,
+    pub(super) notes: Vec<Note>,
 }
 
 /// Returns the range that the job starting at `function` decodes, with the functions in that range.

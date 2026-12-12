@@ -10,6 +10,7 @@ pub mod data;
 pub mod decompiler;
 pub mod encoding;
 pub mod linkage;
+pub mod note;
 pub mod program;
 pub mod raw_image;
 pub mod types;

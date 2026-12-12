@@ -107,18 +107,23 @@ impl EditState {
 
     /// Returns the title that the draft bar shows for the edit.
     pub(crate) fn title(&self) -> String {
+        let original = self.draft.original_value();
         if self.is_comment() {
-            "Editing comment".into()
+            tr!("decompiler-editing-comment")
         } else if let Some(prototype) = self.declaration() {
             if prototype {
-                "Editing the prototype".into()
+                tr!("decompiler-editing-prototype")
             } else {
-                format!("Editing {}", self.draft.original_value())
+                tr!("decompiler-editing-declaration", declaration = original)
             }
         } else if let Some(owner) = self.member_owner() {
-            format!("Renaming field {owner}.{}", self.draft.original_value())
+            tr!(
+                "decompiler-renaming-field",
+                structure = owner,
+                field = original
+            )
         } else {
-            format!("Renaming {}", self.draft.original_value())
+            tr!("decompiler-renaming", name = original)
         }
     }
 }

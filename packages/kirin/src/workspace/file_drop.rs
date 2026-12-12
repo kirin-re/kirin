@@ -58,10 +58,9 @@ fn open(workspace: Workspace, dropped: Dropped) {
         other,
     } = dropped;
     if other > 0 && projects.is_empty() && binaries.is_empty() {
-        workspace.frame.toast(
-            Tone::Info,
-            "Folders cannot be opened. Drop a binary or a project file.",
-        );
+        workspace
+            .frame
+            .toast(Tone::Info, tr!("workspace-drop-folder"));
         return;
     }
     let mut skipped: Vec<String> = Vec::new();
@@ -86,9 +85,10 @@ fn open(workspace: Workspace, dropped: Dropped) {
     if !skipped.is_empty() {
         workspace.frame.toast(
             Tone::Info,
-            format!(
-                "Not imported: {}. Binaries import one at a time.",
-                skipped.join(", ")
+            tr!(
+                "workspace-drop-not-imported",
+                files = skipped.join(", "),
+                count = skipped.len(),
             ),
         );
     }
@@ -100,7 +100,7 @@ pub fn DropOverlay(frame: Frame) -> impl IntoView {
     view! {
         if move || frame.dragging.get() {
             box(class = "kirin-drop-overlay") {
-                text {"Drop to import a binary or open a project"}
+                text {{tr!("workspace-drop-hint")}}
             }
         }
     }

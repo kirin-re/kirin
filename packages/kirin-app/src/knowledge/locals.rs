@@ -150,18 +150,16 @@ impl Knowledge {
             .iter()
             .enumerate()
             .filter(|(_, variable)| evidence(variable) == wanted);
-        let (index, _) = matching
-            .next()
-            .ok_or("Local variable is absent in this result")?;
+        let (index, _) = matching.next().ok_or_else(|| tr!("variable-not-found"))?;
         if matching.next().is_some() {
-            return Err("Local variable is ambiguous in this result".into());
+            return Err(tr!("variable-ambiguous"));
         }
         let fields = crate::decompile::fields::local_fields(baseline)?;
         if !fields
             .iter()
             .any(|field| field.variable == index && field.selector == selector)
         {
-            return Err("Local selector does not identify this variable".into());
+            return Err(tr!("variable-not-found"));
         }
         let records = self.local_names(&baseline.function)?;
         let effective_name = if name.is_empty() { selector } else { name };
@@ -180,7 +178,7 @@ impl Knowledge {
                 .map_or(field.selector.as_str(), |record| record.name.as_str());
             effective == effective_name
         }) {
-            return Err("This name is already used by another local or argument".into());
+            return Err(tr!("name-used-by-local"));
         }
         Ok(())
     }
@@ -209,7 +207,7 @@ impl Knowledge {
         name: &str,
     ) -> Result<Self, String> {
         let changes = self.local_name_change(program, baseline, variable, selector, name)?;
-        self.commit_changes(expected_revision, "Rename local variable".into(), changes)
+        self.commit_changes(expected_revision, Action::RenameLocal, changes)
     }
 
     /// Returns the changes that [`Self::edit_local_name`] commits so that callers can combine them
@@ -230,7 +228,7 @@ impl Knowledge {
                 .iter()
                 .any(|f| f.start == baseline.function.virtual_address)
         {
-            return Err("Local name belongs to a stale or different function".into());
+            return Err(tr!("decompiled-function-changed"));
         }
         self.validate_local_name(baseline, variable, selector, name)?;
         let evidence = evidence(variable);
@@ -241,7 +239,7 @@ impl Knowledge {
             .count()
             != 1
         {
-            return Err("Local variable is absent or ambiguous in this result".into());
+            return Err(tr!("variable-not-found"));
         }
         let records = self.local_names(&baseline.function)?;
         let existing: Vec<_> = records
@@ -249,7 +247,7 @@ impl Knowledge {
             .filter(|record| record.evidence == evidence)
             .collect();
         if existing.len() > 1 {
-            return Err("Multiple saved names identify this variable".into());
+            return Err(tr!("knowledge-several-saved-names"));
         }
 
         // The existing record key is kept when the printer of another output language spells the
@@ -268,7 +266,7 @@ impl Knowledge {
             if previous.engine != kirin_analysis::ENGINE
                 || self::evidence(&previous.evidence) != evidence
             {
-                return Err("Saved local name needs reconciliation before editing".into());
+                return Err(tr!("knowledge-saved-name-stale"));
             }
         }
         let after = if name.is_empty() {
@@ -283,7 +281,7 @@ impl Knowledge {
             };
             let value = serde_json::to_string(&record).map_err(|e| e.to_string())?;
             if value.len() > 65536 {
-                return Err("Local-name evidence exceeds 64 KiB".into());
+                return Err(tr!("knowledge-evidence-too-large"));
             }
             Some(Assertion {
                 value,

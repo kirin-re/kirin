@@ -4,7 +4,7 @@
 //! register names.
 
 use crate::{Cancellation, Engine, Error, Result};
-use kirin_core::{analysis::AnalysisOptions, data::DataSymbol, program::Program};
+use kirin_core::{analysis::AnalysisOptions, data::DataSymbol, note::Refusal, program::Program};
 use kirin_engine_protocol::{Query, Reply};
 use std::path::PathBuf;
 
@@ -56,8 +56,7 @@ impl Engine {
 ///
 /// Returns an error if no file with that content is registered, or if it changed or is gone.
 pub(crate) fn svd_path(svd: &str, cancel: &Cancellation) -> Result<PathBuf> {
-    let choose_again =
-        || Error::Engine("The SVD file changed or is unavailable; choose it again".into());
+    let choose_again = || Error::Refused(Refusal::SvdUnavailable);
     let path = crate::source::location(svd).ok_or_else(choose_again)?;
     match crate::source::verified_stamp(&path, svd, cancel) {
         Ok(_) => Ok(path),

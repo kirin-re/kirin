@@ -125,7 +125,7 @@ fn run(
     .boxed()
 }
 
-/// Shows the Xrefs button. Hovering previews the references, and a click lists them.
+/// Shows the References button. Hovering previews the references, and a click lists them.
 #[component]
 fn Xrefs(listing: Listing, address: u64, count: usize) -> impl IntoView {
     let model = listing.model;
@@ -134,7 +134,7 @@ fn Xrefs(listing: Listing, address: u64, count: usize) -> impl IntoView {
     view! {
         control(
             class = "kl-xrefs",
-            a11y:label = format!("Show {count} references"),
+            a11y:label = tr!("listing-show-references-count", count = count),
             on:pointer_down = move |ev| ev.stop_propagation(),
             on:click = move |_| {
                 hover::dismiss(model);
@@ -145,7 +145,7 @@ fn Xrefs(listing: Listing, address: u64, count: usize) -> impl IntoView {
             },
             on:pointer_leave = move |_| hover::leave(model, leave_timers.clone())
         ) {
-            {format!("Xrefs ({count})")}
+            {{tr!("listing-references-button", count = count)}}
         }
     }
 }

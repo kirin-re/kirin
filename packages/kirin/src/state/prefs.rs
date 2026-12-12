@@ -20,12 +20,17 @@ pub struct Prefs {
 }
 
 impl Prefs {
-    /// Reads `preferences.json` and applies the settings that act outside the interface (e.g.
-    /// engine memory limits).
-    pub fn load() -> Self {
-        let (values, error) = match preferences::load() {
+    /// Creates the preferences from the result of reading `preferences.json` and applies the
+    /// settings that act outside the interface (e.g. engine memory limits).
+    ///
+    /// If the file could not be read, the defaults apply and `error` contains the reason.
+    pub fn new(loaded: Result<Preferences, String>) -> Self {
+        let (values, error) = match loaded {
             Ok(values) => (values, None),
-            Err(error) => (Preferences::default(), Some(error)),
+            Err(error) => (
+                Preferences::default(),
+                Some(tr!("preferences-unreadable", reason = error)),
+            ),
         };
         preferences::apply(&values);
         Self {
@@ -49,7 +54,7 @@ impl Prefs {
                 error.set(
                     result
                         .err()
-                        .map(|e| format!("Preferences could not be saved: {e}")),
+                        .map(|e| tr!("preferences-unsaved", reason = e.to_string())),
                 );
             }
         });

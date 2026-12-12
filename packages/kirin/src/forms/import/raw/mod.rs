@@ -43,7 +43,11 @@ pub fn open(
             app.toasts.show(
                 window,
                 Tone::Error,
-                format!("Could not import {name}: {error}"),
+                tr!(
+                    "form-raw-import-failed",
+                    file = name,
+                    error = error.to_string()
+                ),
             );
             return;
         }
@@ -60,7 +64,7 @@ pub fn open(
 pub fn choose(then: impl FnOnce(PathBuf) + 'static) {
     spawn_local(async move {
         let picked = pick_file(PickFile {
-            title: "Import as raw binary".into(),
+            title: tr!("import-raw-title"),
             ..PickFile::default()
         })
         .await;

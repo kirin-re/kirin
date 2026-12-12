@@ -37,7 +37,7 @@ pub(crate) fn Toolbar(state: GraphState, requests: Requests) -> impl IntoView {
                 on:click = move |_| state.fit()
             ) {
                 Icon(icon = icons::SCAN)
-                "Fit function"
+                text {{tr!("graph-fit-function")}}
             }
             Button(
                 variant = ButtonVariant::Ghost,
@@ -45,13 +45,13 @@ pub(crate) fn Toolbar(state: GraphState, requests: Requests) -> impl IntoView {
                 on:click = move |_| state.center()
             ) {
                 Icon(icon = icons::FOCUS)
-                "Center selection"
+                text {{tr!("graph-center-selection")}}
             }
             ToolButton(
                 size = ButtonSize::IconXs,
                 icon = icons::ZOOM_OUT,
-                label = "Zoom out".to_owned(),
-                tooltip = format!("Zoom out ({COMMAND_KEY}-)"),
+                label = tr!("zoom-out"),
+                tooltip = tr!("label-with-shortcut", label = tr!("zoom-out"), shortcut = format!("{COMMAND_KEY}-")),
                 disabled = Signal::derive_local(move || scale.get() <= MIN_SCALE),
                 on_click = UnsyncCallback::new(move |()| state.zoom(Some(1. / 1.2)))
             )
@@ -59,16 +59,16 @@ pub(crate) fn Toolbar(state: GraphState, requests: Requests) -> impl IntoView {
             ToolButton(
                 size = ButtonSize::IconXs,
                 icon = icons::ZOOM_IN,
-                label = "Zoom in".to_owned(),
-                tooltip = format!("Zoom in ({COMMAND_KEY}+)"),
+                label = tr!("zoom-in"),
+                tooltip = tr!("label-with-shortcut", label = tr!("zoom-in"), shortcut = format!("{COMMAND_KEY}+")),
                 disabled = Signal::derive_local(move || scale.get() >= MAX_SCALE),
                 on_click = UnsyncCallback::new(move |()| state.zoom(Some(1.2)))
             )
             ToolButton(
                 size = ButtonSize::IconXs,
                 icon = icons::MAP,
-                label = "Toggle graph overview".to_owned(),
-                tooltip = "Show or hide the overview. Drag its header to move it".to_owned(),
+                label = tr!("graph-toggle-overview"),
+                tooltip = tr!("graph-toggle-overview-tooltip"),
                 on_click = UnsyncCallback::new(move |()| state.overview.update(|o| o.visible = !o.visible))
             )
         }

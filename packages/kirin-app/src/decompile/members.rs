@@ -87,19 +87,23 @@ pub fn validate_rename(
     name: &str,
 ) -> Result<(), String> {
     if !kirin_core::types::identifier(name) {
-        return Err("Field names are C identifiers, such as next or flags_2".into());
+        return Err(tr!("decompile-field-name-invalid"));
     }
-    let def = table.get(owner).ok_or("The type no longer exists")?;
+    let def = table.get(owner).ok_or_else(|| tr!("type-deleted"))?;
     let fields = def.kind.fields();
     if index >= fields.len() {
-        return Err("The field no longer exists".into());
+        return Err(tr!("field-deleted"));
     }
     if fields
         .iter()
         .enumerate()
         .any(|(other, field)| other != index && field.name == name)
     {
-        return Err(format!("{} already has a field named {name}", def.name));
+        return Err(tr!(
+            "decompile-field-name-taken",
+            owner = def.name.as_str(),
+            name = name
+        ));
     }
     Ok(())
 }

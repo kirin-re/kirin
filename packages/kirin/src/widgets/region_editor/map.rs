@@ -66,12 +66,15 @@ fn runs(space: &Space, blocks: &[Block]) -> Vec<Run> {
     runs
 }
 
-const LEGEND: [(&str, &str); 4] = [
-    ("Executable", "execute"),
-    ("Writable", "write"),
-    ("Read-only", "read"),
-    ("Unavailable", "unavailable"),
-];
+/// Returns the entries of the legend, each with its label and color class.
+fn legend() -> Vec<(String, &'static str)> {
+    vec![
+        (tr!("region-legend-executable"), "execute"),
+        (tr!("region-legend-writable"), "write"),
+        (tr!("region-legend-read-only"), "read"),
+        (tr!("region-legend-unavailable"), "unavailable"),
+    ]
+}
 
 fn percent(share: f64) -> Option<String> {
     Some(format!("{:.4}%", share * 100.0))
@@ -130,7 +133,7 @@ pub fn MemoryMap(editor: RegionEditor) -> impl IntoView {
                     ))
                 })
             })
-            .unwrap_or_else(|| "Hover over the map to identify a region".into())
+            .unwrap_or_else(|| tr!("region-map-hover"))
     };
     let range = move || {
         space()
@@ -150,16 +153,16 @@ pub fn MemoryMap(editor: RegionEditor) -> impl IntoView {
     };
     let tip = Signal::derive_local(move || {
         if editor.busy.get() || editor.editing() {
-            "Finish editing before selecting another region.".to_owned()
+            tr!("region-map-finish-editing")
         } else {
-            "Click to select a region. Gaps are unmapped.".to_owned()
+            tr!("region-map-click")
         }
     });
     view! {
         column(class = "ki-map") {
             row(class = "ki-map__head") {
-                text(class = "ki-map__space kirin-ellipsis") {{move || format!("Address space: {}", space_name.get())}}
-                for entry in move || LEGEND.to_vec(), key = |entry: &(&str, &str)| entry.1 {
+                text(class = "ki-map__space kirin-ellipsis") {{move || tr!("region-address-space", space = space_name.get())}}
+                for entry in move || legend(), key = |entry: &(String, &'static str)| entry.1 {
                     row(class = "ki-map__legend") {
                         box(class = "ki-map__swatch", attr:data-kind = entry.1) {}
                         text {{entry.0}}
@@ -171,7 +174,7 @@ pub fn MemoryMap(editor: RegionEditor) -> impl IntoView {
                     class = "ki-map__bar",
                     node_ref = bar,
                     a11y:role = {Role::Group},
-                    a11y:label = "Memory map",
+                    a11y:label = tr!("region-memory-map"),
                     on:pointer_move = move |ev| {
                         let found = hit(ev.position.x.0);
                         if editor.hover.get_untracked() != found {
