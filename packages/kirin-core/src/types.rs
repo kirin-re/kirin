@@ -2,9 +2,9 @@
 //! signatures and opaque declarations, with their byte layout.
 //!
 //! One model serves every view. The layout editor edits `TypeDef`s, the C view
-//! prints and parses them, the listing reads bytes through `lines`, and the
-//! decompiler receives `kuna_types`. Offsets are explicit, because reverse
-//! engineering usually knows where a field is before it knows the whole type.
+//! prints and parses them, the listing reads bytes through `lines`, and
+//! `kirin-engine-protocol` encodes them for the engine. Offsets are explicit, because
+//! reverse engineering usually knows where a field is before it knows the whole type.
 //! C packing is therefore an operation (`pack`), not the only way to place fields.
 
 use crate::data::{DataLayout, Scalar};
@@ -81,53 +81,6 @@ pub struct Field {
     /// Bit range within the storage unit at `offset`, for a bit-field.
     #[serde(default)]
     pub bits: Option<Bits>,
-}
-
-/// Types in the form the engine installs them, as built by [`TypeTable::kuna_types`].
-///
-/// Holds C declarations, and records described by their exact layout.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct EngineTypes {
-    pub declarations: Vec<String>,
-    pub records: Vec<EngineRecord>,
-}
-
-/// Structure or union layout sent to the engine.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct EngineRecord {
-    /// Name of the record in C.
-    pub name: String,
-
-    /// If true, the fields overlap as in a C union.
-    pub union: bool,
-    pub size: u64,
-    pub align: u64,
-    pub fields: Vec<EngineField>,
-    pub bits: Vec<EngineBits>,
-}
-
-/// Field of an [`EngineRecord`].
-///
-/// `ty` is a C declaration of a placeholder name, such as `struct node *_`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct EngineField {
-    pub name: String,
-    pub ty: String,
-    pub offset: u64,
-}
-
-/// Bit-field of an [`EngineRecord`].
-///
-/// The storage unit is `size` bytes at `offset`, and the field holds bits
-/// `lsb..lsb + width` of the value of that unit.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct EngineBits {
-    pub name: String,
-    pub ty: String,
-    pub offset: u64,
-    pub size: u64,
-    pub lsb: u32,
-    pub width: u32,
 }
 
 /// Named value of an enumeration.
@@ -223,8 +176,10 @@ pub struct Problem {
     pub message: String,
 }
 
-// Deepest nesting followed when sizing or flattening. Deeper nesting means a cycle.
-const DEPTH: usize = 64;
+/// Deepest nesting followed when sizing, flattening or encoding types.
+///
+/// Deeper nesting means a cycle.
+pub const DEPTH: usize = 64;
 
 /// Maximum number of listing lines a single composite element expands to.
 pub const MAX_LINES: usize = 4096;
@@ -1128,7 +1083,7 @@ impl TypeTable {
     }
 
     //
-    // MARK: Engine types
+    // MARK: Dependencies
     //
     /// Returns `roots` and every type they need, pointers included, sorted by identity.
     pub fn closure(&self, roots: &[TypeId]) -> Vec<TypeId> {
@@ -1144,299 +1099,6 @@ impl TypeTable {
             }
         }
         seen.into_iter().collect()
-    }
-
-    /// Returns the types the engine needs for `roots`, in the order it installs them.
-    ///
-    /// C declarations (forward declarations and enumerations) come first. Record layouts
-    /// follow, each after the records it holds by value.
-    ///
-    /// # Returns
-    ///
-    /// Returns the engine types, and the records that could only be approximated with
-    /// the reason for each.
-    pub fn kuna_types(
-        &self,
-        roots: &[TypeId],
-        layout: DataLayout,
-    ) -> (EngineTypes, Vec<(TypeId, String)>) {
-        self.kuna_types_beside(roots, layout, &|_| false)
-    }
-
-    /// Returns [`Self::kuna_types`], leaving out approximated records the engine already has.
-    ///
-    /// `engine_has` reports a record the engine already holds exactly. When Kirin could
-    /// only approximate such a record, the layout of the engine is the better one, so
-    /// only a forward declaration is sent. A record that an installed record holds by
-    /// value is still sent, since the engine could not complete the holder otherwise.
-    pub fn kuna_types_beside(
-        &self,
-        roots: &[TypeId],
-        layout: DataLayout,
-        engine_has: &dyn Fn(TypeId) -> bool,
-    ) -> (EngineTypes, Vec<(TypeId, String)>) {
-        let ids = self.closure(roots);
-        let mut out = EngineTypes::default();
-        let mut approximated = Vec::new();
-        let records: Vec<TypeId> = ids
-            .iter()
-            .copied()
-            .filter(|id| {
-                matches!(
-                    self.get(*id).map(|d| &d.kind),
-                    Some(TypeKind::Struct { .. } | TypeKind::Union { .. })
-                )
-            })
-            .collect();
-
-        // Records left to the engine: approximated ones it holds exactly,
-        // unless a record that is installed holds one by value, which the
-        // engine could not then complete.
-        let mut skipped: std::collections::BTreeSet<TypeId> = records
-            .iter()
-            .copied()
-            .filter(|id| engine_has(*id) && !self.engine_record(*id, layout).1.is_empty())
-            .collect();
-
-        loop {
-            let mut needed = Vec::new();
-
-            for id in records.iter().filter(|id| !skipped.contains(id)) {
-                if let Some(TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) =
-                    self.get(*id).map(|d| &d.kind)
-                {
-                    for field in fields {
-                        by_value(self, &field.ty, &mut needed, 0);
-                    }
-                }
-            }
-            let before = skipped.len();
-
-            for id in needed {
-                skipped.remove(&id);
-            }
-            if skipped.len() == before {
-                break;
-            }
-        }
-
-        // Forward declarations: opaque names, and the records the engine
-        // keeps, which the installed types may point at.
-        for id in &ids {
-            let Some(def) = self.get(*id) else { continue };
-
-            match def.kind {
-                TypeKind::Opaque { .. } => out.declarations.push(format!("struct {};", def.name)),
-                TypeKind::Struct { .. } if skipped.contains(id) => {
-                    out.declarations.push(format!("struct {};", def.name))
-                }
-                TypeKind::Union { .. } if skipped.contains(id) => {
-                    out.declarations.push(format!("union {};", def.name))
-                }
-                _ => {}
-            }
-        }
-
-        for id in &ids {
-            if let Some(TypeDef {
-                name,
-                kind:
-                    TypeKind::Enum {
-                        size,
-                        signed,
-                        members,
-                        ..
-                    },
-                ..
-            }) = self.get(*id)
-            {
-                let underlying = scalar_name(
-                    if *signed {
-                        Scalar::Signed(*size)
-                    } else {
-                        Scalar::Unsigned(*size)
-                    },
-                    Spelling::Engine,
-                );
-                let members: Vec<_> = members
-                    .iter()
-                    .map(|m| format!("{} = {}", m.name, enum_value(m.value)))
-                    .collect();
-                out.declarations.push(format!(
-                    "enum {name} : {underlying} {{ {} }};",
-                    members.join(", ")
-                ));
-            }
-        }
-
-        // Record layouts in by-value dependency order.
-        let mut done = std::collections::BTreeSet::new();
-        #[allow(clippy::too_many_arguments)]
-        fn visit(
-            table: &TypeTable,
-            id: TypeId,
-            layout: DataLayout,
-            done: &mut std::collections::BTreeSet<TypeId>,
-            out: &mut EngineTypes,
-            approximated: &mut Vec<(TypeId, String)>,
-            skipped: &std::collections::BTreeSet<TypeId>,
-            depth: usize,
-        ) {
-            if depth > DEPTH || !done.insert(id) {
-                return;
-            }
-            let Some(def) = table.get(id) else { return };
-            let (TypeKind::Struct { fields, .. } | TypeKind::Union { fields, .. }) = &def.kind
-            else {
-                return;
-            };
-
-            for field in fields {
-                let mut named = Vec::new();
-                by_value(table, &field.ty, &mut named, 0);
-
-                for dependency in named {
-                    visit(
-                        table,
-                        dependency,
-                        layout,
-                        done,
-                        out,
-                        approximated,
-                        skipped,
-                        depth + 1,
-                    );
-                }
-            }
-
-            if skipped.contains(&id) {
-                return;
-            }
-            let (record, notes) = table.engine_record(id, layout);
-
-            if !notes.is_empty() {
-                approximated.push((id, notes.join("; ")));
-            }
-            out.records.push(record);
-        }
-        fn by_value(table: &TypeTable, ty: &TypeExpr, out: &mut Vec<TypeId>, depth: usize) {
-            if depth > DEPTH {
-                return;
-            }
-            match ty {
-                TypeExpr::Array(element, _) => by_value(table, element, out, depth + 1),
-                TypeExpr::Named(id) => match table.get(*id).map(|d| &d.kind) {
-                    Some(TypeKind::Typedef(target)) => by_value(table, target, out, depth + 1),
-                    Some(TypeKind::Struct { .. } | TypeKind::Union { .. }) => out.push(*id),
-                    _ => {}
-                },
-                _ => {}
-            }
-        }
-
-        for id in &ids {
-            visit(
-                self,
-                *id,
-                layout,
-                &mut done,
-                &mut out,
-                &mut approximated,
-                &skipped,
-                0,
-            );
-        }
-
-        (out, approximated)
-    }
-
-    // Returns the layout of one record for the engine, with notes for what it leaves out.
-    //
-    // Every field is placed at its offset, each bit-field in its storage unit, together
-    // with the size and the alignment the record can have. The engine cannot hold these,
-    // so they are left out and reported in the notes:
-    //
-    // - Overlapping fields.
-    // - Flexible array members.
-    // - Bit-fields in unions or outside their unit.
-    fn engine_record(&self, id: TypeId, layout: DataLayout) -> (EngineRecord, Vec<String>) {
-        let def = self.get(id).expect("caller checked");
-
-        let (union, size, fields) = match &def.kind {
-            TypeKind::Struct { size, fields } => (false, *size, fields),
-            TypeKind::Union { size, fields } => (true, *size, fields),
-            _ => unreachable!(),
-        };
-
-        // Its alignment divides its size: the largest field alignment that
-        // does (a packed record's is 1).
-        let limit = 1u64 << size.max(1).trailing_zeros().min(4);
-        let align = fields
-            .iter()
-            .map(|f| self.align_of(&f.ty, layout))
-            .max()
-            .unwrap_or(1)
-            .min(limit)
-            .max(1);
-        let mut record = EngineRecord {
-            name: def.name.clone(),
-            union,
-            size,
-            align,
-            fields: Vec::new(),
-            bits: Vec::new(),
-        };
-        let mut notes = Vec::new();
-        let mut order: Vec<_> = fields.iter().collect();
-        order.sort_by_key(|f| (f.offset, f.bits.map(|b| b.start)));
-        let mut end = 0u64;
-
-        for field in order {
-            let field_size = self.size_of(&field.ty, layout).unwrap_or(1);
-            let ty = self.declare(&field.ty, "_", Spelling::Engine);
-            if matches!(field.ty, TypeExpr::Array(_, 0)) {
-                // The engine reads neither `[]` nor `[0]`.
-                notes.push(format!("flexible array {} is left out", field.name));
-                continue;
-            }
-            if let Some(bits) = field.bits {
-                let start = u32::from(bits.start);
-                let width = u32::from(bits.width);
-                if union || width == 0 || u64::from(start + width) > field_size * 8 {
-                    notes.push(format!("bit field {} is left out", field.name));
-                    continue;
-                }
-                record.bits.push(EngineBits {
-                    name: field.name.clone(),
-                    ty,
-                    offset: field.offset,
-                    size: field_size,
-                    lsb: start,
-                    width,
-                });
-                end = end.max(field.offset + field_size);
-                continue;
-            }
-            if !union && field.offset < end {
-                notes.push(format!(
-                    "{} overlaps the field before it and is left out",
-                    field.name
-                ));
-                continue;
-            }
-            record.fields.push(EngineField {
-                name: field.name.clone(),
-                ty,
-                offset: if union { 0 } else { field.offset },
-            });
-            end = if union {
-                end.max(field_size)
-            } else {
-                field.offset + field_size
-            };
-        }
-
-        (record, notes)
     }
 
     //
@@ -1934,8 +1596,10 @@ pub fn path_name(path: &str) -> &str {
     }
 }
 
-fn enum_value(value: i64) -> String {
-    // Small and negative values read best in decimal, masks in hex.
+/// Returns the C spelling of an enumeration member value.
+///
+/// Small and negative values read best in decimal, and masks in hexadecimal.
+pub fn enum_value(value: i64) -> String {
     if value < 1024 {
         value.to_string()
     } else {
@@ -2196,8 +1860,8 @@ mod tests {
         assert_eq!(table.pack(&mut bits, false, LP64), 4);
         assert_eq!(bits[1].bits.unwrap().start, 3);
 
-        // A big-endian target fills the unit from its high bit; C text keeps
-        // the declaration order and the engine is told the low bit first.
+        // A big-endian target fills the unit from its high bit, and C text keeps
+        // the declaration order.
         let big = DataLayout {
             big_endian: true,
             ..LP64
@@ -2218,16 +1882,6 @@ mod tests {
         );
         let c = table.to_c(TypeId(1), big, false);
         assert!(c.find("a : 3").unwrap() < c.find("b : 5").unwrap(), "{c}");
-
-        // The engine is given each bit-field's bits of the unit's value.
-        let (types, notes) = table.kuna_types(&[TypeId(1)], big);
-        let placed: Vec<_> = types.records[0]
-            .bits
-            .iter()
-            .map(|b| (b.name.as_str(), b.offset, b.size, b.lsb, b.width))
-            .collect();
-        assert_eq!(placed, [("b", 0, 4, 24, 5), ("a", 0, 4, 29, 3)]);
-        assert!(notes.is_empty());
     }
 
     #[test]
@@ -2244,61 +1898,6 @@ mod tests {
                 .to_c(TypeId(2), LP64, false)
                 .contains("enum Color : unsigned char {")
         );
-        let (types, notes) = table.kuna_types(&[TypeId(3)], LP64);
-        let names: Vec<_> = types.records.iter().map(|r| r.name.as_str()).collect();
-
-        // A record follows those it holds by value.
-        assert_eq!(names, ["Node", "List"]);
-        assert!(
-            types
-                .declarations
-                .iter()
-                .any(|d| d.starts_with("enum Color : unsigned char"))
-        );
-        let node = &types.records[0];
-        assert_eq!((node.size, node.align), (32, 8));
-        let fields: Vec<_> = node
-            .fields
-            .iter()
-            .map(|f| (f.name.as_str(), f.ty.as_str(), f.offset))
-            .collect();
-        assert!(
-            fields.contains(&("next", "struct Node *_", 0)),
-            "{fields:?}"
-        );
-        assert!(
-            fields.contains(&("value", "unsigned int _", 8)),
-            "{fields:?}"
-        );
-        let bits: Vec<_> = node
-            .bits
-            .iter()
-            .map(|b| (b.name.as_str(), b.lsb, b.width))
-            .collect();
-        assert_eq!(bits, [("kind", 0, 3), ("dirty", 3, 1)]);
-        assert!(notes.is_empty(), "{notes:?}");
-
-        // A record with a misaligned field is laid out as it is, types kept.
-        let mut odd = TypeTable::default();
-        odd.insert(
-            TypeId(1),
-            def(
-                "Odd",
-                TypeKind::Struct {
-                    size: 9,
-                    fields: vec![
-                        field(0, "tag", TypeExpr::Char),
-                        field(1, "value", TypeExpr::Scalar(Scalar::Unsigned(8))),
-                    ],
-                },
-            ),
-        );
-        let (types, notes) = odd.kuna_types(&[TypeId(1)], LP64);
-        let odd = &types.records[0];
-        assert_eq!((odd.size, odd.align, odd.fields[1].offset), (9, 1, 1));
-        assert_eq!(odd.fields[1].ty, "unsigned long long _");
-        assert!(notes.is_empty(), "{notes:?}");
-
         // Aliases and signatures are expanded for the engine.
         let mut alias = table.clone();
         alias.insert(

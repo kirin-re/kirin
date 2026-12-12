@@ -6,7 +6,8 @@
 //! functions in other programs built from the same code.
 
 use crate::{Cancellation, Engine, Error, Result};
-use kirin_core::{analysis::SignatureKind, program::Program, types::EngineTypes};
+use kirin_core::{analysis::SignatureKind, program::Program};
+use kirin_engine_protocol::EngineTypes;
 use kirin_engine_protocol::{Answer, Request, SignatureRecords, WriteSignatures};
 use std::{collections::BTreeMap, path::Path, time::Duration};
 

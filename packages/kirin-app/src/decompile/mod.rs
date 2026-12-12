@@ -359,7 +359,7 @@ impl DecompileRequest {
         source: &Path,
         program: &Program,
         function: u64,
-        types: &kirin_core::types::EngineTypes,
+        types: &kirin_engine_protocol::EngineTypes,
         annotations: &[kirin_core::decompiler::Annotation],
     ) -> Result<DecompilerOutput, String> {
         let mut result = kirin_analysis::Engine::discover()

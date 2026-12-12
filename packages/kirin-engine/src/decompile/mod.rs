@@ -8,7 +8,7 @@ mod function;
 mod marks;
 mod types;
 
-use kirin_core::types::EngineTypes;
+use kirin_engine_protocol::EngineTypes;
 use kirin_engine_protocol::{Decompile, Decompiled, DirectiveOutcome, Input};
 use kuna_cli::kirin::{Load, Purpose};
 use kuna_console::assertions::{self, Body, Outcome};

@@ -686,7 +686,8 @@ fn user_types_are_accepted_and_name_fields() {
     for (id, def) in table.iter() {
         assert_eq!(table.problems(id, def, layout), [], "{}", def.name);
     }
-    let (types, _) = table.kuna_types(&[TypeId(3)], layout);
+    let (types, _) =
+        kirin_engine_protocol::EngineTypes::build(&table, &[TypeId(3)], layout, &|_| false);
     let mut annotations = Vec::new();
     let parameter = table.declare(&TypeExpr::Named(TypeId(3)), "n", Spelling::Engine);
     assert_eq!(parameter, "struct Node *n");

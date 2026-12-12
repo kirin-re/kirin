@@ -175,16 +175,6 @@ impl Constant {
         let ascii = (0x20..0x7f).contains(&self.value) || matches!(self.value, 0 | 9 | 10 | 13);
         ascii && (language != OutputLanguage::Rust || self.size == 1)
     }
-
-    /// Returns the engine `format` directive that prints this constant as `display`.
-    pub fn directive(&self, display: &Display) -> String {
-        format!(
-            "format 0x{:x} {} 0x{:x}",
-            self.address,
-            display.word(),
-            self.value
-        )
-    }
 }
 
 /// Display format the user chose for a constant (Binary Ninja's "Display As").
@@ -234,21 +224,6 @@ pub enum Display {
     ///
     /// See [`crate::types::TypeTable::enum_names`].
     Names(String),
-}
-
-impl Display {
-    /// Returns the word that names this format in the engine `format` directive.
-    pub fn word(&self) -> String {
-        match self {
-            Self::Hex => "hex".into(),
-            Self::Decimal => "dec".into(),
-            Self::Octal => "oct".into(),
-            Self::Binary => "bin".into(),
-            // ASCII literal valid in the output language (`'A'`, `b'A'`).
-            Self::Character => "char:ascii".into(),
-            Self::Names(names) => format!("equate:{names}"),
-        }
-    }
 }
 
 /// Value of a merged variable that a split makes a variable of its own.

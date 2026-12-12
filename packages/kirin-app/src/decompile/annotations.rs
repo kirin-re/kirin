@@ -6,6 +6,7 @@
 
 use super::fields;
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
+use kirin_engine_protocol::EngineTypes;
 
 // Builds the engine directives for the saved knowledge about the function of `baseline`.
 // Returns the directives and warnings for knowledge that could not be applied.
@@ -398,7 +399,7 @@ fn type_annotations(
     // The engine holds every type (`engine_types`). Only the types named by this
     // function's directives get a note about approximation.
     let (_, approximated) =
-        types.kuna_types_beside(&roots, program.layout, &engine_has(program, types));
+        EngineTypes::build(types, &roots, program.layout, &engine_has(program, types));
     let mut annotations: Vec<_> = annotations.into_iter().chain(debug.0).collect();
 
     for (address, (id, count)) in globals {
@@ -461,7 +462,7 @@ pub(super) fn debug_baseline(
     let (directives, roots) =
         debug_directives(program, table, function, &used, |_| false, |_| None);
     let (_, approximated) =
-        table.kuna_types_beside(&roots, program.layout, &engine_has(program, table));
+        EngineTypes::build(table, &roots, program.layout, &engine_has(program, table));
     let notes = approximated
         .into_iter()
         .map(|(id, reason)| {
@@ -479,11 +480,8 @@ pub(super) fn debug_baseline(
 /// For C debug info, which Kirin supplies, this is the whole table. Otherwise it holds
 /// only types that do not come from debug info, because the engine reads debug info of
 /// other languages itself. Results are cached for the last few tables.
-pub fn engine_types(
-    program: &Program,
-    table: &kirin_core::types::TypeTable,
-) -> kirin_core::types::EngineTypes {
-    use kirin_core::types::{EngineTypes, TypeTable};
+pub fn engine_types(program: &Program, table: &kirin_core::types::TypeTable) -> EngineTypes {
+    use kirin_core::types::TypeTable;
     use std::sync::Mutex;
 
     // Every decompile asks for these, and the table rarely changes. Comparing tables
@@ -504,9 +502,7 @@ pub fn engine_types(
         .map(|(id, _)| id)
         .filter(|id| program.debug.from_kirin() || program.debug.types.get(*id).is_none())
         .collect();
-    let types = table
-        .kuna_types_beside(&ids, program.layout, &engine_has(program, table))
-        .0;
+    let types = EngineTypes::build(table, &ids, program.layout, &engine_has(program, table)).0;
     let mut cache = CACHE.lock().unwrap();
     if cache.len() >= 4 {
         cache.remove(0);
@@ -520,7 +516,7 @@ pub fn engine_types(
 pub(super) fn display_types(
     program: &Program,
     knowledge: &crate::knowledge::Knowledge,
-) -> (kirin_core::types::EngineTypes, bool) {
+) -> (EngineTypes, bool) {
     let types = engine_types(program, &knowledge.types(program));
     let same = if program.debug.from_kirin() {
         engine_types(program, &program.debug.types) == types

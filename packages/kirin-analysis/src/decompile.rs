@@ -7,11 +7,10 @@
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
     Location,
-    decompiler::{Annotation, Declined, DecompilerOutput, OutputLanguage, Rejection},
+    decompiler::{Annotation, Declined, DecompilerOutput, Display, OutputLanguage, Rejection},
     program::Program,
-    types::EngineTypes,
 };
-use kirin_engine_protocol::{Decompile, DirectiveOutcome, Purpose};
+use kirin_engine_protocol::{Decompile, DirectiveOutcome, EngineTypes, Purpose};
 use std::{path::Path, time::Duration};
 
 //
@@ -73,7 +72,21 @@ fn directive(annotation: &Annotation) -> Result<String> {
             declaration(text)?;
             Ok(format!("data 0x{address:x} {text}"))
         }
-        Annotation::DisplayAs { constant, display } => Ok(constant.directive(display)),
+        Annotation::DisplayAs { constant, display } => {
+            let word = match display {
+                Display::Hex => "hex".into(),
+                Display::Decimal => "dec".into(),
+                Display::Octal => "oct".into(),
+                Display::Binary => "bin".into(),
+                // ASCII literal valid in the output language (`'A'`, `b'A'`).
+                Display::Character => "char:ascii".into(),
+                Display::Names(names) => format!("equate:{names}"),
+            };
+            Ok(format!(
+                "format 0x{:x} {word} 0x{:x}",
+                constant.address, constant.value
+            ))
+        }
         Annotation::CallSignature {
             address,
             declaration: text,
@@ -555,6 +568,27 @@ mod tests {
                 name: "two words".into(),
             })
             .is_err()
+        );
+        let constant = kirin_core::decompiler::Constant {
+            address: 0x1000,
+            value: 0x41,
+            size: 1,
+        };
+        assert_eq!(
+            directive(&Annotation::DisplayAs {
+                constant,
+                display: Display::Character,
+            })
+            .unwrap(),
+            "format 0x1000 char:ascii 0x41"
+        );
+        assert_eq!(
+            directive(&Annotation::DisplayAs {
+                constant,
+                display: Display::Names("A|B".into()),
+            })
+            .unwrap(),
+            "format 0x1000 equate:A|B 0x41"
         );
     }
 }

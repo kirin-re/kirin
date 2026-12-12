@@ -14,10 +14,12 @@ pub mod frame;
 mod input;
 mod messages;
 mod pcode;
+mod types;
 
 pub use input::{Backing, Input, MemoryMap, Region};
 pub use messages::*;
 pub use pcode::{Op, Opcode, Varnode};
+pub use types::{EngineBits, EngineField, EngineRecord, EngineTypes};
 
 /// Hash of the message definitions this crate was built from.
 pub const PROTOCOL: &str = include_str!(concat!(env!("OUT_DIR"), "/protocol"));

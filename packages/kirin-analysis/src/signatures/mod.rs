@@ -17,9 +17,8 @@ use crate::{Cancellation, Engine, Result};
 use kirin_core::{
     analysis::{LibraryMatch, SignatureKind},
     program::Program,
-    types::EngineTypes,
 };
-use kirin_engine_protocol::{Answer, Identify, Matcher, Request};
+use kirin_engine_protocol::{Answer, EngineTypes, Identify, Matcher, Request};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},

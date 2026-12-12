@@ -1,11 +1,10 @@
 //! Requests and answers of one-off runs and servers.
 
-use crate::{Input, Op};
+use crate::{EngineTypes, Input, Op};
 use kirin_core::{
     data::{DataSymbol, Encoding},
     decompiler::{CommentSpan, EngineType, LineMapping, Split, Token, UnionField, Variable},
     program::{InstructionReference, LoadFixup, ObjectSection, WalkedInstruction, WalkedTable},
-    types::EngineTypes,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

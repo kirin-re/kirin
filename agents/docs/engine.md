@@ -18,7 +18,7 @@ The engine is a separate executable built from `packages/kirin-engine` in this r
 
 Every message is a postcard frame: a little-endian `u32` byte length, then the encoded value (`kirin_engine_protocol::frame`). Postcard is not self-describing, so both sides must be built from the same definitions. The engine therefore writes a `Hello` first on every transport. It names `PROTOCOL`, a hash of the protocol sources, the kirin-core sources and the pinned Kuna tag, and Kirin refuses an engine with another hash.
 
-The messages reuse kirin-core types where they exist, such as `Split`, `UnionField`, `Variable` and `EngineTypes`.
+The messages reuse kirin-core types where they exist, such as `Split`, `UnionField` and `Variable`. User types are the exception: the protocol defines `EngineTypes`, the form the engine installs them in, and `EngineTypes::build` encodes them from a `TypeTable`.
 
 `kirin-engine` takes three forms:
 

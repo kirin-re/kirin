@@ -10,7 +10,7 @@
 //! declarations (enums, typedefs, function types) are parsed. Last, the records are
 //! completed in the order given, which places a record after those it holds by value.
 
-use kirin_core::types::{EngineRecord, EngineTypes};
+use kirin_engine_protocol::{EngineRecord, EngineTypes};
 use kuna_base::types::{int4, uint4};
 use kuna_console::grammar::{DataOrg, parse_c, parse_type};
 use kuna_console::kirin_observer::Observer;

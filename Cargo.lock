@@ -2240,6 +2240,7 @@ dependencies = [
  "flexi_logger",
  "kirin-analysis",
  "kirin-core",
+ "kirin-engine-protocol",
  "kirin-project",
  "log",
  "object",
