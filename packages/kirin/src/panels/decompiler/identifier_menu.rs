@@ -129,6 +129,28 @@ impl Decompiler {
                 ));
                 entries.push(Entry::Separator);
             }
+            // The name of the shown function in its declaration links nowhere, but its references
+            // are the callers of the function.
+            (None, Some(context))
+                if !self.source_closed.get_untracked() && self.on_declaration_name(offset) =>
+            {
+                let function = self
+                    .result
+                    .with_untracked(|r| r.as_ref().map(|r| r.function.virtual_address));
+                if let Some(function) = function {
+                    let source = context.source;
+                    let name = kirin_app::symbols::destination(
+                        &context.program,
+                        knowledge.as_deref(),
+                        function,
+                    );
+                    entries.push(Entry::item(
+                        tr!("decompiler-show-references-to", name = name),
+                        move || self.follow(Target::Address(function), source, true),
+                    ));
+                    entries.push(Entry::Separator);
+                }
+            }
             _ => {}
         }
         // The function to edit is the callee of a call, or the shown function otherwise.

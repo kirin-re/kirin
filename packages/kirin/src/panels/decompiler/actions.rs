@@ -157,6 +157,16 @@ impl Decompiler {
             .filter(|callee| Some(*callee) != function)
     }
 
+    /// Returns `true` if `offset` is on the name of the shown function in its declaration.
+    pub(crate) fn on_declaration_name(self, offset: usize) -> bool {
+        self.result.with_untracked(|result| {
+            result.as_ref().is_some_and(|result| {
+                decompile::labels::declaration_name(result)
+                    .is_ok_and(|range| range.contains(&offset))
+            })
+        })
+    }
+
     /// Returns the range of the name at `offset`, or `None` if Rename cannot draft it.
     ///
     /// Rename can draft locals, the function, globals, and members.
