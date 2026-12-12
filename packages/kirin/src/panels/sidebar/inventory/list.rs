@@ -1,6 +1,4 @@
-//! Inventory group lists.
-//!
-//! Each Inventory group shows a list in which only the rows in view exist.
+//! Lists of the Inventory groups, in which only the rows in view exist.
 //!
 //! In Symbols, the list also contains the subgroup headers. The current header is pinned to the top
 //! until the next one pushes it up.

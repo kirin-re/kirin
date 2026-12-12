@@ -1,8 +1,8 @@
-//! Embedded themes and icons.
+//! Embedding of the bundled themes and icons into the binary.
 //!
-//! The build script embeds the bundled themes (`themes/*.css`) and icons (`icons/*.svg`) into the
-//! binary. Adding a file to either folder bundles it without further changes. On Windows, the build
-//! script also gives the executable Kirin's icon and version information.
+//! The themes are `themes/*.css`, and the icons are `icons/*.svg`. Adding a file to either folder
+//! bundles it without further changes. On Windows, the build script also gives the executable
+//! Kirin's icon and version information.
 
 use std::{env, fs, path::Path};
 

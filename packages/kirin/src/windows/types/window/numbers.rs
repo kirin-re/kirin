@@ -1,7 +1,4 @@
-//! Numbers and labels in the Types window.
-//!
-//! The Types window parses the numbers that the user types here and builds the labels that it shows
-//! for types and fields.
+//! Parsing of typed numbers and labels for types and fields in the Types window.
 
 use kirin_core::{
     data::DataLayout,

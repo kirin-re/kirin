@@ -1,7 +1,6 @@
-//! Atomic state files.
+//! Atomic writes of state files (the session, recent files, preferences, and keyboard shortcuts).
 //!
-//! Kirin writes its state files (the session, recent files, preferences, and keyboard shortcuts)
-//! atomically, so readers never see a partial file.
+//! Readers never see a partial file.
 
 use std::{fs, io, path::Path};
 
@@ -52,7 +51,7 @@ pub(crate) fn atomic_write_with(
     result
 }
 
-/// Writer of one state file that skips save requests older than the latest one.
+/// Writer for a state file that skips save requests older than the latest one.
 ///
 /// Writes take a lock, so they run one at a time. A final save on shutdown can wait behind a write
 /// that is already in progress. An older request that is still waiting for the lock is then

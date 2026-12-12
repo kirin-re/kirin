@@ -1,7 +1,6 @@
 //! Alerts in strips, toasts, and the status bar.
 //!
-//! Kirin shows alerts in strips, toasts, and the status bar. Strips and toasts both take a
-//! [`Tone`].
+//! Strips and toasts both take a [`Tone`].
 //!
 //! - **Strips** appear above content. Workspace banners use them for import progress, import
 //!   failures, and problems with the layout or session. Panels use them for compact notices. A

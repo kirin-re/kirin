@@ -1,6 +1,4 @@
-//! Program view model.
-//!
-//! Each program view keeps its state in a model.
+//! Model in which each program view keeps its state.
 //!
 //! The state is stored in signals so that it is preserved when the dock mounts a new view of the
 //! panel. [`Panels::insert`](crate::state::panels::Panels::insert) creates the model under the
@@ -153,7 +151,7 @@ pub struct ProgramModel {
 impl ProgramModel {
     /// Creates the model of a new program view that shows `view`.
     ///
-    /// Call it inside the owner of the panel (`app.panels.insert(id, "program", ||
+    /// Call it inside the owner of the panel (`app.panels.insert(ID, "program", ||
     /// ProgramModel::new(…))`).
     pub fn new(
         id: PanelId,

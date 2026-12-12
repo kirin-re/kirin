@@ -1,6 +1,4 @@
 //! Toasts in the window that they concern.
-//!
-//! Kirin shows each toast in the window that it concerns.
 
 use zgui::prelude::*;
 use zgui_ui::toast::{Toast, ToastQueue};

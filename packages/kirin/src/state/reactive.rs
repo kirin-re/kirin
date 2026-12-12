@@ -1,7 +1,4 @@
-//! Small reactive helpers.
-//!
-//! These are small reactive helpers: snapshots compared by identity, event channels, and memos for
-//! values that are not `Send`.
+//! Reactive helpers: snapshots compared by identity, event channels, and non-`Send` memos.
 
 use std::cell::{Cell, RefCell};
 use std::ops::Deref;

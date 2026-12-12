@@ -1,6 +1,4 @@
-//! Window links from the Inventory.
-//!
-//! The Inventory links to the Memory regions and Types windows, and these functions open them.
+//! Opening the Memory regions and Types windows from the Inventory.
 
 use crate::state::App;
 use kirin_core::Selection;

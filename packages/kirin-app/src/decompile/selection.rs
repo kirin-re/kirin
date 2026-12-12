@@ -1,8 +1,7 @@
-//! Selections in decompiled text.
+//! Mapping between decompiled text and the addresses that it was decompiled from.
 //!
-//! Kirin maps decompiled text to the addresses that it was decompiled from. The functions here
-//! cover the selection of a span of text, the function in which an address is decompiled, and bytes
-//! that the user marked unclassified.
+//! The functions here cover the selection of a span of text, the function in which an address is
+//! decompiled, and bytes that the user marked unclassified.
 
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 

@@ -1,7 +1,6 @@
-//! Accepted editor text.
+//! Editor text that the decompiler panel last accepted.
 //!
-//! The decompiler panel tracks the editor text that it last accepted so that only real edits start
-//! a draft.
+//! Kirin compares against it so that only real edits start a draft.
 
 use ropey::Rope;
 

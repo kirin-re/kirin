@@ -1,6 +1,4 @@
-//! Inline edits of one field in decompiler output.
-//!
-//! A draft is an inline edit of one field in an immutable decompiler document.
+//! Drafts, which are inline edits of one field in an immutable decompiler document.
 //!
 //! The field is a name, label, comment, or declaration. Each draft has its own undo history.
 

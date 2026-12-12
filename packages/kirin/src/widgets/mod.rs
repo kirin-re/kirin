@@ -1,7 +1,7 @@
 //! Components shared by several screens.
 //!
-//! These components are shared by several screens: alerts, dialogs, icons, tables, menus, the
-//! region editor, and type completion. They contain no application state.
+//! They include alerts, dialogs, icons, tables, menus, the region editor, and type completion. They
+//! contain no application state.
 
 pub mod alerts;
 pub mod assembly;

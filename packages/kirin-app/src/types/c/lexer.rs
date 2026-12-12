@@ -1,7 +1,6 @@
 //! Lexer that splits C text into tokens and comments.
 //!
-//! The C lexer splits C text into tokens and comments. It evaluates numeric `#define`s and records
-//! `#pragma pack` changes as tokens.
+//! Evaluates numeric `#define`s and records `#pragma pack` changes as tokens.
 
 use super::ParseError;
 use std::{borrow::Cow, collections::HashMap};

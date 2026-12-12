@@ -1,6 +1,4 @@
-//! Fixed panel keys.
-//!
-//! Program views and the decompiler handle some keys themselves.
+//! Keys that program views and the decompiler handle themselves.
 //!
 //! Inside those panels, these keys take precedence over a command shortcut on the same key. The
 //! shortcut editor shows a note when the user assigns such a key.

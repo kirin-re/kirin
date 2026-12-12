@@ -1,8 +1,5 @@
 //! Records recovered by the engine, offered as project types.
 //!
-//! The decompiler offers the records that the engine recovered (`struct_N`) as project types to
-//! adopt.
-//!
 //! Adopting a record also gives its type to the locals that used it.
 
 use crate::state::App;

@@ -1,6 +1,6 @@
 //! Resident engine servers.
 //!
-//! They keep programs loaded between requests.
+//! Resident `kirin-engine serve` processes keep programs loaded between requests.
 //!
 //! `kirin-engine serve` loads one program and answers requests about it. Loading takes most of the
 //! time of a single decompile or decode. A server therefore loads the program once, and every later
@@ -90,7 +90,7 @@ struct Server {
     child: Mutex<Child>,
     stdin: Mutex<ChildStdin>,
 
-    /// Senders of the requests that wait for an answer keyed by request id.
+    /// Senders of the requests that wait for an answer keyed by request ID.
     waiting: Waiting,
     next: AtomicU64,
 
@@ -133,7 +133,7 @@ pub fn stop_images(images: &[String]) {
         .retain(|(key, ..)| !images.contains(&key.image));
 }
 
-/// Stops the server for `key`, so that the next request for it starts a new server.
+/// Stops the server for `key` so that the next request for it starts a new server.
 pub(crate) fn stop(key: &Key) {
     SERVERS.lock().unwrap().retain(|server| server.key != *key);
 }
@@ -144,7 +144,7 @@ pub(crate) type Reply = (Decompiled, Vec<(String, String)>);
 /// Recent decompile replies. The newest reply is last.
 ///
 /// A reply depends only on the server key and the request, because each request runs in a fresh
-/// copy of the loaded program. Repeated requests are answered from here. An edit that changes only
+/// copy of the loaded program. Repeated requests are served from this cache. An edit that changes only
 /// Kirin's rendering (e.g. renaming a local) needs no engine request. A type edit changes
 /// the server key, so its requests go to the engine again.
 static REPLIES: Mutex<VecDeque<(Key, Decompile, Reply)>> = Mutex::new(VecDeque::new());

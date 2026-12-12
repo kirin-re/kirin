@@ -1,4 +1,4 @@
-//! Camera of the graph: center point, zoom, and the values derived from them.
+//! Camera of the graph and the values derived from it.
 //!
 //! The camera of the graph is the layout point at the center of the surface together with the zoom.
 //!

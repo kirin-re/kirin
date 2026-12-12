@@ -1,6 +1,4 @@
-//! Type name completion.
-//!
-//! Kirin completes type names wherever the user types a type.
+//! Completion of type names wherever the user types a type.
 //!
 //! This covers field types, typedef targets, retyped locals, prototypes, and data definitions. The
 //! identifier at the cursor is completed only where a type name is allowed. Candidates come from

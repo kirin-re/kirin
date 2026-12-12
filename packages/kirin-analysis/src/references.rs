@@ -1,6 +1,6 @@
 //! References of program instructions.
 //!
-//! They are found with a reference walk on a reference server.
+//! Instruction references are found with a reference walk on a reference server.
 //!
 //! The engine walks every function reachable from the program's entries with Kuna's reference walk,
 //! the same walk that `kuna xrefs` runs. The engine sends the references, instructions, and jump

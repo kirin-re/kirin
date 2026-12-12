@@ -1,6 +1,4 @@
-//! Tabs and window titles.
-//!
-//! Kirin shows tab details, marks tabs with unsaved changes, and sets the window title.
+//! Tab details, unsaved-change marks, and the window title.
 //!
 //! A tab search entry shows a detail line under the name of the tab, and a tab shows a dot when its
 //! project has unsaved changes. The window title shows the active project. This module also

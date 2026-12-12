@@ -1,6 +1,4 @@
-//! Suggested types from the engine.
-//!
-//! Kirin offers the records that the engine recovers (`struct_N`) as types for the user to adopt.
+//! Records that the engine recovers (`struct_N`), offered as types to adopt.
 //!
 //! The engine numbers these records anew in every run. A name such as `struct_0` is therefore
 //! meaningful only within one result, and a suggestion belongs to the result it was made from. When
@@ -331,7 +329,7 @@ fn contains(outer: &TypeDef, inner: &TypeDef, table: &TypeTable, layout: DataLay
                 .map(|f| {
                     (
                         f.offset,
-                        // Pointers are compared by size, whatever they point to, so that a self
+                        // Pointers are compared by size, whatever they point to so that a self
                         // pointer matches.
                         if matches!(f.ty, TypeExpr::Pointer(_)) {
                             u64::from(layout.pointer_bytes)

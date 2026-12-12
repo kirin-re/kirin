@@ -1,6 +1,4 @@
-//! User knowledge over automatic analysis.
-//!
-//! Kirin applies user knowledge on top of an automatic-analysis snapshot.
+//! User knowledge applied on top of an automatic-analysis snapshot.
 //!
 //! Composition runs on a worker thread because decoding classified code calls the engine, which is
 //! a separate process. The composed program is a new value. The baseline is left unchanged.
@@ -37,7 +35,7 @@ pub fn validate_decode(source: &Path, program: &Program, range: Range<u64>) -> R
         .map_err(|e| e.to_string())
 }
 
-/// Returns the integer type that the Define integer command gives the item at `address` next.
+/// Returns the next integer type in the Define integer cycle for the item at `address`.
 ///
 /// The cycle runs through u8, u16, u32, and u64 and wraps around. When the item at `address` is not
 /// one of these integers, or there is no item there, the cycle starts at u8 going forward and at
@@ -192,7 +190,7 @@ fn compose(
     program.types = knowledge.types(baseline);
     let mut notes = Vec::new();
 
-    // Every classified range is cleared before decoding, so that the order of the ranges does not
+    // Every classified range is cleared before decoding so that the order of the ranges does not
     // change the result of decoding.
     for entry in ranges {
         if cancelled() {

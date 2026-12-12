@@ -1,7 +1,5 @@
 //! Reference walk of background decoding.
 //!
-//! Background decoding follows the engine's reference walk.
-//!
 //! A thread waits for the answers of the walk and adds the code of each answer to the code that
 //! decoding uses. The references stay there until the next batch merges them into the program that
 //! it publishes.
@@ -96,7 +94,7 @@ impl References {
         cancel: &Cancellation,
     ) -> Result<(), String> {
         let declared = kirin_analysis::references::roots(program, functions);
-        // A walk from more roots reaches all the code of the current walk, so that code is
+        // A walk from more roots reaches all the code of the current walk so that code is
         // reused. A walk from fewer roots starts over.
         let carried = {
             let state = self.state.lock().unwrap();

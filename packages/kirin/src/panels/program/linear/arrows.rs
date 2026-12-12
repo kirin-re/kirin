@@ -1,6 +1,4 @@
-//! Branch arrow layout.
-//!
-//! The listing lays out the branch arrows in the gutter to the left of the addresses.
+//! Layout of branch arrows in the gutter to the left of the addresses.
 //!
 //! Only arrows that touch the visible rows are laid out, so the gutter costs no more than the rows
 //! on screen. An arrow whose other end is off screen runs off the edge of the gutter.

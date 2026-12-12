@@ -1,7 +1,5 @@
 //! Static library import.
 //!
-//! The user can import a static library.
-//!
 //! The user chooses which members to import. The chosen members are imported as the programs of one
 //! project, each with its own program view.
 

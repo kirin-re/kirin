@@ -1,7 +1,6 @@
 //! Splits of merged decompiler variables.
 //!
-//! The user can split a value out of a merged decompiler variable. This is Ghidra's Split Out As
-//! New Variable feature.
+//! This is Ghidra's Split Out As New Variable feature.
 //!
 //! A split is one value. It is stored as a `kirin_core::decompiler::Split`, which contains the
 //! engine data-flow hash of the value and the address where that hash is anchored. The project

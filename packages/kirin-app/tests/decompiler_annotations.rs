@@ -1,7 +1,7 @@
-//! Decompiler annotation tests.
+//! End-to-end tests of project annotations.
 //!
-//! These tests check project annotations from end to end. Each annotation is stored in a project,
-//! passed to the engine with the decompile request, and shown in the displayed output.
+//! Each annotation is stored in a project, passed to the engine with the decompile request, and
+//! shown in the displayed output.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};

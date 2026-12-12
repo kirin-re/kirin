@@ -1,6 +1,4 @@
-//! Types window model.
-//!
-//! Each Types window keeps its state in a model, which also makes the edits of the window.
+//! Model of a Types window, which keeps its state and makes its edits.
 //!
 //! Each edit is one project transaction, so project undo reverts it. Data typed with the edited
 //! type uses the new definition.

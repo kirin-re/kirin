@@ -1,9 +1,7 @@
 //! Sorted instruction list of a program.
 //!
-//! [`Instructions`] is the sorted list of a program's instructions.
-//!
-//! Program snapshots share one list. The list is copied before the first change, so that the other
-//! snapshots still see their own instructions.
+//! Program snapshots share one [`Instructions`] list and copy it before the first mutation so that
+//! other snapshots still see their own instructions.
 
 use super::Instruction;
 use crate::program::ReferenceKind;
@@ -31,7 +29,7 @@ pub struct Instructions {
 }
 
 impl Instructions {
-    /// Computes the cached contiguity breaks ahead of time, so that they are ready before the
+    /// Computes the cached contiguity breaks ahead of time so that they are ready before the
     /// snapshot is published to the UI.
     pub fn prepare_coverage(&self) {
         self.breaks();

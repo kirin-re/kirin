@@ -1,7 +1,4 @@
-//! Listing expansion benchmark.
-//!
-//! This benchmark compares collapsing synthetic arrays one at a time with one batched `set_folds`
-//! call.
+//! Benchmark of collapsing synthetic arrays one at a time against one batched `set_folds` call.
 //!
 //! Only the fold changes are timed. Building and cloning the listing and computing the minimap are
 //! excluded.

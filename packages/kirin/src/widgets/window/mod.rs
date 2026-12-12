@@ -1,7 +1,6 @@
 //! Frame that Kirin draws around every window.
 //!
-//! Kirin draws a frame around every window with corners, a border, resize edges, a title bar, and
-//! window buttons.
+//! It has corners, a border, resize edges, a title bar, and window buttons.
 //!
 //! Every window draws its own title bar. On macOS, the desktop draws the rest of the frame
 //! (corners, shadow, resize edges, and window buttons). The title bar leaves room for those

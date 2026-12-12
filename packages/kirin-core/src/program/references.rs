@@ -4,7 +4,7 @@
 //! constants of each instruction.
 //!
 //! The walk reports these references one function at a time. Each report is stored as a shared
-//! chunk, so that cloning a program snapshot copies only the chunk handles.
+//! chunk so that cloning a program snapshot copies only the chunk handles.
 
 use super::ReferenceKind;
 use serde::{Deserialize, Serialize};

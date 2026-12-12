@@ -1,6 +1,6 @@
 //! Marks that the graph paints instead of laying out.
 //!
-//! The graph paints some marks instead of laying them out. Edges are painted at every zoom. Below
+//! Edges are painted at every zoom. Below
 //! [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE), whole blocks are painted
 //! too, with their text drawn as bars.
 //!

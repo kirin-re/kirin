@@ -1,7 +1,6 @@
 //! Popover with a search field above a list of rows.
 //!
-//! The search popover shows a search field above a list of rows. Each row has a name and an
-//! optional detail line.
+//! Each row has a name and an optional detail line.
 //!
 //! Typing filters the rows by their label and detail. The arrow keys move through the rows, and
 //! Enter picks one. Escape closes the popover. The current row is checked. The file picker of the

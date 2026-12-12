@@ -1,6 +1,4 @@
-//! Find in decompiled text.
-//!
-//! The find bar searches the decompiled text for a query and steps between the matches.
+//! Searching the decompiled text and stepping between matches.
 
 use std::ops::Range;
 

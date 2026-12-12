@@ -1,6 +1,4 @@
-//! Code window decoding.
-//!
-//! The engine lifts code windows to raw p-code here and lists them as plain disassembly.
+//! Lifting code windows to raw p-code and listing them as plain disassembly.
 //!
 //! The program is loaded once, the same way `kuna raw-pcode` loads it for a bounded window. Each
 //! window is then lifted with the walk that `raw-pcode` itself uses

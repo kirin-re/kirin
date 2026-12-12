@@ -1,7 +1,7 @@
-//! Data inference tests.
+//! Tests of automatic data typing on installed binaries.
 //!
-//! These tests check automatic data typing on installed binaries. They print what they infer so
-//! that changes to the heuristics can be compared. Their assertions check only structural facts.
+//! They print what they infer so that changes to the heuristics can be compared. Their assertions
+//! check only structural facts.
 
 use kirin_app::program_view::linear::Listing;
 use kirin_core::data::{DataType, Scalar};

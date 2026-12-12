@@ -1,7 +1,6 @@
-//! Names and operand text of addresses.
+//! Names and operand text that the listing, references, and search show for an address.
 //!
-//! Kirin resolves the names and operand text that the listing, the references, and the search show
-//! for an address. User names are preferred over the analysis symbols.
+//! User names are preferred over the analysis symbols.
 
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::program::{Program, ReferenceKind};

@@ -1,7 +1,4 @@
-//! One-query mode that reads a query from stdin and writes a reply to stdout.
-//!
-//! The engine runs one query in this mode. It reads one [`Query`] from stdin and writes one
-//! [`Reply`] to stdout.
+//! One-query mode, which reads a [`Query`] from stdin and writes a [`Reply`] to stdout.
 
 mod discover;
 mod facts;

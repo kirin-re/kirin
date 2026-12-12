@@ -1,8 +1,5 @@
 //! Default layout, Reset layout, and Restore previous layout.
 //!
-//! Kirin builds the default layout here and implements Reset layout, Restore previous layout, and
-//! opening panels in their default roles.
-//!
 //! The default layout has three columns. The Inventory is on the left at 240 px. The program views
 //! (or the welcome panel) are in the middle. The Decompiler and Context panels share a tab group on
 //! the right at 400 px with the Decompiler first, and any References panel joins them.

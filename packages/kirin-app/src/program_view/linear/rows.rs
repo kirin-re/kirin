@@ -1,7 +1,5 @@
 //! Rows of a program listing and the spans they are built from.
 //!
-//! A program listing consists of rows that it builds from spans.
-//!
 //! A span is a run of rows (e.g. the instructions of a function or the lines of an array),
 //! so the listing has no row for each byte. Rows are built from a span only when they are shown.
 
@@ -86,8 +84,8 @@ pub enum Row {
 
     /// Filler shown as one row until it is expanded.
     ///
-    /// Filler is either whole 16-byte lines of one byte in an unclassified run, or a run of filler
-    /// instructions outside any function (e.g. `nop` or `int3`).
+    /// Filler is either whole 16-byte lines of a repeated byte in an unclassified run, or a run of
+    /// filler instructions outside any function (e.g. `nop` or `int3`).
     Padding {
         /// First address of the filler.
         start: u64,
@@ -139,7 +137,7 @@ pub enum Row {
         /// Number of elements in the array.
         total: u64,
 
-        /// Element values, each padded to one width so that columns line up across lines.
+        /// Element values, each padded to the same width so that columns line up across lines.
         ///
         /// If `repeated` is true, this contains the single value of the run.
         values: Vec<String>,
@@ -277,7 +275,7 @@ impl Row {
 
 /// Consecutive instructions of the program, read from its instruction list.
 ///
-/// The run shares that list instead of copying it, so that building a listing allocates nothing per
+/// The run shares that list instead of copying it so that building a listing allocates nothing per
 /// instruction. The `Row` values are built only for the rows on screen.
 #[derive(Clone, Debug)]
 pub(super) struct InstructionRun {

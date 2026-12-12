@@ -1,6 +1,4 @@
-//! Program view layout.
-//!
-//! A program view is built from its toolbar, its analysis notice, and its listing or graph.
+//! Layout of a program view from its toolbar, analysis notice, and listing or graph.
 
 use kirin_app::navigation::Presentation;
 use zgui::prelude::*;

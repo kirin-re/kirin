@@ -1,7 +1,6 @@
-//! Raw import targets.
+//! Targets for which a raw image can be imported.
 //!
-//! The engine lists the targets for which a raw image can be imported. They are the byte-addressed
-//! SLEIGH languages of the embedded specs that load as a raw image.
+//! They are the byte-addressed SLEIGH languages of the embedded specs that load as a raw image.
 
 use kirin_core::raw_image::Target;
 use kirin_engine_protocol::{Backing, Input, MemoryMap, Region};

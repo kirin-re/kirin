@@ -1,7 +1,4 @@
-//! Hover cards that preview operand targets and references.
-//!
-//! The listing shows hover cards that preview the target of an operand or the references behind an
-//! Xrefs count.
+//! Hover cards that preview operand targets and the references behind Xrefs counts.
 //!
 //! The listing shows one card at a time. A card appears once the pointer rests on its source
 //! for a moment. When the pointer leaves the source, the card hides after a short delay, unless the

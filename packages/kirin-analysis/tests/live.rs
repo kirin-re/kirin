@@ -1,6 +1,4 @@
-//! Live engine tests.
-//!
-//! These tests run the `kirin-engine` executable on binaries built by a local C toolchain.
+//! Tests that run `kirin-engine` on binaries built by a local C toolchain.
 //!
 //! The file compiles only on Linux x86-64, and every test in it is ignored by default because it
 //! needs the engine. Run them with `KIRIN_ENGINE=/path/to/kirin-engine cargo test -p kirin-analysis
@@ -527,7 +525,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
     let engine = Engine::discover();
     let cancel = Cancellation::default();
     let targets = engine.raw_targets(&cancel).unwrap();
-    // Each target is looked up by its id in the catalog, not by its position.
+    // Each target is looked up by its ID in the catalog, not by its position.
     let presets = [
         ("x86:LE:64:default:gcc", None),
         ("x86:LE:32:default:gcc", None),

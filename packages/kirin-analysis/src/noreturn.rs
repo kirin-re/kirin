@@ -1,6 +1,6 @@
 //! Functions that never return.
 //!
-//! Kirin infers them from their blocks and calls.
+//! Infers non-returning functions from their basic blocks and call targets.
 
 use kirin_core::program::{Function, Program, ReferenceKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,8 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// `Linkage::noreturn`. Functions are added until no more qualify. The result therefore depends
 /// only on the program, not on the order in which code was decoded.
 ///
-/// A function without blocks counts as returning. So does a path that leaves its function in
-/// another way (through a computed jump or by running into the next function).
+/// A function without blocks counts as returning. A function also counts as returning if any
+/// path leaves it in another way (through a computed jump or by running into the next function).
 pub fn infer(program: &mut Program) {
     let exits: Vec<Vec<BlockExit>> = program
         .functions

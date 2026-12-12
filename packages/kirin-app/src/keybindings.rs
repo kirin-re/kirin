@@ -207,7 +207,7 @@ impl Keybindings {
 
     /// Adds `key` to `command` and removes it from every other command.
     ///
-    /// Returns the commands that lost the key, so that each key runs a single command.
+    /// Returns the commands that lost the key so that each key runs a single command.
     ///
     /// # Errors
     ///

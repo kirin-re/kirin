@@ -1,6 +1,4 @@
-//! Output language choice.
-//!
-//! The user can choose the output language of the shown function.
+//! Choice of the output language of the shown function.
 //!
 //! The engine picks one language for a whole image, so C++ with some Rust linked in is printed as
 //! Rust. A choice made here is stored as an assertion in the project, and undo reverts it like any

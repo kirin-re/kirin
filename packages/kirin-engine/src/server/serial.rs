@@ -1,6 +1,4 @@
-//! Serial request execution.
-//!
-//! The server runs requests itself here, one at a time.
+//! Running requests in the server itself, one at a time.
 //!
 //! Platforms without fork run every request this way. A reference server runs its requests this way
 //! on every platform.

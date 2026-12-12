@@ -1,6 +1,6 @@
 //! Description of a program for the engine to load.
 //!
-//! Defines [`Input`], which describes a program for the engine to load.
+//! The description is an [`Input`].
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -57,7 +57,7 @@ impl Input {
 /// functions are discovered.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MemoryMap {
-    /// SLEIGH language id of the image, such as `ARM:LE:32:Cortex:default`.
+    /// SLEIGH language ID of the image, such as `ARM:LE:32:Cortex:default`.
     pub target: String,
     /// Regions that make up the image.
     pub regions: Vec<Region>,

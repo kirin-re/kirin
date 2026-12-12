@@ -1,7 +1,6 @@
-//! Analysis notes of a program view.
+//! Analysis notes of a program view (e.g. coverage and diagnostics).
 //!
-//! Each view has analysis notes (e.g. coverage and diagnostics). Each note appears once, in
-//! the order in which it arrived.
+//! Each note appears once, in the order in which it arrived.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
@@ -12,7 +11,7 @@ pub struct Notes {
     list: Vec<String>,
     /// Set of the notes in `list`. `extend` checks it before adding a note.
     seen: HashSet<String>,
-    /// Shared note list that was merged last, so that merging it again costs only a pointer
+    /// Shared note list that was merged last so that merging it again costs only a pointer
     /// comparison.
     merged: Option<Weak<Vec<String>>>,
 }

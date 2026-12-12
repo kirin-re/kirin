@@ -212,7 +212,7 @@ impl Knowledge {
         self.commit_changes(expected_revision, "Rename local variable".into(), changes)
     }
 
-    /// Returns the changes that [`Self::edit_local_name`] commits, so that callers can combine them
+    /// Returns the changes that [`Self::edit_local_name`] commits so that callers can combine them
     /// with other changes.
     pub(super) fn local_name_change(
         &self,

@@ -1,9 +1,8 @@
 //! Data evidence of object files.
 //!
-//! The loader builds it from their symbol tables.
-//!
-//! Pointer words are added later by function discovery (`functions --load-facts`), because the
-//! engine can read every relocation format.
+//! The loader collects data symbols from an object file's symbol tables. Pointer words are added
+//! later by function discovery (`functions --load-facts`), because the engine can read every
+//! relocation format.
 
 use kirin_core::data::{DataEvidence, DataSymbol};
 use object::{Object, ObjectSymbol, SymbolKind};

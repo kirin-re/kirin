@@ -1,7 +1,6 @@
-//! Memory maps for the engine.
+//! Memory maps that Kirin builds for the engine.
 //!
-//! The engine reads a raw image through a memory map that Kirin builds. It reads the code of a
-//! linked program the same way.
+//! The engine reads raw images and the code of linked programs through memory maps.
 //!
 //! A memory map contains the target language and, for 32-bit ARM, the instruction set to decode in.
 //! Each region has an address, permissions, and a backing. The backing is either bytes read from a

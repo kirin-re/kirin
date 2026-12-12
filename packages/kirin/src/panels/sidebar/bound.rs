@@ -1,6 +1,4 @@
-//! Bound sidebar panels.
-//!
-//! A sidebar panel follows a program view and shows its context.
+//! Sidebar panels that follow a program view and show its context.
 
 use std::sync::Arc;
 

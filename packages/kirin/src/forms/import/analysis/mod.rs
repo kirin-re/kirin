@@ -1,6 +1,4 @@
-//! Analysis options dialog.
-//!
-//! The Analysis options dialog asks the user how to analyze a program.
+//! Analysis options dialog, which asks the user how to analyze a program.
 //!
 //! Importing only loads a program. The dialog then asks which debug information, signature files,
 //! and discovery lanes to use. For a raw image, it also asks where analysis starts.

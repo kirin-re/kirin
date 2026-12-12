@@ -1,7 +1,6 @@
-//! Selectable text runs.
+//! Runs of selectable monospace text.
 //!
-//! Kirin draws a run of selectable monospace text. A run is either a part of a listing row or a
-//! graph instruction.
+//! A run is either a part of a listing row or a graph instruction.
 
 use std::ops::Range;
 use std::rc::Rc;

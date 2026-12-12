@@ -1,6 +1,4 @@
-//! Mounted listing state.
-//!
-//! The mounted listing derives its state from its model.
+//! State that the mounted listing derives from its model.
 //!
 //! That state covers the source of its rows, the viewport, the rows on screen, their columns, and
 //! their arrows. Each value is a memo. A scroll within one row rebuilds nothing, and a scroll by

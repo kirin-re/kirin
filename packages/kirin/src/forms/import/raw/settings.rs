@@ -1,7 +1,4 @@
-//! Raw image settings.
-//!
-//! Kirin turns the choices of processor, instruction set, and memory map in the wizard into the
-//! settings of a raw image.
+//! Raw image settings from the processor, instruction set, and memory map chosen in the wizard.
 
 use std::path::Path;
 

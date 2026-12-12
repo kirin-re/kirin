@@ -1,7 +1,4 @@
-//! User type workflows.
-//!
-//! These modules implement the workflows on user types that the domain model in `kirin_core` does
-//! not cover.
+//! Workflows on user types that the domain model in `kirin_core` does not cover.
 //!
 //! - `c` parses and prints C declarations.
 //! - `complete` completes type names as the user types them.

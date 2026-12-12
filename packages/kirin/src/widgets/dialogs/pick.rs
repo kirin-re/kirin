@@ -1,7 +1,6 @@
 //! Desktop file pickers on a blocking worker.
 //!
-//! Kirin runs the file pickers of the desktop on a blocking worker. On Linux, they use the XDG
-//! desktop portal.
+//! On Linux, they use the XDG desktop portal.
 
 use std::path::PathBuf;
 

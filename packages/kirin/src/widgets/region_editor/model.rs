@@ -1,7 +1,4 @@
-//! Region editor model.
-//!
-//! The region editor model contains the layout that the editor shows, its selection, and its open
-//! page.
+//! Region editor model with the layout, selection, and open page.
 //!
 //! The host saves the layout that [`RegionEditor::on_commit`] passes to it and then reports the
 //! result with [`RegionEditor::finished`].

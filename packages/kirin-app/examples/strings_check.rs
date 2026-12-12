@@ -1,7 +1,4 @@
-//! Analysis results check.
-//!
-//! This example prints the functions, data, and linkage that analysis finds after background
-//! decoding.
+//! Printout of the functions, data, and linkage that analysis finds after background decoding.
 //!
 //! The run stops when analysis goes idle or pauses, or after 120 seconds.
 

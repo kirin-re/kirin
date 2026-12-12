@@ -1,7 +1,5 @@
 //! State of the windows that have a dock.
 //!
-//! Kirin keeps the state of the windows that have a dock, both main and detached.
-//!
 //! Besides the dock, a main window keeps its banners, any running import, and its layout from
 //! before the last reset. That state belongs to the reactive owner of the window (see
 //! [`Workspaces::own`]) so that zgui can rebuild the view of the window without losing it.

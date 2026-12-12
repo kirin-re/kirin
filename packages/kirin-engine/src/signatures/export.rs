@@ -1,7 +1,6 @@
-//! Signature file export.
+//! Signature files written from named functions.
 //!
-//! The engine writes signature files from named functions here. Export is the reverse of
-//! [`super::identify()`].
+//! Export is the reverse of [`super::identify()`].
 //!
 //! [`records`] builds the same listing that identification uses. For each named function, it
 //! produces:
@@ -178,7 +177,7 @@ impl Patterns<'_> {
 ///
 /// # Errors
 ///
-/// Returns an error if a file cannot be written, or if the FLIRT format has no processor id for the
+/// Returns an error if a file cannot be written, or if the FLIRT format has no processor ID for the
 /// architecture of the program.
 pub fn write(
     prog: &ConsoleProgram,
@@ -251,7 +250,7 @@ fn write_fid(
         })
         .collect();
     // Matching ignores the variant and compiler spec, but they are still written to the header.
-    // The first four parts of the archid form the language id. The fifth part is the compiler.
+    // The first four parts of the archid form the language ID. The fifth part is the compiler.
     let archid = &prog.arch().archid;
     let (language, compiler) = match archid.split(':').collect::<Vec<_>>().as_slice() {
         [a, b, c, d, compiler, ..] => (format!("{a}:{b}:{c}:{d}"), (*compiler).to_owned()),

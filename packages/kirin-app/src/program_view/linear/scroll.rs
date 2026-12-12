@@ -1,4 +1,4 @@
-//! Virtualized listing scroll.
+//! Scroll position of a virtualized listing.
 //!
 //! A virtualized listing lays out only a window of rows around the scroll position.
 //!
@@ -148,7 +148,7 @@ impl Window {
     /// Returns the pixel offset of `position` from the top of this window of rows.
     ///
     /// Only the row offset inside the window is converted to a float. The window has at most
-    /// `CAPACITY` rows, so that offset is small enough for the float to be precise.
+    /// `CAPACITY` rows so that offset is small enough for the float to be precise.
     ///
     /// # Returns
     ///

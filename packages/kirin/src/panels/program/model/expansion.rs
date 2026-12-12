@@ -1,8 +1,5 @@
 //! Expanding and collapsing folds over padding, arrays, and typed items.
 //!
-//! The user can expand and collapse folds, which cover padding, arrays, and items with a type that
-//! the user set.
-//!
 //! A worker reshapes the listing. The current listing remains usable until the new one is
 //! ready. Toggles made in quick succession are combined into the latest one. The open folds
 //! are view state and never become project knowledge.

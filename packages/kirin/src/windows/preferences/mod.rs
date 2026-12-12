@@ -1,7 +1,6 @@
 //! Preferences window and its pages.
 //!
-//! The Preferences window has pages for appearance, the listing of the program view, analysis, and
-//! keyboard shortcuts.
+//! The pages cover appearance, the listing of the program view, analysis, and keyboard shortcuts.
 //!
 //! Every change applies to all windows straight away. Preference changes go through
 //! `crate::state::prefs::Prefs`, and shortcuts are saved to `keybindings.json`.

@@ -17,7 +17,8 @@ struct Slots {
     foreground: usize,
     background: usize,
 
-    /// Foreground runs waiting for a slot. A background engine does not start while any run waits.
+    /// Foreground runs waiting for a slot. A background engine does not start while any foreground
+    /// run is waiting.
     foreground_waiters: usize,
 
     /// If true, a background engine runs alone with the whole background budget.
@@ -162,7 +163,7 @@ pub fn set_engine_count(count: EngineCount) {
 
 /// Returns the largest number of background engines that automatic analysis uses.
 ///
-/// This is every core but one. The remaining core is left for the interface.
+/// This is every core but one. The remaining core is left for the UI.
 pub fn engine_ceiling() -> usize {
     thread::available_parallelism()
         .map_or(1, |cores| cores.get())

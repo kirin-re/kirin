@@ -1,7 +1,6 @@
-//! Strings of a program.
+//! Strings that a program defines, as the Strings window lists them.
 //!
-//! The Strings window lists every string that the program defines. A string can come from the
-//! engine, from data inference, or from a user classification.
+//! A string can come from the engine, from data inference, or from a user classification.
 
 use crate::{knowledge::Knowledge, references::Index};
 use kirin_core::{

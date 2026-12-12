@@ -325,10 +325,10 @@ pub struct DebugInfo {
     #[serde(default)]
     pub files: Vec<String>,
 
-    /// Language whose debug info only the engine can model. C++, Rust, and Go are such languages.
+    /// Language whose debug info only the engine can model, such as C++, Rust, or Go.
     ///
-    /// When this is set, the engine reads the debug info itself, and these types are only for
-    /// reference. `None` means C. The decompiler uses these types directly.
+    /// When set, the engine reads the debug info itself and [`DebugInfo::types`] is kept only for
+    /// reference. `None` means C, in which case the decompiler uses [`DebugInfo::types`] directly.
     pub engine_language: Option<String>,
 }
 
@@ -782,7 +782,7 @@ impl TypeTable {
         problems
     }
 
-    /// Repacks the records that use a `changed` type, so that a structure is laid out again when a
+    /// Repacks the records that use a `changed` type so that a structure is laid out again when a
     /// member grows.
     ///
     /// Only records whose fields are laid out the way C lays them out under `before` are packed
@@ -1355,7 +1355,12 @@ impl TypeTable {
     /// Returns the structure or union that declares the field at a listing `path`.
     ///
     /// `path` is relative to an item of type `ty` (e.g. `header.flags`, `[2].next`, or
-    /// `entries[3].len`). Returns the declaring type and the index of the field in it.
+    /// `entries[3].len`).
+    ///
+    /// # Returns
+    ///
+    /// Returns the declaring type's ID and the index of the field in it, or `None` if `path` does
+    /// not resolve to a field.
     pub fn field_owner(&self, ty: &TypeExpr, path: &str) -> Option<(TypeId, usize)> {
         let mut ty = ty;
         let mut owner = None;
@@ -1690,7 +1695,8 @@ pub fn enum_value(value: i64) -> String {
 
 /// Returns the name of `scalar` in `spelling`.
 ///
-/// Integers wider than 32 bits are spelled `long long`, which C defines as at least 64 bits.
+/// Under [`Spelling::C`] and [`Spelling::Engine`], integers wider than 32 bits are spelled
+/// `long long` (or `unsigned long long`), which C defines as at least 64 bits.
 pub fn scalar_name(scalar: Scalar, spelling: Spelling) -> String {
     if spelling == Spelling::Short {
         return match scalar {

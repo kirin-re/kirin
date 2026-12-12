@@ -1,6 +1,4 @@
-//! Projects in windows.
-//!
-//! Kirin connects project files to windows here.
+//! Connection between project files and windows.
 //!
 //! This module opens, saves, and closes projects. It also closes windows, quits Kirin, and asks
 //! about unsaved changes. The file operations themselves are in `crate::project::files`.

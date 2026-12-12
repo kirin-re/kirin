@@ -354,7 +354,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
     }
 }
 
-/// Records that `image` is labelled by hand, so that its views stop offering analysis.
+/// Records that `image` is labelled by hand so that its views stop offering analysis.
 ///
 /// The × of the analysis notice calls this. The Analyze program… command still runs the analysis.
 pub fn label_by_hand(image: String) {

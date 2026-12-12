@@ -1,7 +1,6 @@
-//! Record truncation prompt.
+//! Confirmation before shrinking a record removes some of its fields.
 //!
-//! Kirin asks the user to confirm when shrinking a record would remove some of its fields. Ghidra
-//! shows the same confirmation.
+//! Ghidra shows the same confirmation.
 
 use zgui::prelude::*;
 use zgui_ui::prelude::*;

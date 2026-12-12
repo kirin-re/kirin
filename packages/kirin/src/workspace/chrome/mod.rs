@@ -1,7 +1,7 @@
-//! Window chrome around the dock: title bar, banners, and status bar.
+//! Window chrome around the dock.
 //!
-//! The window chrome surrounds the dock. It consists of the title bar with its menubar and window
-//! buttons, banners below the title bar, and the status bar.
+//! It consists of the title bar with its menubar and window buttons, banners below the title bar,
+//! and the status bar.
 
 mod activity;
 mod banners;

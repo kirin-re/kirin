@@ -1,7 +1,6 @@
 //! Inventory rows for symbols, annotations, types, and regions.
 //!
-//! Each Inventory row shows a symbol, an annotation, a type, or a region. Clicking the row goes to
-//! its address, and clicking a type opens the Types window.
+//! Clicking the row goes to its address, and clicking a type opens the Types window.
 
 use crate::widgets::sidebar_row::SidebarRowProps;
 use kirin_app::inventory::{Category, Symbol};

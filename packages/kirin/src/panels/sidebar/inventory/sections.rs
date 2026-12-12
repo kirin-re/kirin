@@ -1,7 +1,6 @@
 //! Inventory groups at their laid-out heights.
 //!
-//! The Inventory shows its groups at the heights that the layout gives them. Opening and closing a
-//! group is animated frame by frame.
+//! Opening and closing a group is animated frame by frame.
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;

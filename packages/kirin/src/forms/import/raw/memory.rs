@@ -1,7 +1,6 @@
-//! Memory map step of the raw-import wizard.
+//! Memory map step of the raw-import wizard, where the user places the parts of the file.
 //!
-//! On the second step of the raw-import wizard, the user sets where each part of the file is
-//! loaded. The step also offers the guessed load address.
+//! The step also offers the guessed load address.
 
 use crate::widgets::alerts::{AlertStripProps, Density, Tone};
 use kirin_app::raw_guess::Evidence;

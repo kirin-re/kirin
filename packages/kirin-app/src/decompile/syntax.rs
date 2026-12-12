@@ -1,7 +1,6 @@
-//! Syntax trees of decompiler output.
+//! Tree-sitter parsing of decompiler output in C, Rust, or Go.
 //!
-//! Kirin parses decompiler output in C, Rust, or Go with tree-sitter and finds the function and
-//! identifier nodes in the parsed tree.
+//! Kirin finds the function and identifier nodes in the parsed tree.
 
 use kirin_core::decompiler::DecompilerOutput;
 
@@ -22,8 +21,8 @@ pub(super) fn parse(result: &DecompilerOutput) -> Result<tree_sitter::Tree, &'st
     parser
         .set_language(&language)
         .map_err(|_| "Output parser unavailable")?;
-    // Kuna's C printer can emit native linker names, which the C grammar cannot read. The
-    // parser gets a copy with those names replaced. The document keeps its spelling.
+    // Kuna's C printer can emit native linker names, which the C grammar cannot read. Passes a
+    // copy with those names replaced to the parser while keeping the document's original spelling.
     let source = if result.language == "c" {
         project_c_names(
             &result.code,

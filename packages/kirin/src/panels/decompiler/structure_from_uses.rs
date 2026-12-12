@@ -1,7 +1,6 @@
-//! Structures from local uses.
+//! Creating or filling a structure from the uses of a decompiler local.
 //!
-//! The user can create a structure from the uses of a decompiler local, or fill an existing
-//! structure from them. Ghidra's *Create structure from uses* and *Auto fill* do the same.
+//! Ghidra's *Create structure from uses* and *Auto fill* do the same.
 //!
 //! The function is decompiled once more with the local typed as `void *`. Each offset that the code
 //! reads or writes through the local then becomes a field.

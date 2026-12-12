@@ -1,6 +1,6 @@
 //! Headless state and navigation of a program view.
 //!
-//! A [`ProgramView`] contains the headless state of a program view and its navigation logic.
+//! [`ProgramView`] contains them.
 //!
 //! A program view has two presentations:
 //!

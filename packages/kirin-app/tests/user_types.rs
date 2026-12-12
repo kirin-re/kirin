@@ -1,6 +1,4 @@
-//! User type tests.
-//!
-//! These tests check that user types appear in the decompiler output.
+//! Tests that user types appear in the decompiler output.
 //!
 //! Each test compiles a small C program, runs the engine on it, and checks the decompiled code. The
 //! tests are ignored by default because they need `kirin-engine` and a C toolchain.

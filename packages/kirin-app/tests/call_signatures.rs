@@ -1,8 +1,7 @@
-//! Call signature tests.
+//! Tests of call signatures (Ghidra's "Override Signature").
 //!
-//! These tests cover call signatures, which Ghidra calls "Override Signature". A call signature is
-//! the prototype that one call is decompiled with. The test gives a variadic call its prototype so
-//! that its format argument gets a type.
+//! A call signature is the prototype that one call is decompiled with. The test gives a variadic
+//! call its prototype so that its format argument gets a type.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};

@@ -1,6 +1,4 @@
-//! Listing scroll position.
-//!
-//! The listing tracks its vertical scroll position.
+//! Vertical scroll position of the listing.
 //!
 //! A saved position may refer to a row that the listing does not have yet, so the scroll state also
 //! has a flag for whether a restore is still waiting for that row.

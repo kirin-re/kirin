@@ -1,7 +1,7 @@
-//! Sticky section headings.
+//! Section headings pinned to the top of the linear listing.
 //!
-//! The linear listing pins section headings to the top while the rows of their section scroll past,
-//! the same way as CSS `position: sticky`.
+//! A heading stays pinned while the rows of its section scroll past, the same way as CSS `position:
+//! sticky`.
 //!
 //! A section is a function, an expanded array or composite item, or a headed unclassified run.
 
@@ -72,7 +72,7 @@ pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u
 /// Returns the top row to restore from a saved `row`.
 ///
 /// The saved row is returned, except when it is the last row and its sticky heading would cover
-/// it. Then the row above is returned, so that the last row is visible below its heading.
+/// it. Then the row above is returned so that the last row is visible below its heading.
 pub fn restored_top(program: &Program, listing: &Listing, row: u64) -> u64 {
     let covered_last = row.checked_add(1) == Some(listing.len())
         && heading(program, listing, row).is_some_and(|(heading, _)| heading < row);

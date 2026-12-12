@@ -1,7 +1,5 @@
 //! Memory map of the address space of the selected region.
 //!
-//! The memory map shows the address space of the selected region, colored by permission.
-//!
 //! The map paints the address space in at most 512 bins, which `kirin_app::memory::overview`
 //! computes. Hit testing uses the real spans of the regions, so a click in a gap selects nothing.
 //! Gaps are left blank.

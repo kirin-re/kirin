@@ -1,7 +1,7 @@
-//! Structure members in decompiled code.
+//! Resolution of structure members in decompiled code to the user types that declare them.
 //!
-//! Kirin resolves structure members in decompiled code (e.g. `list->next` or `cfg.mode`) to
-//! the user type that declares them. The user can then rename a member wherever the code reads it.
+//! Examples are `list->next` and `cfg.mode`. The user can then rename a member wherever the code
+//! reads it.
 //!
 //! The engine identifies the owner of each field token by its own spelling of the type. Only user
 //! structures and unions are resolved. An engine-made record such as `struct_2` has no field to
@@ -198,7 +198,7 @@ mod tests {
             field("next", 0, "Node", Some(8)),
             // A bit-field with no offset, matched by name alone.
             field("bits", 0, "Pair", None),
-            // The engine read another layout or field than Kirin declares.
+            // The engine read a different layout or field from what Kirin declares.
             field("other", 0, "Node", Some(8)),
             field("val", 1, "Node", Some(8)),
         ];

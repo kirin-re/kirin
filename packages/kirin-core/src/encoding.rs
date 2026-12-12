@@ -1,14 +1,12 @@
 //! Instruction bytes and memory references stored for cheap cloning.
 //!
-//! Instruction bytes and memory references are stored so that cloning an instruction is cheap.
-//!
 //! A large program has many instructions, and cloning a program clones each of them. With a heap
 //! buffer per instruction, cloning a snapshot and freeing the previous one would be mostly
 //! allocator work. [`InstructionBytes`] therefore stores up to `INLINE` bytes inline, which is
 //! enough for every x86 instruction (at most 15 bytes). Longer instructions go on the heap.
 //!
-//! The memory references of an instruction are kept in an `Arc` inside [`References`]. Cloning them
-//! copies no list.
+//! The memory references of an instruction are shared via an `Arc` inside [`References`]. Cloning
+//! them copies no list.
 
 use crate::program::MemoryReference;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

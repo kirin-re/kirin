@@ -1,6 +1,4 @@
-//! Signature file export.
-//!
-//! The user can export named functions as a FLIRT or Function ID signature file.
+//! Export of named functions as FLIRT or Function ID signature files.
 //!
 //! Other programs built from the same code can then be named from the file. Kirin chooses which
 //! functions go in. The engine writes the file (`kirin_analysis::signatures::export`).

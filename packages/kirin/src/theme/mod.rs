@@ -1,6 +1,4 @@
-//! Themes and fonts.
-//!
-//! Kirin styles its interface with themes and fonts.
+//! Styling of the interface with themes and fonts.
 //!
 //! A theme is a CSS file that sets zgui-ui's `--zui-*` tokens and Kirin's `--kirin-*` tokens. Kirin
 //! ships a set of themes and also reads any themes that the user adds to their themes folder. The

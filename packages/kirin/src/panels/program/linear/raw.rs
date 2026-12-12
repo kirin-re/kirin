@@ -1,6 +1,6 @@
-//! Unclassified byte rows.
+//! Unclassified bytes laid out as hex editor cells.
 //!
-//! The listing lays out unclassified bytes as hex editor cells and finds the byte under a press.
+//! The listing also finds the byte under a press.
 
 use kirin_core::program::Program;
 
@@ -80,7 +80,7 @@ pub fn address_at(start: u64, end: u64, x: f32, width: f32) -> Option<u64> {
     if !x.is_finite() || !width.is_finite() || x < 0. || width <= 0. {
         return None;
     }
-    // The comparison is against `width * boundary`, the products that painting uses, so that the
+    // The comparison is against `width * boundary`, the products that painting uses so that the
     // hit cell matches the drawn one.
     let mut low = 0u64;
     let mut high = 16u64;

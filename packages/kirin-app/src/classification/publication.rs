@@ -1,6 +1,4 @@
-//! Classified views for publication.
-//!
-//! Kirin prepares the classified views that the GUI publishes.
+//! Preparation of the classified views that the GUI publishes.
 //!
 //! A new program is composed only if the baseline or the composition inputs differ from those of
 //! the previous view. If only names changed, only the labels of the previous view are replaced.

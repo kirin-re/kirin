@@ -1,7 +1,6 @@
-//! Static library import tests.
+//! Tests that import the members of a static library into one project.
 //!
-//! These tests import the members of a static library into one project. They save and reopen that
-//! project with isolated project and cache directories.
+//! They save and reopen that project with isolated project and cache directories.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::{

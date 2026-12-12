@@ -1,4 +1,4 @@
-//! Analysis options view.
+//! View of the Analysis options dialog.
 //!
 //! The Analysis options dialog shows the entry point, debug information, library signatures, the
 //! SVD file, and discovery lanes.

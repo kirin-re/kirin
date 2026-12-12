@@ -1,7 +1,4 @@
-//! Decompiler panel model.
-//!
-//! The decompiler panel keeps its state in a model, which is kept when the view is unmounted and
-//! mounted again.
+//! Model of the decompiler panel, which outlives unmounting and remounting the view.
 //!
 //! The model belongs to the reactive owner of the panel, which
 //! [`crate::state::panels::Panels::insert`] creates. Its effects follow the bound program view and

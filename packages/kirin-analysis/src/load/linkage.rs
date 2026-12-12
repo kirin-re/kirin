@@ -1,6 +1,6 @@
 //! Imports and exports of a program.
 //!
-//! The loader reads them from the metadata of its container.
+//! The loader reads imports and exports from container metadata.
 
 use kirin_core::linkage::{Export, Import, Linkage, SymbolKind};
 use object::{

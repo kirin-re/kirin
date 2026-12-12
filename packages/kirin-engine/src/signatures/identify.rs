@@ -1,6 +1,4 @@
-//! Library function identification.
-//!
-//! The engine identifies library functions at the function starts that the caller gives.
+//! Identification of library functions at the function starts that the caller gives.
 //!
 //! The FLIRT and function-ID passes of the engine run only over the listing that its own discovery
 //! builds. This module builds the same listing seeded with the starts of the caller and then runs

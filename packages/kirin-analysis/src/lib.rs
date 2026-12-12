@@ -1,7 +1,6 @@
-//! Program analysis with `kirin-engine`.
+//! Turning a file into a `Program` with `kirin-engine`.
 //!
-//! This crate turns a file into a `Program` with `kirin-engine`, Kirin's analysis engine built on
-//! Kuna.
+//! `kirin-engine` is Kirin's analysis engine, built on Kuna.
 //!
 //! It loads containers, analyzes flow and data, reads debug info, and decompiles functions. The
 //! engine runs as a separate process, so a crash or a cancellation in the engine does not take the

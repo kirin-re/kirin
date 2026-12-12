@@ -1,6 +1,4 @@
-//! Control-flow graph layout.
-//!
-//! Kirin lays out the control-flow graph of one function and answers geometry queries about it.
+//! Layout of the control-flow graph of one function and geometry queries about it.
 //!
 //! `Graph::layout` makes a `Node` for each block, including its instruction rows. It then places
 //! the nodes and routes the edges with triskel. The `overview` submodule scales the drawing for the

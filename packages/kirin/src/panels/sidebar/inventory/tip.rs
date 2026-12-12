@@ -1,6 +1,6 @@
 //! Tooltip shared by every Inventory row.
 //!
-//! Every Inventory row uses one shared tooltip. A row shows it when the pointer rests on the row.
+//! A row shows it when the pointer rests on the row.
 //!
 //! A tooltip component on each row would add a hover tracker and an overlay to every row. Scrolling
 //! a list of 100,000 entries builds dozens of rows at each step, so those costs add up. A single

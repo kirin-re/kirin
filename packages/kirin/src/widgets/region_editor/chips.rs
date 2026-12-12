@@ -1,7 +1,6 @@
 //! Read, Write, and Execute markers of a region.
 //!
-//! The Read, Write, and Execute markers show the permissions of a region. List rows show them as
-//! letters colored as in the memory map, and toggles change them.
+//! List rows show them as letters colored as in the memory map, and toggles change them.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;

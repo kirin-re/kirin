@@ -1,6 +1,4 @@
-//! Status bar activity.
-//!
-//! The right end of the status bar shows activity.
+//! Activity at the right end of the status bar.
 //!
 //! The running task appears first with a spinner, followed by the background analysis of the active
 //! program. Each slot is as wide as its content and appears only when it has something to show.

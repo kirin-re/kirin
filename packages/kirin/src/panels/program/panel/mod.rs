@@ -1,7 +1,6 @@
-//! Program panel kind.
+//! Registration of the `program` panel kind.
 //!
-//! Kirin registers the `program` panel kind here. Other modules reach program views through the
-//! functions of this module.
+//! Other modules reach program views through the functions of this module.
 //!
 //! The dock uses the kind to title, show, save, and restore each view. Other modules use [`model`],
 //! [`source`], [`navigate`], and [`select`] to work with a view.

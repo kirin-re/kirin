@@ -1,8 +1,7 @@
-//! Debug info parity tests.
+//! Tests that compare two ways of decompiling with C debug info.
 //!
-//! These tests compare two ways of decompiling with C debug info. In one, Kirin passes its reading
-//! of the debug info (`Program::debug`) to the decompiler as directives. In the other, the engine
-//! reads the same debug info itself.
+//! In one, Kirin passes its reading of the debug info (`Program::debug`) to the decompiler as
+//! directives. In the other, the engine reads the same debug info itself.
 //!
 //! The comparison covers every function of `fixtures/debug_parity*.c`, built several ways. The test
 //! writes a report for each build to `target/debug-parity/` that lists the functions whose output

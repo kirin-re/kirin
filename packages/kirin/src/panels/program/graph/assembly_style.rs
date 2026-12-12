@@ -1,7 +1,7 @@
-//! Assembly token colors.
+//! Theme colors of the token kinds of assembly text.
 //!
-//! Kirin draws the token kinds of assembly text in theme colors. The listing, the graph, hover
-//! cards, the Context panel, and references tables all use the same colors.
+//! The listing, the graph, hover cards, the Context panel, and references tables all use the same
+//! colors.
 //!
 //! Each kind maps to a class (e.g. `kirin-asm-mnemonic`). The rules in `assembly.css` map
 //! each class to a `--kirin-syntax-*` theme token, so a theme switch recolors the text without
@@ -12,7 +12,7 @@ use std::ops::Range;
 use kirin_app::assembly::{Kind, Line};
 use zgui::prelude::*;
 
-/// Every kind in declaration order, so that `kind as usize` indexes this array.
+/// Every kind in declaration order so that `kind as usize` indexes this array.
 pub const KINDS: [Kind; 12] = [
     Kind::Mnemonic,
     Kind::Register,

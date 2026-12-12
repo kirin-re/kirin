@@ -1,6 +1,4 @@
-//! Region page form.
-//!
-//! The region page edits, creates, or splits a region.
+//! Form of the region page, which edits, creates, or splits a region.
 //!
 //! The editor owns the fields, which live as long as the editor does. Opening a page fills them
 //! from the region.

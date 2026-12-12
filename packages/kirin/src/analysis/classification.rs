@@ -1,7 +1,4 @@
-//! Classification of open programs.
-//!
-//! Kirin recomposes the program of an image with the classifications and other edits of its
-//! project.
+//! Recomposing the program of an image with the classifications and edits of its project.
 //!
 //! When the baseline or the knowledge of an image changes, the driver prepares the composed view on
 //! a worker ([`ClassificationRequest`]). The result is published in [`current`] for every view of

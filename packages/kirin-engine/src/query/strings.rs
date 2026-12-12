@@ -1,7 +1,6 @@
 //! Strings in the mapped bytes of a program.
 //!
-//! The engine lists the strings in the mapped bytes of a program here, the same way `kuna strings
-//! --encoding all --no-xrefs` does.
+//! They are listed the same way as `kuna strings --encoding all --no-xrefs` lists them.
 
 use kirin_core::data::Encoding;
 use kirin_engine_protocol::{FoundString, Input};

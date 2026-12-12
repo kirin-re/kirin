@@ -1,7 +1,6 @@
 //! Compact filter field with a search icon.
 //!
-//! The filter field is a compact text field with a search icon at its start. Toolbars and lists use
-//! it.
+//! Toolbars and lists use it.
 
 use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;

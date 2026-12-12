@@ -1,7 +1,5 @@
 //! Detached windows that panels can move into.
 //!
-//! The user can move panels out of a main window into detached windows.
-//!
 //! A panel keeps running while it moves, and it still belongs to the project of its main window. A
 //! detached window has a dock of its own, and tabs and splits work inside it. Its slim header
 //! replaces the title bar and moves the window. Commands run in a detached window act on its main

@@ -1,6 +1,4 @@
-//! Import target choice.
-//!
-//! Kirin asks the user where an import should go.
+//! Prompt that asks where an import should go.
 //!
 //! Each window has one project. When the user imports into a window that already has a project,
 //! Kirin asks whether to add the file to that project or to open it in a new window as a separate

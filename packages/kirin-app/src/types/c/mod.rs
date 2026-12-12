@@ -1,6 +1,4 @@
-//! C declaration parsing.
-//!
-//! Kirin parses C declarations for the type editor, header import, and engine suggestions.
+//! Parsing of C declarations for the type editor, header import, and engine suggestions.
 //!
 //! The parser accepts the C that headers and the C view contain. That covers records, enums,
 //! typedefs, function prototypes, pointers, arrays, function pointers, bit fields,
@@ -43,7 +41,7 @@ impl std::fmt::Display for ParseError {
 /// Types defined by a C text and their identities.
 ///
 /// If `table` already has a type of the same name, that type keeps its identity. The text replaces
-/// its definition. A new name gets a new identity.
+/// its definition. A new name is assigned a new identity.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parsed {
     /// Defined types in ascending identity order. Tags that were used but not defined are included
@@ -67,7 +65,7 @@ impl Parsed {
 
 /// Parses C declarations against the types in `table`.
 ///
-/// Each new type gets `provenance`. A type already in `table` keeps its own provenance.
+/// Each new type is assigned `provenance`. A type already in `table` keeps its own provenance.
 /// A tag that is used but never defined becomes an opaque type.
 ///
 /// # Errors

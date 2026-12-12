@@ -1,10 +1,9 @@
 //! Decompiled text of one function and its mappings to the program.
 //!
-//! [`DecompilerOutput`] is the result of decompiling one function. It contains the text with engine
-//! mappings from parts of the text to instructions, variables, and types.
+//! [`DecompilerOutput`] pairs the decompiled source text with engine mappings from text spans to
+//! instructions, variables, and types. Offsets into the text are UTF-8 byte offsets.
 //!
-//! Offsets into the text are UTF-8 byte offsets. The `identifiers` submodule contains the spans of
-//! the names that Kirin resolves in the text.
+//! The [`identifiers`] submodule stores the spans of names that Kirin resolves in the text.
 
 pub mod identifiers;
 
@@ -25,7 +24,7 @@ pub struct DecompilerOutput {
     /// Decompiled source text. The byte ranges of tokens and comments are offsets into this text.
     pub code: String,
 
-    /// Id of the output language in the form that `OutputLanguage::id` returns.
+    /// ID of the output language in the form that `OutputLanguage::id` returns.
     #[serde(default = "default_language")]
     pub language: String,
     /// Lines of `code` with the addresses of the instructions that each line was decompiled from.
@@ -73,7 +72,7 @@ pub struct DecompilerOutput {
 impl DecompilerOutput {
     /// Updates token spans for replacing `range` of `code` with `len` bytes.
     ///
-    /// - A token that contains `range` still stands for the same thing after the replacement.
+    /// - A token that contains `range` is kept and resized to cover the replacement.
     /// - Tokens after `range` move by the change in length.
     /// - Tokens that overlap `range` without containing it are removed.
     ///
@@ -398,7 +397,7 @@ pub enum CommentKind {
 
 /// Variable that the engine reports for one decompiler result.
 ///
-/// The printed name is only a selector within that result. The same variable can get
+/// The printed name is only a selector within that result. The same variable can be given
 /// another name after reanalysis.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Variable {
@@ -445,8 +444,8 @@ pub enum Annotation {
 
     /// Type of a local. The local is selected by its name in the printed output.
     ///
-    /// An advisory retype is one that comes from debug info. If an earlier retype has merged the
-    /// local of an advisory retype away, Kirin drops the advisory retype without reporting it.
+    /// An advisory retype is one that comes from debug info. If an earlier retype has merged away
+    /// the local of an advisory retype, Kirin drops the advisory retype without reporting it.
     Retype {
         /// Name of the local in the printed output.
         selector: String,
@@ -464,7 +463,7 @@ pub enum Annotation {
 
     /// Signature of another function that the decompiled function calls.
     PrototypeAt {
-        /// Address of that function.
+        /// Address of the called function.
         address: u64,
         /// C declaration of the signature.
         declaration: String,
@@ -593,7 +592,7 @@ impl OutputLanguage {
         }
     }
 
-    /// Returns the language whose id is `id`. Returns `None` if there is no such language.
+    /// Returns the language with ID `id`, or `None` if `id` is not recognized.
     pub fn parse(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|language| language.id() == id)
     }
@@ -697,8 +696,8 @@ impl DecompilerOutput {
 
     /// Returns every instruction mapped to lines or comments that overlap a text selection.
     ///
-    /// The result is not narrowed to a guessed exact match. An empty selection matches a line or
-    /// comment whose range includes the selection's position, edges included.
+    /// The result is not narrowed to a guessed exact match. An empty selection matches any line or
+    /// comment whose closed range (`start..=end`) contains the cursor position.
     pub fn addresses_for_selection(&self, selection: Range<usize>) -> Vec<u64> {
         let mut addresses = Vec::new();
 

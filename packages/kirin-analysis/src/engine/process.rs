@@ -1,6 +1,6 @@
 //! One-off engine queries.
 //!
-//! They run under a time limit, an output limit, a memory cap, and cancellation.
+//! Each one-off query runs under a time limit, an output limit, a memory cap, and cancellation.
 //!
 //! A query is one frame on the engine's standard input. The engine answers with its [`Hello`] and
 //! one reply frame, then exits. Every function here blocks until the engine exits, so callers run
@@ -127,12 +127,12 @@ fn reply(output: std::process::Output) -> Result<Reply> {
 
 /// Creates an engine command in its own process group with a memory backstop and no core file.
 ///
-/// On Windows, the engine gets no console window.
+/// On Windows, the engine is started without a console window.
 ///
 /// `limit` is the memory cap of the engine. The resident-memory watchdog enforces the cap on every
 /// platform. On Unix other than macOS, a data rlimit 50% above the cap backs the watchdog up.
 ///
-/// macOS gets no data rlimit. Its allocator maps memory that `RLIMIT_DATA` does not count, and
+/// No data rlimit is set on macOS. Its allocator maps memory that `RLIMIT_DATA` does not count, and
 /// setting the limit there makes every capped start fail with `EINVAL`.
 pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
     let mut command = Command::new(executable);
@@ -177,7 +177,7 @@ pub(crate) fn engine_command(executable: &Path, limit: Option<u64>) -> Command {
     command
 }
 
-// Background engines run at a lower scheduling priority, so that the interface and foreground
+// Background engines run at a lower scheduling priority so that the interface and foreground
 // engines keep their cores while several engines decode at once.
 fn yield_to_foreground(command: &mut Command) {
     #[cfg(unix)]

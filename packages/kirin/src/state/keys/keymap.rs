@@ -1,7 +1,4 @@
-//! Effective key bindings.
-//!
-//! Kirin computes the effective key bindings, which are the defaults with the user's overrides
-//! applied.
+//! Effective key bindings, which are the defaults with the user's overrides applied.
 
 use kirin_app::keybindings::{self, Binding, Keybindings, Scope};
 use zgui::prelude::*;

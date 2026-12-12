@@ -538,7 +538,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
                 ) {
                     box(
                         class = "kl-content",
-                        // The rows are laid out at the layout zoom and scaled to the zoom shown, so
+                        // The rows are laid out at the layout zoom and scaled to the zoom shown so
                         // that the box fills the listing once scaled. The horizontal scroll is in
                         // on-screen pixels.
                         style:transform = move || {

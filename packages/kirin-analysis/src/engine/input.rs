@@ -1,6 +1,4 @@
-//! Engine input of a run.
-//!
-//! Kirin chooses for each run what the engine reads for a program.
+//! Choice of what the engine reads for a program in each run.
 //!
 //! - Most programs are read from their own file.
 //! - A raw image is read through its memory map.

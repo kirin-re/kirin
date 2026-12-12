@@ -1,7 +1,6 @@
 //! Async work that is not tied to a window.
 //!
-//! Kirin runs async work that is not tied to a window here (timers, and tasks that must outlive the
-//! component that started them).
+//! Examples are timers and tasks that must outlive the component that started them.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;

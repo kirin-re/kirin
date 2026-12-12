@@ -1,7 +1,6 @@
 //! Top-level groups of the Inventory with their headers and lists.
 //!
-//! Each top-level group of the Inventory has a header and, while the group is open, a list. The
-//! layout assigns both heights.
+//! The layout assigns both heights.
 
 use crate::widgets::{IconProps, icons};
 use kirin_app::inventory::Category;

@@ -1,6 +1,4 @@
-//! Type input field.
-//!
-//! The type input is a text field for a type that offers type names under it.
+//! Text field for a type that offers type names under it.
 
 use kirin_core::data::DataLayout;
 use zgui::prelude::*;
@@ -20,7 +18,7 @@ use super::{TypeCompletion, TypeSource, Vocabulary, accept, offer};
 /// - Escape closes the list.
 ///
 /// Otherwise, Down opens the list, Enter calls `on_submit`, and Escape reaches whatever contains
-/// the field. A table cell turns off `open_on_down`, so that Down moves to the next row.
+/// the field. A table cell turns off `open_on_down` so that Down moves to the next row.
 // The arguments of a component are its props, which is why there are this many.
 #[allow(clippy::too_many_arguments)]
 #[component]

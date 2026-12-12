@@ -1,6 +1,6 @@
 //! Opening binaries, static library members, and raw images.
 //!
-//! It also stores the automatic analysis of each image in an on-disk cache.
+//! Automatic analysis results for each image are stored in an on-disk cache.
 
 use kirin_core::program::Program;
 use std::{

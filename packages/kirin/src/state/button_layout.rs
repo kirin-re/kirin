@@ -1,6 +1,4 @@
-//! Window button layout.
-//!
-//! The desktop places window buttons on each side of a title bar, and Kirin follows that layout.
+//! Placement of window buttons on each side of the title bar, following the desktop.
 //!
 //! On Linux, the layout is the `button-layout` setting of `org.gnome.desktop.wm.preferences`. Kirin
 //! reads it through the desktop portal, which also works inside a sandbox. The portal maps the

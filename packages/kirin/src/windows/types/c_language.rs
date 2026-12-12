@@ -1,6 +1,6 @@
-//! C syntax highlighting.
+//! C syntax highlighting for zgui-editor.
 //!
-//! Kirin registers C syntax highlighting for zgui-editor, which does not include a C grammar.
+//! zgui-editor does not include a C grammar.
 //!
 //! The highlighting uses tree-sitter-c and its highlight query. `kirin_app` parses C with the same
 //! grammar.

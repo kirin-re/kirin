@@ -1,6 +1,4 @@
-//! Hover previews of the linear listing.
-//!
-//! The linear listing shows a hover preview for operands and items.
+//! Hover previews of operands and items in the linear listing.
 //!
 //! A preview shows either the lines at the target of an operand or the sources that refer to an
 //! item. Each line has an address to navigate to unless it is informational. The lines are

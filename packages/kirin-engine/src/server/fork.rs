@@ -1,7 +1,6 @@
-//! Forked request execution.
+//! Running every request in a forked child on Unix.
 //!
-//! On Unix, the server runs every request in a forked child. The child writes its answer frame to a
-//! pipe.
+//! The child writes its answer frame to a pipe.
 //!
 //! The server stays single-threaded. A forked child has only the thread that forked it, so a lock
 //! that another thread held at the fork would never be released in the child.

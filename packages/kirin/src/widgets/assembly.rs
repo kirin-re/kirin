@@ -1,6 +1,4 @@
-//! Colored instruction text.
-//!
-//! This widget shows an instruction in the same colors as the listing.
+//! Instruction text in the same colors as the listing.
 
 use kirin_app::assembly::{Kind, Line};
 use zgui::prelude::*;

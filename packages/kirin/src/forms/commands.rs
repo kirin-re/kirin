@@ -1,7 +1,4 @@
-//! Knowledge and settings commands.
-//!
-//! Kirin registers the handlers of the commands that edit knowledge and of the commands that open
-//! Preferences, the shortcut editor, and About.
+//! Handlers of the knowledge commands and of Preferences, the shortcut editor, and About.
 //!
 //! Each command acts on the active program view of the window in which it ran. A command that
 //! cannot run is greyed out and states its reason.

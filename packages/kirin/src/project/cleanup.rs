@@ -1,6 +1,4 @@
-//! Working copy cleanup.
-//!
-//! Kirin deletes working copies off the UI thread and tracks whether it is quitting.
+//! Deleting working copies off the UI thread and tracking whether Kirin is quitting.
 
 use std::sync::Arc;
 

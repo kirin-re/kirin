@@ -8,7 +8,7 @@
 //!   [`Failure`] to stdout.
 //! - **Servers** (`kirin-engine serve`) read an [`Open`] that loads a program. They then
 //!   read any number of [`Envelope`]s that contain a [`Request`]. For each request, the
-//!   server writes an [`Envelope`] with the same id that contains an [`Answer`].
+//!   server writes an [`Envelope`] with the same ID that contains an [`Answer`].
 
 pub mod frame;
 mod input;
@@ -60,10 +60,10 @@ impl Hello {
     }
 }
 
-/// Server request or answer, tagged with the id that pairs the two.
+/// Server request or answer, tagged with the ID that pairs the two.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Envelope<T> {
-    /// Id shared by a request and its answer. A [`Request::Cancel`] refers to the id of the
+    /// ID shared by a request and its answer. A [`Request::Cancel`] refers to the ID of the
     /// request it stops.
     pub id: u64,
     /// Request or answer that the envelope carries.

@@ -1,10 +1,8 @@
 //! Settings that control automatic analysis of a program.
 //!
-//! [`AnalysisOptions`] are the settings that control automatic analysis of a program.
-//!
-//! Importing a binary loads only its bytes and headers. The user then picks these options in the
-//! Analysis options dialog. The project stores them with the program so that reopening or analyzing
-//! again gives the same result.
+//! Importing a binary loads only its bytes and headers. The user then picks [`AnalysisOptions`]
+//! in the Analysis options dialog, and the project stores them with the program so that reopening
+//! or analyzing again gives the same result.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -37,7 +35,7 @@ pub struct AnalysisOptions {
     /// If unset, analysis only starts from addresses the user explicitly disassembles.
     pub entry: Option<u64>,
 
-    /// Content identity of the CMSIS-SVD file with the device's peripheral registers.
+    /// Content identity of the CMSIS-SVD file that defines the device's peripheral registers.
     ///
     /// Kirin reads the registers into `Program::peripheral_registers`. The decompiler reads the
     /// file itself. Neither step needs discovery, so a new file takes effect without analyzing

@@ -1,6 +1,4 @@
-//! Imports and exports.
-//!
-//! Kirin resolves where imports are reached and which addresses are exported.
+//! Where imports are reached and which addresses are exported.
 //!
 //! This combines the loader linkage with analysis results. An import is reached through its stub
 //! when one is known. The stub is either the address that the loader reports or a function named

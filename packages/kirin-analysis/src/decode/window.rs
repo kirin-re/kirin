@@ -141,8 +141,8 @@ pub(crate) fn lift(
     } else {
         FOREGROUND_TIME
     }) {
-        // A background engine runs niced beside other engines and decompiles of the user, so
-        // a window can pass its limit on a busy machine. A timeout is not a fault in the
+        // A background engine runs niced beside other engines and the user's decompiles, so a
+        // window can exceed its time limit on a busy machine. A timeout is not a fault in the
         // bytes. The window therefore runs again with the foreground limit so that the
         // result never depends on timing.
         Err(Error::Engine(message)) if background && message == process::TIMED_OUT => {

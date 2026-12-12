@@ -1,7 +1,6 @@
 //! Fixed-size overview of a function graph.
 //!
-//! The graph view draws a fixed-size overview of the graph. Kirin scales the block rectangles of
-//! the graph into it.
+//! Kirin scales the graph's block rectangles into a fixed-size overview.
 
 use super::Node;
 

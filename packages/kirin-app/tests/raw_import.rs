@@ -1,7 +1,4 @@
-//! Raw import tests.
-//!
-//! These tests check the provenance of a raw import in the project after cache loss and memory
-//! edits.
+//! Tests of the provenance of a raw import after cache loss and memory edits.
 //!
 //! The two tests that rerun themselves give the child process its own XDG data, state, and cache
 //! directories.

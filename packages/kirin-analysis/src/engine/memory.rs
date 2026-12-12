@@ -129,7 +129,7 @@ pub(crate) struct MemoryWatch {
 impl MemoryWatch {
     const INTERVAL: Duration = Duration::from_millis(50);
 
-    /// Returns a watch of the process with id `pid`.
+    /// Returns a watch of the process with ID `pid`.
     pub(crate) fn new(pid: u32) -> Self {
         Self {
             system: sysinfo::System::new().ok(),

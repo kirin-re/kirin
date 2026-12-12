@@ -1,6 +1,4 @@
-//! Linear presentation of a program view.
-//!
-//! The linear presentation of a program view is built on its listing.
+//! Linear presentation of a program view, built on its listing.
 //!
 //! The listing has one row per heading, instruction, data line, or field. It stores runs of rows as
 //! spans so that a large image is listed without a row per byte. The submodules build on the
@@ -1248,7 +1246,7 @@ mod tests {
         let listing = Listing::new(&program).unwrap();
         let heading = listing.row_for_address(0x100000).unwrap();
 
-        // The element row comes first, and then id, flags, an undefined gap, and handler.
+        // The element row comes first, and then ID, flags, an undefined gap, and handler.
         let fields: Vec<_> = (heading + 1..heading + 6)
             .map(|index| match listing.row(index).unwrap() {
                 Row::Field {

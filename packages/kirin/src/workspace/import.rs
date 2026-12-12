@@ -1,6 +1,4 @@
-//! Imports into windows.
-//!
-//! Kirin imports binaries into a window here.
+//! Importing binaries into a window.
 //!
 //! An import goes into the project of the window or into a new window. The user chooses which
 //! when the window already contains a project. A recognized executable loads directly. A file

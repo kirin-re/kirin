@@ -1,7 +1,5 @@
-//! Desktop file integration.
+//! Opening files with desktop applications and showing them in the file manager.
 //!
-//! Kirin opens files and folders with the default applications of the desktop and shows files in
-//! the file manager.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

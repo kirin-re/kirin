@@ -20,7 +20,7 @@ pub(crate) fn Toolbar(state: GraphState, requests: Requests) -> impl IntoView {
             class = "kirin-toolbar kirin-graph-toolbar",
             attr:data-key-context = "ProgramControls",
             on:pointer_up = move |_| requests(Request::Focus),
-            // A key passes through only when the workspace binds it, so that the keys of the
+            // A key passes through only when the workspace binds it so that the keys of the
             // program view are inactive on these controls. Enter and Space still press the focused
             // button.
             on:key_down = move |ev| {

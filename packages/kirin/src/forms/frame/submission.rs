@@ -1,6 +1,6 @@
-//! Tracking of the save of a form.
+//! Save tracking of a form with [`Submission`].
 //!
-//! A [`Submission`] tracks the save of a form. The Cancel and Save buttons act on it.
+//! The Cancel and Save buttons act on it.
 //!
 //! A form saves through [`Submission::run`], which disables the form while the save runs and shows
 //! its error under the fields. The frame keeps the form open until the save finishes.

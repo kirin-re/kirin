@@ -1,8 +1,7 @@
-//! Local split tests.
+//! Tests that split a value out of a merged decompiler variable.
 //!
-//! These tests split a value out of a merged decompiler variable (Ghidra's "Split Out As New
-//! Variable"). The variable keeps its name, while the split value can be renamed. Undoing restores
-//! the merged variable.
+//! The variable keeps its name, while the split value can be renamed. Undoing restores the merged
+//! variable.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};

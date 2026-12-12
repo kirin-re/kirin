@@ -1,7 +1,7 @@
 //! List of every type of the program beside the selected type.
 //!
-//! Beside the selected type, the Types window lists every type of the program sorted by name. A bar
-//! above the list has a New menu. In a wide window, the bar also has an Import C… button.
+//! The types are sorted by name. A bar above the list has a New menu. In a wide window, the bar
+//! also has an Import C… button.
 
 use crate::widgets::{IconProps, icons};
 use kirin_core::types::TypeId;

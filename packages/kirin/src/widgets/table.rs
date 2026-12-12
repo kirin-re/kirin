@@ -1,7 +1,6 @@
 //! Sortable table of fixed-height rows.
 //!
-//! The table widget is a sortable table of fixed-height rows. The references and strings tables use
-//! it.
+//! The references and strings tables use it.
 //!
 //! Only the rows in view are built. One row is selected at a time, and each row has a context menu.
 //!

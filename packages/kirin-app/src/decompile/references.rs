@@ -1,6 +1,5 @@
-//! References of decompiler tokens.
+//! Native addresses and declarations that decompiler tokens stand for.
 //!
-//! Kirin maps decompiler tokens to the native addresses and declarations that they stand for.
 
 use kirin_core::{
     decompiler::{DecompilerOutput, TokenKind},
@@ -52,7 +51,7 @@ pub fn resolve(result: &DecompilerOutput, program: &Program) -> Vec<Reference> {
                 mapped(*address) || slots.contains(address) || super::symbols::placeholder(printed)
             });
             let global = token.global.filter(|address| mapped(*address));
-            // The engine gives no global for a name it generated from an address. That name
+            // The engine does not report a global for a name it generated from an address. That name
             // counts only when the function references the address.
             let generated = (token.kind == TokenKind::Variable && token.variable.is_none())
                 .then(|| generated_address(printed))

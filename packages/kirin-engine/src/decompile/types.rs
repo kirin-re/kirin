@@ -1,7 +1,6 @@
-//! Installation of Kirin types.
+//! Installation of Kirin types before the load-time passes run.
 //!
-//! The engine installs the types of Kirin in a program before its load-time passes run so that
-//! debug info and analysis adopt them.
+//! Debug info and analysis then adopt them.
 //!
 //! The C parser lays out a record by the C rules, so a packed record, a misaligned field, or a
 //! record padded past its fields cannot be declared in C. Each record is therefore sent with its

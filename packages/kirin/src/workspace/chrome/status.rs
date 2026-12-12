@@ -1,6 +1,6 @@
 //! Status bar of a main window.
 //!
-//! The status bar shows the active program, its architecture, and the cursor address on the left.
+//! It shows the active program, its architecture, and the cursor address on the left.
 //!
 //! In a multi-file project, the program name is a menu for switching files. Running tasks appear on
 //! the right. The bar shows only ambient state, never errors. Empty slots use no space.

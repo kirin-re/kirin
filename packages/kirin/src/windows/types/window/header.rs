@@ -1,7 +1,7 @@
 //! Header of the selected type in the Types window.
 //!
-//! The header of the selected type shows its kind, name, size, and description. The header also has
-//! the flags of an enumeration, the layout or C switch, and a More menu.
+//! It shows the kind, name, size, and description of the type. The header also has the flags of an
+//! enumeration, the layout or C switch, and a More menu.
 
 use crate::widgets::controls::SwitchPillProps;
 use crate::widgets::{IconProps, icons};

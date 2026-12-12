@@ -1,7 +1,6 @@
-//! Sidebar panel registration.
+//! Registration of the sidebar panel kinds and their commands.
 //!
-//! Kirin registers the sidebar panel kinds and their commands here, and shows references for other
-//! panels.
+//! This module also shows references for other panels.
 
 use kirin_app::commands;
 use std::rc::Rc;

@@ -1,7 +1,7 @@
 //! Controls that panels and dialogs share.
 //!
-//! Panels and dialogs share these controls: a segmented choice, a toolbar button, a tooltip
-//! wrapper, and an error line. The module also installs the stylesheet for their common layouts.
+//! They are a segmented choice, a toolbar button, a tooltip wrapper, and an error line. The module
+//! also installs the stylesheet for their common layouts.
 
 use crate::widgets::IconProps;
 use zgui::prelude::*;

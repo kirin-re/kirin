@@ -1,6 +1,4 @@
-//! Code context menu.
-//!
-//! The code has a context menu.
+//! Context menu of the decompiled code.
 //!
 //! The menu starts with the actions for the clicked token, which may be a name, a local, a
 //! constant, a union field, or a call. The items for the places where the token leads come next.

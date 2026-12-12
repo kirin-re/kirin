@@ -1,7 +1,6 @@
-//! Background decoding tests.
+//! Tests of the background decoding worker against a live engine.
 //!
-//! These tests check the background decoding worker against a live engine. They need kirin-engine
-//! and a system ELF file.
+//! They need kirin-engine and a system ELF file.
 
 use kirin_app::{
     analysis::decode::{background::BackgroundAnalysis, undecoded_function},

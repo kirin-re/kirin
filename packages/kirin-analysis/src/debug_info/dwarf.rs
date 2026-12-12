@@ -754,7 +754,7 @@ impl<'a> Writer<'a> {
     }
 
     // Declares the functions with code and the variables at fixed addresses in C. The types that
-    // they use are written first, even behind a pointer, so that every declaration can be parsed
+    // they use are written first, even behind a pointer so that every declaration can be parsed
     // against the text.
     fn entities(&mut self, offsets: &[usize]) -> (Vec<Entity>, Vec<Entity>) {
         let mut functions = Vec::new();
@@ -1048,7 +1048,7 @@ impl<'a> Writer<'a> {
         self.count += 1;
     }
 
-    // Writes the named types that can be reached from `ty`, so that the spelling of `ty` can use
+    // Writes the named types that can be reached from `ty` so that the spelling of `ty` can use
     // them.
     fn prepare(&mut self, ty: usize, depth: usize) {
         if depth > DEPTH {

@@ -1,7 +1,6 @@
 //! Creating, deleting, and editing functions.
 //!
-//! The user can create and delete functions and open the Edit function… form to edit them. Create
-//! function is bound to P.
+//! Create function is bound to P.
 //!
 //! Kirin saves each edit as one project assertion that can be undone. The edit is layered over the
 //! results of analysis.

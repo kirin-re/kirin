@@ -1,6 +1,5 @@
-//! Jobs of a background decoding batch.
+//! Choice of the jobs of a background decoding batch and their parallel decoding.
 //!
-//! Background decoding chooses the jobs of a batch from the queue and decodes them in parallel.
 
 use super::BackgroundAnalysis;
 use crate::analysis::decode;
@@ -27,7 +26,7 @@ impl BackgroundAnalysis {
     ) -> Result<Outcome, String> {
         let walked = self.references.code();
         let mut done = Outcome::default();
-        // There are twice as many workers as engines, so that Kirin converts engine output while
+        // There are twice as many workers as engines so that Kirin converts engine output while
         // the engines work.
         let workers = 2 * kirin_analysis::background_parallelism();
         let outcomes: Vec<(Job, kirin_analysis::Result<kirin_analysis::Decoded>)> = {

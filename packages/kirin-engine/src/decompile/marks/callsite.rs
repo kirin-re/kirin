@@ -1,4 +1,4 @@
-//! Call site marks.
+//! Marks for call sites on the token map.
 //!
 //! Each token of a call expression is marked with the call instruction and the prototype against
 //! which the call is decompiled. A caller edits the prototype and sends it back as a `callproto`

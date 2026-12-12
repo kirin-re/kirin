@@ -1,6 +1,4 @@
-//! Row text of the linear listing.
-//!
-//! Kirin builds the row text of the linear listing and estimates its width.
+//! Row text of the linear listing and its estimated width.
 //!
 //! Width estimates are computed from program items and listing runs instead of rows, so sparse
 //! ranges are never materialized.
@@ -38,7 +36,7 @@ pub struct WidthRequest {
 }
 
 impl WidthRequest {
-    /// Cancels the estimate, so that a running [`WidthRequest::run`] returns `None`.
+    /// Cancels the estimate so that a running [`WidthRequest::run`] returns `None`.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }

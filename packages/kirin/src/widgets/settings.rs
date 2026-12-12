@@ -1,7 +1,6 @@
 //! Titled groups of settings drawn as bordered cards.
 //!
-//! A settings card is a titled group of settings drawn as a bordered card. Preferences and the
-//! Analysis options form both use it.
+//! Preferences and the Analysis options form both use them.
 //!
 //! The title is above the card in muted text. The settings rows are inside the card without
 //! dividers. A note can follow the card.

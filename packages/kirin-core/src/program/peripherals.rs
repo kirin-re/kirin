@@ -1,9 +1,7 @@
 //! Peripheral registers from the CMSIS-SVD file of a program.
 //!
-//! Peripheral registers come from the CMSIS-SVD device file that the user chose for a program.
-//!
-//! [`Program::peripheral_register`](super::Program::peripheral_register) finds the register at an
-//! address.
+//! [`Program::peripheral_register`](super::Program::peripheral_register) looks up the register at
+//! an address from the CMSIS-SVD device file chosen for the program.
 
 use crate::data::DataSymbol;
 

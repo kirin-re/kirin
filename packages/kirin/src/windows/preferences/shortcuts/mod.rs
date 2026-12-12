@@ -1,7 +1,6 @@
-//! Keyboard shortcuts page.
+//! Keyboard shortcuts page of Preferences.
 //!
-//! The Keyboard shortcuts page of Preferences lists each command under its menu with its keys. The
-//! user can change the keys here.
+//! It lists each command under its menu with its keys. The user can change the keys here.
 //!
 //! Changes are saved to `keybindings.json` and apply everywhere at once. Key recording happens in
 //! the capture phase, before the window handles Escape or runs commands, so a recorded key does not

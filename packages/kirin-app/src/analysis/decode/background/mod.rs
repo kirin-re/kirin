@@ -1,6 +1,4 @@
-//! Background analysis worker.
-//!
-//! The background analysis worker decodes a program incrementally in batches.
+//! Background worker that decodes a program incrementally in batches.
 //!
 //! Each batch starts from the published baseline and decodes queued functions. It then merges the
 //! references that the engine's reference walk found in the meantime (`walk`) and runs the
@@ -290,7 +288,7 @@ impl BackgroundAnalysis {
 
     /// Sets whether the project has seeds that the baseline lacks.
     ///
-    /// When new seeds appear, a stopped analysis resumes so that it grows the program from them.
+    /// When new seeds appear, a stopped analysis resumes to decode the program from them.
     pub fn reconcile_seeds(&self, unseeded: bool) {
         let mut q = self.queue.lock().unwrap();
         if unseeded && !q.unseeded {

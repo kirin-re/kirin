@@ -1,7 +1,4 @@
 //! Details tab of the Context panel.
-//!
-//! The Details tab of the Context panel shows the selection, then the item at the address, and then
-//! facts about the program.
 
 use std::sync::Arc;
 

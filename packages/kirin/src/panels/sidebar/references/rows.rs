@@ -1,6 +1,4 @@
-//! References table rows.
-//!
-//! The references table orders its rows by the filter and sort that it applies.
+//! Rows of the references table, filtered and sorted.
 //!
 //! The selection is the index of a row in `rows`, which does not change when the order does. The
 //! selection therefore stays on the same reference when the order changes.

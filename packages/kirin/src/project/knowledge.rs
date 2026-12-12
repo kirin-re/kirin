@@ -1,6 +1,4 @@
-//! Project knowledge edits.
-//!
-//! Kirin opens projects and edits their knowledge here.
+//! Opening projects and editing their knowledge.
 //!
 //! Projects are stored in `app.hub.projects`, where code for any image of a project reads them.
 //! Each edit runs on a worker against the current revision of the knowledge. The project is marked

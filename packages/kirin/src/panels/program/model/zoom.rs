@@ -1,7 +1,6 @@
-//! Listing and graph zoom.
+//! Zooming the listing or the graph.
 //!
-//! The user can zoom the listing or the graph. The listing zooms between 60 % and 300 % and holds
-//! one point in place while it does.
+//! The listing zooms between 60 % and 300 % and holds one point in place while it does.
 //!
 //! Scaling the rows as they are laid out costs no restyle or layout. The rows are laid out again at
 //! the new zoom once a zoom settles far enough from the zoom at which they were laid out.

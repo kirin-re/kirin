@@ -1,7 +1,5 @@
 //! Parsing of theme files.
 //!
-//! Kirin parses theme files here.
-//!
 //! A theme file is a stylesheet. Its `:root` rule defines zgui-ui's `--zui-*` tokens and Kirin's
 //! `--kirin-*` colors for syntax, the listing, the graph, and the minimap. Its `color-scheme`
 //! property sets whether the theme is light or dark:

@@ -1,7 +1,5 @@
 //! Working copies of open projects.
 //!
-//! Kirin manages the working copies that open projects edit.
-//!
 //! While a working copy is open, the process that opened it holds a lock on `COPY.lock`. The
 //! [`Owner`] of a copy is written to `COPY.json` beside it. It contains the project file and its
 //! revision. A copy that no process holds was left by a Kirin that stopped without
@@ -143,7 +141,7 @@ pub struct Orphan {
 /// recover. The newest copy comes first.
 ///
 /// Copies with nothing unsaved are removed. Each returned copy is locked by this process
-/// until it is recovered or discarded, so that another Kirin does not offer it too.
+/// until it is recovered or discarded so that another Kirin does not offer it too.
 pub fn orphans() -> Vec<Orphan> {
     working_directory().map_or_else(|_| Vec::new(), |dir| orphans_in(&dir))
 }

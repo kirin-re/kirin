@@ -79,7 +79,7 @@ pub enum Reply {
 /// Result of discovering the functions of a program.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Discovery {
-    /// SLEIGH language id that the program was loaded with.
+    /// SLEIGH language ID that the program was loaded with.
     pub target: String,
 
     /// Reason that discovery found no executable function.
@@ -226,7 +226,7 @@ pub struct Open {
 pub enum Purpose {
     /// Decompiling, identifying, and fingerprinting functions.
     Decompile {
-        /// Types to install before the load-time passes, so that debug info uses them.
+        /// Types to install before the load-time passes so that debug info uses them.
         types: EngineTypes,
 
         /// Program-scoped directives to apply at load time, such as `typedef`.
@@ -292,7 +292,7 @@ pub enum Request {
         first: Option<u64>,
     },
 
-    /// Stops the request with this envelope id.
+    /// Stops the request with this envelope ID.
     Cancel,
 }
 

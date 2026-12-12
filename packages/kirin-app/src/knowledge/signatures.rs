@@ -23,7 +23,7 @@ pub struct DeclarationRequest {
 }
 
 impl DeclarationRequest {
-    /// Cancels the request, so that a running or later [`Self::run`] returns `None`.
+    /// Cancels the request so that a running or later [`Self::run`] returns `None`.
     pub fn cancel(&self) {
         self.cancellation.cancel();
     }

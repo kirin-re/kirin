@@ -1,7 +1,6 @@
-//! Assertion lookup benchmark.
+//! Benchmark of `Project::assertion` lookups.
 //!
-//! Times `Project::assertion` lookups on a snapshot of the project file given as the first
-//! argument.
+//! It runs on a snapshot of the project file given as the first argument.
 
 use kirin_project::Store;
 use std::{hint::black_box, path::Path, time::Instant};

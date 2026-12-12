@@ -1,6 +1,4 @@
-//! Content identity of input files.
-//!
-//! Kirin identifies input files by the hash of their content.
+//! Identity of input files by the hash of their content.
 //!
 //! Each file is read or mapped once and hashed once. Later checks compare file metadata instead of
 //! hashing the file again.
@@ -24,8 +22,8 @@ use std::{
 /// Size in bytes from which files are mapped instead of read.
 const MAP_THRESHOLD: u64 = 64 << 20;
 
-/// Size in bytes of each piece that is hashed at a time. Cancellation is checked between pieces, so
-/// it stays responsive on large inputs.
+/// Size in bytes of each piece that is hashed at a time. Cancellation is checked between pieces so
+/// that hashing stays responsive on large inputs.
 const HASH_CHUNK: usize = 16 << 20;
 
 /// File metadata recorded when a file is read.

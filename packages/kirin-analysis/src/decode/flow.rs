@@ -1,6 +1,6 @@
 //! Basic blocks of a function.
 //!
-//! They are built from the control flow of its decoded p-code.
+//! Basic blocks are built from the control flow of a function's decoded p-code.
 
 use kirin_core::program::{Block, Edge, Function, Program};
 use std::collections::{BTreeMap, BTreeSet};

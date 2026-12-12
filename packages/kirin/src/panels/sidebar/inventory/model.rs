@@ -1,6 +1,4 @@
-//! Inventory panel model.
-//!
-//! The Inventory panel keeps its state in a model.
+//! Model in which the Inventory panel keeps its state.
 //!
 //! The state consists of the filter, the collapsed groups, and any groups that are opening or
 //! closing. It also includes the rows built for the current program and knowledge. A worker

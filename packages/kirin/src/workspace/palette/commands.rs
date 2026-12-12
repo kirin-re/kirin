@@ -1,7 +1,5 @@
 //! Command palette rows.
 //!
-//! The palette lists commands.
-//!
 //! When the query is empty, commands run from the palette in this session come first. The other
 //! commands follow in label order. Commands that cannot run right now are listed last with the
 //! reason they cannot run.

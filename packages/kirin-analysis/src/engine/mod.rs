@@ -1,7 +1,7 @@
-//! The analysis engine process.
+//! Running `kirin-engine` as a separate process.
 //!
-//! Kirin runs its analysis engine, `kirin-engine`, as a separate process and exchanges
-//! `kirin-engine-protocol` messages with it.
+//! Kirin runs `kirin-engine` out of process and exchanges `kirin-engine-protocol` messages with
+//! it.
 //!
 //! - `process` runs one bounded, cancellable engine process per query.
 //! - `memory` sets the memory cap of each run and watches the process that runs under it.
@@ -231,7 +231,7 @@ pub(crate) fn failure(failure: Failure, limit: Option<u64>) -> Error {
     }
 }
 
-/// Returns the error for a response of another kind than its request.
+/// Returns the error for a response whose kind does not match its request.
 pub(crate) fn unexpected() -> Error {
     Error::Protocol("The engine answered another kind of request".into())
 }

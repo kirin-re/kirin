@@ -1,7 +1,6 @@
-//! Separate debug files.
+//! Debug info that distributions ship in a separate file.
 //!
-//! Distributions often ship the debug info of a program in a separate file. Kirin finds that file
-//! in the places where GDB looks for it.
+//! Kirin looks for the separate file in the places where GDB looks for it.
 //!
 //! An ELF stripped of its DWARF refers to its debug file in one of two ways:
 //!

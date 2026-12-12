@@ -1,6 +1,5 @@
-//! Panel instance IDs.
+//! Unique IDs of persisted panel instances.
 //!
-//! Kirin gives each persisted panel instance a unique ID.
 
 use std::{collections::BTreeSet, sync::Mutex};
 // Next ID to try, plus the set of IDs that are already allocated or reserved.

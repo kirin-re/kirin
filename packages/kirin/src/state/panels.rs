@@ -1,7 +1,5 @@
 //! Models of the open panels.
 //!
-//! Kirin keeps the state of every open panel in its model.
-//!
 //! The view of a panel is rebuilt every time it is mounted, which happens when its tab moves to
 //! another group, when the panel is detached, or when a layout is restored. Anything that a panel
 //! needs to keep is therefore stored in its model. This module creates each model under its own

@@ -1,7 +1,6 @@
-//! Display As tests.
+//! Tests of Display As on decompiled constants.
 //!
-//! These tests cover Display As on decompiled constants, a feature of Binary Ninja with the same
-//! name.
+//! Display As is a feature of Binary Ninja with the same name.
 //!
 //! A constant can be shown in a format, as the member names of an enumeration, or in the default
 //! form. With the default, the decompiler chooses how to show the value. The members of a flag

@@ -1,6 +1,4 @@
-//! Memory regions window.
-//!
-//! The Memory regions window edits how the bytes of a program are mapped into memory.
+//! Memory regions window, which edits how program bytes are mapped into memory.
 //!
 //! The regions of the loader never change. The user's edits are saved in the project and applied on
 //! top of them. Each image has at most one window. Opening it again raises the window and reveals

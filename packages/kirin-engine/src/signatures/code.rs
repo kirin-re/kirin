@@ -1,7 +1,4 @@
-//! Code for signature requests.
-//!
-//! The engine reads the code for signature requests here, from the object file of the loaded
-//! program or from the regions of its memory map.
+//! Code for signature requests from the object file or the memory map.
 //!
 //! For both requests, the engine builds a listing seeded with the function starts of the caller and
 //! reads function bytes. For an object file, both come from the constructors that the load-time

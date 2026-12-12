@@ -1,6 +1,4 @@
-//! Recently used project files.
-//!
-//! Kirin keeps a history of recently saved or opened project files.
+//! History of recently saved or opened project files.
 //!
 //! The history is kept for the whole workspace, not for any one project. Only `.kirin` paths are
 //! added to it.

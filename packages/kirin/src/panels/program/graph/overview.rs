@@ -1,7 +1,6 @@
 //! Floating overview map of the whole graph.
 //!
-//! The overview is a small map of the whole graph that floats over it. It shows the selected block
-//! and visible area.
+//! It shows the selected block and visible area.
 //!
 //! Pressing or dragging on the map moves the camera to that point. Dragging the header moves the
 //! overview. The × button hides it.

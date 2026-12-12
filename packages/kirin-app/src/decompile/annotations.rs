@@ -1,6 +1,4 @@
-//! Directives for decompile requests.
-//!
-//! Kirin builds the directives about a function that a decompile request passes to the engine.
+//! Directives about a function that a decompile request passes to the engine.
 //!
 //! The directives contain the saved comments, types, splits, union fields, and display formats of
 //! the function. The types include the prototypes of called functions and the types of globals that

@@ -1,7 +1,4 @@
-//! Layout table selection.
-//!
-//! The selection of the layout table consists of the rows that are marked in addition to the row of
-//! the cursor.
+//! Selection of the layout table: marked rows plus the row of the cursor.
 
 use std::collections::BTreeSet;
 
@@ -78,7 +75,7 @@ impl Marks {
     /// Updates the marks for a click on row `key` with the cursor at `cursor`.
     ///
     /// Shift extends the marks from the anchor to `key`. Ctrl toggles `key`. A plain click clears
-    /// the marks, so that only the row of the cursor is selected.
+    /// the marks so that only the row of the cursor is selected.
     pub fn click(
         &mut self,
         key: Key,

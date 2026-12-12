@@ -1,7 +1,6 @@
 //! Handle to all shared state and services.
 //!
-//! [`App`] contains a handle to all shared state and services. The application provides it once,
-//! above every window.
+//! [`App`] is that handle. The application provides it once, above every window.
 
 use zgui::prelude::*;
 

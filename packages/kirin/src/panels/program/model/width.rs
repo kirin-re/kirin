@@ -1,7 +1,6 @@
-//! Listing width estimate.
+//! Width estimate of the listing content, made on a worker for each snapshot.
 //!
-//! For each snapshot, a worker estimates the width of the listing content. A new snapshot cancels
-//! the request for the previous one.
+//! A new snapshot cancels the request for the previous one.
 
 use crate::state::App;
 use std::sync::Arc;

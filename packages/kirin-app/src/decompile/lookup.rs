@@ -1,7 +1,4 @@
-//! Ctrl+click lookup of decompiler tokens.
-//!
-//! Kirin looks up the decompiler tokens that Ctrl+click follows when the references do not link
-//! them.
+//! Lookup of the decompiler tokens that Ctrl+click follows when the references do not link them.
 //!
 //! A token is resolved by name to a place in the program (a function, data, an export, or an
 //! import). For a token that does not resolve, Kirin gives an explanation: an unmapped address, an

@@ -1,7 +1,6 @@
 //! Application preferences shared by every window.
 //!
-//! Every window reads the application preferences from the same signal, and each change is saved in
-//! the background.
+//! Every window reads them from the same signal. Each change is saved in the background.
 
 use std::sync::Arc;
 

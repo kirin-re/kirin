@@ -1,7 +1,5 @@
-//! Text formatting and parsing for the interface.
+//! Formatting of numbers, sizes, paths, and times, and parsing of typed hex numbers.
 //!
-//! Kirin formats numbers, sizes, paths, and times for the interface, and parses hexadecimal numbers
-//! as people type them.
 
 use std::path::Path;
 use std::time::SystemTime;

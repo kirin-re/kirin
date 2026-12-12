@@ -1,10 +1,8 @@
-//! Code reached by the reference walk.
-//!
-//! A decoding job keeps the code that the engine's reference walk decoded in its range.
+//! Code that a decoding job keeps from the reference walk of the engine.
 //!
 //! The walk follows control flow and reads jump tables across the whole program. A job lifts the
 //! instructions that the walk found, which gives them their text and fields. Each run of contiguous
-//! walked code is lifted as a window of its own, so that a lift stays in step with the walk even
+//! walked code is lifted as a window of its own so that a lift stays in step with the walk even
 //! where code and data mix. Each gap between runs is lifted with the run before it, because the
 //! listing shows the padding and unreached code in those gaps.
 

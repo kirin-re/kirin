@@ -193,7 +193,7 @@ pub(super) fn convert_instructions(
 
 /// Returns `true` if branches in `architecture` have delay slots.
 ///
-/// P-code lifts such a branch together with its slot as a single instruction.
+/// The lifter bundles such a branch with its delay slot as a single instruction.
 pub(crate) fn has_delay_slots(architecture: &str) -> bool {
     let architecture = architecture.to_ascii_lowercase();
     ["mips", "sparc", "pa-risc", "superh"]

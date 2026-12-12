@@ -242,7 +242,7 @@ impl DecodeSession {
             return Err(Error::Protocol("Different analysis image".into()));
         }
 
-        // A job of several functions stays within 64 KiB. A single function may be larger,
+        // A job of several functions is capped at 64 KiB. A single function may be larger,
         // because generated or heavily inlined code can exceed that. Such a function is read
         // in one window. The engine output is split the same way as for a smaller window.
         let size = range.end.saturating_sub(range.start);

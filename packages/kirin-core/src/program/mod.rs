@@ -1,11 +1,10 @@
 //! Immutable snapshots of one analysis of a program.
 //!
-//! A [`Program`] is an immutable snapshot of one analysis of a program. Kirin builds it from loader
-//! metadata and engine analysis results.
+//! Kirin builds each [`Program`] snapshot from loader metadata and engine analysis results. The
+//! instruction list, function index, and other large fields are shared between clones so that
+//! cloning a program is cheap.
 //!
-//! The instruction list, the function index, and other large parts of a snapshot are shared
-//! between clones, so that cloning a program is cheap. The `instructions` and `references`
-//! submodules contain the shared storage for those parts.
+//! The `instructions` and `references` submodules provide the shared storage for those parts.
 
 mod instructions;
 mod peripherals;
@@ -177,7 +176,7 @@ pub struct Instruction {
 
     /// If true, the instruction only fills space. Alignment padding is one example.
     ///
-    /// Analysis decides this from the instruction's p-code, so that the same rule applies to every
+    /// Analysis decides this from the instruction's p-code so that the same rule applies to every
     /// instruction set. An instruction is filler if it changes no register, flag, or memory, as
     /// `nop` does. It is also filler if it only raises a trap and execution does not continue after
     /// it, as with x86 `int3` and ARM `udf`.
@@ -641,7 +640,7 @@ impl Program {
         self.read(range).map(std::borrow::Cow::Owned)
     }
 
-    /// Copies the bytes of a mapped range. Zero fill defined by the loader is included.
+    /// Copies the bytes of mapped `range`. Zero fill defined by the loader is included.
     ///
     /// Returns `None` if any byte of the range lies outside every memory block.
     pub fn read(&self, range: Range<u64>) -> Option<Vec<u8>> {
@@ -699,7 +698,7 @@ impl Program {
         self.functions.at(address)
     }
 
-    /// Returns the end of the contiguous mapped run containing an address.
+    /// Returns the end of the contiguous mapped run containing `address`.
     ///
     /// Regions are sorted by start in loader and composed snapshots. Two regions with different
     /// names still form one run when they touch. If `executable` is true, the run includes only
@@ -1249,7 +1248,7 @@ mod tests {
 /// Functions of a program, indexed for [`Program::function_at`].
 ///
 /// The list and its index are shared between clones, so cloning a program does not copy its
-/// functions. Mutable access copies the list if a clone shares it and drops the index, so that no
+/// functions. Mutable access copies the list if a clone shares it and drops the index so that no
 /// edit can leave the index stale. The next lookup rebuilds the index.
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(transparent)]

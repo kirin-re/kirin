@@ -1,7 +1,5 @@
 //! Rows of the listing that are on screen.
 //!
-//! The listing tracks which of its rows are on screen.
-//!
 //! A listing can contain more rows than a pixel offset can address precisely. A raw image that
 //! spans the 64-bit address space has rows near `u64::MAX`. The scroll position is therefore a
 //! [`Position`], which consists of an exact top row and how much of that row is scrolled out

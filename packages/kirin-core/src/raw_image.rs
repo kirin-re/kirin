@@ -1,18 +1,15 @@
 //! Import descriptions of binaries without headers.
 //!
-//! A [`RawImage`] is the import description of a binary without headers, which Kirin calls a raw
-//! image.
-//!
-//! The description contains the target, the instruction set, and memory regions into which the file
-//! is loaded. The user fills it in with the raw import wizard. [`Targets`] is the catalog of
-//! languages that a raw image can be imported for.
+//! A [`RawImage`] describes how to load a headerless binary (a raw image): its target,
+//! instruction set, and memory regions. The user fills it in with the raw import wizard, choosing
+//! a target from the [`Targets`] catalog.
 
 use serde::{Deserialize, Serialize};
 
 /// Settings for loading a binary without headers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawImage {
-    /// Id of the [`Target`] in the form `processor:endian:size:variant:compiler`.
+    /// ID of the [`Target`] in the form `processor:endian:size:variant:compiler`.
     pub target: String,
 
     /// Instruction set chosen from [`Target::instruction_sets`]. It is required if the target has
@@ -124,7 +121,7 @@ impl RawImage {
 /// ARM and Thumb share a language. The instruction set is chosen separately.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target {
-    /// Language id including the compiler, in the form `processor:endian:size:variant:compiler`.
+    /// Language ID including the compiler, in the form `processor:endian:size:variant:compiler`.
     pub id: String,
 
     /// Name of the processor as the engine describes it (e.g. `ARM Cortex 32 little
@@ -142,7 +139,7 @@ pub struct Target {
 }
 
 impl Target {
-    /// Returns the language id without its compiler part. The result has the form
+    /// Returns the language ID without its compiler part. The result has the form
     /// `processor:endian:size:variant`.
     pub fn language(&self) -> &str {
         language(&self.id)
@@ -172,16 +169,16 @@ impl Targets {
         &self.0
     }
 
-    /// Returns the index of the target whose full language id is `id`.
+    /// Returns the index of the target whose full language ID is `id`.
     ///
-    /// The compiler is part of the language id.
+    /// The compiler is part of the language ID.
     pub fn index(&self, id: &str) -> Option<usize> {
         self.0.iter().position(|target| target.id == id)
     }
 
     /// Returns indices of the targets matching `query`, best match first.
     ///
-    /// Every word of the query must match the start of a word in the description or language id of
+    /// Every word of the query must match the start of a word in the description or language ID of
     /// an entry. For `ARM:LE:32:v7`, the words are `ARM`, `LE`, `32`, and `v7`. Word order does not
     /// matter. Endianness may be abbreviated or spelled out, and common names such as `x86-64` or
     /// `arm64` stand for their processors.
@@ -190,8 +187,8 @@ impl Targets {
     ///
     /// - More whole-word matches first.
     /// - Current languages before deprecated ones.
-    /// - Plainer entries with fewer words come first, so that a search for `x86-64` lists
-    ///   the default variant before compatibility modes.
+    /// - Plainer entries with fewer words first so that a search for `x86-64` lists the default
+    ///   variant before compatibility modes.
     pub fn search(&self, query: &str) -> Vec<usize> {
         fn words(text: &str) -> Vec<String> {
             text.split(|c: char| !(c.is_alphanumeric() || c == '.' || c == '_'))
@@ -282,7 +279,7 @@ impl Targets {
 }
 
 impl RawImage {
-    /// Returns the address width in bits from the language id of the target.
+    /// Returns the address width in bits from the language ID of the target.
     ///
     /// Returns `None` if the target is not spelled `processor:endian:size:variant:compiler`.
     pub fn address_bits(&self) -> Option<u32> {
@@ -311,7 +308,7 @@ impl RawImage {
     ///
     /// Returns a message for the user if:
     ///
-    /// - The target id has no address width, or the imported file is empty.
+    /// - The target ID has no address width, or the imported file is empty.
     /// - The image has no regions.
     /// - No region is executable.
     /// - A region is unnamed or empty, or its file is unavailable.

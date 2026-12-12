@@ -1,6 +1,4 @@
-//! Record layouts from pointer uses.
-//!
-//! Kirin recovers a record layout from the way one function uses a pointer.
+//! Record layouts recovered from the way one function uses a pointer.
 //!
 //! This is the equivalent of Ghidra's *Create structure from uses* and *Auto fill*. The function is
 //! decompiled with the pointer retyped as `void *`. The decompiler then prints every access through
@@ -230,8 +228,8 @@ pub struct Fill {
 /// An access inside a field that the same call adds is a narrower read of that field, so it is not
 /// reported.
 ///
-/// The structure grows to include an access past its end. Returns an empty result for an unknown
-/// `id` and a single conflict for a type that is not a structure.
+/// The structure is extended to include any access past its end. Returns an empty result for an
+/// unknown `id` and a single conflict for a type that is not a structure.
 pub fn fill(id: TypeId, accesses: &[Access], table: &TypeTable, layout: DataLayout) -> Fill {
     let Some(def) = table.get(id) else {
         return Fill::default();

@@ -1,6 +1,5 @@
-//! Hex and ASCII byte columns.
+//! Hex and ASCII columns of listings and raw-memory views.
 //!
-//! Kirin formats bytes as the hex and ASCII columns of listings and raw-memory views.
 
 use kirin_core::program::Program;
 

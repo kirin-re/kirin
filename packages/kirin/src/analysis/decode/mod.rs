@@ -1,7 +1,6 @@
 //! Background decoding with one session per image.
 //!
-//! Kirin decodes programs in the background with one session per image. All views of the image use
-//! that session.
+//! All views of the image use that session.
 //!
 //! A program view passes the first baseline of its program to [`adopt`]. From then on, the service
 //! runs on its own and reads shared state in the hub (`baselines`, `projects`, `contexts`, and

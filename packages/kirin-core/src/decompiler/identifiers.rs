@@ -30,8 +30,7 @@ pub struct Reference {
 /// Occurrence of a local variable or parameter in decompiler output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalField {
-    /// Byte span of the declaration that introduces the variable. It is `None` if the output does
-    /// not declare the variable.
+    /// Byte span of the variable's declaration, or `None` if the output does not declare it.
     pub declaration: Option<Range<usize>>,
     /// Byte span of this occurrence in the output.
     pub range: Range<usize>,
@@ -45,7 +44,7 @@ pub struct LocalField {
 
 /// Identifiers that Kirin has resolved in one decompiler output.
 ///
-/// Each field is `None` until it has been resolved.
+/// Each field is `None` until resolved.
 #[derive(Clone, Debug, Default)]
 pub struct Identifiers {
     /// Byte span of the function name in its own definition.

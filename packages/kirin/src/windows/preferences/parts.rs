@@ -1,7 +1,6 @@
 //! Controls that the Preferences pages share.
 //!
-//! The Preferences pages share these controls: a page heading, a select over choices that can
-//! change, and a number field.
+//! They are a page heading, a select over choices that can change, and a number field.
 
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;

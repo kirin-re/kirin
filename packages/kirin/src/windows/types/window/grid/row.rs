@@ -1,6 +1,4 @@
-//! Layout table rows.
-//!
-//! Each row of the layout table is drawn with its cells, including the cell being edited.
+//! Rows of the layout table with their cells, including the cell being edited.
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;

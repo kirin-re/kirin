@@ -1,6 +1,4 @@
 //! Context panel for the selection of a program view.
-//!
-//! The Context panel shows the selection of the program view that the panel is bound to.
 
 mod details;
 

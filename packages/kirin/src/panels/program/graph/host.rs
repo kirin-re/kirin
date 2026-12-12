@@ -1,8 +1,7 @@
 //! Connection between the graph and its program view.
 //!
-//! The graph host connects the graph to the program view. Requests from the graph are turned into
-//! navigation and selection in the view. The camera of the graph is stored in the history and
-//! session of the view.
+//! Requests from the graph are turned into navigation and selection in the view. The camera of the
+//! graph is stored in the history and session of the view.
 
 use crate::state::App;
 use std::rc::Rc;

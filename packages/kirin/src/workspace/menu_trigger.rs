@@ -1,6 +1,6 @@
 //! Menubar titles that open on press.
 //!
-//! A menubar title opens on press, as in desktop menubars.
+//! This matches desktop menubars.
 //!
 //! Pressing a title opens its menu, and pressing the title of the open menu closes it. While a menu
 //! is open, moving the pointer onto another title switches to that menu, which zgui-ui already

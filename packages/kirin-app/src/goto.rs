@@ -1,6 +1,4 @@
-//! Go To expressions.
-//!
-//! Kirin resolves Go To expressions to addresses.
+//! Resolution of Go To expressions to addresses.
 //!
 //! An expression is an exact symbol name or an address, optionally followed by `+` and `-` offsets.
 //! Addresses and offsets are hexadecimal. The `0x` prefix is optional.

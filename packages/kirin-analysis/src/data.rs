@@ -1,6 +1,4 @@
-//! Data type inference.
-//!
-//! Kirin infers the types of data from loader evidence and from the widths of instruction accesses.
+//! Inference of data types from loader evidence and instruction access widths.
 //!
 //! The result is derived data that is rebuilt on every inference. User classifications are layered
 //! over it and always take precedence.

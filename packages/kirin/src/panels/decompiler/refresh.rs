@@ -1,7 +1,6 @@
-//! Decompile targets and refresh.
+//! Choice of what to decompile as the bound program view moves.
 //!
-//! The decompiler decides what to decompile as the bound program view moves, and keeps the shown
-//! text current.
+//! The decompiler also keeps the shown text current.
 
 use kirin_app::commands;
 use std::sync::Arc;

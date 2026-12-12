@@ -1,6 +1,6 @@
-//! Interval index of branches.
+//! Interval index over the branches of a program.
 //!
-//! The reference index builds an interval index over the branches of a program once per snapshot.
+//! The reference index builds it once per snapshot.
 
 use super::{Branch, Program, ReferenceKind};
 
@@ -16,10 +16,10 @@ pub struct Index {
 }
 
 impl Index {
-    /// Indexes the branches whose endpoints both lie in one function.
+    /// Indexes the branches whose endpoints both lie in the same function.
     ///
-    /// A branch whose endpoints are not in one function has no entry. Neither does a jump to its
-    /// own address.
+    /// A branch whose endpoints are not in the same function has no entry. Neither does a jump to
+    /// its own address.
     pub fn new(program: &Program) -> Self {
         // A branch needs one function that contains both endpoints. Each end is replaced by the
         // largest end so far. A search then finds an outer function even when a nested function

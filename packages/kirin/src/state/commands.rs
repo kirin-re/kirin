@@ -1,6 +1,4 @@
-//! Command handler registry.
-//!
-//! Kirin keeps a registry of command handlers.
+//! Registry of command handlers.
 //!
 //! Each entry pairs a command from `kirin_app::commands` with the handler that runs it. Menus, the
 //! palette, key bindings, and toolbar buttons find a command here by its ID (`kirin.save`, for

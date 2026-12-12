@@ -1,9 +1,7 @@
-//! Headless application layer.
+//! Headless application layer that all windows of the desktop frontend use.
 //!
-//! This crate contains the headless application layer that all windows of the desktop frontend use.
-//!
-//! It contains navigation, panel bindings, commands, project and knowledge editing, decompiler
-//! interaction, and workspace persistence. Its public API has no GUI toolkit types or Kuna engine
+//! Manages navigation, panel bindings, commands, project and knowledge edits, decompiler
+//! interaction, and workspace persistence without exposing GUI toolkit types or Kuna engine
 //! internals.
 //!
 //! # Top-level modules

@@ -1,6 +1,4 @@
-//! Navigation and selection.
-//!
-//! The user navigates and selects in a program view.
+//! Navigation and selection in a program view.
 //!
 //! The methods here move the view to other locations, change its selection, and step through the
 //! history for Back and Forward.

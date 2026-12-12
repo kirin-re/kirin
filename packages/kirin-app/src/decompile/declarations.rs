@@ -1,6 +1,4 @@
-//! Editable declarations in decompiled C.
-//!
-//! The user can edit the declarations in decompiled C as draft regions.
+//! Declarations in decompiled C as editable draft regions.
 //!
 //! The function prototype and each local declaration can be edited as text in the decompiler. One
 //! edit can change types and names together, and saving it makes one change.
@@ -228,7 +226,7 @@ fn names_in(
     Ok(names)
 }
 
-// Collapses spacing that C does not need, so that `char*p` matches `char *p`.
+// Collapses spacing that C does not need so that `char*p` matches `char *p`.
 fn normalize(text: &str) -> String {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = String::with_capacity(text.len());

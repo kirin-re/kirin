@@ -8,7 +8,7 @@
 //! give.
 //!
 //! A guess is offered only when one base clearly beats every other. Images whose code uses only
-//! relative addresses get no guess.
+//! relative addresses produce no guess.
 
 use std::{collections::HashMap, io::Read, path::Path};
 
@@ -58,7 +58,7 @@ const RANKED: usize = 64;
 
 /// Guesses where the raw image at `path` is loaded for `target`.
 ///
-/// `target` is a target id of the form `processor:endian:size:variant:compiler`. Reads at most the
+/// `target` is a target ID of the form `processor:endian:size:variant:compiler`. Reads at most the
 /// first 64 MiB of the file.
 ///
 /// # Returns
@@ -78,7 +78,7 @@ pub fn load_address(path: &Path, target: &str) -> Option<LoadAddressGuess> {
     guess(&bytes, target)
 }
 
-// Guesses where the file with the contents `bytes` is loaded for `target`. `target` is a target id
+// Guesses where the file with the contents `bytes` is loaded for `target`. `target` is a target ID
 // of the form `processor:endian:size:variant:compiler`.
 fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     let mut parts = target.split(':');

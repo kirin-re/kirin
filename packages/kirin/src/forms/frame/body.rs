@@ -1,6 +1,4 @@
-//! Form body and footer.
-//!
-//! Below its title bar, a form has a scrolling body and a footer of buttons.
+//! Scrolling body and button footer of a form.
 
 use zgui::prelude::*;
 

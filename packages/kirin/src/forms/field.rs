@@ -1,6 +1,4 @@
-//! Field rename and comment forms.
-//!
-//! The user can rename or comment a field of a user type from the listing.
+//! Renaming or commenting a field of a user type from the listing.
 //!
 //! The edit changes the type itself. Every item and decompilation that uses the type then shows the
 //! new name or comment.

@@ -1,6 +1,4 @@
-//! Eased scrolling and zooming.
-//!
-//! The graph and linear listing use eased scrolling and zooming that runs on frames.
+//! Eased scrolling and zooming on frames for the graph and linear listing.
 //!
 //! A motion moves a value toward its target over a short time and slows down as it arrives. Input
 //! that arrives during a motion starts a new motion, which moves toward its target from the value

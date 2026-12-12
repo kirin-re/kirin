@@ -1,6 +1,4 @@
-//! Decoding scheduler inputs.
-//!
-//! Kirin prepares the inputs of the decoding scheduler on a worker.
+//! Inputs of the decoding scheduler, prepared on a worker.
 //!
 //! Each image has its own `Cache`. Inputs are matched by the identity of their baseline and
 //! knowledge, so an unchanged state is detected without comparing contents.
@@ -12,7 +10,7 @@ use zgui::prelude::*;
 
 use super::Decode;
 
-/// Cached scheduler inputs of one image, so that an unchanged state needs no new preparation.
+/// Cached scheduler inputs of one image so that an unchanged state needs no new preparation.
 #[derive(Default)]
 pub(super) struct Cache {
     ready: Option<Arc<Prepared>>,

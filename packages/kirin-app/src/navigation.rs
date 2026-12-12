@@ -1,7 +1,6 @@
 //! Navigation history of program panels and the bindings of dependent panels.
 //!
-//! Kirin keeps a navigation history for each program panel. The bindings here make dependent panels
-//! follow a program view.
+//! The bindings here make dependent panels follow a program view.
 
 use kirin_core::{Location, Selection};
 use serde::{Deserialize, Serialize};
@@ -127,7 +126,7 @@ impl Navigation {
     /// Removes the back and forward visits for which `valid` returns false. The current visit is
     /// kept.
     ///
-    /// A rebuilt program view calls this when it restores its navigation, so that visits to
+    /// A rebuilt program view calls this when it restores its navigation so that visits to
     /// addresses that no longer exist are dropped.
     pub fn retain_history(&mut self, mut valid: impl FnMut(&Visit) -> bool) {
         self.back.retain(|visit| valid(visit));

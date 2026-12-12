@@ -1,6 +1,5 @@
 //! Program view of bytes, code, and data as a listing or graph.
 //!
-//! The program view shows the bytes, code, and data of a program as a linear listing or as a graph.
 //! A minimap is shown beside the listing.
 pub mod analysis_notice;
 pub mod graph;

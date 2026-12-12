@@ -28,7 +28,7 @@ pub struct Member {
 /// Returns the content identity of an archive member.
 ///
 /// The identity is built from the identity of the archive and the member selector. Members of
-/// different archives, or with different selectors, therefore get different identities, and caches
+/// different archives, or with different selectors, therefore have different identities, and caches
 /// and project knowledge never mix them up.
 pub fn identity(member: &ArchiveMember) -> String {
     let mut hash = Sha256::new();

@@ -1,7 +1,4 @@
-//! Panel placement and hub events.
-//!
-//! Kirin adds, places, and shows panels in main windows here and handles the hub events that
-//! concern a window.
+//! Adding, placing, and showing panels in main windows, and handling hub events.
 
 use crate::state::App;
 use crate::state::hub::{Reveal, ViewsClosed, WindowKey};

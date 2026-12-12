@@ -1,7 +1,6 @@
 //! Scripted runs on the headless platform of zgui.
 //!
-//! Kirin can run from a script on zgui's headless platform so that checks and screenshots work
-//! without a display server.
+//! Checks and screenshots then work without a display server.
 //!
 //! Build with the `headless` feature and set `KIRIN_HEADLESS` to the script's path. Other
 //! arguments are passed to Kirin as usual.

@@ -20,7 +20,7 @@ pub fn reference_matches(language: &str, native: &str, current: &str, printed: &
                 .split("::")
                 .map(|part| {
                     // Characters that a Rust identifier cannot contain become `_`, and a leading
-                    // digit gets a `_` in front.
+                    // digit is prefixed with `_`.
                     let mut normalized: String = part
                         .chars()
                         .map(|c| {

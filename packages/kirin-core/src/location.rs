@@ -58,7 +58,7 @@ impl Selection {
     ///
     /// Sorts the ranges and merges the ones that overlap or touch.
     ///
-    /// The result starts at the first range and keeps the image and address space of `start`.
+    /// The result starts at the first range and uses the image and address space of `start`.
     ///
     /// # Returns
     ///

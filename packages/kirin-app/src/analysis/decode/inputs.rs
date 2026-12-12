@@ -1,6 +1,6 @@
-//! Inputs of background decoding.
+//! Inputs of background decoding from project knowledge.
 //!
-//! Background decoding reads its inputs from project knowledge. A worker thread prepares them.
+//! Background decoding inputs are prepared on a worker thread from project knowledge.
 
 use crate::knowledge::{ClassifiedRange, Knowledge};
 use kirin_core::program::Program;

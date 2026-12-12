@@ -1,14 +1,13 @@
 //! Mapped bytes read as values of a type.
 //!
-//! Data items are mapped bytes that Kirin reads as values of a type and shows in the listing.
-//!
-//! [`DataType`] is the type of a data item. [`DataEvidence`] contains the facts from the loader
-//! that Kirin builds automatic data from. These types never own or modify the bytes.
+//! [`DataType`] describes how a defined data item is interpreted and shown in the listing.
+//! [`DataEvidence`] contains the loader and engine facts that Kirin builds automatic data from.
+//! Neither type owns or modifies the underlying bytes.
 use crate::types::TypeTable;
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
-/// Facts about the target that are needed to read multi-byte values. The loader supplies them.
+/// Target properties supplied by the loader for reading multi-byte values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataLayout {
     /// Size of a pointer in bytes.
@@ -210,8 +209,9 @@ impl Scalar {
 
     /// Formats the first value of `bytes`, padded to `width`.
     ///
-    /// Hexadecimal values get leading zeros after the `0x` so that they fill whole bytes.
-    /// Decimal values get leading spaces. Values padded to one width line up in columns.
+    /// Hexadecimal values are zero-padded after `0x` so that they fill whole bytes, and decimal
+    /// values are left-padded with spaces. Padding all elements of an array to one width aligns
+    /// them in columns.
     pub fn column_text(self, bytes: &[u8], layout: DataLayout, width: usize) -> String {
         let text = self.value_text(bytes, layout);
         match (self, text.strip_prefix("0x")) {
@@ -240,8 +240,8 @@ impl DataType {
     ///
     /// # Returns
     ///
-    /// Returns `None` for strings (which take their whole range) and for user types that have
-    /// no size.
+    /// Returns `None` for strings (which span their whole range) and for user types that have no
+    /// size.
     pub fn unit(self, layout: DataLayout, types: &TypeTable) -> Option<u64> {
         match self {
             Self::Scalar(scalar) => Some(scalar.size(layout)),

@@ -1,7 +1,6 @@
-//! Address index of graph blocks.
+//! Index from addresses to graph blocks.
 //!
-//! Kirin builds an index from addresses to graph blocks once, so that rendering does not scan block
-//! extents.
+//! Built once per graph so that rendering does not scan block extents.
 
 use std::collections::BTreeSet;
 

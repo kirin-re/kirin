@@ -1,7 +1,6 @@
-//! Inventory group arrangement.
+//! Layout of the Inventory groups for the current frame.
 //!
-//! For the current frame, Kirin computes the layout of the groups of the Inventory. Each group gets
-//! the rows of its list and a height.
+//! Each group gets the rows of its list and a height.
 
 use std::rc::Rc;
 

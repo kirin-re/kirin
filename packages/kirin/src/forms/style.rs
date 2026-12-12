@@ -1,7 +1,6 @@
-//! Form styles and parts.
+//! Stylesheet of the forms and the parts that every form uses.
 //!
-//! This module installs the stylesheet of the forms and provides the parts that every form uses: a
-//! labelled field, a labelled row, and a hint.
+//! The parts are a labelled field, a labelled row, and a hint.
 
 use zgui::prelude::*;
 

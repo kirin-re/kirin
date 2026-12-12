@@ -1,6 +1,6 @@
 //! Loading of relocatable objects (ELF `.o` and COFF `.obj`).
 //!
-//! These are ELF `.o` and COFF `.obj` files, alone or as members of a static library.
+//! Relocatable objects are loaded either standalone or as members of a static library.
 //!
 //! A relocatable object has no addresses of its own. When the engine loads the object, it places
 //! the sections and any external symbols that the relocations reference. The engine reports those

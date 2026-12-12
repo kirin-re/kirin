@@ -1,7 +1,6 @@
-//! Spatial index of graph nodes and edges.
+//! Index of graph nodes and edges by their rectangles.
 //!
-//! Kirin indexes the nodes and edges of a graph by their rectangles, so that the graph view can
-//! find the ones inside a rectangle.
+//! The graph view uses it to find the ones inside a rectangle.
 //!
 //! `Graph::layout` builds both indexes off the GUI thread. A built index is never changed, and
 //! queries only read it.
@@ -30,7 +29,7 @@ struct Branch {
     kind: Kind,
 }
 
-// Leaves contain one item id each, and splits contain the positions of their two children.
+// Leaves contain one item ID each, and splits contain the positions of their two children.
 #[derive(Clone, Debug)]
 enum Kind {
     Leaf(usize),
@@ -45,7 +44,7 @@ pub(super) struct Index {
 }
 
 impl Index {
-    /// Builds an index over `items`. Each item is an id and its bounds.
+    /// Builds an index over `items`. Each item is an ID and its bounds.
     pub fn new(mut items: Vec<(usize, Rect)>) -> Self {
         let mut index = Self::default();
         if !items.is_empty() {

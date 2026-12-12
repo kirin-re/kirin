@@ -1,8 +1,5 @@
 //! Hub of program views, projects, and analysis progress that windows share.
 //!
-//! The hub contains the program views, projects, and analysis progress that every window and panel
-//! uses.
-//!
 //! Each part is its own signal, so a panel updates only when something that it reads changes.
 
 pub mod projects;

@@ -1,6 +1,5 @@
-//! Memory map overview.
+//! Downsampled overview of each address space in the memory map.
 //!
-//! The memory map shows a downsampled overview of each address space.
 
 use crate::memory::layout::Layout;
 use std::{collections::BTreeMap, sync::Arc};
@@ -26,7 +25,7 @@ pub struct Space {
     /// Exclusive end of the highest block in the space.
     pub end: u64,
 
-    /// Index of the block that takes up the most of each bin. It is `None` for a gap.
+    /// Index of the block occupying the largest share of each bin. It is `None` for a gap.
     pub bins: Vec<Option<usize>>,
 
     /// Block extents as `(start, end, block index)` sorted by start.

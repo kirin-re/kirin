@@ -1,6 +1,4 @@
-//! Program view session state.
-//!
-//! Program views are saved and restored with the session.
+//! Saving and restoring program views with the session.
 //!
 //! [`save`] writes each view as `{version, id, image, project, navigation}`. Views of untitled
 //! projects are not saved, since only saved projects can be reopened.

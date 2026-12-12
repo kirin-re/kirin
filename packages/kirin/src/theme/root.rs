@@ -1,6 +1,4 @@
-//! Theme at the window root.
-//!
-//! Every window applies the theme and font preferences at its root.
+//! Theme and font preferences applied at the root of every window.
 //!
 //! Every window mounts [`ThemeRoot`] first, so a preference change restyles all windows through CSS
 //! without rebuilding any view. The root also sets how long tooltips wait before they appear.

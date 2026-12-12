@@ -1,7 +1,6 @@
-//! Instruction set modes.
+//! Instruction set modes of code that can switch sets (e.g. ARM and Thumb).
 //!
-//! On some targets, code can switch between several instruction sets (e.g. ARM and Thumb).
-//! On these targets, Kirin decodes each function in its own instruction-set mode.
+//! Kirin decodes each function in its own instruction-set mode.
 //!
 //! A 32-bit ARM raw image has one default mode for the whole image. Analysis therefore records the
 //! mode of each function, and each decode server request is sent with the mode of the code it

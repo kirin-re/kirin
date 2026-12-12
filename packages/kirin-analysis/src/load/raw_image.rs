@@ -1,7 +1,7 @@
 //! Programs for raw images.
 //!
-//! Each program is built from the regions of the image and their file bytes. It also computes the
-//! content identity of a raw image and lists the targets that the engine offers for raw images.
+//! Builds a [`Program`] from a [`RawImage`]'s regions and file bytes, computes raw-image
+//! content identities, and caches the targets that the engine offers for raw images.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
@@ -45,8 +45,8 @@ impl Engine {
         let Reply::Targets(targets) = self.query(&Query::Targets, cancel, false)? else {
             return Err(crate::engine::unexpected());
         };
-        // A bare `kirin-engine` from the search path cannot be measured. Without a build to key the
-        // cache with, its targets are listed each time.
+        // A bare `kirin-engine` resolved from `PATH` has no file path to stat. Without a build
+        // to key the cache with, its targets are listed each time.
         if let Some(build) = build {
             let cached = CachedTargets { build, targets };
             if let Err(error) = write_cache(&path, &cached) {
@@ -220,7 +220,7 @@ fn other_files(raw: &RawImage) -> Result<BTreeMap<String, Bytes>> {
 // Returns the memory blocks of the regions. Each block is a window into its source file and reads
 // as zero beyond the file bytes.
 //
-// Regions that are contiguous both in memory and in the file are merged into one block, so that a
+// Regions that are contiguous both in memory and in the file are merged into one block so that a
 // file split into regions is mapped once.
 fn memory(
     raw: &RawImage,

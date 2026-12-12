@@ -1,7 +1,4 @@
-//! Folders for Kirin files.
-//!
-//! Kirin keeps its files in `kirin` folders inside the platform folders that the `dirs` crate
-//! returns.
+//! Kirin folders inside the platform folders that the `dirs` crate returns.
 //!
 //! - On Linux, the folders follow the XDG specification, such as `$XDG_CACHE_HOME` or `~/.cache`.
 //! - On macOS, the folders are `~/Library/Caches` and `~/Library/Application Support`.
@@ -14,7 +11,7 @@ const NAME: &str = "kirin";
 /// Returns the folder for rebuildable files.
 ///
 /// Files here include the analysis cache, unpacked sources, and generated engine inputs.
-/// Without a home folder, it falls back to the temporary folder.
+/// Falls back to the temporary folder if there is no home folder.
 pub fn cache() -> PathBuf {
     let base = dirs::cache_dir().unwrap_or_else(std::env::temp_dir);
 

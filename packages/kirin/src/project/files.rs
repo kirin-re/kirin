@@ -1,7 +1,7 @@
 //! Opening, saving, and closing project files.
 //!
-//! Kirin opens, saves, and closes project files here. The functions here also report on open
-//! projects for unsaved-changes prompts and the recent files list.
+//! The functions here also report on open projects for unsaved-changes prompts and the recent files
+//! list.
 //!
 //! Each project is identified by its image, and each main window has at most one project. Edits go
 //! to a private working copy at once, and only Save writes the project file. File work runs on

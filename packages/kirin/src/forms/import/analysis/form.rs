@@ -1,6 +1,4 @@
-//! Analysis options state.
-//!
-//! The Analysis options dialog keeps its state here and runs the actions of its buttons.
+//! State and button actions of the Analysis options dialog.
 
 use std::path::PathBuf;
 
