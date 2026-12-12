@@ -219,4 +219,4 @@ After writing or rewriting the docs of a file, read its comments in a row with `
 
 ## Architecture Documentation
 
-`agents/docs` contains documentation for various topics related to kirin's internal structure. If you want to add to it, be conservative and make sure that the feature you're working on is actually worthy of documenting for future agents. If you are working on a UI feature, review `agents/docs/ui.md` first for an overview of how Kirin's UI works and is intended to be used.
+`agents/docs` contains documentation for various topics related to kirin's internal structure. Start with `agents/docs/architecture.md`, which gives an overview of the whole system and its terms. If you want to add to it, be conservative and make sure that the feature you're working on is actually worthy of documenting for future agents. If you are working on a UI feature, review `agents/docs/ui.md` first for an overview of how Kirin's UI works and is intended to be used.
