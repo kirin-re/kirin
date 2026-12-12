@@ -1,4 +1,4 @@
-//! Identifier resolution anchored to a single decompiler output.
+//! Resolves the identifiers in a single decompiler output to their targets.
 
 use std::ops::Range;
 
@@ -12,10 +12,12 @@ pub enum Target {
     Declaration(Range<usize>),
 }
 
-/// Byte span of a reference in decompiler output and its resolved target.
+/// Identifier in decompiler output that refers to a function, global, or declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reference {
+    /// Byte span of the identifier text in the output.
     pub range: Range<usize>,
+    /// What the identifier refers to.
     pub target: Target,
 }
 
@@ -24,6 +26,7 @@ pub struct Reference {
 pub struct LocalField {
     /// Byte span of the declaration that introduces the variable, if the output has one.
     pub declaration: Option<Range<usize>>,
+    /// Byte span of this occurrence in the output.
     pub range: Range<usize>,
 
     /// Index into the decompiler output's variable list.
@@ -33,22 +36,24 @@ pub struct LocalField {
     pub selector: String,
 }
 
-/// Byte spans of resolved identifiers in a decompiler document.
+/// Identifiers that Kirin resolves in a decompiler output, located by byte span.
 ///
 /// Each field is `None` until it has been resolved.
 #[derive(Clone, Debug, Default)]
 pub struct Identifiers {
     /// Byte span of the function name in its own definition.
     pub declaration: Option<Range<usize>>,
+    /// Occurrences of the locals and parameters.
     pub locals: Option<Vec<LocalField>>,
+    /// Identifiers that refer to a function, a global, or a declaration.
     pub references: Option<Vec<Reference>>,
 }
 
 impl Identifiers {
     /// Shifts resolved spans after replacing `replaced` with `length` bytes.
     ///
-    /// Spans that partly overlap the replaced range are dropped, and a declaration that
-    /// overlaps it becomes `None`.
+    /// Spans that overlap the replaced range without covering it are dropped, and a
+    /// declaration that overlaps the replaced range becomes `None`.
     pub fn replace(&mut self, replaced: Range<usize>, length: usize) {
         fn translate(range: &mut Range<usize>, edit: &Range<usize>, length: usize) -> bool {
             if range.start >= edit.end {

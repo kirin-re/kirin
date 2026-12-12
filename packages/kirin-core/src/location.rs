@@ -1,4 +1,4 @@
-//! Addresses qualified by program image, and selections built from them.
+//! Locations within a program image, and the selections built from them.
 
 use serde::{Deserialize, Serialize};
 
@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 pub struct Location {
     /// Content identity of the program image, such as `sha256:<hex>`.
     pub image: String,
+    /// Name of the address space that `virtual_address` belongs to, such as `ram`.
     pub address_space: String,
+    /// Address within `address_space`.
     pub virtual_address: u64,
 }
 
@@ -17,12 +19,16 @@ pub enum Selection {
     /// Cursor on the item at a single address.
     Object(Location),
 
-    /// One contiguous byte range of `length` bytes from `start`.
+    /// One contiguous byte range of `length` bytes.
+    ///
+    /// `start` is the location of the first selected byte.
     Range { start: Location, length: u64 },
 
-    /// Sorted, non-overlapping byte ranges, where `start` is at the first range.
+    /// Sorted, non-overlapping byte ranges.
     Ranges {
+        /// Location of the first range.
         start: Location,
+        /// Sorted, non-overlapping byte ranges as addresses.
         ranges: Vec<std::ops::Range<u64>>,
     },
 }
@@ -43,7 +49,9 @@ impl Selection {
 
     /// Builds a selection from half-open byte ranges without filling the gaps between them.
     ///
-    /// Sorts and merges overlapping or adjacent ranges, and moves `start` to the first range.
+    /// Sorts the ranges and merges the ones that overlap or touch.
+    ///
+    /// The result starts at the first range and keeps the image and address space of `start`.
     ///
     /// # Returns
     ///
@@ -83,8 +91,12 @@ impl Selection {
     ///
     /// # Returns
     ///
-    /// Returns `None` for an `Object` selection, and for a range selection that is empty,
-    /// overflows, or is not sorted and disjoint.
+    /// Returns `None` in these cases:
+    ///
+    /// - The selection is an `Object`.
+    /// - A `Range` has zero length, or its end overflows `u64`.
+    /// - A `Ranges` selection is empty, has an empty range, or does not start at `start`.
+    /// - The ranges of a `Ranges` selection overlap or are not sorted.
     pub fn byte_ranges(&self) -> Option<Vec<std::ops::Range<u64>>> {
         match self {
             Self::Object(_) => None,
@@ -104,7 +116,10 @@ impl Selection {
         }
     }
 
-    /// Returns the total number of selected bytes, or `None` where `byte_ranges` returns `None`.
+    /// Returns the total number of selected bytes.
+    ///
+    /// Returns `None` if [`byte_ranges`](Self::byte_ranges) returns `None` or if the total
+    /// overflows `u64`.
     pub fn byte_len(&self) -> Option<u64> {
         self.byte_ranges()?.iter().try_fold(0u64, |length, range| {
             length.checked_add(range.end - range.start)

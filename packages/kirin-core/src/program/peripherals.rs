@@ -1,9 +1,12 @@
-//! Looks up the memory-mapped peripheral registers that a CMSIS-SVD device description names.
+//! Finds the memory-mapped peripheral registers described by a CMSIS-SVD device file.
 
 use crate::data::DataSymbol;
 
 impl super::Program {
-    /// Returns the peripheral register that holds `address`.
+    /// Returns the peripheral register whose bytes include `address`.
+    ///
+    /// The lookup binary-searches `Program::peripheral_registers`. That list must be sorted
+    /// by address.
     pub fn peripheral_register(&self, address: u64) -> Option<&DataSymbol> {
         let after = self
             .peripheral_registers

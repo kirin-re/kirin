@@ -1,12 +1,12 @@
-//! Settings controlling automatic analysis.
+//! Settings that control automatic analysis.
 //!
-//! Importing a binary only loads its bytes and headers. The user picks these
-//! options in the Analysis dialog, and the project stores them alongside the
-//! program so that reopening or reanalyzing behaves identically.
+//! Importing a binary loads only its bytes and headers. The user picks these options in the
+//! Analysis dialog. The project stores them with the program so that reopening or
+//! reanalyzing behaves identically.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Options controlling automatic program analysis.
+/// Options that control automatic analysis of a program.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AnalysisOptions {
@@ -22,9 +22,9 @@ pub struct AnalysisOptions {
     /// Controls whether signature files from the user's signature folder are matched.
     pub folder: bool,
 
-    /// Signature files naming library functions (FLIRT `.sig`, Kuna `.fid`).
+    /// Signature files that identify library functions (FLIRT `.sig`, Kuna `.fid`).
     ///
-    /// Resolved when analysis is configured, combining files from the signature
+    /// Resolved when analysis is configured. The result combines files from the signature
     /// folder (when `folder` is enabled) with files chosen for this program alone.
     pub signatures: Vec<PathBuf>,
 
@@ -34,10 +34,10 @@ pub struct AnalysisOptions {
     /// If unset, analysis only starts from addresses the user explicitly disassembles.
     pub entry: Option<u64>,
 
-    /// Content identity of a CMSIS-SVD file that names and types peripheral registers.
+    /// Content identity of the CMSIS-SVD file, used for peripheral register names and types.
     ///
-    /// The registers become `Program::peripheral_registers`, and the decompiler reads the
-    /// file itself. Neither needs discovery, so changing the file takes effect without
+    /// The registers become `Program::peripheral_registers`. The decompiler reads the file
+    /// itself. Neither step needs discovery, so changing the file takes effect without
     /// analyzing again. The project embeds the file.
     pub svd: Option<String>,
 }
@@ -90,6 +90,8 @@ pub enum SignatureKind {
 
 impl SignatureKind {
     /// Infers the signature format from `path`'s file extension.
+    ///
+    /// The comparison ignores case, and any other extension gives `None`.
     pub fn of(path: &Path) -> Option<Self> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "sig" => Some(Self::Flirt),
@@ -107,11 +109,13 @@ impl SignatureKind {
     }
 }
 
-/// Signature match that identified a library function.
+/// Signature match for a library function.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LibraryMatch {
-    /// Matched symbol name, also used if the user creates a function at this address later.
+    /// Matched symbol name. The name is also used if the user creates a function at this
+    /// address later.
     pub name: String,
+    /// Format of the signature file or database that matched.
     pub by: SignatureKind,
 
     /// Signature file or database that matched, if the engine reported it.
@@ -133,7 +137,7 @@ impl LibraryMatch {
             .unwrap_or_else(|| self.by.label().to_owned())
     }
 
-    /// Formats a lowercase phrase for headings and titles (e.g. `"matched by libc.sig"`).
+    /// Returns a lowercase phrase for headings and titles, such as `matched by libc.sig`.
     pub fn describe(&self) -> String {
         format!("matched by {}", self.source())
     }

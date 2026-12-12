@@ -1,10 +1,12 @@
-//! Shared immutable bytes: an owned buffer, or a window into a larger backing such
-//! as a memory-mapped source file. Cloning and slicing never copy.
+//! Shared immutable bytes. A value is either an owned buffer or a window into a larger
+//! backing, such as a memory-mapped source file. Cloning and slicing never copy.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{fmt, ops::Range, sync::Arc};
 
-/// Anything that can lend a stable byte slice for as long as it lives.
+/// Shared owner of the bytes that a [`Bytes`] value refers to.
+///
+/// The owner must return the same slice for as long as it lives.
 pub type Backing = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
 /// Shared immutable byte buffer backed by an owned allocation or a file mapping.

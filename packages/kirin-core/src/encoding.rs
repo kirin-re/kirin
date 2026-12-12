@@ -1,21 +1,21 @@
-//! Instruction bytes and memory references, stored so that cloning an instruction
-//! allocates nothing.
+//! Stores instruction bytes and memory references so that cloning an instruction is cheap.
 //!
-//! A large program holds millions of instructions, and every analysis batch clones its
-//! program. With a heap buffer per instruction, that clone and freeing the previous
-//! snapshot become mostly allocator work. Instructions are at most 15 bytes on x86 and a
-//! few words on other architectures, so their bytes are kept inline. Only an unusually
-//! long instruction goes to the heap. Most instructions have no memory references, and
-//! the references of the others are shared once built.
+//! A large program has many instructions, and cloning a program clones each of them. With a
+//! heap buffer per instruction, that clone and freeing the previous snapshot would be mostly
+//! allocator work. Sequences of up to `INLINE` bytes are stored inline, which is enough for every
+//! x86 instruction (at most 15 bytes). Longer instructions go on the heap. The memory references
+//! of an instruction are shared through an `Arc`. Cloning them copies no list.
 
 use crate::program::MemoryReference;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
-// Inline capacity that keeps `InstructionBytes` the size of a `Vec<u8>`.
+// With this capacity, `InstructionBytes` is 24 bytes, the size of a `Vec<u8>`.
 const INLINE: usize = 22;
 
-/// Machine-code bytes of an instruction, stored inline up to 22 bytes and on the heap beyond.
+/// Machine-code bytes of an instruction.
+///
+/// Sequences of up to 22 bytes are stored inline, and longer ones on the heap.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct InstructionBytes(Repr);
 
@@ -128,7 +128,7 @@ impl<const N: usize> PartialEq<[u8; N]> for InstructionBytes {
     }
 }
 
-// Serialized like a `Vec<u8>`: a sequence of numbers.
+// Serializes as a `Vec<u8>` does, as a sequence of numbers.
 impl Serialize for InstructionBytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.as_slice())
@@ -143,8 +143,8 @@ impl<'de> Deserialize<'de> for InstructionBytes {
 
 /// Memory references of an instruction, shared by every clone.
 ///
-/// An empty list holds no allocation. The list is built once during decoding, and
-/// [`References::push`] copies it into a new allocation.
+/// An empty list does not allocate. [`References::push`] copies the list into a new allocation.
+/// To avoid that, build a list of more than one reference in a `Vec` and convert it with `From`.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct References(Option<Arc<[MemoryReference]>>);
 
@@ -154,7 +154,7 @@ impl References {
         self.0.as_deref().unwrap_or(&[])
     }
 
-    /// Appends `reference` by rebuilding the shared list.
+    /// Appends `reference`, copying the shared list into a new allocation.
     pub fn push(&mut self, reference: MemoryReference) {
         let mut references = self.as_slice().to_vec();
         references.push(reference);

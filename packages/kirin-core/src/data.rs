@@ -1,13 +1,15 @@
-//! Data interpretation of mapped bytes. Types describe how bytes are read and
-//! displayed; they never own or modify the bytes themselves.
+//! Describes how mapped bytes are read as data and displayed. The types here never own or
+//! modify the bytes.
 use crate::types::TypeTable;
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
-/// Target facts needed to read multi-byte values. Supplied by the loader.
+/// Target facts needed to read multi-byte values. The loader supplies them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataLayout {
+    /// Size of a pointer in bytes.
     pub pointer_bytes: u8,
+    /// If true, multi-byte values are stored with the most significant byte first.
     pub big_endian: bool,
 }
 
@@ -20,27 +22,28 @@ impl Default for DataLayout {
     }
 }
 
-/// Loader facts about data, kept so automatic data can be rebuilt as
-/// instruction references accumulate. Never contains user knowledge.
+/// Loader facts about data, which Kirin uses to rebuild automatic data.
+///
+/// Kirin rebuilds automatic data as instruction references accumulate. The evidence never
+/// contains user knowledge.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataEvidence {
-    /// Named objects from the image's symbol tables, sorted by address.
+    /// Named objects from the image's symbol tables in address order.
     pub symbols: Vec<DataSymbol>,
 
-    /// Pointer-sized words that hold an address of the image, as its relocations list them.
+    /// Pointer-sized words that hold an address of the image. Its relocations list them.
     ///
-    /// Sorted and unique. Import slots, which hold addresses of other images, are not here.
+    /// Sorted and unique. Import slots, which hold addresses of other images, are excluded.
     pub pointers: Vec<u64>,
 
     /// If true, `pointers` lists every stored address of the image.
     ///
-    /// This holds where the image loads at any address, as a PIE, a shared object or a PE
-    /// image with base relocations does. A fixed-address executable stores its pointers as
-    /// plain words.
+    /// An image that loads at any address, such as a PIE, a shared object, or a PE image with
+    /// base relocations, sets it. A fixed-address executable stores its pointers as plain words.
     #[serde(default)]
     pub relocated: bool,
 
-    /// Engine-reported strings, sorted and non-overlapping.
+    /// Sorted, non-overlapping strings that the engine reported.
     pub strings: Vec<StringEvidence>,
 
     /// Diagnostics for pointer evidence that could not be read completely.
@@ -51,41 +54,50 @@ pub struct DataEvidence {
 /// Data object named by a symbol table entry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataSymbol {
+    /// Address of the data object.
     pub address: u64,
 
     /// Zero when the symbol table records no size.
     pub size: u64,
+    /// Name from the symbol table.
     pub name: String,
 }
 
 /// String the engine found in mapped bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StringEvidence {
+    /// Address of the first byte of the string.
     pub address: u64,
 
-    /// Bytes including the terminator.
+    /// Bytes of the string, including the terminator.
     pub length: u64,
+    /// Encoding of the string.
     pub encoding: Encoding,
 }
 
 /// Fixed-size value type. Integer and float widths are in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Scalar {
+    /// Unsigned integer of the given width in bytes.
     Unsigned(u8),
+    /// Signed integer of the given width in bytes.
     Signed(u8),
+    /// Floating-point number of the given width in bytes.
     Float(u8),
+    /// Pointer, whose width comes from the [`DataLayout`].
     Pointer,
 }
 
 /// Character encoding of a string.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Encoding {
-    /// Byte string; printable ASCII is shown directly and other bytes escaped.
+    /// Byte string. Printable ASCII is shown directly, and other bytes are escaped.
     #[default]
     Ascii,
+    /// UTF-16 code units in the program's byte order.
     Utf16,
 
-    /// Byte string decoded as UTF-8; invalid sequences are escaped.
+    /// Byte string decoded as UTF-8. Invalid sequences are escaped.
     Utf8,
 
     /// Four-byte code points in the program's byte order (`wchar_t` on
@@ -96,9 +108,13 @@ pub enum Encoding {
 /// Interpretation applied to a defined data item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DataType {
+    /// One value of a fixed-size scalar type.
     Scalar(Scalar),
+    /// `count` consecutive values of a scalar type.
     Array {
+        /// Type of each element.
         element: Scalar,
+        /// Number of elements.
         count: u32,
     },
 
@@ -107,7 +123,9 @@ pub enum DataType {
 
     /// `count` consecutive items of a user type (`count` is 1 for a single item).
     Typed {
+        /// User type of the items.
         id: crate::types::TypeId,
+        /// Number of items.
         count: u32,
     },
 }
@@ -119,7 +137,7 @@ impl Default for DataType {
     }
 }
 
-// Maximum characters rendered for a single string row; full bytes remain selectable.
+// Maximum characters rendered for a single string row. The full bytes stay selectable.
 const STRING_PREVIEW_CHARS: usize = 240;
 
 /// Maximum bytes scanned for a terminator when defining a string at a single address.
@@ -149,6 +167,8 @@ impl Scalar {
     }
 
     /// Formats the leading value as text without its type prefix.
+    ///
+    /// Returns `?` if `bytes` is too short for the scalar.
     pub fn value_text(self, bytes: &[u8], layout: DataLayout) -> String {
         let Some(value) = self.read(bytes, layout) else {
             return "?".into();
@@ -179,7 +199,7 @@ impl Scalar {
 
     /// Formats the leading value padded to `width`.
     ///
-    /// Hexadecimal values get leading zeros after the `0x`, to a whole number of bytes.
+    /// Hexadecimal values get leading zeros after the `0x` so that they fill whole bytes.
     /// Decimal values get leading spaces. Values padded to one width line up in columns.
     pub fn column_text(self, bytes: &[u8], layout: DataLayout, width: usize) -> String {
         let text = self.value_text(bytes, layout);
@@ -204,12 +224,12 @@ impl Scalar {
 }
 
 impl DataType {
-    /// Returns the size of one item in bytes.
+    /// Returns the size in bytes of the whole item, including every element of an array.
     ///
     /// # Returns
     ///
-    /// Returns `None` for strings, which take their whole range, and for user types that
-    /// have no size.
+    /// Returns `None` for strings (which take their whole range) and for user types that have
+    /// no size.
     pub fn unit(self, layout: DataLayout, types: &TypeTable) -> Option<u64> {
         match self {
             Self::Scalar(scalar) => Some(scalar.size(layout)),
@@ -225,7 +245,7 @@ impl DataType {
 
     /// Formats a whole item for listing display.
     ///
-    /// Arrays and composites are summarized by type; the listing renders their
+    /// Arrays and composites are summarized by type. The listing renders their
     /// elements and fields per row.
     pub fn display(self, bytes: &[u8], layout: DataLayout, types: &TypeTable) -> String {
         match self {
@@ -506,7 +526,7 @@ impl DataType {
 
         match types.by_name(name) {
             Some(id) => Ok(Self::Typed { id, count }),
-            // Name the input as typed, and offer the project's types.
+            // With user types defined, the error also offers them as valid names.
             None if !types.is_empty()
                 && builtin
                     .as_ref()

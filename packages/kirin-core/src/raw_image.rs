@@ -1,8 +1,8 @@
-//! Loader configuration and memory map for headerless (raw) binaries.
+//! Describes how headerless (raw) binaries are imported, including their memory map.
 
 use serde::{Deserialize, Serialize};
 
-/// Loader configuration and memory map for a headerless (raw) binary.
+/// Describes how a headerless (raw) binary is loaded, from its target to its memory regions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawImage {
     /// Target id, `processor:endian:size:variant:compiler`, as [`Target::id`] spells it.
@@ -23,17 +23,22 @@ pub struct RawImage {
 
 /// One memory region of a raw image.
 ///
-/// Regions may map any part of a file, omit parts, map the same bytes twice, or
-/// add zero-filled memory.
+/// A region can map any part of a file, leave parts of it unmapped, map the same bytes twice,
+/// or add zero-filled memory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawRegion {
+    /// Name of the region. It must not be blank or contain control characters.
     pub name: String,
 
     /// File offset of the first byte of the region.
     pub offset: u64,
+    /// Size of the region in memory in bytes.
     pub length: u64,
+    /// If true, the region can be read.
     pub readable: bool,
+    /// If true, the region can be written.
     pub writable: bool,
+    /// If true, the region can hold code. An image needs at least one executable region.
     pub executable: bool,
 
     /// Load address of the first byte of the region.
@@ -45,7 +50,7 @@ pub struct RawRegion {
     #[serde(default)]
     pub initialized: Option<u64>,
 
-    /// Content identity (`sha256:<hex>`) of the file that `offset` refers to.
+    /// Content identity (`sha256:<hex>`) of the file that the region reads from.
     ///
     /// `None` means the imported file.
     #[serde(default)]
@@ -53,8 +58,8 @@ pub struct RawRegion {
 
     /// If true, the region is device memory whose reads and writes all take effect.
     ///
-    /// The decompiler keeps every access to a volatile region instead of folding repeated
-    /// reads or dropping writes that are never read back. Only a zero-filled region, which
+    /// The decompiler does not fold repeated reads of a volatile region, or drop writes that are
+    /// never read back. Only a zero-filled region, which
     /// reads no file bytes, can be volatile.
     #[serde(default)]
     pub volatile: bool,
@@ -117,7 +122,7 @@ pub struct Target {
     /// Name of the processor, such as `ARM Cortex 32 little endian`.
     pub description: String,
 
-    /// If true, the language is kept only for older programs and another one replaces it.
+    /// If true, the language definition is deprecated in favor of another one.
     pub deprecated: bool,
 
     /// Instruction sets the target switches between, such as `arm` and `thumb`.
@@ -140,12 +145,12 @@ fn language(target: &str) -> &str {
         .map_or(target, |(language, _)| language)
 }
 
-/// Targets the engine offers for raw images, sorted by description.
+/// Targets for raw images in order of description.
 #[derive(Clone, Debug, Default)]
 pub struct Targets(Vec<Target>);
 
 impl Targets {
-    /// Creates the catalog of `targets`, sorted by description.
+    /// Creates the catalog of `targets` and sorts them by description.
     pub fn new(mut targets: Vec<Target>) -> Self {
         targets.sort_by_cached_key(|target| (target.description.to_lowercase(), target.id.clone()));
         Self(targets)
@@ -156,7 +161,9 @@ impl Targets {
         &self.0
     }
 
-    /// Returns the index of the target with language id `id`, compiler included.
+    /// Returns the index of the target whose full language id is `id`.
+    ///
+    /// The compiler is part of the language id.
     pub fn index(&self, id: &str) -> Option<usize> {
         self.0.iter().position(|target| target.id == id)
     }
@@ -172,8 +179,8 @@ impl Targets {
     ///
     /// - More whole-word matches first.
     /// - Current languages before deprecated ones.
-    /// - Plainer entries with fewer words first, so `x86-64` lists the default variant
-    ///   before compatibility modes.
+    /// - Plainer entries with fewer words come first, so that `x86-64` lists the default
+    ///   variant before compatibility modes.
     pub fn search(&self, query: &str) -> Vec<usize> {
         fn words(text: &str) -> Vec<String> {
             text.split(|c: char| !(c.is_alphanumeric() || c == '.' || c == '_'))
@@ -182,7 +189,7 @@ impl Targets {
                 .collect()
         }
 
-        // Returns each query word with the spellings that may stand for it, typed spelling first.
+        // Returns the spellings that may stand for `word`. The typed spelling comes first.
         fn alternatives(word: &str) -> Vec<Vec<String>> {
             let list = |items: &[&str]| vec![items.iter().map(|s| s.to_string()).collect()];
 
@@ -208,7 +215,7 @@ impl Targets {
 
                 match alternatives(&word).as_slice() {
                     [only] if only.len() == 1 && only[0] == word => {
-                        // `ARM:LE:32:v7` is four words, as in the entries.
+                        // `ARM:LE:32:v7` splits into four words, the same way the entries split it.
                         words(&word).iter().flat_map(|w| alternatives(w)).collect()
                     }
                     _ => alternatives(&word),
@@ -285,14 +292,15 @@ impl RawImage {
 
     /// Checks the image against the `length` of the imported file and of other files.
     ///
-    /// `lengths` gives the length of each other file, or `None` when that file is
-    /// unavailable. A region that reads no bytes may name an unavailable file.
+    /// `lengths` returns the length of each other file, or `None` if the file is unavailable.
+    /// A region that reads no bytes may name an unavailable file.
     ///
     /// # Errors
     ///
     /// Returns a message for the user if:
     ///
-    /// - The target id names no address width, or the file is empty.
+    /// - The target id has no address width, or the imported file is empty.
+    /// - The image has no regions.
     /// - No region is executable.
     /// - A region is unnamed or empty, or reads a file that is unavailable.
     /// - A volatile region reads file bytes.
@@ -455,7 +463,7 @@ mod tests {
         raw.regions[1].name = " ".into();
         assert!(raw.validate_with(0x40, &|_| None).is_err());
 
-        // RAM elsewhere, and the same bytes mapped at a second address.
+        // Region 1 becomes RAM. A new region maps the same file bytes at a second address.
         raw.regions[1] = RawRegion {
             initialized: Some(0),
             writable: true,
@@ -477,7 +485,7 @@ mod tests {
         assert!(raw.validate_with(0x40, &|_| None).is_err());
         raw.regions[1].initialized = Some(0);
 
-        // MMIO registers: zero-filled memory can be volatile, file bytes cannot.
+        // MMIO registers. Zero-filled memory can be volatile, but file bytes cannot.
         raw.regions[1].volatile = true;
         assert!(raw.validate_with(0x40, &|_| None).is_ok());
         raw.regions[1].initialized = Some(4);
@@ -533,7 +541,7 @@ mod tests {
         assert!(raw.validate_with(1, &|_| None).is_err());
     }
 
-    // Returns a catalog of real engine targets, out of catalog order.
+    // Returns a catalog of real engine targets, which `Targets::new` then sorts.
     fn catalog() -> Targets {
         let target = |description: &str, id: &str, deprecated| Target {
             id: id.into(),

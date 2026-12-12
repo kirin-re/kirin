@@ -1,4 +1,7 @@
-//! Shared instruction inventories with isolated mutation.
+//! Sorted instruction lists that program snapshots share.
+//!
+//! A list that another snapshot still shares is copied before it is mutated, so that the other
+//! snapshot still sees its own instructions.
 
 use super::Instruction;
 use crate::program::ReferenceKind;
@@ -11,7 +14,7 @@ use std::{
 
 /// Sorted instruction list shared between snapshots, copied on the first mutation.
 ///
-/// Also caches facts derived from the whole list, which a mutation drops.
+/// Facts derived from all instructions are cached with the list. A mutation drops them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Instructions {
@@ -51,7 +54,7 @@ impl Instructions {
 
     /// Returns the sorted, distinct targets of branches and conditional branches.
     ///
-    /// The first call scans every instruction. Clones share the result.
+    /// The first call scans every instruction. Clones made after that call share the result.
     pub fn branch_targets(&self) -> &[u64] {
         self.branch_targets.get_or_init(|| {
             let mut targets: Vec<u64> = self
@@ -70,10 +73,11 @@ impl Instructions {
         })
     }
 
-    /// Returns `true` if sorted instructions tile the exact half-open `range`.
+    /// Returns `true` if the sorted instructions cover the half-open `range` exactly.
     ///
     /// Both ends must be instruction boundaries. A gap or an overlap between instructions
-    /// inside `range` returns `false`. An empty range returns `true`.
+    /// inside `range` returns `false`. A range whose ends are equal returns `true`, and a
+    /// reversed range returns `false`.
     pub fn covers(&self, range: Range<u64>) -> bool {
         if range.start >= range.end {
             return range.start == range.end;
@@ -96,10 +100,12 @@ impl Instructions {
     }
 
     /// Replaces the instructions in each range of `replacements` with the instructions given
-    /// for it, in a single pass over the list.
+    /// for it. The list is rebuilt in a single pass.
     ///
     /// The ranges must be sorted and disjoint, and the instructions of each must be sorted
-    /// and lie inside its range. Shared storage is copied only once, into the new list.
+    /// and lie inside its range.
+    ///
+    /// If a snapshot still shares the list, its instructions are cloned into the new list.
     ///
     /// # Errors
     ///
@@ -120,7 +126,8 @@ impl Instructions {
         let mut merged = Vec::new();
         merged.try_reserve_exact(self.len() - removed + added)?;
 
-        // A list no snapshot shares gives up its instructions; a shared one is copied.
+        // The instructions of an unshared list are moved without copying. A shared list is cloned
+        // so that the snapshots that share it keep their instructions.
         let old: Box<dyn Iterator<Item = Instruction>> =
             match Arc::try_unwrap(std::mem::take(&mut self.list)) {
                 Ok(owned) => Box::new(owned.into_iter()),
