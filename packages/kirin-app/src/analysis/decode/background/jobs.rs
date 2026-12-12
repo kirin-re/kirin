@@ -121,7 +121,7 @@ impl BackgroundAnalysis {
                 .filter(|(_, successful)| *successful)
                 .map(|(job, _)| job.range.clone())
                 .collect();
-            program.data.retain(|d| {
+            std::sync::Arc::make_mut(&mut program.data).retain(|d| {
                 let item = d.address..d.address + d.bytes.len() as u64;
                 !jobs
                     .iter()

@@ -148,7 +148,7 @@ pub fn search_with_knowledge(
             );
         }
     }
-    for data in &program.data {
+    for data in program.data.iter() {
         let shown = crate::symbols::name(program, knowledge, data.address).unwrap_or(&data.label);
         let rank = tier(shown, &lower)
             .or_else(|| {

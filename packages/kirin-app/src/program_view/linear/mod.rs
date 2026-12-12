@@ -24,7 +24,7 @@ mod rows;
 pub use rows::{Fill, Fold, FoldKind, ItemKind, Row};
 
 use kirin_core::data::DataLayout;
-use kirin_core::program::{AnalysisObject, Instructions, Program, ReferenceKind};
+use kirin_core::program::{AnalysisObject, Instructions, Program};
 use rows::{InstructionRun, Span, data_span};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -629,22 +629,8 @@ impl Listing {
 pub fn has_label_row(program: &Program, address: u64) -> bool {
     let named = program.labels.contains_key(&address)
         || program.user_labels.contains(&address)
-        || branch_targets(program).any(|target| target == address);
+        || program.instructions.is_branch_target(address);
     named && program.functions.starting_at(address).is_none()
-}
-
-// Returns the targets of branches, which get label rows.
-fn branch_targets(program: &Program) -> impl Iterator<Item = u64> + '_ {
-    program
-        .instructions
-        .iter()
-        .filter(|instruction| {
-            matches!(
-                instruction.reference_kind,
-                ReferenceKind::Branch | ReferenceKind::ConditionalBranch
-            )
-        })
-        .filter_map(|instruction| instruction.target)
 }
 
 // Adds `start` to the fold exceptions if `exception` is true, and removes it otherwise.
@@ -660,7 +646,9 @@ fn record(exceptions: &mut BTreeSet<u64>, start: u64, exception: bool) {
 mod tests {
     use super::*;
     use kirin_core::data::{DataType, Scalar};
-    use kirin_core::program::{DefinedData, Instruction, MemoryBlock, Region, sample};
+    use kirin_core::program::{
+        DefinedData, Instruction, MemoryBlock, ReferenceKind, Region, sample,
+    };
     use rows::{ElementRows, instruction_row, undefined_rows};
 
     #[test]
@@ -701,7 +689,7 @@ mod tests {
     fn long_unclassified_runs_get_a_heading_and_padding_collapses() {
         let mut program = sample();
         program.instructions.clear();
-        program.data.clear();
+        std::sync::Arc::make_mut(&mut program.data).clear();
         program.functions.clear();
         let mut bytes = vec![0; 0x80];
         bytes[..0x13].fill(0xaa);
@@ -971,7 +959,7 @@ mod tests {
     #[test]
     fn arrays_collapse_to_one_row_and_expand_back() {
         let mut program = sample();
-        program.data.push(DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
             address: 0x1020,
             bytes: (0..32).collect(),
             label: "table".into(),
@@ -1019,7 +1007,7 @@ mod tests {
         let mut bytes: Vec<u8> = (0..16).collect();
         bytes.extend([0; 32]);
         bytes.extend([9; 8]);
-        program.data.push(DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
             address: 0x1048,
             bytes,
             label: "table".into(),
@@ -1118,8 +1106,7 @@ mod tests {
             },
         );
         program.types = std::sync::Arc::new(types);
-        let greeting = program
-            .data
+        let greeting = std::sync::Arc::make_mut(&mut program.data)
             .iter_mut()
             .find(|d| d.label == "greeting")
             .unwrap();
@@ -1231,7 +1218,7 @@ mod tests {
                 length: length as u64,
                 ..program.regions[0].clone()
             });
-            program.data.push(DefinedData {
+            std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
                 address: 0x100000,
                 bytes,
                 label: "entries".into(),
@@ -1530,7 +1517,7 @@ mod tests {
     fn huge_undecoded_region_is_indexed_without_per_row_allocation() {
         let mut program = sample();
         program.instructions.clear();
-        program.data.clear();
+        std::sync::Arc::make_mut(&mut program.data).clear();
         program.functions.clear();
         program.regions = vec![Region {
             name: "large".into(),

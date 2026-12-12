@@ -231,7 +231,7 @@ impl Names {
             }
         }
 
-        for data in &program.data {
+        for data in program.data.iter() {
             if !data.label.is_empty() && !renamed.contains(&data.address) {
                 by_name
                     .entry(data.label.clone())

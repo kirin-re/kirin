@@ -346,7 +346,13 @@ pub struct Program {
     /// References of the instructions, as the engine's reference walk finds them.
     #[serde(default)]
     pub references: InstructionReferences,
-    pub data: Vec<DefinedData>,
+
+    /// Defined data items, sorted by address.
+    ///
+    /// Shared between clones of the program. Writers copy it first with [`Arc::make_mut`].
+    ///
+    /// [`Arc::make_mut`]: std::sync::Arc::make_mut
+    pub data: std::sync::Arc<Vec<DefinedData>>,
 
     /// Types of the program.
     ///
@@ -769,7 +775,7 @@ impl Program {
         if self.instructions.iter().any(|i| i.bytes.is_empty()) {
             return Err("Empty instruction");
         }
-        for data in &self.data {
+        for data in self.data.iter() {
             if data.bytes.is_empty() {
                 return Err("Empty data object");
             }
@@ -960,7 +966,8 @@ pub fn sample() -> Program {
             label: "greeting".into(),
             display: "\"Hello, Kirin!\"".into(),
             kind: DataType::default(),
-        }],
+        }]
+        .into(),
     }
 }
 
@@ -1156,7 +1163,8 @@ mod tests {
         assert_eq!(program.check(), Ok(()));
 
         let mut overlapping = sample();
-        overlapping.data[0].address = overlapping.instructions[0].address;
+        std::sync::Arc::make_mut(&mut overlapping.data)[0].address =
+            overlapping.instructions[0].address;
         assert_eq!(
             overlapping.check(),
             Err("Analysis objects overlap or cross an unmapped boundary")
@@ -1168,14 +1176,16 @@ mod tests {
 // MARK: Function index
 //
 /// A program's functions: a list that keeps an index for [`Program::function_at`].
-/// Any mutable access drops the index (it is rebuilt on the next lookup), so
-/// no edit can leave it stale.
-#[derive(Default, Serialize, Deserialize)]
+///
+/// The list and its index are shared between clones, so cloning a program does not copy its
+/// functions. Mutable access copies a list that another clone shares, and drops the index so
+/// that no edit can leave it stale. The next lookup rebuilds it.
+#[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Functions {
-    list: Vec<Function>,
+    list: std::sync::Arc<Vec<Function>>,
     #[serde(skip)]
-    index: std::sync::OnceLock<FunctionIndex>,
+    index: std::sync::OnceLock<std::sync::Arc<FunctionIndex>>,
 }
 
 /// Function extents ordered by start (ties in list order), with a maximum-end
@@ -1214,7 +1224,7 @@ impl Functions {
             for node in (1..leaves).rev() {
                 reach[node] = reach[node * 2].max(reach[node * 2 + 1]);
             }
-            FunctionIndex { extents, reach }
+            std::sync::Arc::new(FunctionIndex { extents, reach })
         })
     }
 
@@ -1276,24 +1286,6 @@ impl FunctionIndex {
     }
 }
 
-impl Clone for Functions {
-    fn clone(&self) -> Self {
-        Self {
-            list: self.list.clone(),
-            index: self.index.clone(),
-        }
-    }
-}
-
-impl Clone for FunctionIndex {
-    fn clone(&self) -> Self {
-        Self {
-            extents: self.extents.clone(),
-            reach: self.reach.clone(),
-        }
-    }
-}
-
 impl std::fmt::Debug for Functions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.list.fmt(f)
@@ -1310,14 +1302,14 @@ impl std::ops::Deref for Functions {
 impl std::ops::DerefMut for Functions {
     fn deref_mut(&mut self) -> &mut Vec<Function> {
         self.index.take();
-        &mut self.list
+        std::sync::Arc::make_mut(&mut self.list)
     }
 }
 
 impl From<Vec<Function>> for Functions {
     fn from(list: Vec<Function>) -> Self {
         Self {
-            list,
+            list: std::sync::Arc::new(list),
             index: Default::default(),
         }
     }
@@ -1333,7 +1325,7 @@ impl IntoIterator for Functions {
     type Item = Function;
     type IntoIter = std::vec::IntoIter<Function>;
     fn into_iter(self) -> Self::IntoIter {
-        self.list.into_iter()
+        std::sync::Arc::unwrap_or_clone(self.list).into_iter()
     }
 }
 
@@ -1350,6 +1342,6 @@ impl<'a> IntoIterator for &'a mut Functions {
     type IntoIter = std::slice::IterMut<'a, Function>;
     fn into_iter(self) -> Self::IntoIter {
         self.index.take();
-        self.list.iter_mut()
+        std::sync::Arc::make_mut(&mut self.list).iter_mut()
     }
 }

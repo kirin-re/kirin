@@ -109,7 +109,7 @@ mod tests {
         let kind = DataType::String(Encoding::Ascii);
         let display = kind.display(&bytes, program.layout, &TypeTable::default());
 
-        program.data.push(DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
             address: region.start,
             bytes,
             label: "s_greeting".into(),
@@ -117,7 +117,7 @@ mod tests {
             kind,
         });
 
-        program.data.sort_by_key(|data| data.address);
+        std::sync::Arc::make_mut(&mut program.data).sort_by_key(|data| data.address);
         let index = Index::new(&program);
         let rows = rows(&program, &index, None);
         let row = rows.iter().find(|row| row.address == region.start).unwrap();

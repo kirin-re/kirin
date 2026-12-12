@@ -55,7 +55,7 @@ pub fn infer(program: &mut Program) {
     inference.scanned_pointers();
     let mut data = inference.items;
     data.sort_by_key(|item| item.address);
-    program.data = data;
+    program.data = data.into();
 }
 
 struct Inference<'a> {

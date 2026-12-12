@@ -112,7 +112,7 @@ pub(crate) fn pointer_seeds(program: &Program) -> Vec<u64> {
     };
     let mut seeds = std::collections::BTreeSet::new();
 
-    for item in &program.data {
+    for item in program.data.iter() {
         if item.kind != DataType::Scalar(Scalar::Pointer) {
             continue;
         }

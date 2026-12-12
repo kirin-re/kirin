@@ -510,7 +510,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         program.instructions.clear();
         program.functions.clear();
-        program.data.clear();
+        std::sync::Arc::make_mut(&mut program.data).clear();
         program.memory = vec![MemoryBlock {
             start: 0x1000,
             length: 0x80,
@@ -519,7 +519,7 @@ mod tests {
             bytes: vec![0; 0x80].into(),
         }];
 
-        program.data.push(DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
             address: 0x1040,
             bytes: vec![7; 32],
             label: "table".into(),
@@ -564,7 +564,7 @@ mod tests {
         replacement.keep_folds(&previous);
         assert_eq!(folds(&replacement), (true, false));
         assert_eq!(replacement.listing.len(), previous.listing.len());
-        program.data.clear();
+        std::sync::Arc::make_mut(&mut program.data).clear();
         program.memory.clear();
         let mut reclassified = ProgramView::new(program).unwrap();
         reclassified.keep_folds(&previous);

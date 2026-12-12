@@ -279,7 +279,7 @@ mod tests {
         let mut data: DefinedData = program.data[0].clone();
         data.address = 0x1030;
         data.bytes = vec![0; 4];
-        program.data = vec![data];
+        program.data = vec![data].into();
 
         program
     }
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn up_and_down_step_over_an_expanded_array() {
         let mut program = program();
-        program.data.push(DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
             address: 0x1003,
             bytes: (0..32).collect(),
             label: "table".into(),
@@ -358,7 +358,7 @@ mod tests {
                 count: 32,
             },
         });
-        program.data.sort_by_key(|data| data.address);
+        std::sync::Arc::make_mut(&mut program.data).sort_by_key(|data| data.address);
         let listing = Listing::new(&program).unwrap();
         let go = |from, motion| moved(&listing, &program, from, motion);
         assert_eq!(go(0x1003, Move::Down), Some(0x1023));

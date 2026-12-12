@@ -135,7 +135,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
         functions: vec![].into(),
         instructions: Default::default(),
         references: Default::default(),
-        data: vec![],
+        data: Default::default(),
     };
 
     if program.regions.is_empty() {
@@ -191,7 +191,7 @@ pub fn add_strings(
         if let Some(raw) = program.read(string.address..end) {
             let raw = &raw[..];
             let kind = kirin_core::data::DataType::String(encoding);
-            program.data.push(DefinedData {
+            std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
                 address: string.address,
                 bytes: raw.to_vec(),
                 label: kind.label(string.address),

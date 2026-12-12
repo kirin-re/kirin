@@ -1,8 +1,8 @@
 //! Builds a listing from a program: headings, unclassified runs, padding and the rows of
 //! each object.
 
+use super::Listing;
 use super::rows::{Fill, Row, Span, object_row};
-use super::{Listing, branch_targets};
 use kirin_core::program::{AnalysisObject, Function, Program};
 
 //
@@ -159,7 +159,11 @@ impl Listing {
         // gathered once for the whole program.
         // Objects arrive in address order, so a cursor over the sorted labels answers each
         // instruction without a lookup.
-        let mut labeled: Vec<u64> = branch_targets(program)
+        let mut labeled: Vec<u64> = program
+            .instructions
+            .branch_targets()
+            .iter()
+            .copied()
             .chain(program.labels.keys().copied())
             .chain(program.user_labels.iter().copied())
             .filter(|address| !starts_function(*address))

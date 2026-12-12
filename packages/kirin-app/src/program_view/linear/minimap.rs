@@ -164,7 +164,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         program.instructions.clear();
         program.functions.clear();
-        program.data.clear();
+        std::sync::Arc::make_mut(&mut program.data).clear();
         let mut text = program.regions[0].clone();
         program.regions[0].name = "padding".into();
         program.regions[0].length = 1;

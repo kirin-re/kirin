@@ -83,7 +83,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         program.functions.clear();
         program.instructions.clear();
-        program.data.clear();
+        std::sync::Arc::make_mut(&mut program.data).clear();
         program.regions = vec![Region {
             name: "padding".into(),
             start: 0x200_0000_0000,
@@ -115,7 +115,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         program.functions.clear();
         program.instructions.clear();
-        program.data.clear();
+        std::sync::Arc::make_mut(&mut program.data).clear();
         program.memory.clear();
         let region = |start, length| Region {
             name: "unknown".into(),
@@ -140,7 +140,7 @@ mod tests {
             program::DefinedData,
         };
         let mut program = kirin_core::program::sample();
-        program.data.push(DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
             address: 0x1048,
             bytes: (0..48).collect(),
             label: "table".into(),
@@ -197,7 +197,7 @@ mod tests {
     fn unclassified_runs_pin_their_heading() {
         let mut program = kirin_core::program::sample();
         program.instructions.clear();
-        program.data.clear();
+        std::sync::Arc::make_mut(&mut program.data).clear();
         program.functions.clear();
         let mut bytes = vec![0; 0x80];
         bytes.fill(0xaa);

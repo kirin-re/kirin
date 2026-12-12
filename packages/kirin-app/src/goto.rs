@@ -21,7 +21,7 @@ fn symbol(
             addresses.insert(function.start);
         }
     }
-    for data in &program.data {
+    for data in program.data.iter() {
         if data.label == query {
             addresses.insert(data.address);
         }
@@ -151,16 +151,16 @@ mod tests {
             assert!(resolve(&program, None, 0x1000, query).is_err(), "{query}");
         }
 
-        program.data[0].label = "helper".into();
+        std::sync::Arc::make_mut(&mut program.data)[0].label = "helper".into();
         assert!(
             resolve(&program, None, 0x1000, "helper")
                 .unwrap_err()
                 .contains("ambiguous")
         );
 
-        program.data[0].label = "dead".into();
+        std::sync::Arc::make_mut(&mut program.data)[0].label = "dead".into();
         assert_eq!(resolve(&program, None, 0x1000, "dead"), Ok(0x2000));
-        program.data[0].label = "main+12".into();
+        std::sync::Arc::make_mut(&mut program.data)[0].label = "main+12".into();
         assert_eq!(resolve(&program, None, 0x1000, "main+12"), Ok(0x2000));
     }
 }

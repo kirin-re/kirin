@@ -226,7 +226,7 @@ fn compose(
         }
     }
     if defined {
-        program.data.sort_by_key(|data| data.address);
+        std::sync::Arc::make_mut(&mut program.data).sort_by_key(|data| data.address);
     }
     if cancelled() {
         return Err("Classification cancelled".into());
@@ -270,7 +270,7 @@ fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
         {
             continue;
         }
-        program.data.push(DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
             address,
             bytes: bytes.to_vec(),
             // A user's type keeps the symbol's name, as the engine prints it.
@@ -378,7 +378,7 @@ fn clear(program: &mut Program, range: &Range<u64>) -> Result<(), String> {
     program
         .instructions
         .retain(|i| !overlaps(i.address, i.bytes.len()));
-    program.data.retain(|d| !overlaps(d.address, d.bytes.len()));
+    std::sync::Arc::make_mut(&mut program.data).retain(|d| !overlaps(d.address, d.bytes.len()));
 
     for function in &mut program.functions {
         if function.start < range.end && function.end > range.start {
@@ -400,10 +400,10 @@ mod tests {
         let unsigned = |size| DataType::Scalar(Scalar::Unsigned(size));
         assert_eq!(cycled_integer(&program, 0x2000, true), unsigned(1));
         assert_eq!(cycled_integer(&program, 0x2000, false), unsigned(8));
-        program.data[0].kind = unsigned(4);
+        std::sync::Arc::make_mut(&mut program.data)[0].kind = unsigned(4);
         assert_eq!(cycled_integer(&program, 0x2000, true), unsigned(8));
         assert_eq!(cycled_integer(&program, 0x2000, false), unsigned(2));
-        program.data[0].kind = unsigned(8);
+        std::sync::Arc::make_mut(&mut program.data)[0].kind = unsigned(8);
         assert_eq!(cycled_integer(&program, 0x2000, true), unsigned(1));
         assert_eq!(suggested_array(&program, 0x2000, Some(32)), "u64[4]");
         assert_eq!(suggested_array(&program, 0x1fff, Some(3)), "u8[3]");

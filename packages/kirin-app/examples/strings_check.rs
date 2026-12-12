@@ -71,7 +71,7 @@ fn main() {
     println!("instructions {}", p.instructions.len());
     let mut kinds = std::collections::BTreeMap::new();
 
-    for d in &p.data {
+    for d in p.data.iter() {
         *kinds
             .entry(
                 format!("{:?}", d.kind)

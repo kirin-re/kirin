@@ -114,7 +114,7 @@ pub(crate) fn program(
         functions: vec![].into(),
         instructions: Default::default(),
         references: Default::default(),
-        data: vec![],
+        data: Default::default(),
     };
 
     // External symbols have addresses but no bytes. A region without bytes covers them, so

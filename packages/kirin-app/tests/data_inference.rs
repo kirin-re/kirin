@@ -20,7 +20,7 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
         let seconds = started.elapsed().as_secs_f64();
         Listing::new(&program).unwrap();
         let mut kinds = std::collections::BTreeMap::<String, usize>::new();
-        for item in &program.data {
+        for item in program.data.iter() {
             let kind = match item.kind {
                 DataType::Array { element, .. } => format!("{element}[]"),
                 kind => kind.to_string(),

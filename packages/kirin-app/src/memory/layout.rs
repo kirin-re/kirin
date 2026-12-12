@@ -462,8 +462,7 @@ impl Layout {
             .instructions
             .retain(|i| retained(i.address, i.bytes.len() as u64));
 
-        result
-            .data
+        std::sync::Arc::make_mut(&mut result.data)
             .retain(|d| retained(d.address, d.bytes.len() as u64));
 
         result

@@ -17,7 +17,7 @@ fn main() {
     assert!(count > 0 && region_count > 0 && region_count <= count);
     let mut program = sample();
     program.functions.clear();
-    program.data.clear();
+    std::sync::Arc::make_mut(&mut program.data).clear();
     program.regions = (0..region_count)
         .map(|index| {
             let start = 0x1000 + (index * count / region_count) * 4;

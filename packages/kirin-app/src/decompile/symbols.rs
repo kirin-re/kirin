@@ -268,8 +268,8 @@ mod tests {
             address: None,
         });
 
-        program.data.retain(|data| data.address != 0x2000);
-        program.data.push(kirin_core::program::DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).retain(|data| data.address != 0x2000);
+        std::sync::Arc::make_mut(&mut program.data).push(kirin_core::program::DefinedData {
             address: 0x2000,
             bytes: vec![0; 8],
             label: "__imp_write".into(),
@@ -277,7 +277,7 @@ mod tests {
             kind: Default::default(),
         });
 
-        program.data.sort_by_key(|data| data.address);
+        std::sync::Arc::make_mut(&mut program.data).sort_by_key(|data| data.address);
         let path = std::env::temp_dir().join(format!(
             "kirin-symbol-slot-{}.kirin",
             crate::scratch::unique()
@@ -462,9 +462,9 @@ mod tests {
             display: String::new(),
             kind: Default::default(),
         };
-        named.data.retain(|data| data.address != 0x2000);
-        named.data.push(data("__imp_write"));
-        named.data.sort_by_key(|data| data.address);
+        std::sync::Arc::make_mut(&mut named.data).retain(|data| data.address != 0x2000);
+        std::sync::Arc::make_mut(&mut named.data).push(data("__imp_write"));
+        std::sync::Arc::make_mut(&mut named.data).sort_by_key(|data| data.address);
         let plain = Knowledge::load_at(&named, None, path.with_extension("plain")).unwrap();
         let mut derived = baseline.clone();
         apply(&mut derived, &named, &plain, None);
@@ -475,9 +475,9 @@ mod tests {
         );
 
         let index = named.data.iter().position(|d| d.address == 0x2000).unwrap();
-        named.data[index] = data("dat_2000");
+        std::sync::Arc::make_mut(&mut named.data)[index] = data("dat_2000");
         let mut kept = baseline.clone();
-        named.data[index].label = "str_2000".into();
+        std::sync::Arc::make_mut(&mut named.data)[index].label = "str_2000".into();
         apply(&mut kept, &named, &plain, None);
         assert!(kept.code.contains("helper() + dat_2000"));
         assert_eq!(&result.code[result.comments[0].range.clone()], "note");

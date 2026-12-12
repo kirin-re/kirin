@@ -1,6 +1,7 @@
 //! Shared instruction inventories with isolated mutation.
 
 use super::Instruction;
+use crate::program::ReferenceKind;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::TryReserveError,
@@ -10,13 +11,18 @@ use std::{
 
 /// Sorted instruction list shared between snapshots, copied on the first mutation.
 ///
-/// Also caches the indices where consecutive instructions stop being contiguous.
+/// Also caches facts derived from the whole list, which a mutation drops.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Instructions(
-    Arc<Vec<Instruction>>,
-    #[serde(skip)] OnceLock<Arc<Vec<usize>>>,
-);
+pub struct Instructions {
+    list: Arc<Vec<Instruction>>,
+    /// Indices where consecutive instructions stop being contiguous.
+    #[serde(skip)]
+    breaks: OnceLock<Arc<Vec<usize>>>,
+    /// Sorted, distinct targets of branches.
+    #[serde(skip)]
+    branch_targets: OnceLock<Arc<Vec<u64>>>,
+}
 
 impl Instructions {
     /// Computes the cached contiguity breaks, so a published UI snapshot does not pay for them.
@@ -25,7 +31,7 @@ impl Instructions {
     }
 
     fn breaks(&self) -> &Arc<Vec<usize>> {
-        self.1.get_or_init(|| {
+        self.breaks.get_or_init(|| {
             Arc::new(
                 self.windows(2)
                     .enumerate()
@@ -35,6 +41,32 @@ impl Instructions {
                     })
                     .collect(),
             )
+        })
+    }
+
+    /// Returns `true` if a branch or conditional branch targets `address`.
+    pub fn is_branch_target(&self, address: u64) -> bool {
+        self.branch_targets().binary_search(&address).is_ok()
+    }
+
+    /// Returns the sorted, distinct targets of branches and conditional branches.
+    ///
+    /// The first call scans every instruction. Clones share the result.
+    pub fn branch_targets(&self) -> &[u64] {
+        self.branch_targets.get_or_init(|| {
+            let mut targets: Vec<u64> = self
+                .iter()
+                .filter(|instruction| {
+                    matches!(
+                        instruction.reference_kind,
+                        ReferenceKind::Branch | ReferenceKind::ConditionalBranch
+                    )
+                })
+                .filter_map(|instruction| instruction.target)
+                .collect();
+            targets.sort_unstable();
+            targets.dedup();
+            Arc::new(targets)
         })
     }
 
@@ -90,7 +122,7 @@ impl Instructions {
 
         // A list no snapshot shares gives up its instructions; a shared one is copied.
         let old: Box<dyn Iterator<Item = Instruction>> =
-            match Arc::try_unwrap(std::mem::take(&mut self.0)) {
+            match Arc::try_unwrap(std::mem::take(&mut self.list)) {
                 Ok(owned) => Box::new(owned.into_iter()),
                 Err(shared) => Box::new((0..shared.len()).map(move |index| shared[index].clone())),
             };
@@ -111,20 +143,25 @@ impl Instructions {
 impl Deref for Instructions {
     type Target = Vec<Instruction>;
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.list
     }
 }
 
 impl DerefMut for Instructions {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.1.take();
-        Arc::make_mut(&mut self.0)
+        self.breaks.take();
+        self.branch_targets.take();
+        Arc::make_mut(&mut self.list)
     }
 }
 
 impl From<Vec<Instruction>> for Instructions {
     fn from(value: Vec<Instruction>) -> Self {
-        Self(Arc::new(value), OnceLock::new())
+        Self {
+            list: Arc::new(value),
+            breaks: OnceLock::new(),
+            branch_targets: OnceLock::new(),
+        }
     }
 }
 
@@ -154,7 +191,7 @@ impl IntoIterator for Instructions {
     type Item = Instruction;
     type IntoIter = std::vec::IntoIter<Instruction>;
     fn into_iter(self) -> Self::IntoIter {
-        Arc::unwrap_or_clone(self.0).into_iter()
+        Arc::unwrap_or_clone(self.list).into_iter()
     }
 }
 
@@ -239,7 +276,7 @@ mod tests {
         let encoded = serde_json::to_vec(&original).unwrap();
         assert_eq!(encoded, serde_json::to_vec(original.as_slice()).unwrap());
         let restored: Instructions = serde_json::from_slice(&encoded).unwrap();
-        assert!(restored.1.get().is_none());
+        assert!(restored.breaks.get().is_none());
         assert!(restored.covers(0..4));
     }
 

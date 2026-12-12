@@ -452,15 +452,15 @@ mod tests {
             demangled: Some("write".into()),
             address: None,
         });
-        program.data.retain(|data| data.address != 0x2000);
-        program.data.push(kirin_core::program::DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).retain(|data| data.address != 0x2000);
+        std::sync::Arc::make_mut(&mut program.data).push(kirin_core::program::DefinedData {
             address: 0x2000,
             bytes: vec![0; 8],
             label: "__imp_write".into(),
             display: String::new(),
             kind: Default::default(),
         });
-        program.data.sort_by_key(|data| data.address);
+        std::sync::Arc::make_mut(&mut program.data).sort_by_key(|data| data.address);
         let index = program
             .instructions
             .iter()

@@ -15,7 +15,7 @@ fn main() {
     let mut program = kirin_core::program::sample();
     program.instructions.clear();
     program.functions.clear();
-    program.data.clear();
+    std::sync::Arc::make_mut(&mut program.data).clear();
     program.memory.clear();
     program.regions = vec![Region {
         name: "arrays".into(),
@@ -27,7 +27,7 @@ fn main() {
     }];
 
     for index in 0..count {
-        program.data.push(DefinedData {
+        std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
             address: 0x1000 + index * 32,
             bytes: vec![7; 32],
             label: format!("array_{index}"),

@@ -176,7 +176,7 @@ pub(crate) fn inspect(
         functions: vec![].into(),
         instructions: Default::default(),
         references: Default::default(),
-        data: vec![],
+        data: Default::default(),
     })
 }
 
