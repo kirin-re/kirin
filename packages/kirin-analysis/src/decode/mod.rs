@@ -1,14 +1,15 @@
-//! Decodes instructions incrementally through the engine, keeping the code that the engine's
-//! reference walk reaches.
+//! Decodes instructions through the engine, keeping the code that the engine's reference walk
+//! reaches.
 //!
-//! - `window`: lifts a range on a decode server as windows.
-//! - `pcode`: the lifted instructions those windows hold.
+//! - `window`: lifts ranges on a decode server as windows.
+//! - `pcode`: the raw p-code of the instructions that a lift returns.
 //! - `convert`: turns lifted instructions into instructions.
 //! - `filler`: recognizes padding instructions from their p-code.
-//! - `walked`: keeps the code that the engine's reference walk decoded, with the references
-//!   and jump tables the walk found, and `flow` builds its blocks.
-//! - `session`: the API that background jobs use.
-//! - `isa`: what differs between instruction sets.
+//! - `walked`: selects the code that the reference walk decoded, along with the references and
+//!   jump tables that the walk found.
+//! - `flow`: builds basic blocks from the control flow of decoded instructions.
+//! - `session`: the engine session that background jobs use.
+//! - `isa`: instruction-set modes, such as ARM and Thumb.
 
 pub mod isa;
 
@@ -35,11 +36,14 @@ use std::{
 };
 
 impl Engine {
-    /// Returns the half-open code ranges reachable from `start` through fall-through and jumps.
+    /// Returns the half-open code ranges reachable from `start` through fall-through, jumps,
+    /// and jump tables.
     ///
-    /// Only direct jumps are followed. The walk stops at calls, computed jumps, data items,
-    /// function starts and after 16 KiB. If `into_code` is false, it also stops at
-    /// instructions that are already decoded. The "Disassemble here" command uses this.
+    /// The linear decode ends at the first data item or function start after `start`, at the
+    /// end of the mapped memory, or 16 KiB after `start`. If `into_code` is false, it also
+    /// ends at the next decoded instruction. A path ends at a return or at a computed jump
+    /// without a known table. A call continues at the next instruction. The "Disassemble here"
+    /// command uses this.
     pub fn reachable_code(
         &self,
         input: &Path,
@@ -130,8 +134,8 @@ impl Engine {
 
     /// Decodes `requested` into `program` in place, using the strategy in `mode`.
     ///
-    /// If `verified` is true, the caller has already checked the source hash, decoding runs
-    /// as background work, and the final program check is skipped.
+    /// If `verified` is true, the caller has already checked the source hash. Decoding then
+    /// runs as background work, and the final program check is skipped.
     ///
     /// # Errors
     ///
@@ -199,8 +203,8 @@ impl Engine {
     }
 
     // Decodes each of `ranges` linearly from `program` without changing it. The ranges of
-    // each instruction set share a single engine request, because each request forks the
-    // decode server.
+    // each instruction set share one engine request, because each request runs in a forked
+    // child of the decode server.
     fn decode_linear(
         &self,
         input: &Path,
@@ -272,8 +276,8 @@ impl Engine {
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
 
-        // A raw image keeps only the code the walk decoded and the padding that follows it,
-        // so its window ends at the alignment gap after that code instead of running over
+        // Only the code that the walk decoded and the padding after it are kept for a raw image.
+        // The window therefore ends at the alignment gap after that code instead of running over
         // data.
         let window = if program.raw_image.is_some() {
             let walked_end = code
@@ -335,7 +339,7 @@ fn admit(program: &Program, requested: &Range<u64>) -> Result<()> {
     Ok(())
 }
 
-// Checks that code decoded for `requested` holds instructions and ends on an instruction
+// Checks that code decoded for `requested` contains instructions and ends on an instruction
 // boundary of `program`.
 fn finish(program: &Program, requested: &Range<u64>, decoded: Decoded) -> Result<Decoded> {
     if decoded.instructions.is_empty() {
@@ -368,7 +372,8 @@ fn splits_instruction(program: &Program, boundary: u64) -> bool {
         })
 }
 
-// Checks that the source of `program` is unchanged, unless decoding was cancelled.
+// Checks that the source of `program` is unchanged. Returns `Error::Cancelled` if decoding was
+// cancelled first.
 fn verify(input: &Path, program: &Program, cancel: &Cancellation) -> Result<()> {
     if cancel.is_cancelled() {
         return Err(Error::Cancelled);
@@ -378,8 +383,8 @@ fn verify(input: &Path, program: &Program, cancel: &Cancellation) -> Result<()> 
 
 impl Engine {
     // Lifts the windows that `walked::windows` splits `range` into, each on the decode server
-    // for the mode of its code. Returns their instructions in address order, and the notes
-    // of the engine.
+    // for the mode of its code. Returns the instructions of the windows in address order,
+    // along with the engine notes.
     fn lift_walked(
         &self,
         program: &Program,
@@ -410,15 +415,21 @@ impl Engine {
 /// Instructions and their flow, in address order, as decoding lifts them.
 type Linear = Vec<(kirin_core::program::Instruction, flow::Flow)>;
 
-/// Code decoded from a range of a program, which [`apply`] adds to that program.
+/// Code decoded from a range of a program, ready to be applied to that program.
 pub struct Decoded {
     /// Range whose instructions the decoded code replaces.
     replaced: Range<u64>,
+
+    /// Decoded instructions, in address order.
     instructions: Vec<kirin_core::program::Instruction>,
+
+    /// The flow of each decoded instruction, by address.
     flows: BTreeMap<u64, flow::Flow>,
 
     /// Functions whose end the flow decided, with that end.
     extents: Vec<(u64, u64)>,
+
+    /// Notes that the engine recorded while decoding.
     notes: Vec<String>,
 }
 
@@ -461,10 +472,10 @@ pub(crate) fn apply(program: &mut Program, mut decoded: Vec<Decoded>) -> Result<
             ))
         })?;
 
-    // A raw image has no object extents to trust over the flow. In an object, the flow
-    // moves the end before trailing alignment padding, which then belongs to no function.
-    // Affected control-flow graphs are rebuilt when every instruction of the function has a
-    // flow, and cleared otherwise.
+    // A raw image has no object extents to trust over the flow. In an object, the flow can
+    // move a function's end before trailing alignment padding, and that padding then belongs
+    // to no function. A function's blocks are rebuilt only when every instruction in it has a
+    // flow. Otherwise its blocks are cleared.
     let touched = |start: u64, end: u64| {
         let index = replaced.partition_point(|range| range.end <= start);
         replaced.get(index).is_some_and(|range| range.start < end)
@@ -559,7 +570,7 @@ pub const LARGEST_FUNCTION: u64 = 1 << 20;
 /// Strategy for decoding a range.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Decoding<'a> {
-    /// Decodes linearly, as range disassembly by the user requests.
+    /// Linear decoding of ranges that the user chose to disassemble.
     Linear,
 
     /// Keeps the code that the engine's reference walk decoded in the range.
@@ -581,8 +592,9 @@ pub fn free_seeds(program: &Program) -> Vec<u64> {
 
 /// Largest alignment gap that a job of a raw image reads after the code the walk decoded.
 ///
-/// The gap holds padding only when filler fills it up to the next function. Code is aligned
-/// to at most a 64-byte cache line, so a longer gap holds data or code the walk never reached.
+/// The gap holds padding only when filler fills it up to the next function. The limit assumes
+/// that code is aligned to at most a 64-byte cache line. A longer gap may hold data or code
+/// that the walk never reached.
 const ALIGNMENT_GAP: u64 = 64;
 
 #[cfg(test)]

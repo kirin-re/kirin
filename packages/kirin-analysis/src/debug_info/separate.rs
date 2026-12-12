@@ -1,18 +1,20 @@
 //! Finds debug info that distributions ship in a separate file.
 //!
-//! An ELF stripped of its DWARF names its debug file in two ways:
+//! An ELF stripped of its DWARF refers to its debug file in one of two ways:
 //!
-//! - a build ID note, looked up as `/usr/lib/debug/.build-id/xx/yyyy.debug`;
-//! - a `.gnu_debuglink` section holding a file name and CRC-32, looked up beside the
-//!   program, in its `.debug` folder, and under `/usr/lib/debug` at the program folder.
+//! - A build ID note, which is looked up as `/usr/lib/debug/.build-id/xx/yyyy.debug`.
+//! - A `.gnu_debuglink` section, which holds a file name and a CRC-32. The file is looked up
+//!   beside the program, in its `.debug` folder, and under each debug root in the program's
+//!   own directory path.
 //!
 //! These are the locations GDB searches. A debug file shrunk by dwz also names a
-//! supplementary file (`.gnu_debugaltlink`, a path and a build ID) that holds what
-//! several programs share. It is found by its path and its build ID in the same way.
+//! supplementary file. Its path and build ID are in the `.gnu_debugaltlink` section. The
+//! supplementary file is looked up beside the debug file first, then by build ID under the
+//! debug roots.
 //!
-//! Every candidate must hold DWARF and match the build ID, or the link CRC when the
-//! program has no build ID. A project embeds the debug files its analysis read and
-//! registers them by build ID when it opens ([`register`]), so a moved program still
+//! Every candidate must hold DWARF and match the build ID, or the link CRC when the program has
+//! no build ID. A project embeds the debug files that its analysis read. When the project
+//! opens, they are registered by build ID and CRC ([`register`]). A moved program then still
 //! finds them. A debug file chosen by the user is registered the same way.
 
 use object::{Object, ObjectSection};
@@ -24,9 +26,9 @@ use std::{
 
 /// Returns the directories where distributions install debug files.
 ///
-/// Inside a Flatpak sandbox `/usr` belongs to the runtime, and the host's `/usr/lib/debug` is under
-/// `/run/host` if the sandbox may read the host system. Elsewhere that directory does not exist,
-/// so searching it finds nothing.
+/// Inside a Flatpak sandbox, `/usr` belongs to the runtime. The host's `/usr/lib/debug` is then
+/// under `/run/host`, if the sandbox may read the host system. Outside a sandbox,
+/// `/run/host` does not exist, and searching it finds nothing.
 pub fn roots() -> Vec<PathBuf> {
     vec![
         PathBuf::from("/usr/lib/debug"),
@@ -102,7 +104,7 @@ pub fn carries_dwarf(bytes: &[u8]) -> bool {
     object::File::parse(bytes).is_ok_and(|file| has_dwarf(&file))
 }
 
-// Returns `true` if `file` carries DWARF of its own. Stripped binaries can keep empty or
+// Returns `true` if `file` carries DWARF of its own. Stripped binaries can contain empty or
 // NOBITS `.debug_info` placeholders, which do not count.
 fn has_dwarf(file: &object::File) -> bool {
     [".debug_info", ".zdebug_info"].iter().any(|name| {
@@ -130,7 +132,7 @@ fn remember(key: Vec<u8>, path: &Path) {
 
 /// Registers the debug file at `path` so [`locate`] finds it by build ID or CRC.
 ///
-/// The CRC key serves programs that name their debug file only by `.gnu_debuglink`.
+/// The CRC key is for programs that name their debug file only by `.gnu_debuglink`.
 /// Files that are not ELF, cannot be read, or hold no DWARF are ignored.
 pub fn register(path: &Path) {
     use std::io::Read;
@@ -160,9 +162,12 @@ pub fn register(path: &Path) {
     remember(crc_key(crc32fast::hash(&bytes)), path);
 }
 
-/// Separate debug file that was found and read.
+/// Separate debug file that [`locate`] found and read.
 pub struct Found {
+    /// Path that the debug file was read from.
     pub path: PathBuf,
+
+    /// Contents of the debug file.
     pub bytes: kirin_core::bytes::Bytes,
 
     /// Supplementary dwz file with its path, if the debug file names one.
@@ -171,9 +176,11 @@ pub struct Found {
 
 /// Result of searching for the separate debug file of a program.
 pub enum Located {
+    /// The debug file and its supplementary file, if any, were found.
     Found(Found),
 
-    /// Debug file that is named but not found, with the file name to look for.
+    /// The program refers to a debug file that was not found. The string is the file name to
+    /// look for.
     Missing(String),
 }
 
@@ -181,9 +188,14 @@ pub enum Located {
 ///
 /// # Returns
 ///
-/// Returns `None` if the program is not ELF, has DWARF of its own, or names no debug
-/// file. A program that names its debug file only by build ID also returns `None` when
-/// the file is not found, because nearly every program has a build ID.
+/// Returns `None` if:
+///
+/// - the program is not ELF, or it has DWARF of its own;
+/// - the program names no debug file.
+///
+/// A program that names its debug file only by build ID also returns `None` when the file is
+/// not found, because nearly every program has a build ID. A program with a debug link returns
+/// `Located::Missing` when the debug file or its supplementary file is not found.
 pub fn locate(object: &[u8], source: &Path) -> Option<Located> {
     locate_in(object, source, &roots())
 }
@@ -224,8 +236,9 @@ pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Loca
         let bytes = crate::source::read(&path).ok()?;
         wanted.matches(&bytes).then_some((path, bytes))
     }) else {
-        // Only a debug link shows that the program was split. A build ID alone is
-        // looked up quietly, because nearly every program has one.
+        // Only a debug link means the program was split. A missing file is reported only when
+        // there is a link. A build ID alone is looked up quietly, because nearly every program has
+        // one.
         return wanted
             .link
             .is_some()
@@ -243,7 +256,8 @@ pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Loca
 /// Finds the supplementary dwz file named by the debug file `bytes` read from `path`.
 ///
 /// A program with its own DWARF passes itself as the debug file. The supplementary file
-/// is searched beside `path`, by build ID under `roots`, and among registered files.
+/// is searched for beside `path` under its name, then by build ID under `roots`, then among
+/// the registered files.
 ///
 /// # Returns
 ///

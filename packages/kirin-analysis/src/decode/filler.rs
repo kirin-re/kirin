@@ -1,8 +1,8 @@
 //! Recognizes filler instructions from their p-code, on any instruction set.
 //!
 //! Filler is what an assembler or linker puts into alignment gaps: instructions that do
-//! nothing, and traps that stop execution. The rule reads only p-code, so an instruction set
-//! needs no list of its padding instructions.
+//! nothing, and traps that stop execution. The check reads only p-code, so no instruction set
+//! needs a list of its padding instructions.
 
 use super::pcode::{Instruction, Op, Space, Varnode};
 use kirin_engine_protocol::Opcode;
@@ -33,7 +33,7 @@ enum Value {
     Unknown,
 }
 
-/// Storage location of a varnode: its address space, offset and size.
+/// Key of the storage that a varnode refers to. Varnodes with equal keys share storage.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
     space: SpaceKind,
@@ -68,10 +68,10 @@ impl Key {
 // Runs the ops symbolically and checks that each register or memory location they write
 // ends up holding its own original value.
 //
-// Only operations that pass a value through unchanged are followed: a copy, and arithmetic
-// with an identity constant such as `x | 0` or `x << 0`. Any other write to a register or
-// memory counts as a change. So do a store, a branch, a load (which can reach memory-mapped
-// I/O) and a user-defined operation (which can do anything), even into a temporary.
+// Only a copy, or arithmetic with an identity constant such as `x | 0` or `x << 0`, keeps a
+// value unchanged. Any other write to a register or memory counts as a change. A store, a
+// branch, a load, and a user-defined operation also count, even when the result goes to a
+// temporary. A load can reach memory-mapped I/O, and a user-defined operation can do anything.
 fn changes_nothing(ops: &[Op]) -> bool {
     let mut written: Vec<(Key, Value)> = Vec::new();
     let value_at = |written: &[(Key, Value)], key: Key| {
@@ -134,10 +134,10 @@ fn changes_nothing(ops: &[Op]) -> bool {
 
 // Returns `true` for an instruction that only raises a trap and never continues.
 //
-// SLEIGH writes a trap as a user-defined operation that yields the handler address,
-// followed by an indirect branch or call to it. A trap that ends execution there, such as
-// `ud2`, ends with that branch. One modelled as a call into the handler, such as `int3`,
-// ends with a return. A system call continues after the call, so it does not count.
+// SLEIGH models a trap as a user-defined operation that yields the handler address, followed
+// by an indirect branch or call to that address. A trap that ends execution, such as `ud2`,
+// ends with the branch. A trap modelled as a call into the handler, such as `int3`, ends
+// with a return. A system call continues after the call, so it does not count.
 fn traps(ops: &[Op]) -> bool {
     if !ops
         .last()

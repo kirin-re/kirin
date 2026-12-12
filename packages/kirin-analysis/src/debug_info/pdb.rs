@@ -1,24 +1,25 @@
 //! Reads types from the PDB of a PE program.
 //!
 //! The program database is translated into the same entry graph that the DWARF reader
-//! builds ([`super::dwarf`]). A single writer then spells both as C, so everything
-//! downstream is shared: the debug-info layer, the decompiler directives and the Types
-//! window.
+//! builds ([`super::dwarf`]). The shared writer then spells both as C. The debug-info layer,
+//! the decompiler directives, and the Types window all consume the result.
 //!
 //! The engine reads only names and procedure extents from a PDB, never its types. The
-//! reading made here is therefore what the decompiler uses for every source language.
-//! C++ classes are written as C by the shared writer: base classes become `_base`
-//! members, and names that are not C identifiers become bytes.
+//! decompiler therefore uses the types read here for every source language.
 //!
-//! A PDB is searched in the same places the engine searches:
+//! The shared writer spells C++ classes as C. Base classes become `_base` members, and a
+//! record whose name is not a C identifier becomes a byte array.
+//!
+//! Kirin searches these places for a PDB, and stops at the first one whose GUID and age match:
 //!
 //! - the path in the CodeView record;
 //! - the file name from that path, beside the program;
-//! - `<program>.pdb` beside the program.
+//! - `<program>.pdb` beside the program;
+//! - the PDBs registered by GUID and age.
 //!
-//! Only a PDB whose GUID and age match the record is read. A project embeds the PDB its
-//! program read. When the project opens, embedded PDBs are registered by GUID and age
-//! ([`register`]), so they are still found after the program moves.
+//! Only a PDB whose GUID and age match the record is used. A project embeds the PDB that its
+//! program read. When the project opens, its embedded PDBs are registered by GUID and age
+//! ([`register`]). Registration lets them be found after the program moves.
 
 use super::dwarf::{Declarations, Die, Tag};
 use object::{Object, ObjectKind};
@@ -34,6 +35,8 @@ use std::{
 pub struct Record {
     /// GUID bytes in the mixed-endian Microsoft layout stored in the record.
     pub guid: [u8; 16],
+
+    /// Age that the linker stored with the GUID. A PDB must match both values.
     pub age: u32,
 
     /// PDB path written by the linker, often a Windows path.
@@ -56,10 +59,11 @@ pub fn record(object: &[u8]) -> Option<Record> {
     })
 }
 
-// GUID of a PDB, in CodeView record byte order, with its age.
+// GUID and age of a PDB, in CodeView record byte order.
 type Fingerprint = ([u8; 16], u32);
 
-// Registered PDBs keyed by fingerprint: those embedded in open projects or chosen by the user.
+// Registered PDBs, keyed by fingerprint. Entries come from PDBs embedded in open projects
+// or chosen by the user.
 static REGISTERED: Mutex<Option<HashMap<Fingerprint, PathBuf>>> = Mutex::new(None);
 
 /// Registers the PDB at `path` so [`locate`] finds it by GUID and age.
@@ -132,11 +136,12 @@ pub fn is_pdb(bytes: &[u8]) -> bool {
 
 /// Finds the PDB that the PE `object`, read from `source`, was linked with.
 ///
-/// Returns the path and bytes of the first candidate whose GUID and age match.
+/// Returns the path and bytes of the first candidate whose GUID and age match. The
+/// candidates are listed in the module docs.
 ///
 /// # Returns
 ///
-/// Returns `None` if the program names no PDB or no matching PDB is found.
+/// Returns `None` if the program names no PDB or no candidate matches.
 pub fn locate(object: &[u8], source: &Path) -> Option<(PathBuf, Vec<u8>)> {
     let record = record(object)?;
     let named = record
@@ -196,7 +201,7 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
         offset.to_rva(&map).map(|rva| base + u64::from(rva.0))
     };
 
-    // Typedefs and globals come from the global symbol stream. Procedures, statics and
+    // Typedefs and globals come from the global symbol stream. Procedures, statics, and
     // locals come from the symbol stream of each module.
     let globals = pdb.global_symbols().map_err(error)?;
     let mut symbols = globals.iter();
@@ -279,7 +284,7 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
             {
                 match kind {
                     S_FRAMEPROC => procedure.frame = Frame::read(bytes),
-                    // These records give the home of the preceding S_LOCAL.
+                    // These records contain the location of the preceding S_LOCAL.
                     S_DEFRANGE_FRAMEPOINTER_REL | S_DEFRANGE_FRAMEPOINTER_REL_FULL_SCOPE => {
                         if let (Some(local), Some(offset)) =
                             (procedure.locals.last_mut(), read_i32(bytes, 2))
@@ -403,7 +408,7 @@ struct Procedure {
 //
 // Entry graph under construction for the DWARF writer.
 //
-// Entries for type records are keyed by type index, which stays below `SYNTHETIC`.
+// Entries for type records are keyed by type index, which is below `SYNTHETIC`.
 // Other entries are numbered from `SYNTHETIC`.
 struct Graph<'t> {
     dies: HashMap<usize, Die>,
@@ -463,7 +468,7 @@ impl<'t> Graph<'t> {
             self.records.insert(item.index(), data);
         }
 
-        // Translates every record, so the writer also sees types that no symbol names.
+        // Translates every record. The writer then also sees types that no symbol names.
         let mut indices: Vec<TypeIndex> = self.records.keys().copied().collect();
         indices.sort_unstable_by_key(|index| index.0);
 
@@ -486,7 +491,7 @@ impl<'t> Graph<'t> {
         key
     }
 
-    // Resolves a forward reference to its complete definition, if the PDB holds one.
+    // Resolves a forward reference to its complete definition, if the PDB contains one.
     fn resolve(&self, index: TypeIndex) -> TypeIndex {
         let unique = |name: pdb::RawString<'_>, unique: Option<pdb::RawString<'_>>| {
             self.complete
@@ -527,8 +532,8 @@ impl<'t> Graph<'t> {
 
         let data = self.records.get(&index)?.clone();
 
-        // Inserted before its parts are translated, so a record that reaches itself
-        // through its own members resolves to this entry.
+        // The entry is inserted before its parts are translated. A member that refers back to its
+        // own record then finds this entry.
         self.dies.insert(key, Die::default());
 
         let die = match data {
@@ -589,7 +594,7 @@ impl<'t> Graph<'t> {
                 let element = self.ty(array.element_type, depth + 1);
                 let element_size = element.and_then(|e| self.size_of(e, 0)).unwrap_or(0);
 
-                // Each dimension is a size in bytes, with the outermost last.
+                // Each dimension is a size in bytes, and the outermost one comes last.
                 let bytes = array.dimensions.last().copied().unwrap_or(0) as u64;
                 let count = bytes.checked_div(element_size).unwrap_or(0);
                 let subrange = self.synthetic(Die {
@@ -629,7 +634,7 @@ impl<'t> Graph<'t> {
                 }
             }
             TypeData::Bitfield(bits) => {
-                // A bitfield is only the type of a member. The member records the bits.
+                // A bitfield is only the type of a member. The bit range is stored on the member.
                 let underlying = self.ty(bits.underlying_type, depth + 1);
                 self.dies.remove(&key);
                 return underlying;
@@ -716,7 +721,7 @@ impl<'t> Graph<'t> {
         children
     }
 
-    // Translates the members, base classes and enumerators of a field list.
+    // Translates the members, base classes, and enumerators of a field list.
     // Continuation lists are followed.
     fn fields(&mut self, list: TypeIndex, depth: usize) -> Vec<usize> {
         let mut children = Vec::new();
@@ -789,7 +794,7 @@ impl<'t> Graph<'t> {
         children
     }
 
-    // Translates a primitive type index: a scalar, or a pointer to one.
+    // Translates a primitive type index to a scalar or a pointer to one.
     fn primitive(&mut self, index: TypeIndex) -> Option<usize> {
         let key = index.0 as usize;
         if self.dies.contains_key(&key) {
@@ -971,9 +976,9 @@ impl<'t> Graph<'t> {
         });
     }
 
-    // Converts the home of a local into an offset from the stack pointer at entry.
-    // That stack pointer addresses the return address. Returns `None` if the home
-    // cannot be placed.
+    // Converts the location of a local into an offset from the stack pointer at entry, where
+    // the stack pointer points at the return address. Returns `None` if the location cannot
+    // be placed.
     fn entry_offset(
         &self,
         procedure: &Procedure,
@@ -996,7 +1001,7 @@ impl<'t> Graph<'t> {
                 1 => Some(from_stack(offset)),
                 // After `push ebp; mov ebp, esp`, EBP is one slot below the return address.
                 2 if self.x86 => Some(i64::from(offset) - 4),
-                // VFRAME points below the saved registers.
+                // VFRAME is below the saved registers.
                 3 if self.x86 => Some(i64::from(offset) - 4 - saved),
                 _ => None,
             },

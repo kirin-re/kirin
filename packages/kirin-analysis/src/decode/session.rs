@@ -1,4 +1,4 @@
-//! Provides the decoding session that background jobs use over a single verified source.
+//! Runs the engine for background decoding jobs on one verified source file.
 
 use super::{Decoded, Decoding, LARGEST_FUNCTION, free_seeds};
 use crate::{Cancellation, Engine, Error, Result, engine::process, references::WalkedCode};
@@ -8,13 +8,13 @@ use std::{ops::Range, path::Path, time::Duration};
 
 /// Engine session over a verified source file, used by bounded background jobs.
 ///
-/// Hashing happens once per session instead of once per function. Each query then
-/// re-checks the file stamp, so results for changed bytes are never published.
+/// The session checks the source when it opens, instead of once per function. Each query
+/// checks the file stamp again. Results for changed bytes are never published.
 pub struct DecodeSession {
     engine: Engine,
     source: std::path::PathBuf,
 
-    /// Stamp under which the content was hashed.
+    /// Stamp of the source file when the session checked it.
     stamp: crate::source::Stamp,
     image: String,
 }
@@ -63,8 +63,10 @@ impl DecodeSession {
         Ok(())
     }
 
-    /// Returns the reference walk of `program` from `roots`, which starts with the first
-    /// call to [`crate::references::ReferenceWalk::next`].
+    /// Returns the reference walk of `program` from `roots`.
+    ///
+    /// Each call to [`crate::references::ReferenceWalk::next`] advances the walk on its
+    /// reference server.
     ///
     /// # Errors
     ///
@@ -79,12 +81,12 @@ impl DecodeSession {
             .reference_walk(&self.source, program, roots, cancel)
     }
 
-    /// Runs discovery again with `seeds` as declared entries and adds the functions it finds.
+    /// Runs discovery again with `seeds` as declared entries, and adds the functions it finds.
     ///
-    /// ARM code pointers in `seeds` keep their Thumb bit. Only functions that start in
-    /// executable memory outside every known function are added, and `accept` further limits
-    /// where a new function may start. Their extents come from discovery, bounded by the next
-    /// function or free seed.
+    /// The seeds are passed to discovery unchanged. An ARM code pointer keeps its Thumb bit.
+    /// A function is added only if it starts in executable memory outside every known function,
+    /// and `accept` may refuse it too. Each extent is the size that discovery reports, cut short
+    /// at the end of the mapped memory or at the next function or free seed.
     ///
     /// Returns the starts of the added functions.
     pub fn discover_functions(
@@ -153,7 +155,7 @@ impl DecodeSession {
                 .min(mapped)
                 .min(next);
 
-            // An ARM seed with the Thumb bit set names a Thumb function.
+            // An ARM seed with the Thumb bit set starts a Thumb function.
             let isa = crate::decode::isa::seed(program, seeds, start);
             let name_source =
                 crate::signatures::engine_name_source(&program.labels, start, &function.name);
@@ -218,11 +220,12 @@ impl DecodeSession {
     /// Decodes the adjacent known functions in `range`, or the code of a seed, as a single
     /// job from the code the reference walk decoded there.
     ///
-    /// Leaves `program` unchanged. [`DecodeSession::apply`] adds the result to it, together
-    /// with the other jobs decoded from the same program.
+    /// Leaves `program` unchanged. Pass the result to [`DecodeSession::apply`] to add it,
+    /// together with the other jobs decoded from the same program.
     ///
-    /// On a raw image, the caller first adds the walk's entries as functions, and flow
-    /// decides where each function ends. Every function and seed in `range` must be [`WalkedCode::ready`].
+    /// On a raw image, the caller adds the walk's entries as functions first. Flow then
+    /// decides where each function ends. The walk must be ready for every function and seed
+    /// in `range`, as [`WalkedCode::ready`] reports.
     ///
     /// # Errors
     ///
@@ -240,9 +243,8 @@ impl DecodeSession {
         }
 
         // A job of several functions stays within 64 KiB. A single function may be larger,
-        // since generated or heavily inlined code such as Rust often exceeds 100 KiB. It is
-        // read in one window, and the engine output is split the same way as for a
-        // smaller window.
+        // because generated or heavily inlined code can exceed that. Such a function is read
+        // in one window, and the engine output is split the same way as for a smaller window.
         let size = range.end.saturating_sub(range.start);
         let first = program.functions.partition_point(|f| f.start < range.start);
         let alone = program.functions[first..]
@@ -262,15 +264,15 @@ impl DecodeSession {
         )
     }
 
-    /// Adds the code of `decoded` to `program`, which it was all decoded from.
+    /// Adds the code of `decoded` to `program`, which the code was decoded from.
     ///
     /// Returns the notes of the decoded code.
     ///
     /// # Errors
     ///
-    /// Returns an `OutOfMemory` I/O error if the instructions do not fit in memory, and an
-    /// error if the source file changed since the code was decoded. `program` is unchanged
-    /// after an error.
+    /// Returns an error if `program` is not from this session's image, or if the source file
+    /// changed since the code was decoded. Returns an `OutOfMemory` I/O error if the
+    /// instructions do not fit in memory. `program` is unchanged after an error.
     pub fn apply(&self, program: &mut Program, decoded: Vec<Decoded>) -> Result<Vec<String>> {
         self.verify(program)?;
         crate::decode::apply(program, decoded)

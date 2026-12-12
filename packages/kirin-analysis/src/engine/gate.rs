@@ -1,8 +1,8 @@
 //! Decides which engine runs may start.
 //!
 //! At most two foreground engines run at once. Background engines run only while no
-//! foreground engine runs or waits, and only as many at once as the user setting and the
-//! available memory allow.
+//! foreground engine runs or waits. The user setting and the available memory cap how many
+//! of them run at once.
 
 use super::{
     memory::{background_limit, memory_fit, memory_limit},
@@ -11,10 +11,13 @@ use super::{
 use crate::{Error, Result};
 use std::{sync::Condvar, thread, time::Duration};
 
+/// Counts the engine runs that hold a slot or wait for one.
 #[derive(Default)]
 struct Slots {
     foreground: usize,
     background: usize,
+
+    /// Foreground runs waiting for a slot. A background engine does not start while any run waits.
     foreground_waiters: usize,
 
     /// If true, a background engine runs alone with the whole background budget.
@@ -31,7 +34,7 @@ static SLOTS: std::sync::Mutex<Slots> = std::sync::Mutex::new(Slots {
 /// Wakes runs that wait for a slot when a permit frees one.
 static FREED: Condvar = Condvar::new();
 
-/// Engine slot held for the life of a run, with the memory cap its engine runs under.
+/// Engine slot that a run holds until the permit is dropped.
 ///
 /// Dropping the permit frees the slot.
 pub(crate) struct Permit {
@@ -40,6 +43,8 @@ pub(crate) struct Permit {
 
     /// If true, the automatic cap was divided between background engines.
     pub(super) shared: bool,
+
+    /// Memory cap of the run's engine, or `None` if the engine is uncapped.
     pub(crate) limit: Option<u64>,
 }
 
@@ -129,7 +134,7 @@ pub(super) fn acquire_slot(
             });
         }
 
-        // Cancellation does not signal `FREED`, so the wait also ends now and then to check it.
+        // Cancellation does not signal `FREED`, so the wait wakes every 50 ms to check for it.
         slots = FREED
             .wait_timeout(slots, Duration::from_millis(50))
             .unwrap()
@@ -167,8 +172,8 @@ pub fn engine_ceiling() -> usize {
 
 /// Returns how many background engines may run at once.
 ///
-/// The count comes from the user setting or the automatic count, limited by how many
-/// engines fit in memory.
+/// The count comes from the user setting or from the automatic count. It is lowered to fit
+/// the memory that engines need, as `memory_fit` estimates it.
 pub fn background_parallelism() -> usize {
     let wanted = match *COUNT.read().unwrap() {
         EngineCount::Fixed(count) => count.max(1),

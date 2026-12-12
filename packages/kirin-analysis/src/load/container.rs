@@ -1,4 +1,4 @@
-//! Reads object container metadata (ELF, PE, Mach-O) before engine analysis.
+//! Reads a linked container (ELF, PE, or Mach-O) into a program before engine analysis.
 
 use crate::{Error, Result};
 use kirin_core::bytes::Bytes;
@@ -48,8 +48,8 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
                 .min(usize::try_from(segment.size()).unwrap_or(usize::MAX));
 
             // The block is a window into the shared source. A zero-filled segment has an
-            // empty slice that need not point into the file, so its pointer is not used to
-            // compute an offset.
+            // empty slice whose pointer need not lie in the file, so the offset is not
+            // computed from it.
             let offset = if initialized == 0 {
                 0
             } else {
@@ -89,7 +89,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
     let pointer_bytes = if object.is_64() { 8 } else { 4 };
     let evidence = crate::load::data_evidence::collect(&object);
     let linkage = crate::load::linkage::collect(&object);
-    // The entry of a Thumb program carries the mode in bit 0, as its function symbols do.
+    // Thumb mode is in bit 0 of the entry address, as it is in function symbols.
     let entry = match object.architecture() {
         object::Architecture::Arm => object.entry() & !1,
         _ => object.entry(),
@@ -149,7 +149,7 @@ pub fn inspect(path: &Path, bytes: &Bytes) -> Result<Program> {
 
 /// Adds the engine string inventory to `program` as defined string data.
 ///
-/// Strings in executable regions, overlapping strings and unterminated UTF-16 runs are
+/// Strings in executable regions, overlapping strings, and unterminated UTF-16 runs are
 /// skipped.
 pub fn add_strings(
     program: &mut Program,
@@ -167,9 +167,10 @@ pub fn add_strings(
             continue;
         };
         let encoding = match string.encoding {
-            // Pure ASCII reads the same either way, so it keeps the plainer type.
+            // Pure ASCII reads the same either way, so the plainer type is used.
             Encoding::Utf8 if string.text.is_ascii() => Encoding::Ascii,
-            // Short unterminated wide runs are mostly byte tables.
+            // Unterminated UTF-16 runs are skipped. Without a terminator they are usually byte
+            // tables rather than text.
             Encoding::Utf16 if !string.nul_terminated => continue,
             encoding => encoding,
         };
@@ -186,8 +187,8 @@ pub fn add_strings(
             continue;
         }
 
-        // Bytes come from program memory, which also holds relocated object bytes and raw
-        // image regions.
+        // Bytes come from program memory, which also includes the relocated bytes of objects and
+        // the regions of raw images.
         if let Some(raw) = program.read(string.address..end) {
             let raw = &raw[..];
             let kind = kirin_core::data::DataType::String(encoding);
@@ -210,7 +211,7 @@ pub fn add_strings(
     Ok(())
 }
 
-/// Returns `true` if the file at `path` starts with a header that the object reader knows.
+/// Returns `true` if the file at `path` starts with a header that the `object` crate reads.
 pub fn has_header(path: &Path) -> Result<bool> {
     let file = std::fs::File::open(path)?;
     let cache = object::read::ReadCache::new(file);

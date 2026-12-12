@@ -1,23 +1,27 @@
 //! Applies the bytes that the loader writes over a linked program's file at load time.
 //!
-//! Function discovery reports them (`functions --load-facts`). They are relocated pointers that
-//! the linker left zero in the file, Mach-O chained-fixup rebases and binds, and the zero
-//! that the engine reads for an import slot. With them, memory holds the bytes the
-//! decompiler reads.
+//! Function discovery reports these bytes (`functions --load-facts`). They cover three cases:
+//!
+//! - Relocated pointers that the linker left zero in the file.
+//! - Mach-O chained-fixup rebases and binds.
+//! - The zero that the engine reads for an import slot.
+//!
+//! Applying them makes memory match the bytes that the decompiler reads.
 
 use kirin_core::program::{LoadFixup, MemoryBlock};
 
-/// Writes `fixups`, sorted by address, into the memory blocks that hold them.
+/// Writes `fixups` into the memory blocks that contain their addresses.
 ///
-/// Each block with a fixup is copied out of the mapped file once.
+/// `fixups` must be sorted by address. A block with a fixup is copied once, because its bytes
+/// are a shared view of the file and cannot be written in place.
 pub(crate) fn apply(memory: &mut [MemoryBlock], fixups: &[LoadFixup]) {
     for block in memory {
         let end = block.start + block.bytes.len() as u64;
         let first = fixups.partition_point(|f| f.address < block.start);
 
-        // A slot in the zero-filled tail of a block has no file bytes to replace. The
-        // engine lists one there only when the loader stores a nonzero value in `.bss`,
-        // which linkers do not emit for pointers.
+        // A slot in the zero-filled tail of a block has no file bytes to replace. The engine
+        // lists a fixup there only when the loaded value is nonzero, such as a value that the
+        // loader writes into `.bss`.
         let inside: Vec<&LoadFixup> = fixups[first..]
             .iter()
             .take_while(|f| f.address < end)

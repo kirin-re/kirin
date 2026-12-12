@@ -6,12 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Marks the functions of `program` that never return, and clears the mark on the others.
 ///
 /// A function never returns when every path from its start ends in a loop, or in a call or
-/// tail jump to a function that never returns. The functions that the engine knows never
-/// return (`Linkage::noreturn`) start the set, and it grows until nothing changes, so the
-/// result depends only on the program and not on the order in which code was decoded.
+/// tail jump to a function that never returns.
 ///
-/// A function without blocks counts as returning. So does a path that leaves its function
-/// in any other way, such as by a computed jump or by running into the next function.
+/// The engine reports the functions in `Linkage::noreturn`. They start the set of
+/// non-returning functions. The set grows until no more functions join it. The result
+/// therefore depends only on the program, not on the order in which code was decoded.
+///
+/// A function without blocks counts as returning, and so does a path that leaves its function
+/// in another way. Examples are a computed jump and running into the next function.
 pub fn infer(program: &mut Program) {
     let exits: Vec<Vec<BlockExit>> = program
         .functions
@@ -103,8 +105,8 @@ fn block_exits(program: &Program, function: &Function) -> Vec<BlockExit> {
         .collect()
 }
 
-// Returns `true` if a path from the start of `function` returns, given the functions known
-// in `noreturn` never to return.
+// Returns `true` if a path from the start of `function` returns, given that the functions in
+// `noreturn` never return.
 fn returns(function: &Function, blocks: &[BlockExit], noreturn: &BTreeSet<u64>) -> bool {
     let mut pending = vec![function.start];
     let mut seen = BTreeSet::new();

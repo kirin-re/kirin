@@ -17,6 +17,8 @@ pub fn reference_matches(language: &str, native: &str, current: &str, printed: &
             let expected = native
                 .split("::")
                 .map(|part| {
+                    // Characters that a Rust identifier cannot contain become `_`, and a leading
+                    // digit gets a `_` in front.
                     let mut normalized: String = part
                         .chars()
                         .map(|c| {
@@ -49,6 +51,8 @@ pub fn reference_matches(language: &str, native: &str, current: &str, printed: &
             let printed: Vec<_> = printed.split('.').collect();
             native.len() == printed.len()
                 && native.iter().zip(printed).all(|(native, printed)| {
+                    // Kuna writes a name that is not a plain Go identifier as `_kuna_ident_`
+                    // followed by the hex bytes of the name.
                     if let Some(encoded) = printed.strip_prefix("_kuna_ident_") {
                         if encoded.len() % 2 != 0 || !encoded.bytes().all(|c| c.is_ascii_hexdigit())
                         {

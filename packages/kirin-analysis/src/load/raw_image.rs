@@ -1,4 +1,6 @@
-//! Turns the interpretation of a raw image into a program with regions, backing and identity.
+//! Builds the program for a raw image from its regions and the bytes that back them.
+//!
+//! The module also computes the identity of an image.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
@@ -11,10 +13,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
-// Raw-image targets of one engine build, kept in the cache folder.
+// Raw-image targets of one engine build, stored in the cache folder.
 //
-// Listing the targets loads every language of the engine, which takes seconds, and the list
-// changes only with the engine.
+// Listing the targets loads every language of the engine, which takes seconds. The list changes
+// only with the engine, so it is reused for the same build.
 #[derive(Serialize, Deserialize)]
 struct CachedTargets {
     build: String,
@@ -42,8 +44,8 @@ impl Engine {
         let Reply::Targets(targets) = self.query(&Query::Targets, cancel, false)? else {
             return Err(crate::engine::unexpected());
         };
-        // An engine found on the search path has no build to key the cache, so it lists its
-        // targets each time.
+        // A bare `kirin-engine` from the search path cannot be measured. It has no build to key
+        // the cache with, so it lists its targets each time.
         if let Some(build) = build {
             let cached = CachedTargets { build, targets };
             if let Err(error) = write_cache(&path, &cached) {
@@ -54,8 +56,9 @@ impl Engine {
         Ok(Targets::new(targets))
     }
 
-    // Returns what identifies the engine build: the protocol, and the size and modification
-    // time of the executable, which change when the engine is rebuilt.
+    // Returns a string that identifies the engine build, from the protocol version and the size
+    // and modification time of the executable. The size and modification time change when the
+    // engine is rebuilt.
     fn build(&self) -> Option<String> {
         let metadata = std::fs::metadata(&self.executable).ok()?;
         let modified = metadata
@@ -71,7 +74,7 @@ impl Engine {
     }
 }
 
-// Replaces the cache at `path` through a temporary file, so a reader never sees half of it.
+// Replaces the cache at `path` through a temporary file so that no reader sees a partial cache.
 fn write_cache(path: &Path, cached: &CachedTargets) -> std::io::Result<()> {
     std::fs::create_dir_all(path.parent().expect("the cache file is in a folder"))?;
     let partial = path.with_extension(format!("json.{}", std::process::id()));
@@ -83,7 +86,7 @@ fn write_cache(path: &Path, cached: &CachedTargets) -> std::io::Result<()> {
 
 /// Builds the program for the raw image `raw` over the file bytes `bytes`.
 ///
-/// The program opens at the start of its first executable region.
+/// The entry of the program is the start of its first executable region.
 ///
 /// # Errors
 ///
@@ -124,7 +127,7 @@ pub(crate) fn inspect(
         position_independent: false,
         labels: Default::default(),
         // A raw image is only loaded, like any other import. Analysis follows when the user
-        // chooses it (`Kuna::analyze_raw`).
+        // chooses it (`Engine::analyze_raw`).
         analysis: None,
         library_functions: Default::default(),
         identified: Default::default(),
@@ -180,10 +183,10 @@ pub(crate) fn inspect(
     })
 }
 
-/// Adds a function at `entry` to a loaded raw image, if `entry` is set and mapped.
+/// Adds a function named `entry` at `entry` to a loaded raw image, if `entry` is set and mapped.
 ///
-/// This entry function is the only function known before background decoding grows from it
-/// and from seeds.
+/// The function is the only one known until background decoding finds more functions from it
+/// and from the seeds.
 pub(crate) fn add_entry(program: &mut Program, raw: &RawImage, entry: Option<u64>) {
     if let Some(entry) = entry
         && let Some(end) = program.mapped_end(entry, true)
@@ -213,9 +216,9 @@ fn other_files(raw: &RawImage) -> Result<BTreeMap<String, Bytes>> {
         .collect()
 }
 
-// Returns the byte backing for each region, a window into its source file that reads as
-// zero beyond its file bytes. Regions that continue each other in memory and in the file
-// share a block, so a file split into regions keeps a single mapping.
+// Returns the memory blocks of the regions. Each block is a window into its source file, and it
+// reads as zero beyond the file bytes. Regions that continue each other in memory and in the
+// file share one block, so that a file split into regions is mapped once.
 fn memory(
     raw: &RawImage,
     regions: &[RawRegion],
@@ -269,7 +272,9 @@ fn memory(
     Ok(blocks)
 }
 
-/// Returns the identity of `raw`, a hash over its source and every setting.
+/// Returns the identity of `raw`, the SHA-256 hash of its serialized form.
+///
+/// A change to its source or to any setting therefore changes the identity.
 pub(crate) fn identity(raw: &RawImage) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"kirin.raw-image.v1\0");
@@ -318,7 +323,7 @@ mod tests {
         assert_eq!(program.memory.len(), 1);
         program.check().unwrap();
 
-        // Loaded only: nothing is classified until analysis.
+        // The image is loaded but not analyzed, so nothing is classified.
         assert!(program.analysis.is_none() && program.functions.is_empty());
         let mut moved = raw.clone();
         moved.regions[1].address = 0x9000;
@@ -346,7 +351,7 @@ mod tests {
         });
         let bytes: Bytes = primary.to_vec().into();
 
-        // Unregistered (in this test's identity), the second file is unavailable.
+        // The second file is not registered under this test's identity, so it is unavailable.
         let unknown = {
             let mut raw = raw.clone();
             raw.regions[1].source = Some(format!("sha256:{}", "0".repeat(64)));

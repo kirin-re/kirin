@@ -1,12 +1,16 @@
-//! Reads a file the way its loader does, before any analysis.
+//! Reads a file the way its loader lays it out, before any analysis.
 //!
-//! - `container`, `segment_memory`, `linkage` and `data_evidence`: the memory map, symbols,
-//!   imports and exports of an object.
-//! - `relocatable`: a relocatable object at the addresses the engine placed it.
-//! - `archive`: the members of a static library.
-//! - `raw_image`: the regions of a raw image.
-//! - `unwind`: joins function fragments that unwind extents describe.
-//! - `fixups`: the bytes the loader writes over a program's file, relocations included.
+//! Each submodule handles one kind of input:
+//!
+//! - `container` maps the segments of an ELF, PE, or Mach-O file, and `segment_memory` does the
+//!   ELF and Mach-O mapping. `linkage` and `data_evidence` read the imports, exports, and data
+//!   symbols of the same file.
+//! - `relocatable` reads an ELF or COFF object at the addresses that the engine placed it.
+//! - `archive` reads the members of a static library, and `raw_image` builds the regions of a
+//!   raw image.
+//! - `unwind` joins the engine functions that unwind extents describe as one source function.
+//! - `fixups` applies the bytes that the loader writes over a program's file, relocations
+//!   included.
 
 pub mod archive;
 
@@ -37,7 +41,7 @@ impl Engine {
         }))
     }
 
-    /// Returns the identity of the raw image `raw`, which covers its source and settings.
+    /// Returns the identity of the raw image `raw`, computed from its source and every setting.
     pub fn raw_image_identity(raw: &kirin_core::raw_image::RawImage) -> Result<String> {
         raw_image::identity(raw)
     }
@@ -57,7 +61,7 @@ impl Engine {
 
     /// Returns the bytes of the whole source file after checking its hash.
     ///
-    /// Large files are memory-mapped and the bytes are shared without copies.
+    /// Large files are memory-mapped, so their bytes are shared without copies.
     pub fn verified_image_bytes(
         input: &Path,
         expected_image: &str,
@@ -65,14 +69,15 @@ impl Engine {
         Ok(source::verified(input, expected_image, &Cancellation::default())?.bytes)
     }
 
-    /// Loads the mapped bytes of `program` again from `input`.
+    /// Returns the memory of `program` again, read from `input`.
     ///
-    /// `program` is an object or an archive member. Its load fixups, which hold the
-    /// relocations of a relocatable object, are applied again.
+    /// The load fixups of `program` are applied to the memory, so the memory matches the
+    /// bytes that the decompiler reads. The sections of an object are placed at the addresses
+    /// that `program` records.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Engine` if `input` no longer holds the image of `program`.
+    /// Returns `Error::Engine` if `input` no longer has the image of `program`.
     pub fn loaded_memory(
         input: &Path,
         program: &Program,
@@ -83,7 +88,8 @@ impl Engine {
             program.member.as_ref().map(|m| m.selector.as_str()),
         )?;
 
-        // Memory depends only on where the sections are, which the program keeps.
+        // The memory of an object depends only on where its sections are placed, which the
+        // program records.
         let layout = ObjectLayout {
             sections: program.object_sections.clone(),
             ..ObjectLayout::default()
@@ -101,14 +107,16 @@ impl Engine {
 
     /// Returns `true` if `input` starts with the header of a known container format.
     ///
-    /// Formats include ELF, PE, Mach-O, COFF, archives and others that the object reader
-    /// knows. Only the first bytes of the file are read. A file without such a header is a
-    /// headerless image and needs a raw-image interpretation before it can be analyzed.
+    /// Formats include ELF, PE, Mach-O, COFF, archives, and the others that the `object` crate
+    /// reads. Only the first bytes of the file are read.
+    ///
+    /// A file without such a header is a headerless image. It needs a raw-image interpretation
+    /// before analysis.
     pub fn has_container_header(input: &Path) -> Result<bool> {
         container::has_header(input)
     }
 
-    /// Returns the content hash that identifies the file at `input`.
+    /// Returns the content hash of the file at `input`, in the form `sha256:<hex>`.
     pub fn image_identity(input: &Path) -> Result<String> {
         source::identity(input, &Cancellation::default())
     }
@@ -118,14 +126,15 @@ impl Engine {
 pub(crate) struct Object {
     bytes: Bytes,
 
-    /// Offset of `bytes` in the source file, which is nonzero for an archive member.
+    /// Offset of `bytes` in the source file. Only an archive member has a nonzero offset.
     offset: u64,
     member: Option<ArchiveMember>,
     relocatable: bool,
 }
 
 impl Object {
-    /// Reads the object in `source`, or its member `member` when `source` is a static library.
+    /// Reads the object in `source`, or the member selected by `member` when `source` is a static
+    /// library.
     ///
     /// # Errors
     ///
@@ -157,16 +166,17 @@ impl Object {
         })
     }
 
-    /// Returns `true` if the object is relocatable, so it has no addresses until the engine
-    /// places it.
+    /// Returns `true` if the object is relocatable. Such an object has no addresses until the
+    /// engine places it.
     pub(crate) fn is_relocatable(&self) -> bool {
         self.relocatable
     }
 
     /// Loads the object, read from `input`, into a program without analysis.
     ///
-    /// A relocatable object takes its addresses from `layout`, which the engine reports when
-    /// it loads the object. Other objects have addresses of their own and ignore it.
+    /// A relocatable object is placed at the addresses in `layout`, which the engine reports
+    /// when it loads the object. Other objects have addresses of their own, and `layout` is not
+    /// used for them.
     ///
     /// # Errors
     ///
@@ -200,10 +210,11 @@ fn parse(bytes: &Bytes) -> Result<object::File<'_>> {
         .map_err(|e| Error::Unsupported(format!("Unsupported binary container: {e}")))
 }
 
-// Returns every named symbol of the object at its address.
+// Returns the name of each symbol, keyed by the address of the symbol.
 //
-// These labels come from plain symbols, in addition to the names of functions and data. A
-// global name wins over a local name at the same address.
+// Section and file symbols are skipped, and so are names that start with `$`, such as the ARM
+// mapping symbols. Where several symbols share an address, a global one wins over a local one.
+// On ARM, the mode bit of a Thumb function address is cleared.
 //
 // `sections` places the sections of a relocatable object, and is empty for other objects.
 fn labels(

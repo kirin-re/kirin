@@ -1,14 +1,16 @@
-//! Best-effort guess at the load address of a raw image, from the addresses it holds.
+//! Guesses the load address of a raw image from the absolute addresses found in the image.
 //!
-//! Code and data hold absolute addresses that make sense only at the right base, such
-//! as pointers to strings and calls to functions. For each candidate base, the guess
-//! counts the addresses that land somewhere plausible beyond what chance would give,
-//! and the right base stands out. A guess is offered only when one base clearly beats
-//! every other. Images whose code addresses itself relatively give no guess.
+//! Code and data contain absolute addresses, which make sense only at the right base. Examples
+//! are pointers to strings and calls to functions. For each candidate base, the guess counts
+//! the addresses that land on plausible targets. The right base stands out from the others by
+//! more than chance would give.
+//!
+//! A guess is offered only when one base clearly beats every other. Images whose code
+//! addresses itself relatively get no guess.
 
 use std::{collections::HashMap, io::Read, path::Path};
 
-/// Kind of evidence a load-address guess rests on.
+/// The kind of evidence that a load-address guess is based on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evidence {
     /// Pointer-sized words that point at the start of a string.
@@ -29,8 +31,10 @@ pub struct LoadAddressGuess {
     /// Address where the first byte of the file is loaded.
     pub address: u64,
 
-    /// Number of addresses that land where they should at this base.
+    /// Number of addresses that land on plausible targets at this base.
     pub matches: usize,
+
+    /// The kind of evidence the guess rests on.
     pub evidence: Evidence,
 }
 
@@ -43,7 +47,7 @@ const MIN_EXCESS: f64 = 8.0;
 // Factor by which the best base must beat the next one.
 const MARGIN: f64 = 1.5;
 
-// Upper bound on the candidate-base votes counted, which bounds the work of a guess.
+// Upper bound on the candidate-base votes counted, so that a guess does bounded work.
 const VOTES: u64 = 4 << 20;
 
 // Number of top-ranked bases offered to `keep` before the margin is judged.
@@ -74,13 +78,13 @@ fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     let mut parts = target.split(':');
     let processor = parts.next()?;
 
-    // `LEBE` is little-endian code with big-endian data.
+    // Only `LE` reads words as little-endian. `LEBE` is little-endian code with big-endian data.
     let little = parts.next()? == "LE";
     let size: u32 = parts.next()?.parse().ok()?;
     let variant = parts.next().unwrap_or_default();
 
-    // Only M-profile images start with a table of handler addresses; a
-    // Cortex-A image starts with code.
+    // M-profile images start with a vector table of handler addresses. Cortex-A images start
+    // with code.
     if processor == "ARM"
         && matches!(variant, "Cortex" | "v8-m")
         && let Some(found) = by_vector_table(bytes, little)
@@ -88,16 +92,16 @@ fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
         return Some(found);
     }
 
-    // Processors with 16-bit absolute calls are placed by them, whatever address size
-    // their target declares: CIP-51 and MX51 are 24-bit targets whose code still calls
-    // with a 16-bit `LCALL`.
+    // Processors whose code calls absolute 16-bit addresses are placed by those calls. This
+    // holds whatever address size their target declares. CIP-51 and MX51 are 24-bit targets
+    // that still call with a 16-bit `LCALL`.
     if let Some(calls) = calls(processor) {
         return by_calls(bytes, &calls);
     }
 
-    // Nearly every ARM instruction word reads 0xe…: its condition is
-    // "always". Thousands of them line up with strings by chance, and code
-    // is rarely loaded there (peripherals and system registers are).
+    // Most ARM instruction words start with 0xe, since their condition is "always". Treating
+    // such values as pointers gives many chance hits. Code is also rarely loaded in the 0xe…
+    // range, where peripherals and system registers are.
     let arm = processor == "ARM";
     let pointer = |value: u64| !(arm && value >> 28 == 0xe);
 
@@ -108,8 +112,7 @@ fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     }
 }
 
-// Opcode of an instruction that calls an absolute 16-bit address, and the returns that
-// end functions.
+// Encodings of a processor's call and return instructions, as `by_calls` searches for them.
 struct Calls {
     opcode: &'static [u8],
     little: bool,
@@ -200,7 +203,7 @@ fn by_calls(bytes: &[u8], calls: &Calls) -> Option<LoadAddressGuess> {
 }
 
 // Guesses the base from pointer-sized words that point at NUL-terminated ASCII strings.
-// `pointer` says which word values may be pointers.
+// `pointer` tests whether a word value can be a pointer.
 fn by_strings(
     bytes: &[u8],
     width: usize,
@@ -230,15 +233,15 @@ fn by_strings(
     values.sort_unstable();
     values.dedup();
 
-    // The last base the whole file fits above.
+    // The highest base at which the whole file stays inside the address space.
     let limit = if width == 8 {
         u64::MAX - (n - 1)
     } else {
         (1u64 << 32).checked_sub(n)?
     };
 
-    // Firmware bases are aligned to at least 0x100; large images count
-    // only more aligned ones, which keeps the vote bounded.
+    // Firmware bases are aligned to at least 0x100. A large image doubles the alignment until
+    // the vote work fits within `VOTES`. Only bases with that alignment get votes.
     let mut align = 0x100u64;
     let buckets = loop {
         let mut buckets: HashMap<u64, Vec<u64>> = HashMap::new();
@@ -267,9 +270,9 @@ fn by_strings(
         }
     }
 
-    // An instruction whose immediate holds an address's low half (ARM
-    // `movw`, MIPS `addiu`, PowerPC `li`) points at strings only within one
-    // 64 KiB window. Where strings fill several, a base needs hits in two.
+    // An instruction that takes an address's low half as an immediate (ARM `movw`, MIPS
+    // `addiu`, PowerPC `li`) reaches strings only within one 64 KiB window. When the strings
+    // span several windows, a base needs hits in at least two of them.
     fn windows(mut starts: impl Iterator<Item = u64>) -> bool {
         let mut first = None;
         starts.any(|start| *first.get_or_insert(start >> 16) != start >> 16)
@@ -292,10 +295,10 @@ fn by_strings(
     })
 }
 
-// A Cortex-M image starts with its vector table. The table holds the initial stack
-// pointer, then the reset handler and the other exception and interrupt handlers. Each
-// handler is a Thumb address (odd) or zero. At the right base, every handler lands
-// past the table, inside the file, on an instruction a handler starts with.
+// A Cortex-M image starts with its vector table: the initial stack pointer, then the reset
+// handler and the other exception and interrupt handlers. Each handler is a Thumb address
+// (odd) or zero. At the right base, each handler lands past the table and inside the file,
+// on an instruction that a handler starts with.
 fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
     // 16 system entries plus up to 496 interrupts.
     const MOST: usize = 512;
@@ -315,9 +318,8 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
         return None;
     }
 
-    // The table runs while entries are empty or handlers, which lie within
-    // a file's length of the reset handler; it holds at least the 16
-    // system entries.
+    // The table runs up to the first entry that is neither empty nor a handler within a file's
+    // length of the reset handler. It must have at least the 16 system entries.
     let entries = (1..MOST)
         .take_while(|&i| word(i).is_some_and(|w| w == 0 || (w % 2 == 1 && w.abs_diff(reset) < n)))
         .count()
@@ -340,8 +342,8 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
         return None;
     }
 
-    // The reset handler lies past the table and inside the file; the
-    // table is aligned to 128 bytes at least.
+    // The reset handler lies past the table and inside the file. Candidate bases step by 128
+    // bytes, because the table is aligned to at least that.
     let first = reset.saturating_sub(n).next_multiple_of(0x80);
     let last = (reset - 1).checked_sub(table)?;
 
@@ -349,7 +351,7 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
         return None;
     }
 
-    // Instructions are little-endian on Cortex-M, big-endian data or not.
+    // Cortex-M instructions are little-endian even when the data is big-endian.
     let halfword = |offset: u64| -> Option<u16> {
         let at = usize::try_from(offset).ok()?;
         Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
@@ -363,7 +365,7 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
             || value >> 11 == 0x09 // ldr rN, [pc, #…]
     };
 
-    // Chance: the share of the file's halfwords that look like a start.
+    // Chance is the share of the file's halfwords that look like an instruction start.
     let plausible = (0..n / 2)
         .filter(|i| halfword(i * 2).is_some_and(starts))
         .count();
@@ -427,7 +429,7 @@ fn string_starts(bytes: &[u8]) -> Vec<u64> {
 
 // Returns the base among `votes` that beats chance by the most, with its vote count.
 //
-// `votes` holds one entry per address that lands where it should. Chance at a base is
+// Each entry of `votes` is one address that lands where it should. Chance at a base is
 // the number of addresses in `values` (sorted) that fall inside the file there, times
 // `density`, the share of file offsets that are plausible targets. `keep` rejects a
 // candidate. The winner must beat the next kept base by `MARGIN`.
@@ -486,8 +488,8 @@ mod tests {
         let mut starts = Vec::new();
 
         for i in 0..40usize {
-            // Irregular, as real strings are: evenly spaced ones would
-            // match nearly as well one spacing off.
+            // Spacing is irregular, as in real strings. With even spacing, a base one spacing off
+            // would match almost as well.
             let at = 0x1000 + i * 0x900 + (i * i * 37) % 0x400;
             let text = format!("message {i}\0");
             image[at - 1] = 0;
@@ -504,7 +506,7 @@ mod tests {
         assert_eq!(guess.evidence, Evidence::Strings);
         assert!(guess.matches >= 40);
 
-        // The same words read big-endian point nowhere.
+        // Read as big-endian, the same words point nowhere.
         assert_eq!(super::guess(&image, "ARM:BE:32:v7:default"), None);
     }
 
@@ -598,7 +600,7 @@ mod tests {
             image[i * 4..i * 4 + 4].copy_from_slice(&entry.to_le_bytes());
         }
 
-        // Constants after the table end it: even, or far from the handlers.
+        // A constant that is even, or far from the handlers, ends the table.
         image[0x40..0x48].copy_from_slice(&[0x11, 0x11, 0x11, 0x11, 0x40, 0x04, 0, 0]);
         image[0x8c..0x8e].copy_from_slice(&0xb508u16.to_le_bytes());
         image[0xb4..0xb6].copy_from_slice(&0xe7feu16.to_le_bytes());

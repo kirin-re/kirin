@@ -1,9 +1,9 @@
-//! Lifted instructions as decoding reads them: the engine's raw p-code, with the kind of each
-//! address space.
+//! Reads the raw p-code of lifted instructions and classifies the address space of each varnode.
 //!
-//! The engine sends the space of a varnode as an index into the space names of its window,
-//! and the operations of a window in a single list. An instruction here carries its own
-//! operations with the kind of each space, so it keeps its meaning outside its window.
+//! The engine refers to the space of a varnode by its index in the space names of the window,
+//! and it lists the operations of a whole window in one list. Here, each instruction has its
+//! own operations with the kind of each space, so that the instruction can be read outside
+//! its window.
 
 use kirin_engine_protocol::{Lifted, Opcode};
 use smallvec::SmallVec;
@@ -40,7 +40,7 @@ pub(crate) struct Varnode {
     pub size: u64,
 }
 
-/// Kind of address space that decoding tells apart.
+/// Kind of address space that decoding distinguishes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Space {
     Const,
@@ -71,11 +71,16 @@ impl Space {
 
 /// Window of instructions the engine lifted, as decoding reads it.
 pub(crate) struct Listing {
+    /// The instructions that the window lists.
     pub instructions: Vec<Instruction>,
 
-    /// Where and why the engine stopped early.
+    /// The address and message of the decode failure that stopped the window early, if any.
     pub error: Option<(u64, String)>,
+
+    /// If true, the window ended before it reached the bounds of the request.
     pub truncated: bool,
+
+    /// Notes that the engine recorded about the window.
     pub notes: Vec<String>,
 }
 
@@ -84,8 +89,8 @@ impl Listing {
     ///
     /// # Errors
     ///
-    /// Returns `Error::Protocol` if a varnode names a space the window does not list, or if
-    /// the window lists other numbers of operations or inputs than its instructions count.
+    /// Returns `Error::Protocol` if a varnode uses a space the window does not list, or if
+    /// the window lists more or fewer operations or inputs than its instructions need.
     pub fn of(lifted: Lifted) -> crate::Result<Self> {
         let malformed = |message: &str| crate::Error::Protocol(message.into());
         let spaces: Vec<Space> = lifted
@@ -210,11 +215,12 @@ impl Instruction {
         references
     }
 
-    /// Returns constant inputs that may be absolute addresses, sorted and deduplicated.
+    /// Returns the constant inputs that may be absolute addresses, sorted and deduplicated.
     ///
-    /// Code without position independence can load a string address as an immediate or
-    /// index a table at a constant base. Branch and call targets are excluded, and so is
-    /// the return address a call pushes.
+    /// Constants matter in code that is not position independent, such as a string address
+    /// loaded as an immediate or the base of a table. Branch and call targets are excluded.
+    /// The address of the next instruction is excluded too, because a call pushes it as its
+    /// return address.
     pub fn constant_addresses(&self) -> Vec<u64> {
         let next = self.address.saturating_add(self.size);
         let mut constants: Vec<u64> = self
@@ -238,7 +244,7 @@ impl Instruction {
     /// Returns loads and stores at a constant plus a computed offset, such as `[table + i*4]`.
     ///
     /// Each entry is `(constant, is_write, access_size)`. A field access off a base register
-    /// has the same shape, so callers must check that the constant is a mapped address.
+    /// has the same shape. Callers must therefore check that the constant is a mapped address.
     pub fn indexed_accesses(&self) -> Vec<(u64, bool, u64)> {
         let mut sums = std::collections::BTreeMap::new();
         let mut accesses = Vec::new();
@@ -293,10 +299,10 @@ impl Instruction {
         use crate::decode::flow::Flow;
 
         // A p-code-local branch skips part of the instruction. That is either a predicated
-        // body, such as ARM condition codes or Thumb IT blocks, or a repeat loop. Either way
-        // the instruction can continue to the next one, so a return or branch in its body is
-        // conditional and never an unconditional edge. Lifters spell the skip as a
-        // p-code-relative branch or as a branch to the address after this instruction.
+        // body, such as ARM condition codes or Thumb IT blocks, or a repeat loop. Either way,
+        // the instruction can continue to the next one. A return or branch in its body is
+        // therefore conditional, never an unconditional edge. Lifters express the skip as a
+        // p-code-relative branch, or as a branch to the address after the instruction.
         let next = self.address.saturating_add(self.size);
         let local = self.ops.iter().any(|op| {
             matches!(op.opcode, Opcode::Branch | Opcode::Cbranch)

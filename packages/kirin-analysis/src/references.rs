@@ -1,8 +1,8 @@
 //! Walks a program for the references of its instructions on a reference server.
 //!
 //! The engine walks every function reachable from the program's entries with Kuna's
-//! reference walk, as `kuna xrefs` does. It answers with the references, instructions and
-//! jump tables of each function as it finishes them.
+//! reference walk, which `kuna xrefs` also runs. The engine sends the references, instructions,
+//! and jump tables of each function as it finishes the function.
 
 use crate::{Cancellation, Result, engine::server};
 use kirin_core::program::{
@@ -31,9 +31,9 @@ pub struct Walked {
     /// References of the functions walked since the previous answer, or every reference
     /// of the program if `complete`.
     ///
-    /// The walk settles some references only after it walked every function, and on
-    /// 32-bit ARM it can walk a function again with another start, so references of an
-    /// answer that is not complete are provisional.
+    /// The walk settles some references only after it has walked every function. On 32-bit
+    /// ARM, it can also walk a function again from another start. The references of an
+    /// answer that is not complete are therefore provisional.
     pub references: Vec<InstructionReference>,
 
     /// If true, the walk ended.
@@ -49,25 +49,35 @@ pub struct Walked {
     pub tables: Vec<WalkedTable>,
 }
 
-/// Code that a reference walk decoded so far, which decoding keeps.
+/// Code that a reference walk has decoded so far.
+///
+/// Decoding reads its instructions and references from here while the walk continues.
 #[derive(Debug, Default)]
 pub struct WalkedCode {
+    /// Entries of the functions that the walk has walked.
     entries: BTreeSet<u64>,
+
+    /// Length of each instruction that the walk decoded, by address.
     lengths: BTreeMap<u64, u32>,
+
+    /// Cases of each jump table that the walk read, by dispatch address.
     tables: BTreeMap<u64, Vec<u64>>,
 
-    /// Targets and kinds of the references from each instruction, provisional until the
-    /// walk ends.
+    /// Targets and kinds of the references from each instruction. They are provisional until
+    /// the walk ends.
     references: BTreeMap<u64, Vec<(u64, ReferenceKind)>>,
+
+    /// If true, the walk has ended.
     ended: bool,
 }
 
 impl WalkedCode {
-    /// Adds the code of an answer.
+    /// Adds the code of `walked` and returns the addresses where the code changed.
     ///
-    /// Returns the addresses of the instructions and jump tables that `self` did not hold
-    /// yet. After the answer that ends the walk, it also returns the instructions whose
-    /// references that answer changed.
+    /// This moves the entries, instructions, and jump tables out of `walked` and copies its
+    /// references. The returned addresses are of the instructions that are new to `self` and
+    /// of the jump tables that are new or have other cases. After the answer that ends the
+    /// walk, they also include the sources whose references changed.
     pub fn add(&mut self, walked: &mut Walked) -> Vec<u64> {
         self.entries.extend(walked.entries.drain(..));
         let mut added = Vec::new();
@@ -86,9 +96,10 @@ impl WalkedCode {
                 self.tables.insert(table.dispatch, table.cases);
             }
         }
-        // The answer that ends the walk holds every reference of the program. It also holds
-        // the references the walk settles only at its end, such as the addresses that code
-        // forms in registers, so the sources whose references changed count as added.
+        // The answer that ends the walk contains every reference of the program. It also
+        // contains the references that the walk settles only at its end, such as addresses
+        // that code forms in registers. The sources whose references changed therefore
+        // count as added.
         let provisional = if walked.complete {
             Some(std::mem::take(&mut self.references))
         } else {
@@ -116,10 +127,10 @@ impl WalkedCode {
         added
     }
 
-    /// Returns the code of `self` as the start of a walk from more roots.
+    /// Returns a copy of the code for a walk that starts from more roots.
     ///
-    /// A walk from more roots decodes all the code that a walk from fewer roots decoded, so
-    /// decoding can keep using this code while the new walk catches up.
+    /// The new walk decodes all the code that this walk decoded, so decoding can keep using
+    /// the copy while the new walk catches up. The copy has not ended.
     pub fn continued(&self) -> Self {
         WalkedCode {
             entries: self.entries.clone(),
@@ -132,8 +143,8 @@ impl WalkedCode {
 
     /// Returns a copy of the code of `self` in `range`.
     ///
-    /// A decode reads only the code of its range. Reading a copy lets it run without
-    /// holding up the walk, which adds code while the decode waits for its engine.
+    /// A decode reads only the code in its range. Copying that code lets the decode wait for
+    /// its engine without holding the lock that the walk needs to add code.
     pub fn within(&self, range: Range<u64>) -> Self {
         WalkedCode {
             entries: self.entries.range(range.clone()).copied().collect(),
@@ -163,8 +174,8 @@ impl WalkedCode {
 
     /// Returns true if the walk decoded all the code it reaches from `start`.
     ///
-    /// The walk decodes each instruction once and reports a function after its body, so
-    /// once it walked `start` or an instruction there, everything reachable from it is known.
+    /// The walk reports a function only after decoding its body. A walk that has reached
+    /// `start` has therefore decoded the code reachable from it.
     pub fn ready(&self, start: u64) -> bool {
         self.ended || self.entries.contains(&start) || self.lengths.contains_key(&start)
     }
@@ -195,9 +206,9 @@ impl WalkedCode {
 /// Returns the addresses a reference walk of `program` starts from besides the entries the
 /// engine finds.
 ///
-/// They are the functions in `declared`, the seeds of `program`, and the entry the analysis
-/// options give a raw image, which holds no entries of its own. `declared` holds the
-/// functions that the walk cannot find by itself, such as those the user created.
+/// They are the functions in `declared`, the seeds of `program`, and the entry that the
+/// analysis options give a raw image. A raw image has no entries of its own. `declared`
+/// contains the functions that the walk cannot find by itself, such as those the user created.
 ///
 /// Functions that the walk finds, such as call targets, are never roots, so finding them
 /// does not start the walk again. The roots are in ascending order.
@@ -209,8 +220,10 @@ pub fn roots(program: &Program, declared: &BTreeSet<u64>) -> Vec<u64> {
 }
 
 impl crate::Engine {
-    /// Returns the reference walk of `program` from `roots`, on a reference server that
-    /// reads `source`. The walk starts with the first call to [`ReferenceWalk::next`].
+    /// Returns the reference walk of `program` from `roots`.
+    ///
+    /// The walk runs on a reference server that reads `source`, and it starts at the first
+    /// call to [`ReferenceWalk::next`].
     ///
     /// # Errors
     ///
@@ -241,8 +254,8 @@ impl crate::Engine {
         })
     }
 
-    /// Walks `program` from its entries and from `roots` to the end, and returns the code
-    /// the walk decoded.
+    /// Walks `program` from its entries and from `roots` to the end and returns the code the
+    /// walk decoded.
     ///
     /// # Errors
     ///
@@ -268,16 +281,17 @@ impl crate::Engine {
 impl ReferenceWalk {
     /// Returns what the walk found since the previous call.
     ///
-    /// Waits until the walk finishes another function, or ends. The walk takes up the
-    /// function at `first` next if it has not walked it yet and knows it as an entry.
+    /// Waits until the walk finishes another function or ends. If `first` is an entry that the
+    /// walk has not reached yet, the walk continues with that function next.
     ///
     /// # Errors
     ///
-    /// Returns the engine's failure. A walk that already ended answers with an error, or
-    /// starts over if its server has stopped, so callers stop at the complete answer.
+    /// Returns the engine's failure. After a failure or the complete answer, the next call
+    /// starts a new walk from the beginning. Callers should therefore stop at the complete
+    /// answer.
     pub fn next(&self, first: Option<u64>, cancel: &Cancellation) -> Result<Walked> {
-        // A walk runs once on its server. Once the walk ends, fails or is abandoned, the
-        // server goes, so that a later walk with the same key starts over.
+        // A walk runs once on its server. Stopping the server after the complete answer or a
+        // failure makes the next call with the same key start over.
         let answer = match server::ask(
             &self.key,
             Request::References { first },

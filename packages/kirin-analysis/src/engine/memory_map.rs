@@ -1,23 +1,24 @@
-//! Builds the memory maps the engine reads a raw image and the code of a program through.
+//! Builds the memory maps that the engine reads a raw image and the code of a program through.
 //!
-//! A memory map names the target language and, for 32-bit ARM, the instruction set to decode
-//! in. It gives each region its address, permissions and backing: bytes read from a file, or
-//! zero-filled memory that may be volatile. The engine reads the region bytes from the files
-//! themselves, so each file is verified against its content hash before it is named.
+//! A memory map contains the target language and, for 32-bit ARM, the instruction set to decode
+//! in. Each region has an address, permissions, and a backing. The backing is either bytes read
+//! from a file or zero-filled memory that may be volatile. The engine reads the bytes from the
+//! files themselves, so Kirin verifies each file against its content hash before it adds the file
+//! to a map.
 //!
-//! A memory map holds no entries. The engine discovers functions only from the functions an
-//! input declares, so every other run reads the image without the cost of discovery.
+//! A memory map has no functions of its own. The engine discovers functions only from those an
+//! input declares (`Input::functions`), so a run without declared functions reads the image
+//! without the cost of discovery.
 
 use crate::{Cancellation, Error, Result};
 use kirin_core::raw_image::{RawImage, RawRegion};
 use kirin_engine_protocol::{Backing, MemoryMap, Region};
 use std::path::{Path, PathBuf};
 
-/// Returns the memory map for `raw`, whose imported file is at `primary`, and its ARM/Thumb
-/// mode.
+/// Returns the memory map of the raw image `raw` and its ARM/Thumb mode.
 ///
-/// A region that reads fewer bytes than it holds becomes a file-backed region followed by a
-/// zero-filled one.
+/// `primary` is the file that `raw` was imported from. A region that reads fewer bytes than it
+/// holds becomes a file-backed region followed by a zero-filled one.
 ///
 /// # Errors
 ///
@@ -54,9 +55,9 @@ pub(super) fn raw_image(
     ))
 }
 
-/// Returns the memory map of code `regions` read from `file`, decoded in `target`.
+/// Returns the memory map that reads the code `regions` from `file`, decoding them as `target`.
 ///
-/// `file` is the absolute path that `verified` returned.
+/// `file` must be the absolute path that `verified` returned.
 pub(super) fn code(target: &str, regions: &[RawRegion], file: &Path) -> MemoryMap {
     MemoryMap {
         target: target.to_owned(),
@@ -77,7 +78,8 @@ pub(super) fn verified(path: &Path, identity: &str, cancel: &Cancellation) -> Re
     Ok(std::path::absolute(path)?)
 }
 
-// Returns the memory-map regions of `region`: its bytes from `file`, then its zero fill.
+// Returns the memory-map regions of `region`. The first reads its bytes from `file`, and the
+// second is its zero fill.
 fn parts(region: &RawRegion, file: Option<&Path>) -> Vec<Region> {
     let loaded = region.file_length();
     let mut parts = Vec::new();

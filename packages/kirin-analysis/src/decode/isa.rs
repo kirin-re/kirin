@@ -1,14 +1,14 @@
-//! Tracks instruction-set modes on targets that switch between several.
+//! Tracks instruction-set modes on targets that switch between several, such as ARM and Thumb.
 //!
-//! Objects rely on the mode the engine infers from mapping symbols. An ARM raw image states
-//! a single mode for the whole image, so analysis records the mode of each function and
-//! every engine call names it.
+//! A 32-bit ARM raw image has one default mode for the whole image. Analysis therefore
+//! records the mode of each function, and each decode server request is sent with the mode of
+//! the code it decodes.
 
 use kirin_core::program::{Instruction, Program, ReferenceKind};
 
 /// Returns `true` if the functions of `program` carry a mode chosen by analysis.
 ///
-/// This holds for 32-bit ARM raw images.
+/// Only 32-bit ARM raw images qualify.
 pub fn modal(program: &Program) -> bool {
     program.raw_image.is_some() && program.arm32()
 }
@@ -24,7 +24,7 @@ fn image(program: &Program) -> String {
 
 /// Returns the ISA mode used to decode `address`, or `None` if `program` is not modal.
 ///
-/// Uses the mode of the enclosing function if known, or falls back to the image default.
+/// Uses the mode of the enclosing function if known, and the image default otherwise.
 pub fn at(program: &Program, address: u64) -> Option<String> {
     modal(program).then(|| of_function(program, address))
 }
@@ -55,7 +55,7 @@ fn guess(program: &Program, start: u64, end: u64) -> Option<String> {
     crate::raw_guess::guess_arm_mode(&bytes, start, program.layout.big_endian).map(str::to_owned)
 }
 
-/// Returns the mode of a function at `start` if one of the code pointers in `seeds` names it.
+/// Returns the mode of a function at `start` if one of the code pointers in `seeds` points to it.
 ///
 /// ARM code pointers set bit 0 for Thumb.
 pub(crate) fn seed(program: &Program, seeds: &[u64], start: u64) -> Option<String> {
@@ -73,8 +73,10 @@ pub(crate) fn seed(program: &Program, seeds: &[u64], start: u64) -> Option<Strin
 
 /// Returns the mode that the target of a direct call runs in, based on the caller mode.
 ///
-/// ARM `blx` with an immediate target switches between ARM and Thumb, and `bl` keeps the
-/// mode. Returns `None` if `program` is not modal or `call` is not a direct call.
+/// An ARM `blx` with an immediate target switches between ARM and Thumb, and `bl` keeps the
+/// caller's mode.
+///
+/// Returns `None` if `program` is not modal or `call` is not a direct call.
 pub fn call_target(program: &Program, call: &Instruction) -> Option<String> {
     if !modal(program) || call.reference_kind != ReferenceKind::Call || call.target.is_none() {
         return None;
@@ -90,18 +92,20 @@ pub fn call_target(program: &Program, call: &Instruction) -> Option<String> {
 
 /// Sets load options on `input` that skip the function discovery the engine runs at load.
 ///
-/// Decode servers lift only the ranges they are asked for, and the reference walk finds
-/// code itself, so neither needs that discovery. Its walk over the whole program would decode the program a second time, and
-/// on a large library it delays the start of the reference walk by tens of seconds.
-/// The `fast` mode skips it and leaves the lift unchanged. 32-bit ARM is the exception,
-/// because its ARM/Thumb decoding depends on what that discovery finds.
+/// Decode servers lift only the ranges they are asked for, and the reference walk finds code
+/// itself. Neither needs that discovery, which walks the whole program a second time. On a
+/// large library, discovery delays the start of the reference walk by tens of seconds.
+///
+/// The options set the `fast` mode and turn off the listing and fast function discovery.
+/// Programs for 32-bit ARM keep their options, since their ARM and Thumb decoding depends
+/// on the functions that discovery finds.
 pub(crate) fn without_discovery(program: &Program, input: &mut kirin_engine_protocol::Input) {
     if !program.arm32() {
-        // The engine loads a windowed program only when the window starts at a named entry.
-        // Elsewhere, including any window of a container without symbols, it falls back to
-        // loading the whole inventory with its discovery walk, which takes seconds on a
-        // large binary. The windowed load differs only by these options, so passing them
-        // makes every load take it, with the same output.
+        // The engine loads a windowed program in its windowed form only when the window
+        // starts at a named entry. Elsewhere, including any window of a container without
+        // symbols, it loads the whole inventory with its discovery walk, which takes seconds
+        // on a large binary. These options are the only difference between the two loads.
+        // Setting them lets every window take the windowed form, with the same output.
         input.mode = Some("fast".into());
         input.options.extend(
             [("listing", "off"), ("fast_funcdisc", "off")]

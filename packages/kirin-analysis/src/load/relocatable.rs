@@ -1,10 +1,10 @@
 //! Reads relocatable objects (ELF `.o`, COFF `.obj`), standalone or in a static library.
 //!
-//! The sections of a relocatable object have no addresses. The engine places them, and the
-//! external symbols that their relocations reference, when it loads the object, and reports
-//! where in its load facts (`ObjectLayout`). Kirin reads the sections, symbols and bytes from
-//! the file at those addresses. The relocations the engine applied come as load fixups
-//! (`load::fixups`).
+//! A relocatable object has no addresses of its own. When the engine loads the object, it
+//! places the sections and the external symbols that the relocations reference. The engine
+//! reports those addresses in its load facts, as an `ObjectLayout`. Kirin then reads the
+//! sections, symbols, and bytes from the file at those addresses. The relocations that the
+//! engine applied are reported as load fixups (`load::fixups`).
 //!
 //! Only ELF and COFF objects are read.
 
@@ -48,8 +48,8 @@ pub(crate) fn start_of(sections: &[ObjectSection], index: usize) -> Option<u64> 
 
 /// Reads the relocatable `object` at the addresses of `layout` into a program without analysis.
 ///
-/// The memory holds the file bytes before relocation. `offset` is where `bytes` start in the
-/// source file, which is nonzero for an archive member.
+/// The memory contains the file bytes, before any relocation is applied. `offset` is where
+/// `bytes` starts in the source file. Only an archive member has a nonzero offset.
 ///
 /// # Errors
 ///
@@ -117,8 +117,9 @@ pub(crate) fn program(
         data: Default::default(),
     };
 
-    // External symbols have addresses but no bytes. A region without bytes covers them, so
-    // references to externals lead somewhere, like the Ghidra EXTERNAL block.
+    // External symbols have addresses but no bytes. Adding a region over those addresses lets a
+    // reference to an external symbol fall inside a region (Ghidra's EXTERNAL block does the
+    // same).
     if let Some(range) = &layout.external_range {
         program.regions.push(Region {
             name: "External symbols".into(),
@@ -190,8 +191,8 @@ fn sections(
             executable,
         });
 
-        // NOBITS sections such as `.bss` read as zero, so their block has no bytes. The
-        // engine loads no more of a section than its length.
+        // NOBITS sections such as `.bss` read as zero and have no file bytes. Other sections use
+        // at most `placed.length` bytes of the file.
         let (file_offset, file_size) = match section.kind() {
             object::SectionKind::UninitializedData | object::SectionKind::UninitializedTls => {
                 (0, 0)
@@ -216,8 +217,8 @@ fn sections(
 
 // Returns the data symbols and the linkage of `object` at the addresses of `layout`.
 //
-// Each import gets the address at which the engine placed its external symbol. An import that
-// no relocation references has none.
+// The address of an import is the one the engine placed for its external symbol. An import
+// that no relocation references has no address.
 fn symbols(object: &object::File, layout: &ObjectLayout) -> (DataEvidence, Linkage) {
     let thumb = object.architecture() == object::Architecture::Arm;
     let address = |symbol: &object::Symbol| {

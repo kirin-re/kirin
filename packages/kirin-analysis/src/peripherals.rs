@@ -1,7 +1,7 @@
-//! Reads the peripheral registers that the SVD file of the analysis options names.
+//! Reads the peripheral registers from the SVD file in the analysis options.
 //!
-//! The engine parses the file, so the registers carry the names that the decompiler gives
-//! them when a decompile server loads the same file.
+//! The engine parses the file. A decompile server that loads the same file uses the same
+//! register names.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{analysis::AnalysisOptions, data::DataSymbol, program::Program};
@@ -9,7 +9,8 @@ use kirin_engine_protocol::{Query, Reply};
 use std::path::PathBuf;
 
 impl Engine {
-    /// Sets `options` as the analysis options of `program`, with the registers of their SVD file.
+    /// Sets `options` as the analysis options of `program` and loads the registers of its SVD
+    /// file into `program`.
     ///
     /// # Errors
     ///
@@ -28,7 +29,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Returns the registers of the SVD file with content identity `svd`, sorted by address.
+    /// Returns the registers of the SVD file with the content identity `svd` in address order.
     ///
     /// # Errors
     ///
@@ -47,7 +48,8 @@ impl Engine {
     }
 }
 
-/// Returns the path of the SVD file with content identity `svd`, verified to hold it.
+/// Returns the path of the SVD file whose content identity is `svd`, after checking that the
+/// file still has that content.
 ///
 /// # Errors
 ///

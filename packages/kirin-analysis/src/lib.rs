@@ -1,9 +1,10 @@
 //! Turns a file into a `Program` through `kirin-engine`, Kirin's analysis engine built on Kuna.
 //!
-//! The crate covers container loading, flow and data analysis, debug-info reading and
-//! decompilation. The engine runs as a separate process so that cancellation and crashes
-//! stay out of the application. This is isolation, not sandboxing. The engine messages
-//! (`kirin-engine-protocol`) are private to this crate.
+//! The crate covers container loading, flow and data analysis, debug-info reading, and
+//! decompilation. The engine runs as a separate process, so a crash or a cancellation in the
+//! engine does not take the application down. Running the engine in a separate process isolates
+//! it, but does not sandbox it. The engine messages come from `kirin-engine-protocol`, and this
+//! crate re-exports only its `ENGINE` constant.
 
 pub mod data;
 pub mod debug_info;
@@ -40,6 +41,7 @@ pub use kirin_engine_protocol::ENGINE;
 /// Error returned by engine runs, loaders and decoders in this crate.
 #[derive(Debug)]
 pub enum Error {
+    /// An I/O error, such as an input file that cannot be read.
     Io(std::io::Error),
 
     /// Engine output or decoded data was malformed.
@@ -48,7 +50,7 @@ pub enum Error {
     /// The engine ran but reported a failure.
     Engine(String),
 
-    /// The input, the request or the engine build is not supported.
+    /// The input, the request, or the engine build is not supported.
     Unsupported(String),
 
     /// The engine reached its memory cap.
@@ -56,6 +58,7 @@ pub enum Error {
         /// Memory cap in bytes.
         limit: u64,
     },
+    /// The run was cancelled through a `Cancellation`.
     Cancelled,
 }
 

@@ -1,4 +1,4 @@
-//! Decoding windows: linear lifts of ranges on a decode server, converted to instructions.
+//! Lifts ranges on a decode server as windows, and converts the listings into instructions.
 
 use super::{Linear, convert::convert_instructions, pcode::Listing};
 use crate::{
@@ -10,8 +10,9 @@ use kirin_engine_protocol::{Answer, Input, Purpose, Request};
 use std::{ops::Range, time::Duration};
 
 impl Engine {
-    /// Returns the decode server that reads the code of `program` through `input` in mode
-    /// `isa`.
+    /// Returns the decode server that reads the code of `program` through `input`.
+    ///
+    /// The server runs in the ISA mode `isa` if one is given.
     pub(crate) fn decoder(
         &self,
         program: &Program,
@@ -33,8 +34,9 @@ impl Engine {
 
     /// Decodes each of `ranges` linearly on `decoder` in a single engine request.
     ///
-    /// Each decode stops where the engine stops. Returns the instructions of each range in
-    /// order, with the notes of the engine about that range.
+    /// Returns the instructions of each range in order, with the notes for that range.
+    ///
+    /// The notes include the address where decoding stopped early, if it did.
     pub(super) fn linear(
         &self,
         decoder: &server::Key,
@@ -71,7 +73,7 @@ impl Engine {
     /// instructions in order.
     ///
     /// Each window ends at the first code unit that does not decode. Walked decoding reads
-    /// gaps that may hold data this way, so a stop is not noted.
+    /// gaps that may hold data, so the engine does not report such a stop as a note.
     pub(super) fn windows(
         &self,
         decoder: &server::Key,
@@ -96,10 +98,11 @@ impl Engine {
 
 /// Time limit for the first attempt at a background decoding window.
 ///
-/// It keeps a stuck window from holding a job.
+/// A window that exceeds it is lifted again with [`FOREGROUND_TIME`].
 const BACKGROUND_TIME: Duration = Duration::from_secs(2);
 
-/// Time limit for a decoding window lifted in the foreground.
+/// Time limit for a decoding window lifted in the foreground, and for the retry of a
+/// background window.
 const FOREGROUND_TIME: Duration = Duration::from_secs(120);
 
 /// Lifts each of `windows` linearly on the decode server for `decoder`.
@@ -108,7 +111,8 @@ const FOREGROUND_TIME: Duration = Duration::from_secs(120);
 ///
 /// # Errors
 ///
-/// Returns the engine failure, such as a window that does not start in mapped memory.
+/// Returns the engine's failure, such as a window that does not start in mapped memory.
+/// Returns `Error::Protocol` if the engine lifts another number of windows than requested.
 pub(crate) fn lift(
     decoder: &server::Key,
     windows: &[Range<u64>],
@@ -134,10 +138,10 @@ pub(crate) fn lift(
     } else {
         FOREGROUND_TIME
     }) {
-        // A background engine runs niced beside others and the user's decompiles, so a
-        // window that takes half a second alone can pass its limit on a busy machine.
-        // Running out of time says nothing about the bytes: the window runs again with the
-        // foreground limit, so what decodes never depends on timing.
+        // A background engine runs niced beside other engines and the user's decompiles, so
+        // a window can pass its limit on a busy machine. A timeout is not a fault in the
+        // bytes. The window therefore runs again with the foreground limit, and the result
+        // never depends on timing.
         Err(Error::Engine(message)) if background && message == process::TIMED_OUT => {
             ask(FOREGROUND_TIME)
         }

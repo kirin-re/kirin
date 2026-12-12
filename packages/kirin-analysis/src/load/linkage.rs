@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 /// Reads the imports and exports of `object`.
 ///
-/// A table that cannot be read adds a note to the result instead of failing.
+/// If a table cannot be read, the result records a note for it instead of an error.
 pub fn collect(object: &object::File) -> Linkage {
     let mut linkage = Linkage::default();
     let imports = match object {
@@ -50,8 +50,8 @@ fn kind<'data>(symbol: &impl ObjectSymbol<'data>) -> SymbolKind {
     }
 }
 
-// Returns the undefined dynamic symbols. The library comes from symbol versioning
-// (`verneed`), and the slot from the dynamic relocation that fills it.
+// Returns the undefined dynamic symbols. The library name comes from symbol versioning
+// (`verneed`), and the slot comes from the dynamic relocation that fills it.
 fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
     let libraries: HashMap<String, String> = object
         .imports()?
@@ -95,8 +95,8 @@ fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
         .collect())
 }
 
-// Returns the named or ordinal thunks of every import descriptor. The slot is the import
-// address table entry that the loader fills.
+// Returns one import for each thunk of every import descriptor, named or by ordinal. The slot is
+// the entry of the import address table that the loader fills.
 fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     file: &PeFile<'data, Pe, R>,
 ) -> object::Result<Vec<Import>> {
@@ -111,7 +111,8 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
         let library = String::from_utf8_lossy(table.name(descriptor.name.get(LE))?).into_owned();
         let first = descriptor.first_thunk.get(LE);
 
-        // The lookup table keeps names even when the IAT is bound.
+        // The lookup table still contains the import names after the loader binds the IAT. It is
+        // therefore read first when present.
         let lookup = match descriptor.original_first_thunk.get(LE) {
             0 => first,
             lookup => lookup,
@@ -142,9 +143,11 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     Ok(imports)
 }
 
-// Adds delay-loaded imports, whose slot is the IAT entry a helper fills on the first call.
-// Only RVA-based descriptors are read, which every current linker writes. The VC6 form,
-// with attribute bit 0 clear, holds virtual addresses and is skipped.
+// Adds the delay-loaded imports. Their slot is the IAT entry that the delay-load helper fills on
+// the first call.
+//
+// Only RVA-based descriptors are read. A descriptor with attribute bit 0 clear uses virtual
+// addresses (the VC6 form), so it is skipped.
 fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     file: &PeFile<'data, Pe, R>,
     imports: &mut Vec<Import>,
@@ -190,10 +193,9 @@ fn delay_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     Ok(())
 }
 
-// Returns Mach-O imports with their slots (`__got`, `__la_symbol_ptr`) and stubs
-// (`__stubs`). They are read from the indirect symbol table, through which each entry of
-// those sections names its symbol. This works whether the image binds with chained fixups
-// or with bind opcodes.
+// Returns the Mach-O imports with their slots (`__got`, `__la_symbol_ptr`) and stubs
+// (`__stubs`). Each entry of those sections is matched to its symbol through the indirect
+// symbol table. This works whether the image binds with chained fixups or with bind opcodes.
 fn macho_imports<'data, Mach: MachHeader, R: ReadRef<'data>>(
     file: &MachOFile<'data, Mach, R>,
 ) -> object::Result<Vec<Import>> {
@@ -324,7 +326,7 @@ fn exports(object: &object::File) -> object::Result<Vec<Export>> {
                 .get(&(export.address(), name.clone()))
                 .copied()
                 .unwrap_or_default();
-            // The address of a Thumb function carries the mode in bit 0.
+            // A Thumb function address has its mode in bit 0.
             let address = if thumb && kind == SymbolKind::Function {
                 export.address() & !1
             } else {

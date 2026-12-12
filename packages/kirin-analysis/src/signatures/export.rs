@@ -1,8 +1,8 @@
 //! Writes signature files from the named functions of a program.
 //!
-//! This is the reverse of [`crate::signatures`]. The decompile server fingerprints each
-//! function with the same code the matcher uses (`SignatureRecords`), then writes a FLIRT
-//! `.sig` or a function-ID `.fid` file (`WriteSignatures`). The file names the same
+//! This is the reverse of [`crate::signatures`]. A decompile server fingerprints each function
+//! with the code that the matcher uses (`SignatureRecords`), and then writes a FLIRT `.sig` or
+//! a function-ID `.fid` file (`WriteSignatures`). A signature file can then name the same
 //! functions in other programs built from the same code.
 
 use crate::{Cancellation, Engine, Error, Result};
@@ -15,31 +15,31 @@ use std::{collections::BTreeMap, path::Path, time::Duration};
 // as matching.
 const TIMEOUT: Duration = Duration::from_secs(900);
 
-/// Summary of a signature file written by `Engine::export_signatures`.
+/// The result of writing a signature file with `Engine::export_signatures`.
 #[derive(Debug, Default)]
 pub struct Exported {
-    /// Number of functions written to the file.
+    /// Number of FLIRT modules for a FLIRT file, or of function-ID records for a `.fid` file.
     pub written: usize,
 
     /// Names of functions left out of the file.
     ///
-    /// A function is left out when it is too short to fingerprint or, for FLIRT, when it
-    /// has too few fixed leading bytes.
+    /// A function is left out when the engine cannot fingerprint it. For FLIRT, that includes
+    /// a function with too few fixed leading bytes.
     pub skipped: Vec<String>,
 
-    /// Groups of FLIRT names left out because their functions have identical bytes.
+    /// Groups of FLIRT names left out because nothing in the file tells their functions apart.
     pub collisions: Vec<Vec<String>>,
 }
 
 impl Engine {
     /// Writes `functions` of `program` to `path` as a signature file of `kind`.
     ///
-    /// Each entry of `functions` is a function start and its name. `library` is the library
-    /// name stored in a FLIRT file. `types` selects the decompile server for the program
-    /// (`decompile::engine_types`).
+    /// Each entry of `functions` pairs a function start with its name. `library` is the library
+    /// name stored in a FLIRT file. `types` are the user types that the decompile servers
+    /// install for the program.
     ///
-    /// The file is written beside `path` and then moved over it, so a failed export leaves
-    /// an existing file unchanged.
+    /// The file is written beside `path` and then moved over it. A failed export therefore
+    /// leaves an existing file unchanged.
     ///
     /// # Errors
     ///
@@ -104,8 +104,7 @@ impl Engine {
             ));
         }
 
-        // Written beside the destination and moved over it, so a failed export leaves an
-        // existing file unchanged.
+        // The partial file sits beside the destination, so the rename stays on one filesystem.
         let partial = path.with_file_name(format!(
             ".{}.partial",
             path.file_name()

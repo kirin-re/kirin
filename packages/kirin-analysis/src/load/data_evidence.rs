@@ -1,12 +1,14 @@
 //! Collects the defined data symbols of an object.
 //!
-//! Pointer words come later, with function discovery (`functions --load-facts`), because the
-//! engine reads every relocation format.
+//! Pointer words are added later, with function discovery (`functions --load-facts`), because
+//! the engine reads every relocation format.
 
 use kirin_core::data::{DataEvidence, DataSymbol};
 use object::{Object, ObjectSymbol, SymbolKind};
 
-/// Returns evidence holding the data symbols of `object`.
+/// Returns the data symbols of `object` as data evidence.
+///
+/// The pointer words are left empty, since function discovery supplies them.
 pub fn collect(object: &object::File) -> DataEvidence {
     DataEvidence {
         symbols: symbols(object),
@@ -14,8 +16,10 @@ pub fn collect(object: &object::File) -> DataEvidence {
     }
 }
 
-// Returns the defined data symbols, one per address. Where the static and dynamic tables
-// disagree, the larger extent wins, and the static spelling is kept at equal size.
+// Returns the defined data symbols, one per address.
+//
+// The static and dynamic tables can both list a symbol at the same address. The larger symbol
+// is kept. When the sizes are equal, the name from the static table is kept.
 fn symbols(object: &object::File) -> Vec<DataSymbol> {
     let mut symbols: Vec<_> = object
         .symbols()

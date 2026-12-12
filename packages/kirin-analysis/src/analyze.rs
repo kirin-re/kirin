@@ -1,8 +1,8 @@
 //! Opens a program and produces its first listing.
 //!
 //! The file is first read as its loader sees it (`load`). When analysis is requested, the
-//! engine function inventory follows, and then a first listing lifted linearly from the
-//! entry function. Background decoding continues from there (`decode`).
+//! engine's function inventory follows. A first listing is then lifted linearly from the entry
+//! function, and background decoding continues from there (`decode`).
 
 use crate::{
     Cancellation, Engine, Error, Result,
@@ -19,8 +19,9 @@ use kirin_core::{
 use kirin_engine_protocol::{Discovery, Input, LoadFacts, PointerCoverage};
 use std::path::{Path, PathBuf};
 
-/// Program opened by one of the `Engine` analysis entry points.
+/// The result of opening a program with one of the `Engine` entry points.
 pub struct Analysis {
+    /// The loaded program. It has functions and instructions only when analysis ran.
     pub program: Program,
 
     /// Canonical path of the input file.
@@ -31,11 +32,16 @@ pub struct Analysis {
 }
 
 impl Engine {
-    /// Loads the program at `input` as its loader reads it, without function discovery.
+    /// Loads the program at `input` as its loader reads it, without analyzing its functions.
     ///
-    /// `member` selects a member when `input` is an archive. The result holds the bytes,
-    /// the regions, loader symbols as labels and, for a relocatable object, the relocated
-    /// bytes. Analysis follows later with the options the user chooses.
+    /// `member` selects a member when `input` is an archive.
+    ///
+    /// A relocatable object is the one exception. The engine must place its sections before the
+    /// object can be read, so discovery runs for it.
+    ///
+    /// The result contains the bytes, the regions, and the loader symbols as labels. For a
+    /// relocatable object, it also contains the relocated bytes. Analysis runs later, with the
+    /// options the user chooses.
     pub fn load(
         &self,
         input: &Path,
@@ -45,7 +51,7 @@ impl Engine {
         self.analyze_impl(input, cancel, None, member, None)
     }
 
-    /// Analyzes the program at `input` with `options` and returns its first useful listing.
+    /// Analyzes the program at `input` with `options` and returns its first listing.
     ///
     /// `member` selects a member when `input` is an archive.
     pub fn analyze_with(
@@ -60,8 +66,8 @@ impl Engine {
 
     /// Loads a raw image and prepares it for analysis.
     ///
-    /// The entry, if any, becomes a function that background decoding grows from. Kirin's
-    /// own analysis, such as strings and data inference, follows in `kirin-app`.
+    /// The entry, if any, becomes a function that background decoding starts from. Kirin's
+    /// own analysis, such as strings and data inference, runs afterward in `kirin-app`.
     pub fn analyze_raw(
         &self,
         input: &Path,
@@ -79,7 +85,7 @@ impl Engine {
         Ok(analysis)
     }
 
-    /// Loads a raw image with its regions and bytes, without classifying anything.
+    /// Loads a raw image with its regions and bytes, without discovering or decoding code.
     pub fn load_raw(
         &self,
         input: &Path,
@@ -101,8 +107,8 @@ impl Engine {
         let source = source::open(&input, cancel)?;
         let (mut program, discovery) = match raw {
             Some(raw) => {
-                // A raw image runs no engine discovery or decoding when it opens. Analysis
-                // grows in the background from its entry, if it has one, and from where the
+                // Opening a raw image runs no engine discovery or decoding. Background
+                // decoding starts from its entry, if it has one, and from the addresses the
                 // user disassembles.
                 let program = raw_image::inspect(&input, &source.bytes, &source.identity, raw)?;
                 program
@@ -156,9 +162,8 @@ impl Engine {
         };
         let mut notes = Vec::new();
 
-        // Discovery finds nothing in hand-written code without function symbols, because
-        // assembly labels are untyped. The program still opens with its symbols as plain
-        // labels and no functions. Only the first label of each code section is decoded,
+        // When discovery finds no functions, the program still opens with its symbols as
+        // plain labels and no functions. Only the first label of each code section is decoded,
         // because a later label may name data instead of code.
         let mut unknown = false;
         let facts = std::mem::take(&mut inventory.load_facts);
@@ -173,7 +178,8 @@ impl Engine {
         }
 
         // The engine lists each external of a relocatable object that code calls as a
-        // function at the address it placed the external.
+        // function, at the address where it placed the external. An import of unknown kind at
+        // such an address becomes a function.
         if !program.object_sections.is_empty() {
             let functions: std::collections::HashSet<u64> =
                 inventory.functions.iter().map(|f| f.address).collect();
@@ -246,9 +252,9 @@ impl Engine {
         }
         self.set_analysis_options(&mut program, options, cancel)?;
 
-        // A code section starts with code, so the walk starts from its first label, which
-        // stays outside any function. Calls name functions in the background. Later labels
-        // decode only if the walk reaches them.
+        // A code section starts with code, so the walk starts from its first label. No function
+        // contains that label, because discovery found none. Later labels decode only if the
+        // walk reaches them.
         if unknown {
             let starts: Vec<_> = program
                 .regions
@@ -293,7 +299,7 @@ impl Engine {
             );
         }
 
-        // The decode server background decoding uses, so it loads once.
+        // Background decoding uses the same decode server key, so the program loads once.
         let decoder = self.decoder(
             &program,
             &input::decode_input(&input, &program, cancel)?,
@@ -301,8 +307,8 @@ impl Engine {
         );
         let entry = program.entry;
         for region in program.regions.iter().filter(|r| r.executable && !unknown) {
-            // Startup decoding covers only the entry function, up to a fixed budget. The rest
-            // decodes in the background.
+            // Startup decoding lifts the entry function, up to 4096 bytes. If no function
+            // contains the entry, it lifts 256 bytes. The rest decodes in the background.
             if !region.contains(entry) {
                 continue;
             }
@@ -357,7 +363,7 @@ impl Engine {
             function.blocks = blocks;
         }
 
-        // Labels name only addresses in mapped memory that no function starts at.
+        // Labels are added only at addresses in mapped memory that no function starts at.
         let functions = &program.functions;
         let regions = &program.regions;
         program.labels.retain(|address, _| {
@@ -382,12 +388,12 @@ impl Engine {
         })
     }
 
-    // Runs function discovery on `engine` with the lanes `lanes` chooses.
+    // Runs function discovery for `engine` on the lanes that `lanes` selects.
     //
-    // Engine discovery runs on parallel lanes and produces the same inventory as a serial run.
-    // Lanes roughly halve discovery time on large Rust binaries and cost little where the
-    // engine reads functions from metadata, such as the Go pclntab or most ELF files. Lanes
-    // take memory, so an automatic run stopped by the memory watchdog is retried on one lane.
+    // Discovery on parallel lanes produces the same inventory as a serial run. Lanes roughly
+    // halve discovery time on large Rust binaries and cost little where the engine reads
+    // functions from metadata, such as the Go pclntab or most ELF files. Lanes also use more
+    // memory, so an automatic run that the memory watchdog stops is retried on one lane.
     fn inventory(&self, engine: Input, lanes: Lanes, cancel: &Cancellation) -> Result<Discovery> {
         let lanes = match lanes {
             Lanes::Automatic => None,
@@ -400,8 +406,8 @@ impl Engine {
         }
     }
 
-    // Finishes a program loaded without analysis. A relocatable object gets the bytes the
-    // engine relocated in `discovery`, and labels keep every loader symbol in mapped memory.
+    // Finishes a program loaded without analysis. Relocations from `discovery` are applied to the
+    // memory of a relocatable object, and labels outside mapped memory are dropped.
     fn loaded(
         &self,
         input: PathBuf,
@@ -440,9 +446,9 @@ impl Engine {
 
 // Applies the load facts of discovery to `program`.
 //
-// - Memory takes the bytes the loader writes over the file.
-// - Pointer evidence takes the data pointers. Only an aligned word of pointer width can be
-//   typed as a single pointer.
+// - The loader's fixups replace the file bytes in memory.
+// - The data pointers become pointer evidence, keeping only those of pointer width that are
+//   aligned to it.
 fn apply_load_facts(
     program: &mut Program,
     facts: &LoadFacts,

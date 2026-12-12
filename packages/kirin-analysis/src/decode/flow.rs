@@ -6,10 +6,19 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Way control leaves a decoded instruction.
 #[derive(Clone, Debug)]
 pub enum Flow {
+    /// Continues to the next instruction.
     Next,
+
+    /// Calls the function at the target and continues to the next instruction.
     Call(u64),
+
+    /// Jumps to the target without continuing to the next instruction.
     Jump(u64),
+
+    /// Jumps to the target or continues to the next instruction.
     Conditional(u64),
+
+    /// Ends the flow, as a return does.
     Stop,
 
     /// Predicated return that either returns or continues to the next instruction.
@@ -32,12 +41,15 @@ pub struct Table {
 /// Builds the basic blocks of `function` in `program` from `flows`.
 ///
 /// Blocks cover the decoded instructions of a function, which may leave gaps such as
-/// literal pools that no flow reaches. A function gets no blocks when its flow falls
-/// through to an undecoded address inside it, except after a call, since a call followed
-/// by data does not return.
+/// literal pools that no flow reaches. The function gets no blocks in these cases:
 ///
-/// Alignment filler that no flow reaches, such as the `nop`s before a loop head that
-/// follows a jump, gets no block. The listing still shows it.
+/// - A flow falls through to an undecoded address inside the function. A call does not
+///   count, since a call followed by data does not return.
+/// - A jump, branch, or table target inside the function is not the start of a decoded
+///   instruction.
+///
+/// A block of only filler that no edge or entry reaches is dropped. The listing still
+/// shows its instructions.
 pub fn blocks(program: &Program, function: &Function, flows: &BTreeMap<u64, Flow>) -> Vec<Block> {
     let start = program
         .instructions
@@ -181,8 +193,8 @@ pub fn blocks(program: &Program, function: &Function, flows: &BTreeMap<u64, Flow
 
 // Removes blocks that hold only filler and that neither an entry nor an edge reaches.
 //
-// Removing such a block removes its edges, which can leave the next filler block
-// unreached, so this repeats until nothing changes.
+// Removing such a block removes its edges, and the next filler block may then be
+// unreached. The removal repeats until nothing changes.
 fn drop_unreached_filler(
     blocks: &mut Vec<Block>,
     entries: &BTreeSet<u64>,

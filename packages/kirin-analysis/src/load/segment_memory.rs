@@ -1,8 +1,8 @@
 //! Maps segments and their sections into virtual memory.
 //!
-//! For ELF this covers `PT_LOAD` segments and allocated sections, and for Mach-O its
-//! segments and sections. Section views that conflict with the primary mapping are kept as
-//! overlays.
+//! For ELF, this covers the `PT_LOAD` segments and the allocated sections. For Mach-O, it covers
+//! the segments and their sections. A view that maps other file bytes than the primary mapping
+//! becomes an overlay.
 
 use crate::{Error, Result};
 use kirin_core::bytes::Bytes;
@@ -27,10 +27,10 @@ struct Mapping {
     permissions: Permissions,
     segment: bool,
 
-    /// If true, the section permissions narrow the permissions of its segment.
+    /// If true, the permissions of the section narrow the permissions of its segment.
     ///
-    /// This holds for sections, so Mach-O `__cstring` in an executable `__TEXT`, and ELF
-    /// `.rodata` in an executable `PT_LOAD`, are data.
+    /// This holds for sections. For example, Mach-O `__cstring` in an executable `__TEXT`, and
+    /// ELF `.rodata` in an executable `PT_LOAD`, are not executable.
     narrows: bool,
 }
 
@@ -59,7 +59,8 @@ fn invalid(message: impl Into<String>) -> Error {
 //
 /// Maps the `PT_LOAD` segments and allocated sections of an ELF image.
 ///
-/// Returns the primary regions and memory, and an overlay for each conflicting view.
+/// Returns the primary regions and memory. Views that conflict with the primary mapping are
+/// returned as overlays.
 pub(crate) fn elf(
     object: &object::File<'_>,
     bytes: &Bytes,
@@ -139,8 +140,8 @@ pub(crate) fn elf(
 
 /// Maps the segments of a Mach-O image, split at their sections.
 ///
-/// Sections are executable only when they hold instructions, so strings and constants in
-/// `__TEXT` are data.
+/// Sections are executable only when they contain instructions, so strings and constants in
+/// `__TEXT` are not executable.
 pub(crate) fn macho(
     object: &object::File<'_>,
     bytes: &Bytes,
@@ -237,8 +238,8 @@ fn resolve_mappings(
     bytes: &Bytes,
     format: &str,
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
-    // Mapping starts, ends and initialized-tail boundaries form a sweep. Work scales with the
-    // number of descriptors and overlaps, never with the size of the address space.
+    // The sweep visits each mapping start, end, and initialized-tail boundary. Its work grows
+    // with the number of mappings and overlaps, not with the size of the address space.
     let mut events: BTreeMap<u64, Vec<(usize, bool)>> = BTreeMap::new();
 
     for (index, mapping) in mappings.iter().enumerate() {
@@ -288,8 +289,8 @@ fn resolve_mappings(
         };
 
         let Some(&backing) = segments.last() else {
-            // `SHF_ALLOC` alone does not make bytes part of the runtime image, so ranges
-            // described only by sections go to alternative address spaces.
+            // No segment covers this range, so only sections describe it. Those views become
+            // overlays, not part of the primary mapping.
             let mut seen = BTreeSet::new();
 
             for &index in sections.iter().rev() {
@@ -319,8 +320,8 @@ fn resolve_mappings(
         let backing_map = &mappings[backing];
         let file_at = backing_map.file_at(start);
 
-        // A section name wins only when the section maps the same file bytes. An alternative
-        // mapping cannot replace bytes that the loader and the engine use in the primary space.
+        // The owner of this range is a section only if that section maps the same file bytes as
+        // the segment. Other views become overlays and never replace the primary bytes.
         let owner = sections
             .iter()
             .rev()

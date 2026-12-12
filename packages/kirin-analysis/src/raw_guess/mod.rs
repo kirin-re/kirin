@@ -1,7 +1,7 @@
 //! Guesses the settings of a raw image import from the file itself.
 //!
-//! The import wizard offers these as defaults: where the image loads, and which ARM
-//! instruction set its code starts in.
+//! The import wizard offers these guesses as defaults. They cover where the image loads and
+//! which ARM instruction set its code starts in.
 
 mod address;
 
@@ -13,11 +13,11 @@ use std::{
     path::Path,
 };
 
-/// Returns the instruction set that the first code of the raw image at `path` looks like.
+/// Guesses whether the raw image at `path` starts in ARM (`"arm"`) or Thumb (`"thumb"`) code.
 ///
-/// Reads at most 64 bytes of the file. Without a clear sign in the code, it falls back to
-/// the usual instruction set of the processor. Analysis still works out the mode of each
-/// function, so this is only where it starts.
+/// The guess reads at most 64 bytes, from the lowest-addressed executable region of the
+/// imported file. Without a clear sign in those bytes, it falls back to the default of the
+/// target. Analysis works out the mode of each function later. This guess sets only the start.
 pub fn arm_mode(path: &Path, raw: &RawImage) -> &'static str {
     let code = raw
         .regions
@@ -43,9 +43,10 @@ pub fn arm_mode(path: &Path, raw: &RawImage) -> &'static str {
 
 /// Guesses whether `bytes` at `address` are ARM (`"arm"`) or Thumb (`"thumb"`) code.
 ///
-/// An ARM instruction word holds a condition in its top four bits, which is nearly
-/// always "always" (`0xe`). Thumb code read as words seldom has that pattern. A start
-/// that is not word aligned can only be Thumb. Reads at most 16 words.
+/// An ARM instruction word has its condition in the top four bits, and that condition is
+/// nearly always "always" (`0xe`). Thumb code read as words seldom has that pattern. An
+/// address that is 2 modulo 4 can only be Thumb, because ARM instructions are word aligned.
+/// At most 16 words of `bytes` are inspected.
 ///
 /// # Returns
 ///
@@ -73,9 +74,9 @@ pub(crate) fn guess_arm_mode(bytes: &[u8], address: u64, big_endian: bool) -> Op
     }
 }
 
-// Returns the instruction set an ARM `target` starts in without other evidence.
-// Cortex-M profiles and the "Thumb is default" variants start in `"thumb"`. Other
-// variants start in `"arm"`.
+// Returns the instruction set that an ARM `target` starts in without other evidence.
+// The Cortex-M (`Cortex`), `v8-m`, and `v8T` variants start in `"thumb"`. The others start
+// in `"arm"`.
 fn default_arm_mode(target: &str) -> &'static str {
     let variant = target.split(':').nth(3).unwrap_or("");
     if matches!(variant, "Cortex" | "v8-m" | "v8T") {

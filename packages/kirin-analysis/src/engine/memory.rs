@@ -1,24 +1,23 @@
 //! Decides how much memory an engine may use.
 //!
-//! The module holds the user memory policy, the cap each run derives from it, the watchdog
-//! that samples the resident memory of a process, and the estimate of how many background
-//! engines fit at once.
+//! The module defines the user's memory policy and the cap that each run derives from it. It
+//! also samples the resident memory of a process for the watchdog, and estimates how many
+//! background engines fit at once.
 
 use std::time::{Duration, Instant};
 
 /// Returns the memory cap in bytes for one engine process, or `None` if uncapped.
 ///
-/// Engine memory grows far beyond the size of the input, so an uncapped engine can push
-/// the system out of memory and get unrelated applications killed.
+/// Engine memory grows far beyond the size of the input. An uncapped engine can push the system
+/// out of memory and get unrelated applications killed.
 ///
 /// - The runner samples the resident memory of the engine and stops it past the cap. This
 ///   works on every platform.
 /// - On Unix, a data limit 50% above the cap also stops allocation bursts that sampling
 ///   would catch too late.
-/// - Two foreground engines may run at once, so the automatic cap is 40% of the memory
+/// - Two foreground engines may run at once. The automatic cap is therefore 40% of the memory
 ///   available when each engine starts.
 /// - Background engines running together divide one such cap (`background_parallelism`).
-///
 pub(crate) fn memory_limit() -> Option<u64> {
     match *POLICY.read().unwrap() {
         MemoryPolicy::Automatic => automatic_limit(),
@@ -27,18 +26,21 @@ pub(crate) fn memory_limit() -> Option<u64> {
     }
 }
 
-/// Smallest memory cap in bytes that is honoured, since even small inputs fail below it.
+/// Smallest memory cap in bytes that Kirin applies. A smaller `MemoryPolicy::Limit` is raised
+/// to this value.
 pub const MINIMUM_LIMIT: u64 = 256 << 20;
 
 /// User policy for how much memory each engine process may use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MemoryPolicy {
-    /// 40% of the memory available when the engine starts, at least 512 MiB.
+    /// The cap is 40% of the memory available when the engine starts, and at least 512 MiB.
     #[default]
     Automatic,
 
-    /// Fixed cap in bytes, raised to at least `MINIMUM_LIMIT`.
+    /// The cap is this many bytes, raised to at least `MINIMUM_LIMIT`.
     Limit(u64),
+
+    /// Engines run without a memory cap.
     Unlimited,
 }
 
@@ -71,7 +73,7 @@ fn fixed_limit() -> Option<u64> {
     }
 }
 
-// Returns the cap for a background engine while `share` engines split the budget, and
+// Returns the cap for a background engine while `share` engines split the budget and
 // whether the cap was divided. The automatic cap is divided between them, while a cap set
 // by the user applies to each engine unchanged.
 pub(super) fn background_limit(share: usize) -> (Option<u64>, bool) {
@@ -92,7 +94,11 @@ pub(super) fn background_limit(share: usize) -> (Option<u64>, bool) {
 pub struct Memory {
     /// Resident memory of the current process.
     pub resident: Option<u64>,
+
+    /// Memory that the system reports as available.
     pub available: Option<u64>,
+
+    /// Total memory of the system.
     pub total: Option<u64>,
 }
 
@@ -121,6 +127,8 @@ pub(crate) struct MemoryWatch {
 
 impl MemoryWatch {
     const INTERVAL: Duration = Duration::from_millis(50);
+
+    /// Returns a watch of the process with id `pid`.
     pub(crate) fn new(pid: u32) -> Self {
         Self {
             system: sysinfo::System::new().ok(),
@@ -171,15 +179,19 @@ impl MemoryWatch {
     }
 }
 
-/// Returns `true` if `stderr` holds the Rust allocation-failure message printed on abort.
+/// Returns `true` if `stderr` contains the message that Rust prints when an allocation fails and
+/// aborts the process.
 pub(crate) fn exhausted_memory(stderr: &[u8]) -> bool {
     String::from_utf8_lossy(stderr).contains("memory allocation of")
 }
 
-// Peak memory of the most recent background engines, newest last.
+// Peaks of the most recent background engines. The newest peak is last.
 static PEAKS: std::sync::Mutex<std::collections::VecDeque<u64>> =
     std::sync::Mutex::new(std::collections::VecDeque::new());
 
+/// Records `bytes` as the peak memory of a background engine.
+///
+/// `memory_fit` reads the recorded peaks.
 pub(crate) fn record_peak(bytes: u64) {
     let mut peaks = PEAKS.lock().unwrap();
     if peaks.len() >= 16 {
@@ -190,10 +202,10 @@ pub(crate) fn record_peak(bytes: u64) {
 
 // Returns how many background engines fit in memory.
 //
-// - Under the automatic policy, engines are counted at twice the largest recent background
-//   peak against 40% of available memory, which is the automatic cap of one engine.
-// - With a cap set by the user, engines are counted at that cap against 80% of available
-//   memory.
+// - Under the automatic policy, each engine is counted at twice the largest recent background
+//   peak, against 40% of the available memory.
+// - With a cap set by the user, each engine is counted at that cap, against 80% of the
+//   available memory.
 // - Until a background engine has been measured, the answer is one.
 pub(super) fn memory_fit() -> usize {
     let Some(peak) = PEAKS.lock().unwrap().iter().copied().max() else {

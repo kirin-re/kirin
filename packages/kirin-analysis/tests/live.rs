@@ -1,4 +1,9 @@
-//! Run with KIRIN_ENGINE=/path/to/kirin-engine cargo test -p kirin-analysis --test live -- --ignored.
+//! Tests that run the `kirin-engine` executable on binaries built by a local C toolchain.
+//!
+//! The file compiles only on Linux x86-64, and every test in it is ignored by default because it
+//! needs the engine. Run them with `KIRIN_ENGINE=/path/to/kirin-engine cargo test -p kirin-analysis
+//! --test live -- --ignored`, or with `agents/tools/check live`. The check builds the engine when
+//! `KIRIN_ENGINE` is unset.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, DecodeSession, Engine, Error, references::WalkedCode};
@@ -8,8 +13,8 @@ use std::{
     process::Command,
 };
 
-// Decodes the function that starts at `address` as background decoding does: from the code of
-// a complete reference walk of the program.
+// Decodes the function that starts at `address` the way background decoding does. The code
+// comes from a complete reference walk of the program.
 fn decode_function(
     input: &Path,
     program: &Program,
@@ -94,9 +99,10 @@ fn decompiler_annotations_round_trip_and_report_rejections() {
         .find(|v| v.kind == "arg")
         .expect("parameter metadata");
 
-    // Kuna's inventory can use the internal parameter name while C prints a0.
-    // This fixture establishes the displayed selector explicitly; consumers must
-    // resolve such aliases, not assume inventory.name is always editable text.
+    // Kuna's inventory can name a parameter with an internal name, while C prints it as a0.
+    // The assertions check the displayed selector, a0, because annotations use that name.
+    // Consumers must resolve such aliases rather than assume that `inventory.name` is editable
+    // text.
     assert_eq!(parameter.arg_index, Some(0));
     assert!(original.code.contains("int a0"));
     let code = engine
@@ -158,7 +164,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
         )
         .unwrap();
     // Opening decodes only the entry function. Background decoding adds the other functions
-    // and the string inventory.
+    // and the string inventory. This test runs both steps itself.
     let helper = analysis
         .program
         .functions
@@ -394,7 +400,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     );
     assert!(updated.check().is_ok());
 
-    // Manual decoding does not require a symbol, function record, or DWARF.
+    // Decoding a range does not need a function record. The record of `distant` is removed first.
     let mut unclassified = original.clone();
     unclassified.functions.retain(|f| f.start != distant.start);
     let mut manual = unclassified.clone();
@@ -411,7 +417,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     assert_eq!(manual.instructions.len(), original.instructions.len() + 2);
     assert!(manual.check().is_ok());
 
-    // Adjacent ranges decode in one call, each as it decodes alone.
+    // A call with adjacent ranges decodes the same instructions as one call per range.
     let mut both = unclassified.clone();
     engine
         .decode_ranges(
@@ -428,7 +434,8 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
             .any(|i| i.address == distant.start - 1)
     );
 
-    // A truncated last instruction must not consume bytes outside the range.
+    // An instruction cut short by the end of the range is not decoded, and the engine reports
+    // a note.
     let mut partial = unclassified.clone();
     let notes = engine
         .decode_ranges(
@@ -445,7 +452,8 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     );
     assert_eq!(partial.instructions.last().unwrap().bytes, [0x90]);
 
-    // Invalid ranges fail before invoking the engine, even with no executable.
+    // Invalid ranges are rejected before the engine runs. The executable here does not exist, so
+    // a run that reached the engine would fail.
     for range in [distant.start..distant.start, 0..u64::MAX] {
         assert!(matches!(
             Engine::new("/nonexistent-kirin-test-engine").decode_ranges(
@@ -472,7 +480,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     );
 }
 
-/// The engine offers the byte-addressed languages of its specs for raw images, and only those.
+/// The engine offers only the byte-addressed languages of its specs as raw targets.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn raw_targets_are_the_byte_addressed_languages_of_the_engine() {
@@ -518,7 +526,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
     let engine = Engine::discover();
     let cancel = Cancellation::default();
     let targets = engine.raw_targets(&cancel).unwrap();
-    // The former presets, by catalog lookup rather than position.
+    // Each target is looked up by its id in the catalog, not by its position.
     let presets = [
         ("x86:LE:64:default:gcc", None),
         ("x86:LE:32:default:gcc", None),
@@ -573,7 +581,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
             .unwrap();
         assert_eq!(analysis.program.memory[0].bytes.as_ref(), bytes.as_slice());
         assert_eq!(analysis.program.functions[0].start, 0x4000);
-        // Opening decodes nothing: analysis grows from the entry later.
+        // Opening decodes nothing. Decoding starts from the entry later.
         assert!(analysis.program.instructions.is_empty());
         let code = engine
             .decompile(&input, &analysis.program, 0x4000, &cancel)
@@ -627,8 +635,9 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
 //
 // MARK: User types
 //
-/// User types reach the engine as declarations it accepts, and a prototype or
-/// a retype makes the decompiler read fields by name.
+/// The engine accepts user types as declarations.
+///
+/// A prototype or a retype then makes the decompiler read fields by name.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn user_types_are_accepted_and_name_fields() {
@@ -855,7 +864,9 @@ fn user_types_are_accepted_and_name_fields() {
 //
 // MARK: Archives
 //
-/// Returns two C objects in a static library, with one name used twice.
+/// Builds a static library whose two members are both named `util.o`.
+///
+/// Returns the fixture containing the files, and the path of the library.
 fn archive() -> (Fixture, PathBuf) {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -928,7 +939,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
         .find(|f| f.name == "greet")
         .unwrap();
 
-    // The external is placed by the engine and named by its import.
+    // The engine places the external, and the name comes from the import.
     let puts = program
         .linkage
         .imports
@@ -938,7 +949,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     let target = puts.address.expect("external address");
     assert!(target > greet.end);
 
-    // The call's relocated displacement reaches the external.
+    // The call goes to the external through its relocated displacement.
     let mut decoded = program.clone();
     engine
         .decode_ranges(
@@ -956,7 +967,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
         .collect();
     assert!(calls.contains(&Some(target)), "{calls:x?}");
 
-    // Data symbols and exports are at their section's place.
+    // Data symbols and exports are placed within their sections.
     assert!(program.evidence.symbols.iter().any(|s| s.name == "counter"));
     assert!(
         program
@@ -972,7 +983,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
         .unwrap();
     assert!(code.code.contains("puts"), "{}", code.code);
 
-    // Restoring reads the same relocated bytes again.
+    // Memory rebuilt from the file matches the program's memory.
     let memory = Engine::loaded_memory(&library, program).unwrap();
     assert_eq!(memory.len(), program.memory.len());
 
@@ -1003,7 +1014,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     assert!(object.program.member.is_none());
     assert!(object.program.functions.iter().any(|f| f.name == "big"));
 
-    // The archive itself names its members rather than loading one.
+    // Opening an archive without a member selector fails. `archive_members` lists the members.
     assert!(
         engine
             .analyze_with(&library, None, &Default::default(), &cancel)
@@ -1051,8 +1062,8 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
             .unwrap()
             .0;
     }
-    // Each function ends after its last reachable instruction, and the alignment
-    // filler up to the next function is decoded but belongs to no function.
+    // Each function ends after its last reachable instruction. The alignment filler up to the
+    // next function is decoded, but it belongs to no function.
     for (name, next) in [("_start", "helper"), ("helper", "table")] {
         let function = program.function_at(start(&program, name)).unwrap();
         let last = program
@@ -1077,14 +1088,14 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
                 .iter()
                 .all(|i| i.filler && program.function_at(i.address).is_none())
         );
-        // The filler covers the whole gap, so the listing shows it as one padding run.
+        // The filler instructions run unbroken from the end of the function to the next one.
         let covered = padding.iter().try_fold(function.end, |at, i| {
             (i.address == at).then(|| at + i.bytes.len() as u64)
         });
         assert_eq!(covered, Some(start(&program, next)));
     }
 
-    // Data after the reachable code keeps the function's extent up to the next entry.
+    // Data after the reachable code is part of the function. The function extends to the next one.
     let table = program.function_at(start(&program, "table")).unwrap();
     assert_eq!(table.end, start(&program, "last"));
 }
@@ -1126,7 +1137,7 @@ fn alignment_padding_that_no_flow_reaches_has_no_block() {
         .0;
     let function = program.function_at(entry).unwrap();
 
-    // The listing keeps the `nop`s between the jump and the loop head.
+    // The padding between the jump and the loop head is decoded as filler.
     let jump_end = program
         .instructions
         .iter()
@@ -1173,7 +1184,7 @@ fn an_import_thunk_ends_at_its_jump_through_the_slot() {
     .unwrap();
     let binary = fixture.0.join("thunk");
 
-    // `-z ibtplt` lays the thunks out as `endbr64; jmp [slot]` and alignment filler.
+    // With `-z ibtplt`, each thunk is `endbr64; jmp [slot]`. Alignment filler follows each thunk.
     assert!(
         Command::new("cc")
             .args(["-O1", "-fPIE", "-pie", "-fcf-protection=full"])
@@ -1220,8 +1231,8 @@ fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools(
     let fixture = fixture();
     let source = fixture.0.join("pools.S");
 
-    // Each pool is a word that does not decode, so it ends a linear run, as literal pools
-    // do throughout a large function such as `vfprintf`.
+    // Each pool is a word that does not decode. Such a word ends a linear run. The pools split
+    // the function into many runs, so decoding has to continue past each one.
     let mut assembly = String::from(
         ".syntax unified\n.thumb\n.text\n.global pools\n.type pools, %function\n.thumb_func\npools:\n",
     );
@@ -1257,7 +1268,8 @@ fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools(
             .start
     };
 
-    // The ELF entry carries the Thumb bit, as a Thumb function symbol does.
+    // The ELF entry has the Thumb bit set, like a Thumb function symbol. The entry in the program
+    // is stored without that bit.
     assert_eq!(analysis.program.entry, start("entry"));
 
     let pools = start("pools");
@@ -1300,8 +1312,8 @@ int main(int argc, char **argv) {
     .unwrap();
     let binary = fixture.0.join("die");
 
-    // Without the attribute in the declaration, the compiler emits a `ret` after nothing:
-    // `die` ends at its call to `exit`, and only the import says it does not return.
+    // The header declares `exit` as `noreturn`. The compiler therefore emits no `ret` after the
+    // call, and `die` ends at its call to `exit`. Only the import marks `exit` as noreturn.
     assert!(
         Command::new("cc")
             .args(["-O1", "-fPIE", "-pie", "-fno-builtin"])
@@ -1374,7 +1386,8 @@ int main(int argc, char **argv) { return work(argc, argc - 1, argc - 2); }
         .expect("GCC places the error paths in work.cold")
         .address();
 
-    // Stripped, the engine starts a function at each jump into the fragment.
+    // Stripped, no function starts inside the fragment. Each jump into it is kept as an inner
+    // entry of the fragment.
     assert!(
         Command::new("strip")
             .arg(&binary)
@@ -1425,7 +1438,7 @@ fn an_object_without_functions_still_has_its_relocations_applied() {
             .success()
     );
 
-    // Discovery finds no function in untyped labels, yet the pointer is relocated.
+    // Discovery finds no function among untyped labels, but the pointer is still relocated.
     let program = Engine::discover()
         .analyze_with(&object, None, &Default::default(), &Cancellation::default())
         .unwrap()
@@ -1450,7 +1463,8 @@ fn an_object_without_functions_still_has_its_relocations_applied() {
     };
     assert_eq!(word(&program.memory), spin);
 
-    // Memory rebuilt from the file, as a restored analysis does, needs no engine run.
+    // `Engine::loaded_memory` rebuilds memory from the file without an engine run. A cached
+    // analysis relies on that.
     assert_eq!(
         word(&Engine::loaded_memory(&object, &program).unwrap()),
         spin
@@ -1483,8 +1497,8 @@ fn an_object_reads_external_data_where_the_engine_placed_it() {
         .unwrap()
         .program;
 
-    // Only a relocation references `counter`. Its import has the address that the relocated
-    // load reads, inside the region of external symbols.
+    // `counter` is referenced only by a relocation. The relocated load reads the import's address,
+    // and that address lies inside the region of external symbols.
     let counter = program
         .linkage
         .imports
@@ -1521,7 +1535,7 @@ fn mach_o_chained_fixups_load_as_pointers() {
         u64::from_le_bytes(bytes[..].try_into().unwrap())
     };
 
-    // The file holds chain entries. Memory holds the pointers they load as.
+    // The file contains chained fixup entries, and memory contains the pointers they resolve to.
     assert_eq!(word(0x1_0000_4000), 0x1_0000_0440);
     assert_eq!(word(0x1_0000_4008), 0x1_0000_03c8);
     assert!(program.evidence.relocated);
@@ -1552,8 +1566,8 @@ fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
             .success()
     );
 
-    // GNU ld on x86-64 writes a `RELATIVE` target into the file as well. lld and GNU ld on
-    // AArch64 leave the slot zero and keep the target only in the relocation, as here.
+    // The linker here also writes the `RELATIVE` target into the file. The assertion below checks
+    // that. The test zeroes that slot. The relocation is then the only source of the target.
     let mut bytes = std::fs::read(&binary).unwrap();
     let (pointer, target, offset) = {
         let file = object::File::parse(&*bytes).unwrap();
@@ -1594,16 +1608,17 @@ fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
     };
     assert_eq!(read(&program.memory), target);
 
-    // Memory rebuilt from the file, as a restored analysis does, holds it too.
+    // Rebuilding memory from the file also yields the pointer.
     assert_eq!(
         read(&Engine::loaded_memory(&binary, &program).unwrap()),
         target
     );
 }
 
-/// Hand-written assembly has only untyped labels, so the engine discovers no
-/// functions. The object still opens: the first label of its code starts a
-/// function (later labels may name data), and its external is placed.
+/// Hand-written assembly has only untyped labels. The engine therefore discovers no functions.
+///
+/// The object still opens. Its first label is decoded along its flow, even though no function
+/// starts there. The external called from that label is placed where the call reaches it.
 #[test]
 #[ignore = "requires kirin-engine and an x86 assembler (cc)"]
 fn object_without_function_symbols_decodes_its_first_label() {
@@ -1635,9 +1650,9 @@ fn object_without_function_symbols_decodes_its_first_label() {
         .analyze_with(&object, None, &Default::default(), &Cancellation::default())
         .unwrap();
 
-    // Nothing says either label is a function: both stay labels. The code
-    // section's first label is code, decoded along its flow into no
-    // function; the later one, a string, is not reached.
+    // Neither label has a function symbol, so both remain labels. The code at the first label is
+    // decoded along its flow without starting a function. The second label is on a string that
+    // the flow never reaches.
     let program = &analysis.program;
     assert!(program.functions.is_empty());
     let labels: Vec<_> = program
@@ -1654,8 +1669,8 @@ fn object_without_function_symbols_decodes_its_first_label() {
         "only code"
     );
 
-    // Relocated code names its data by absolute address, as a raw image's,
-    // and its call reaches the external where the engine placed it.
+    // The object's code refers to its data by the absolute address that the engine assigns. Its
+    // call reaches the external at the address the engine placed it.
     assert!(!program.object_sections.is_empty());
     assert!(program.instructions.iter().any(|i| {
         i.memory_references
@@ -1723,10 +1738,11 @@ fn linkage_names_read_as_the_engine_names_functions() {
     };
     assert_eq!(export("_ZN3app6answerEi").display(), "app::answer");
 
-    // A C name is not mangled; only Mach-O's leading `_` would be dropped.
+    // A plain C name has no demangled form. Its `demangled` field is `None`.
     assert_eq!(export("plain").demangled, None);
 
-    // Loader labels read demangled too: the global's symbol names its data.
+    // Loader labels are demangled too. The label of a global therefore comes from its demangled
+    // symbol.
     let counter = export("_ZN3app7counterE").address;
     assert_eq!(
         program.labels.get(&counter).map(String::as_str),

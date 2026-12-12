@@ -1,8 +1,8 @@
 //! Joins engine functions that belong to the same source function.
 //!
-//! The extents come from the unwind tables of the program (`.eh_frame` on ELF, `.pdata` on
-//! PE) or the Go function table, as the engine reads them while loading
-//! (`functions --load-facts`). Each describes a single function or a separately placed
+//! The extents come from the unwind tables of the program, `.eh_frame` on ELF and `.pdata` on
+//! PE, or from the Go function table. The engine reads them while loading
+//! (`functions --load-facts`). Each extent covers a single function or a separately placed
 //! fragment.
 
 use kirin_core::program::Program;
@@ -10,14 +10,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Joins unnamed engine functions inside an unwind extent to the function at its start.
 ///
-/// GCC moves the rarely run paths of a function into a fragment of their own (`f.cold`),
-/// with its own unwind entry, and the hot code jumps into it at several points. The engine
-/// starts a function at each jump target.
+/// GCC moves the rarely run paths of a function into a fragment of its own (`f.cold`). The
+/// fragment has its own unwind entry, and the hot code jumps into it at several points. The
+/// engine starts a function at each jump target.
 ///
-/// - The function at the start of the extent is extended to the end of the extent.
-/// - The joined starts stay flow roots (`Program::inner_entries`), since nothing in the
-///   fragment reaches them.
-/// - Named functions inside an extent are kept, and they bound the extended function.
+/// - The function at the start of the extent is extended to the end of the extent, or to the
+///   next named function inside it.
+/// - The joined starts are inner entries (`Program::inner_entries`), since jumps from other code
+///   reach them.
+/// - Named functions inside an extent are kept. They bound the extended function.
 pub(crate) fn join_fragments(program: &mut Program, extents: &[(u64, u64)]) {
     if extents.is_empty() {
         return;
@@ -70,7 +71,7 @@ pub(crate) fn join_fragments(program: &mut Program, extents: &[(u64, u64)]) {
         }
     }
 
-    // Only starts that an extended function still covers stay inner entries.
+    // Only starts that an extended function still covers are inner entries.
     program.inner_entries = inner
         .into_iter()
         .filter(|start| {
@@ -118,7 +119,7 @@ mod tests {
             function("sub_1020", 0x1020, 0x1028),
             function("alias", 0x1030, 0x1040),
             function("sub_1038", 0x1038, 0x1040),
-            // No unwind entry starts here: left alone.
+            // No unwind entry starts here, so the function is left alone.
             function("sub_1050", 0x1050, 0x1058),
             function("sub_1058", 0x1058, 0x1060),
         ]

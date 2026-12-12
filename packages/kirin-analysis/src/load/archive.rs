@@ -1,8 +1,7 @@
 //! Reads static libraries (`ar` archives) and their members.
 //!
-//! Each member is a relocatable object that the engine loads by its selector. A member is
-//! named by the selector the engine uses: its name, or `name#K` for the K-th of several
-//! members with the same name.
+//! The engine loads a member as an object file by its selector. A selector is the member name,
+//! or `name#K` for the K-th of several members with the same name.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{bytes::Bytes, program::ArchiveMember};
@@ -10,7 +9,7 @@ use kirin_engine_protocol::{Query, Reply};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-/// Archive member as the engine lists it.
+/// A member of a static library, as the engine lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     /// Engine selector for the member, `name` or `name#K`.
@@ -25,8 +24,9 @@ pub struct Member {
 
 /// Returns the identity of an archive member.
 ///
-/// The identity covers the archive bytes and the member selector. The same object in two
-/// archives, or two members with the same name, never share caches or project knowledge.
+/// The identity is built from the archive's identity and the member selector. Two members have
+/// different identities when they come from different archives or have different selectors.
+/// Caches and project knowledge therefore keep such members separate.
 pub fn identity(member: &ArchiveMember) -> String {
     let mut hash = Sha256::new();
     hash.update(b"kirin archive member\0");
@@ -38,16 +38,18 @@ pub fn identity(member: &ArchiveMember) -> String {
 
 /// Returns `true` if `bytes` start like an `ar` archive, including thin archives.
 ///
-/// This covers GNU, BSD and COFF `.lib` archives.
+/// This covers GNU, BSD, and COFF `.lib` archives.
 pub fn is_archive(bytes: &[u8]) -> bool {
     bytes.starts_with(b"!<arch>\n") || bytes.starts_with(b"!<thin>\n")
 }
 
 /// Returns the file that a member of a thin archive refers to.
 ///
-/// A thin archive stores only paths, and a member loads exactly like its own file, so that
-/// file is imported in its place. A relative path is resolved against the archive
-/// directory, which matches `ar`. Only a regular file is accepted.
+/// A thin archive stores paths instead of members. The engine loads such a member exactly like
+/// its own file, so the import uses that file in its place.
+///
+/// A relative path is resolved against the archive directory. `ar` does the same. Only a
+/// regular file is accepted.
 ///
 /// This reads the first bytes of `archive`, so call it on a worker thread.
 ///
@@ -113,8 +115,8 @@ impl Engine {
 
 /// Returns the bytes of the member `selector` and their offset in the archive file.
 ///
-/// The bytes are a window into `archive`, not a copy. A name shared by several members
-/// must carry its `#K` occurrence.
+/// The bytes are a window into `archive`, not a copy. A name shared by several members needs
+/// its `#K` occurrence.
 ///
 /// # Errors
 ///

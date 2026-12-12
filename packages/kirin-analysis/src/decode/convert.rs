@@ -1,8 +1,8 @@
 //! Converts the engine listing into instructions and their flow.
 //!
-//! This covers operands, the references an instruction names itself, and delay-slot
-//! branches split from their slots. The references that only follow from earlier
-//! instructions come from the engine's reference walk (`walked`).
+//! Conversion sets the operands of each instruction and the references in its own operands.
+//! It also splits delay-slot branches from their slots. The references that follow from earlier
+//! instructions come from the reference walk (`walked`).
 
 use super::{flow, pcode};
 use crate::{Cancellation, Engine, Error, Result, engine::server};
@@ -12,8 +12,8 @@ use std::{ops::Range, time::Duration};
 
 /// Smallest constant treated as an address.
 ///
-/// Smaller constants are offsets and small integers far more often than addresses, even
-/// when an image maps its first page.
+/// Smaller constants are usually offsets or small integers, even when an image maps its
+/// first page.
 const MIN_CONSTANT_ADDRESS: u64 = 0x1000;
 
 /// Converts a single engine instruction into an instruction and its flow.
@@ -133,8 +133,8 @@ pub(super) fn convert_instructions(
             convert(instruction, &program.architecture, requested.clone())?;
 
         // Outside position-independent code, an immediate inside the mapped image is how
-        // code names its data. An indexed access at such an immediate gives the element
-        // width of the table.
+        // code names its data. The size of an indexed access at such an immediate is the
+        // element width of the table.
         let mapped = |address: u64| {
             address >= MIN_CONSTANT_ADDRESS
                 && address
@@ -202,11 +202,11 @@ pub(crate) fn has_delay_slots(architecture: &str) -> bool {
         .any(|prefix| architecture.starts_with(prefix))
 }
 
-/// Splits bundles in `decoded` where `plain` shows a branch followed by its delay slot.
+/// Splits each bundle in `decoded` where `plain` shows a branch followed by its delay slot.
 ///
-/// `plain` is the disassembly of the same bytes. The transfer happens after the slot, so
-/// the slot takes the flow of the bundle and the branch flows into the slot. The branch
-/// keeps its target, text and references.
+/// `plain` is the disassembly of the same bytes. The control transfer happens after the slot.
+/// The slot is given the flow of the bundle. The branch falls through to the slot and keeps
+/// its target, text, and references.
 pub(crate) fn split_bundles(
     decoded: Vec<(Instruction, flow::Flow)>,
     plain: &[PlainInstruction],

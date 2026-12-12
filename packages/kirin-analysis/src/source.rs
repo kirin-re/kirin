@@ -1,13 +1,13 @@
-//! Opens input files, identifies them by content hash and re-verifies them cheaply.
+//! Opens input files, identifies them by content hash, and re-verifies them cheaply.
 //!
 //! Each file is read or mapped once and hashed once. Later checks compare file metadata
-//! instead of hashing again.
+//! instead of hashing the file again.
 //!
-//! Large inputs are memory-mapped, so their bytes are paged in on demand and shared by
-//! every memory block without copies. Small inputs are read into memory, which also makes
-//! them immune to later changes to the file. A mapping cannot defend against a file that is
-//! truncated in place while open. Replacing the file, which is how most tools write output,
-//! leaves the mapping intact.
+//! Large inputs are memory-mapped. Their bytes are paged in on demand and shared by every
+//! memory block without copies. Small inputs are read into memory. Later changes to the file
+//! do not affect them. A mapping cannot protect against a file that is truncated in place
+//! while it is open. Replacing the file leaves an existing mapping intact on Unix. Most tools
+//! write output that way.
 
 use crate::{Cancellation, Error, Result};
 use kirin_core::bytes::Bytes;
@@ -25,9 +25,10 @@ const MAP_THRESHOLD: u64 = 64 << 20;
 /// Size in bytes of each hashed piece, which keeps cancellation responsive on large inputs.
 const HASH_CHUNK: usize = 16 << 20;
 
-/// File metadata that changes on any write to the file or replacement of it.
+/// File metadata taken when a file is read, used to tell whether the file has changed since.
 ///
-/// Comparing stamps is a cheap check that a file is unchanged since it was hashed.
+/// Comparing stamps is a cheap check that a file is unchanged since it was hashed. A write to
+/// the file, or its replacement, changes the stamp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Stamp {
     length: u64,
@@ -59,8 +60,9 @@ impl Stamp {
     }
 }
 
-/// Opened input file with the stamp it was read under and its content hash.
+/// An input file that has been opened and hashed.
 pub struct Source {
+    /// The file's bytes, memory-mapped when the file is large and read into memory otherwise.
     pub bytes: Bytes,
     pub(crate) stamp: Stamp,
 
@@ -89,13 +91,13 @@ fn recall(path: &Path, stamp: Stamp) -> Option<String> {
         .map(|(_, identity)| identity.clone())
 }
 
-/// Paths where the bytes of each known content identity can be read.
+/// Paths where the bytes of each known content identity can be read, keyed by identity.
 ///
-/// Identities are content hashes, so any path that still verifies is correct, whichever
-/// project registered it. Projects register every file they embed.
+/// Because an identity is a content hash, the bytes can be read from any registered path that
+/// still verifies, whichever project registered it. Projects register every file they embed.
 static LOCATIONS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
 
-/// Records that `path` holds the bytes of `identity`.
+/// Registers `path` as a file with the bytes of `identity`.
 ///
 /// The claim is not checked here. Readers verify the hash when they open the file.
 pub fn register(identity: &str, path: &Path) {
@@ -150,8 +152,8 @@ pub(crate) fn load(path: &Path) -> Result<(Bytes, Stamp)> {
     let mut file = std::fs::File::open(path)?;
     let stamp = Stamp::of(&file.metadata()?);
     let bytes = if stamp.length >= MAP_THRESHOLD {
-        // SAFETY: the mapping is read-only and private to this process. Its
-        // contents are only trusted after hashing and while the stamp matches.
+        // SAFETY: the mapping is read-only. It is shared, so another process can change the
+        // file under it. The bytes are trusted only after hashing and while the stamp matches.
         let map = unsafe { memmap2::Mmap::map(&file)? };
         #[cfg(unix)]
         let _ = map.advise(memmap2::Advice::Random);
@@ -220,7 +222,8 @@ pub fn identity(path: &Path, cancel: &Cancellation) -> Result<String> {
 ///
 /// # Errors
 ///
-/// Returns `Error::Engine` if the hash differs.
+/// - `Error::Engine` if the hash differs.
+/// - `Error::Cancelled` if `cancel` fires while the file is hashed.
 pub fn verify(path: &Path, expected: &str, cancel: &Cancellation) -> Result<()> {
     if identity(path, cancel)? != expected {
         return Err(changed());
@@ -232,7 +235,8 @@ pub fn verify(path: &Path, expected: &str, cancel: &Cancellation) -> Result<()> 
 ///
 /// # Errors
 ///
-/// Returns `Error::Engine` if the hash differs.
+/// - `Error::Engine` if the hash differs.
+/// - `Error::Cancelled` if `cancel` fires while the file is hashed.
 pub fn verified(path: &Path, expected: &str, cancel: &Cancellation) -> Result<Source> {
     let source = open(path, cancel)?;
     if source.identity != expected {

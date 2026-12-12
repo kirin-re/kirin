@@ -1,8 +1,8 @@
-//! Runs decompiler requests through the engine and converts its answers.
+//! Runs decompile requests on the engine and converts the replies.
 //!
-//! A request carries the function entry, the user annotations and the output language.
-//! The answer holds the decompiled text, its line and token maps, and the directives the
-//! engine refused.
+//! Each request contains the function entry, the user's annotations, and the output language.
+//! Each reply is converted to a [`DecompilerOutput`]. The output contains the decompiled text,
+//! its line and token maps, and a rejection for each annotation that the engine declined.
 
 use crate::{Cancellation, Engine, Error, Result};
 use kirin_core::{
@@ -37,7 +37,8 @@ fn directive(annotation: &Annotation) -> Result<String> {
             if text.trim().is_empty() || text.len() > 65536 || text.contains('\0') {
                 return Err(Error::Unsupported("Invalid comment text".into()));
             }
-            // The text must not end the comment that the engine prints around it.
+            // The engine prints the text inside `/* ... */`, so the text may not contain either
+            // delimiter.
             Ok(format!(
                 "comment 0x{address:x} {}",
                 text.replace("*/", "* /").replace("/*", "/ *")
@@ -78,7 +79,8 @@ fn directive(annotation: &Annotation) -> Result<String> {
                 Display::Decimal => "dec".into(),
                 Display::Octal => "oct".into(),
                 Display::Binary => "bin".into(),
-                // ASCII literal valid in the output language (`'A'`, `b'A'`).
+                // Prints characters as ASCII character literals in the output language.
+                // Examples are `'A'` and `b'A'`.
                 Display::Character => "char:ascii".into(),
                 Display::Names(names) => format!("equate:{names}"),
             };
@@ -100,11 +102,10 @@ fn directive(annotation: &Annotation) -> Result<String> {
     }
 }
 
-// Returns the type name a refused type declares.
+// Returns the name that a refused type declaration introduces.
 //
-// This is a record name as given, or the name a declaration introduces:
-// `typedef enum Color …` declares `Color`, and `typedef int count_t;` declares
-// `count_t`.
+// A bare name such as `Node` is returned as it is. In `typedef enum Color …` the name is
+// `Color`, and in `typedef int count_t;` it is `count_t`.
 fn declared_name(text: &str) -> &str {
     let words: Vec<&str> = text
         .split(|c: char| !(c == '_' || c.is_alphanumeric()))
@@ -137,10 +138,10 @@ fn declaration(text: &str) -> Result<()> {
     Ok(())
 }
 
-// Confirms that every requested directive was answered.
+// Checks that the engine answered every requested directive and applied each hard annotation.
 //
 // `requested` pairs each annotation with the directive text sent for it. A soft annotation
-// may be declined, and its reason is returned instead of failing the request.
+// that the engine declined becomes a rejection, and the request still succeeds.
 fn check_assertions(
     requested: &[(&Annotation, String)],
     reported: &[DirectiveOutcome],
@@ -223,8 +224,8 @@ impl Engine {
     /// Returns the server key for decompiling `program` functions of instruction set
     /// `isa` with `types`.
     ///
-    /// Other requests about the program, such as signature matching, use the same key,
-    /// so the program is loaded once.
+    /// Other requests about the program, such as signature matching, use the same key.
+    /// The program is therefore loaded once.
     pub(crate) fn server_key(
         &self,
         input: &Path,
@@ -234,21 +235,21 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<crate::engine::server::Key> {
         let mut engine = crate::engine::input::for_program(input, program, cancel)?;
-        // Report the types the function names as records.
+        // Turns on struct definitions. The engine prints them as records only, which is the form
+        // Kirin shows.
         engine.options.push(("structdefs".into(), "on".into()));
 
-        // C debug info reaches the engine as Kirin's types (one type system);
-        // it reads other languages' itself. The server installs Kirin's types
-        // before the load-time passes, so even the layouts the engine still
-        // interns from debug info with its pass off adopt them.
-        // With DWARF turned off in the analysis options, the engine reads none either.
+        // Debug info that Kirin supplies reaches the engine as Kirin's types, so the engine's
+        // DWARF reader is turned off. Decompile servers install Kirin's types before the
+        // load-time passes so that debug info can adopt them. The reader is also off when DWARF
+        // is off in the analysis options.
         if program.debug.from_kirin() || program.analysis.as_ref().is_some_and(|o| !o.dwarf) {
             engine.options.push(("dwarf".into(), "off".into()));
         }
         engine.isa = isa.map(str::to_owned);
 
-        // The engine declares each register of the SVD file as a volatile global, which
-        // `data` directives for the same address override.
+        // The engine declares each register of the SVD file as a volatile global. A `data`
+        // directive at the same address overrides that declaration.
         let svd = program
             .analysis
             .as_ref()
@@ -267,8 +268,9 @@ impl Engine {
         })
     }
 
-    /// Decompiles in `language`, or with none the language the engine
-    /// picks for the image.
+    /// Decompiles the function at `address` in `language`.
+    ///
+    /// With `None`, the engine picks the output language for the image.
     #[allow(clippy::too_many_arguments)]
     pub fn decompile_in(
         &self,
@@ -293,8 +295,8 @@ impl Engine {
         verify()?;
         let target = format!("0x{address:x}");
 
-        // Program facts (prototypes, global types) apply to this request's
-        // copy of the loaded program; the rest are the function's.
+        // Prototypes and global types describe the program, so they go in `Decompile::program`.
+        // That field applies to this request only, and the rest go in `Decompile::function`.
         let program_scoped = |a: &Annotation| {
             matches!(
                 a,
@@ -304,7 +306,7 @@ impl Engine {
             )
         };
 
-        // Splits are sent apart from the directives (`Decompile::splits`).
+        // Splits are not directives, so they go in `Decompile::splits`.
         let splits: Vec<kirin_core::decompiler::Split> = annotations
             .iter()
             .filter_map(|a| match a {
@@ -313,7 +315,7 @@ impl Engine {
             })
             .collect();
 
-        // Forced union fields likewise (`facets`).
+        // Union fields are not directives either, so they go in `Decompile::facets`.
         let facets: Vec<kirin_core::decompiler::UnionField> = annotations
             .iter()
             .filter_map(|a| match a {
@@ -369,7 +371,7 @@ impl Engine {
             .collect();
         let mut rejected = check_assertions(&requested, &decompiled.directives)?;
 
-        // A split whose value is gone, or that the engine merged back anyway.
+        // A split is rejected when its value is gone or the engine merged it back anyway.
         rejected.extend(
             splits
                 .iter()
@@ -381,7 +383,7 @@ impl Engine {
                 }),
         );
 
-        // A forced field whose edge is gone, or that the engine read otherwise.
+        // A union field is rejected when its edge is gone or the engine read the union otherwise.
         rejected.extend(
             facets
                 .iter()
@@ -393,7 +395,7 @@ impl Engine {
                 }),
         );
 
-        // An advisory retype whose local is gone is expected, not news.
+        // A missing local is expected for an advisory retype, so its rejection is dropped.
         rejected.retain(|r| {
             !(matches!(
                 r.subject,
@@ -416,8 +418,8 @@ impl Engine {
         }
         let code = std::mem::take(&mut function.code);
 
-        // Types the engine refused when it loaded the program, where this
-        // function would have used them.
+        // The engine refuses some types when it loads the program. A refused type is reported
+        // only when this function mentions it.
         let mentions = |name: &str| {
             let word = |text: &str| {
                 text.match_indices(name).any(|(at, _)| {
@@ -522,7 +524,7 @@ mod tests {
                 .contains("ambiguous local")
         );
 
-        // Type knowledge is soft: declined, reported, and not an error.
+        // A soft annotation that the engine declines is reported as a rejection, not an error.
         let retype = Annotation::Retype {
             selector: "v1".into(),
             declaration: "int v1".into(),

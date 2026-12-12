@@ -1,10 +1,10 @@
 //! Runs Kirin's engine, `kirin-engine`, and talks to it.
 //!
-//! - `process`: one bounded, cancellable process per query.
-//! - `memory`: the memory cap for each run and the watchdog that enforces it.
-//! - `gate`: how many engines run at once.
-//! - `server`: resident servers that keep a program loaded between requests.
-//! - `input` and `memory_map`: what the engine is given to read.
+//! - `process` runs one bounded, cancellable engine process per query.
+//! - `memory` sets the memory cap of each run and watches the process that runs under it.
+//! - `gate` limits how many engines run at once.
+//! - `server` loads programs into resident servers that answer requests.
+//! - `input` and `memory_map` choose what the engine reads.
 //!
 //! The messages are those of `kirin-engine-protocol`.
 
@@ -40,6 +40,7 @@ pub fn set_engine_path(path: Option<PathBuf>) {
 /// Handle to a `kirin-engine` executable, through which every engine request runs.
 #[derive(Clone)]
 pub struct Engine {
+    /// Path of the engine executable, or a bare name to search for on the search path.
     pub(crate) executable: PathBuf,
 }
 
@@ -99,8 +100,8 @@ impl Engine {
     /// Runs function discovery on `input`, with the load facts of the program.
     ///
     /// `lanes` is the number of decode lanes, or `None` for the engine to choose. When
-    /// discovery finds no function, the discovery still holds the load facts, with the reason
-    /// in `error`.
+    /// discovery finds no function, the returned [`Discovery`] still carries the load facts,
+    /// and its `error` field gives the reason.
     pub(crate) fn discovery(
         &self,
         input: Input,
@@ -117,10 +118,11 @@ impl Engine {
     // Gives loader names in `program` the spelling the engine uses for function names.
     //
     // Container names are linker names, so the engine turns `__ZNSt3__14coutE` into
-    // `std::__1::cout`. Mach-O prefixes every symbol with `_`, and the engine also drops that
+    // `std::__1::cout`. Mach-O prefixes every symbol with `_`. The engine also drops that
     // prefix from names it does not demangle, so `_printf` becomes `printf`. Imports and
-    // exports keep their link names and gain `demangled`. Labels are only displayed, so they
-    // are replaced. All names go through one engine run, which loads no program.
+    // exports keep their link names and get a `demangled` spelling. Labels are only
+    // displayed, so their names are replaced. The engine demangles all the names in one run
+    // that loads no program.
     pub(crate) fn demangle_names(
         &self,
         program: &mut Program,
@@ -187,8 +189,11 @@ impl Engine {
 ///
 /// # Errors
 ///
-/// Returns `Error::Unsupported` for an engine of another protocol or Kuna build, and `Error::Protocol`
-/// if the stream does not start with a hello.
+/// Returns an error in these cases:
+///
+/// - `Error::Protocol` if the stream does not start with a hello.
+/// - `Error::Unsupported` if the engine speaks another protocol or was built on another Kuna
+///   tag.
 pub(crate) fn greeted(stream: &mut impl std::io::Read) -> Result<()> {
     let hello: Hello = frame::read(stream)
         .ok()
@@ -201,8 +206,8 @@ pub(crate) fn greeted(stream: &mut impl std::io::Read) -> Result<()> {
             hello.protocol
         )));
     }
-    // Analysis caches record the Kuna build, so an engine of another build would label its
-    // results wrongly.
+    // Analysis caches are tied to the Kuna build, so an engine built on another one would label
+    // its results wrongly.
     if hello.engine != ENGINE {
         return Err(Error::Unsupported(format!(
             "The engine is built on Kuna {}, but this Kirin expects {ENGINE}. \
@@ -213,7 +218,9 @@ pub(crate) fn greeted(stream: &mut impl std::io::Read) -> Result<()> {
     Ok(())
 }
 
-/// Returns the error for an engine failure. `limit` is the memory cap the request ran under.
+/// Returns the error for an engine failure.
+///
+/// `limit` is the memory cap that the run ran under, which an out-of-memory failure reports.
 pub(crate) fn failure(failure: Failure, limit: Option<u64>) -> Error {
     match failure {
         Failure::Engine(message) => Error::Engine(message),

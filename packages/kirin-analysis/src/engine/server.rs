@@ -3,7 +3,7 @@
 //! `kirin-engine serve` loads one program and answers requests about it. Loading takes most
 //! of the time of a single decompile or decode, so a server loads the program once and
 //! every later request costs only its own work. A decompile server loads with the project
-//! types installed as exact layouts. A decode server loads only for lifting code.
+//! types installed as exact layouts. A decode server loads the program for lifting code only.
 //!
 //! On Unix the server runs each request in a forked copy of the loaded program. As a result:
 //!
@@ -15,10 +15,11 @@
 //! A reference server answers one request at a time on every platform, because its walk
 //! runs on a thread that a fork would not copy.
 //!
-//! Servers are pooled by everything their load depends on (`Key`): engine, input and
-//! purpose. A type edit therefore starts a new server and evicts the old one. Requests take
-//! an engine slot like any other engine run (`gate::acquire`), so the foreground and
-//! background limits still hold, and server resident memory is held to the same cap.
+//! Servers are pooled by everything their load depends on (`Key`): the engine, the input, and
+//! the purpose. A type edit therefore starts a new server, and the least recently used server
+//! of the same purpose is evicted once the pool is full. Requests take an engine slot like any
+//! other engine run (`gate::acquire`). The foreground and background limits therefore still
+//! hold, and the server process runs under the same memory cap.
 
 use super::{gate, memory, process};
 use crate::{Cancellation, Error, Result};
@@ -39,7 +40,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Number of servers of each purpose kept loaded at once, since each holds a whole program.
+/// Number of servers kept loaded for each purpose.
+///
+/// Each server loads a whole program, so only a few are kept.
 const POOL: usize = 2;
 
 /// Idle time after which a server is stopped.
@@ -47,8 +50,8 @@ const IDLE: Duration = Duration::from_secs(600);
 
 /// Time a server may take to load its program.
 ///
-/// A load is not bounded by the timeout of the request that starts it: a background lift
-/// allows two seconds, and a server killed mid-load would only load again.
+/// The timeout of the request that starts a load does not bound it. A background lift has a
+/// timeout of two seconds. A server killed mid-load would only load again.
 const LOAD: Duration = Duration::from_secs(300);
 
 /// Bytes of server diagnostics kept for reporting how a server failed.
@@ -57,7 +60,7 @@ const STDERR_TAIL: usize = 64 * 1024;
 /// Cache key identifying a loaded program configuration on a server.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Key {
-    /// Identity of the served program, so closing the program can stop its server.
+    /// Identity of the served program, which `stop_images` matches when a program closes.
     pub image: String,
     pub executable: PathBuf,
     pub input: Input,
@@ -78,18 +81,27 @@ impl Key {
 
 type Waiting = Arc<Mutex<HashMap<u64, mpsc::Sender<Answer>>>>;
 
+/// Engine server process and the requests that wait for its answers.
 struct Server {
     key: Key,
     child: Mutex<Child>,
     stdin: Mutex<ChildStdin>,
+
+    /// Senders of the requests that wait for an answer, by request id.
     waiting: Waiting,
     next: AtomicU64,
+
+    /// Set once the server stops answering, so that the pool does not hand it out again.
     dead: Arc<AtomicBool>,
     stderr: Arc<Mutex<Vec<u8>>>,
 
     /// Types the engine refused at load, as `(name, reason)` pairs.
     refused: Vec<(String, String)>,
+
+    /// Time of the last request, used to order the servers for eviction.
     used: Mutex<Instant>,
+
+    /// Memory cap of the server process, or `None` if it is uncapped.
     limit: Option<u64>,
 }
 
@@ -104,7 +116,9 @@ impl Drop for Server {
 
 static SERVERS: Mutex<Vec<Arc<Server>>> = Mutex::new(Vec::new());
 
-/// Stops the servers for the programs in `images`, for example when their project closes.
+/// Stops the servers for the programs in `images` and drops their cached replies.
+///
+/// This runs when a project closes, for example.
 pub fn stop_images(images: &[String]) {
     SERVERS
         .lock()
@@ -124,12 +138,12 @@ pub(crate) fn stop(key: &Key) {
 /// Decompile answer with the types the server refused at load, as `(name, reason)` pairs.
 pub(crate) type Reply = (Decompiled, Vec<(String, String)>);
 
-/// Recent decompile replies, newest last.
+/// Recent decompile replies. The newest reply is last.
 ///
 /// A reply depends only on the server key and the request, because each request runs in a
 /// fresh copy of the loaded program. Repeated requests are answered from here. An edit that
-/// changes only Kirin rendering, such as renaming a local, re-reads results it already had.
-/// A retype asks the engine only for the result it changes.
+/// changes only Kirin's rendering, such as renaming a local, sends no request to the engine. A
+/// type edit changes the server key, so its requests go to the engine again.
 static REPLIES: Mutex<VecDeque<(Key, Decompile, Reply)>> = Mutex::new(VecDeque::new());
 
 /// Number of replies kept in `REPLIES`.
@@ -138,6 +152,8 @@ static REPLIES: Mutex<VecDeque<(Key, Decompile, Reply)>> = Mutex::new(VecDeque::
 const REPLIES_KEPT: usize = 32;
 
 /// Decompiles a function on the server for `key`, starting one if needed.
+///
+/// A reply kept in `REPLIES` is returned without an engine request.
 pub(crate) fn decompile(
     key: &Key,
     request: Decompile,
@@ -199,9 +215,9 @@ pub(crate) fn ask(
     timeout: Duration,
     background: bool,
 ) -> Result<(Answer, Vec<(String, String)>)> {
-    // A server that died or was stopped since the last request is replaced once. A
-    // reference walk is not: its replacement would walk again from the start and repeat
-    // references the earlier walk already answered with.
+    // A server that died or was stopped since the last request is replaced once. A reference
+    // walk is never replaced, because a new server would walk from the start again and repeat
+    // the references that the earlier walk already answered.
     let attempts = if matches!(key.purpose, Purpose::References { .. }) {
         1
     } else {
@@ -232,6 +248,7 @@ fn retire(server: &Arc<Server>) {
         .retain(|other| !Arc::ptr_eq(other, server));
 }
 
+/// Returns the pooled server for `key`, or starts one if the pool has none.
 fn server(key: &Key, cancel: &Cancellation, background: bool) -> Result<Arc<Server>> {
     {
         let mut servers = SERVERS.lock().unwrap();
@@ -267,6 +284,7 @@ fn server(key: &Key, cancel: &Cancellation, background: bool) -> Result<Arc<Serv
     Ok(server)
 }
 
+/// Starts a server process for `key` and waits until it has loaded its program.
 fn start(key: &Key, cancel: &Cancellation, background: bool) -> Result<Server> {
     let _permit = gate::acquire(cancel, background)?;
     let limit = memory::memory_limit();
@@ -339,8 +357,8 @@ fn start(key: &Key, cancel: &Cancellation, background: bool) -> Result<Server> {
         Ok(Some(Ok(opened))) => {
             server.refused = opened.refused;
 
-            // Each request of a forking server runs in a copy of the loaded server, so the
-            // loaded size is what a background engine counts for in memory.
+            // Each request of a forking server runs in a copy of the loaded server. The size of
+            // the loaded server is therefore the memory that a background engine counts.
             if background && key.forks() {
                 let pid = server.child.lock().unwrap().id();
                 if let Some(resident) = memory::MemoryWatch::new(pid).sample() {
@@ -420,7 +438,7 @@ impl Server {
         }
     }
 
-    // Waits for the server to send on `answers`, watching cancellation, the timeout and the
+    // Waits for the server to send on `answers`, watching cancellation, the timeout, and the
     // resident memory of the server. `stop` runs when the wait is cancelled or times out.
     fn wait<T>(
         &self,

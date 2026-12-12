@@ -1,6 +1,6 @@
 //! Chooses what the engine reads for a program.
 //!
-//! - Objects are read from their own file.
+//! - Most programs are read from their own file.
 //! - A raw image is read through its memory map.
 //! - Decoding of a linked program reads a memory map of its executable memory
 //!   (`decode_input`).
@@ -13,7 +13,8 @@ use std::path::Path;
 
 /// Returns the engine input for `program`, loaded from `source`.
 ///
-/// Objects are read as they are. A raw image is read through its memory map.
+/// A program without a raw image is read from its file, selecting its archive member if it has
+/// one. A raw image is read through its memory map.
 pub(crate) fn for_program(
     source: &Path,
     program: &kirin_core::program::Program,
@@ -38,7 +39,7 @@ pub(crate) fn for_program(
     Ok(input)
 }
 
-/// Returns the engine input for the object in `source`, or its member `member`.
+/// Returns the engine input that reads the file at `source`, selecting `member` when it is given.
 ///
 /// The engine selects the member of a static library itself.
 pub(crate) fn container(source: &Path, member: Option<&str>) -> Input {
@@ -49,15 +50,15 @@ pub(crate) fn container(source: &Path, member: Option<&str>) -> Input {
 
 /// Returns the engine input for decoding the code of `program`.
 ///
-/// Decoding needs only bytes at addresses. Loading the whole file with its symbols, debug
-/// info and runtime metadata costs seconds per run on a large binary. A linked program is
-/// therefore read through a memory map of its executable memory, in the language that
-/// discovery reported for it.
+/// Decoding needs only the bytes at addresses. Loading the whole file, with its symbols,
+/// debug info, and runtime metadata, costs seconds per run on a large binary. A linked
+/// program is therefore read through a memory map of its executable memory, in the language
+/// that discovery reported for it.
 ///
-/// Discovery, strings and decompiling read the file itself (`for_program`), and so does
-/// decoding of a program without a reported language. 32-bit ARM also keeps the file,
-/// because its decoding follows the ARM/Thumb context that load-time discovery sets from
-/// the mapping symbols in the file.
+/// Discovery, strings, and decompiling read the file itself through `for_program`. So do raw
+/// images, archive members, relocatable objects, and programs without a reported language.
+/// 32-bit ARM also reads the file. Its decoding follows the ARM/Thumb context that load-time
+/// discovery sets from the mapping symbols in the file.
 pub(crate) fn decode_input(
     source: &Path,
     program: &kirin_core::program::Program,
@@ -87,8 +88,8 @@ pub(crate) fn decode_input(
     Ok(input)
 }
 
-// Returns the file-backed executable memory of a program read from its own file, as regions
-// at their addresses with their file offsets.
+// Returns the executable memory of `program` that its own file backs, as regions at their
+// addresses and file offsets.
 fn executable_regions(program: &kirin_core::program::Program) -> Vec<RawRegion> {
     let mut regions = Vec::new();
 
