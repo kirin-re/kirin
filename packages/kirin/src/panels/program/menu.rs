@@ -27,8 +27,7 @@ use kirin_app::types::FieldTarget;
 struct Facts {
     /// Padding fold at the address as its range and whether it is expanded.
     padding: Option<(std::ops::Range<u64>, bool)>,
-    /// Array or typed item under the menu as whether it is expanded and the lowercase tag of its
-    /// kind.
+    /// Array or typed item under the menu, as an expanded flag and the lowercase tag of its kind.
     item: Option<(bool, String)>,
     /// Targets of the references at the address.
     targets: Vec<u64>,

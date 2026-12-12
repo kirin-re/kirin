@@ -51,7 +51,7 @@ fn kind<'data>(symbol: &impl ObjectSymbol<'data>) -> SymbolKind {
 }
 
 // Returns the undefined dynamic symbols. The library name comes from symbol versioning
-// (`verneed`), and the slot comes from the dynamic relocation that fills it.
+// (`verneed`). The slot comes from the dynamic relocation that fills it.
 fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
     let libraries: HashMap<String, String> = object
         .imports()?

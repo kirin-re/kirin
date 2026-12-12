@@ -244,7 +244,7 @@ impl DecodeSession {
 
         // A job of several functions stays within 64 KiB. A single function may be larger,
         // because generated or heavily inlined code can exceed that. Such a function is read
-        // in one window, and the engine output is split the same way as for a smaller window.
+        // in one window. The engine output is split the same way as for a smaller window.
         let size = range.end.saturating_sub(range.start);
         let first = program.functions.partition_point(|f| f.start < range.start);
         let alone = program.functions[first..]

@@ -32,12 +32,12 @@ pub struct Session {
 impl Session {
     /// Loads `input` with the Kirin types of `types` installed before the load-time passes run.
     ///
-    /// The directives and the registers of the `svd` file are program-scoped. They are applied
+    /// The directives and the `svd` registers are program-scoped. They are applied
     /// while the program loads so that debug info can adopt the types.
     ///
     /// # Returns
     ///
-    /// Returns the session and the directives that the load refused, each with its reason.
+    /// Returns the session with any directives that the load refused, each with its reason.
     ///
     /// # Errors
     ///

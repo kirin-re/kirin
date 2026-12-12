@@ -1,4 +1,4 @@
-//! Kirin builds the program for a raw image from its regions and the file bytes behind them. It
+//! Kirin builds the program for a raw image from its regions and their file bytes. It
 //! also computes the content identity of a raw image and lists the targets that the engine offers
 //! for raw images.
 
@@ -57,7 +57,8 @@ impl Engine {
     }
 
     // Returns a string that identifies the engine build. It is made from the protocol version and
-    // the size and modification time of the executable, which change when the engine is rebuilt.
+    // from the size and modification time of the executable. Those change when the engine is
+    // rebuilt.
     fn build(&self) -> Option<String> {
         let metadata = std::fs::metadata(&self.executable).ok()?;
         let modified = metadata

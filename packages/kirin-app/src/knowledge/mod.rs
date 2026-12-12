@@ -117,7 +117,7 @@ struct Index {
     /// User type overrides keyed by image. A `None` value deletes a debug-info type.
     types: OnceLock<HashMap<String, BTreeMap<TypeId, Option<TypeDef>>>>,
 
-    /// Type table that was last composed and the debug layer it was composed over.
+    /// Type table that was last composed, with the debug layer under it.
     ///
     /// The layer is matched by pointer. Because the cache contains an `Arc` of the layer, no other
     /// layer can be allocated at that address while the entry exists.

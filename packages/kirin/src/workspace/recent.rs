@@ -93,8 +93,8 @@ impl Recent {
 
     /// Adds `file` to the recent files, titled by its name.
     ///
-    /// The detail line is the label of the raw import when `raw` is given, and the file path
-    /// otherwise.
+    /// The detail line is the label of the raw import when `raw` is given, or else the file
+    /// path.
     pub fn remember(self, file: &Path, raw: Option<&RawImage>, source: Option<&Path>) {
         let title = file
             .file_stem()

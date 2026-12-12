@@ -2,7 +2,7 @@
 //!
 //! A program view has two presentations:
 //!
-//! - `linear` builds the listing of the program and the parts shown around it (the cursor, sticky
+//! - `linear` builds the listing of the program and everything shown around it (the cursor, sticky
 //!   headings, branch arrows, minimap, previews, and copying).
 //! - `graph` lays out the control-flow graph of a function.
 
@@ -172,8 +172,8 @@ impl ProgramView {
 
     /// Returns a copy of this view whose user labels are `labels`.
     ///
-    /// Only the label rows of the listing change. The copy shares the references index and the
-    /// cached walks with this view.
+    /// Only the label rows of the listing change. The copy shares the references index and cached
+    /// walks with this view.
     pub fn with_user_labels(&self, labels: std::collections::BTreeSet<u64>) -> Self {
         let mut program = (*self.program).clone();
         let changed: Vec<u64> = program
@@ -199,7 +199,7 @@ impl ProgramView {
         view
     }
 
-    /// Applies the expansion choices and rebuilds the row offsets and the overview once.
+    /// Applies the expansion choices and rebuilds the row offsets and overview once.
     ///
     /// See [`Listing::set_folds`]. The expansion model calls this on a blocking worker thread.
     pub fn set_expansions(&mut self, choices: &std::collections::BTreeMap<(FoldKind, u64), bool>) {

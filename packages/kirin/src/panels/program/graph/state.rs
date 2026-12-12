@@ -1,7 +1,7 @@
 //! Each program view keeps a graph state that outlives each mount of the view.
 //!
 //! The state consists of the laid-out graph, the camera, camera moves that wait for a layout, the
-//! overview, and the text selection.
+//! overview, and text selection.
 
 use std::sync::{Arc, Weak};
 
@@ -109,9 +109,9 @@ pub struct GraphState {
     pub(crate) laid: RwSignal<Option<Laid>, LocalStorage>,
     /// Controls whether a layout runs on the worker. Only one runs at a time.
     pub(crate) busy: RwSignal<bool, LocalStorage>,
-    /// Camera move that waits for the graph and the size of the surface.
+    /// Camera move that waits for the graph and surface size.
     pub(crate) pending: RwSignal<Option<CameraAction>, LocalStorage>,
-    /// Controls whether a fit waits for the graph and the size of the surface.
+    /// Controls whether a fit waits for the graph and surface size.
     pub(crate) fit_pending: RwSignal<bool, LocalStorage>,
     pub(crate) overview: RwSignal<Overview, LocalStorage>,
     /// Size of the surface in CSS pixels once it is laid out.
@@ -212,7 +212,7 @@ impl GraphState {
     }
 
     /// Returns the camera from which a new step starts. This is the target of the running motion if
-    /// a motion is running, and the current camera otherwise.
+    /// a motion is running, or else the current camera.
     fn base(self) -> Camera {
         self.target
             .get_value()
@@ -348,7 +348,7 @@ impl GraphState {
         self.zoom_smoothly(factor, None);
     }
 
-    /// Returns the mounted surface and the box of the row that contains `cursor` if that row is
+    /// Returns the mounted surface and the box of the row with `cursor` if that row is
     /// visible.
     ///
     /// The box is given in CSS pixels from the top left corner of the surface as x, y, width, and

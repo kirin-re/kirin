@@ -38,7 +38,7 @@ pub enum Kind {
     Guide,
 }
 
-/// One line of assembly text and the kind of each token in it.
+/// One line of assembly text with the kind of each token.
 #[derive(Clone, Debug)]
 pub struct Line {
     /// Text of the line. It may include the padding that aligns its columns.
@@ -88,7 +88,7 @@ pub fn data(name: &str, display: &str) -> Line {
 /// `value`.
 ///
 /// `name` follows a `│ ` guide for each level of `depth`. The first element of `columns` is the
-/// width of the name column, guides included, and the second is the width of the type column.
+/// width of the name column, guides included. The second element is the width of the type column.
 pub fn field(
     depth: usize,
     name: &str,

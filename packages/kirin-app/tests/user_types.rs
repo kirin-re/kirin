@@ -745,8 +745,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         .find(|region| region.prototype)
         .expect("the prototype is a region");
 
-    // The declaration text sets the function name, the parameter type, and the parameter name in
-    // one edit.
+    // The declaration text sets the function name, parameter type, and parameter name in one edit.
     let (saved, output) = request
         .edit_declaration(
             &binary,
@@ -1207,8 +1206,8 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
     );
 }
 
-/// Checks that the saved signature of a callee sets the types of the arguments that its callers
-/// pass and the results that they receive.
+/// Checks that the saved signature of a callee sets the types of arguments that its callers pass
+/// and of results that they receive.
 ///
 /// The test follows Ghidra, which propagates a prototype into its callers.
 #[test]

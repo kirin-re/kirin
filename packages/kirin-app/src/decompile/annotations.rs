@@ -1,8 +1,8 @@
 //! Kirin builds the directives about a function that a decompile request passes to the engine.
 //!
 //! The directives contain the saved comments, types, splits, union fields, and display formats of
-//! the function. The types include the prototypes of called functions and the types of the globals
-//! that the function reads. This module also chooses the type set that the engine is loaded with.
+//! the function. The types include the prototypes of called functions and the types of globals that
+//! the function reads. This module also chooses the type set that the engine is loaded with.
 
 use super::fields;
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
@@ -372,7 +372,7 @@ fn type_annotations(
             };
 
             // Only byte strings get a type. The engine prints wide text only with its own
-            // `wchar_t`, and the width of that type comes from its compiler spec. That width can
+            // `wchar_t`. The width of that type comes from its compiler spec. That width can
             // differ from the width in the program (2 bytes where the program uses 4, for example),
             // and `DataLayout` does not contain it. An integer array would stop the engine from
             // printing the literal that it finds itself.
@@ -448,7 +448,7 @@ fn callee_name(program: &Program, knowledge: &crate::knowledge::Knowledge, addre
 // MARK: Debug layer
 //
 // Builds debug-info directives for decompiling `function` without user knowledge. The directives
-// give the signatures of the function and its callees and the types of the globals that it uses.
+// give the signatures of the function and its callees and the types of globals that it uses.
 // Returns nothing unless Kirin supplies the debug info to the decompiler (C).
 pub(super) fn debug_baseline(
     program: &Program,
@@ -484,7 +484,7 @@ pub fn engine_types(program: &Program, table: &kirin_core::types::TypeTable) -> 
     use kirin_core::types::TypeTable;
     use std::sync::Mutex;
 
-    // Every decompilation needs these types, and the table rarely changes. Comparing two tables
+    // Every decompilation needs these types, while the table rarely changes. Comparing two tables
     // costs far less than building the engine types.
     type Entry = (String, bool, TypeTable, EngineTypes);
     static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
@@ -558,7 +558,7 @@ pub(super) fn debug_local<'a>(
 // that `table` gives them.
 //
 // These are unedited records from the program's own DWARF, which the engine interns even with its
-// debug-info pass off. Kirin can only approximate some layouts, and the engine's own copy of those
+// debug-info pass off. Kirin can only approximate some layouts. The engine's own copy of those
 // records has the exact form. PDB records never match, because the engine reads only names and
 // procedure extents from a PDB.
 fn engine_has<'a>(
@@ -607,7 +607,7 @@ fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u6
 }
 
 // Builds debug-info signature and global type directives for decompiling `function`. Returns the
-// directives and the types that they refer to.
+// directives and any types that they refer to.
 //
 // `taken` reports the addresses that the user already typed, and `label` gives the saved name of an
 // address. A signature or global that uses a type missing from `table` (a type that the user
@@ -678,9 +678,9 @@ fn debug_directives(
         });
     }
 
-    // Finds the globals that the code uses. These are the globals that the code refers to directly,
-    // the globals that contain an address that the code uses, and the globals that pointers in data
-    // read by the code point to (a literal pool, for example).
+    // Finds the globals that the code uses. These are globals that the code refers to directly,
+    // globals that contain an address that the code uses, and globals that pointers in data read by
+    // the code point to (e.g. a literal pool).
     let layout = program.layout;
     let containing = |address: u64| {
         let (&start, (_, ty)) = debug.globals.range(..=address).next_back()?;

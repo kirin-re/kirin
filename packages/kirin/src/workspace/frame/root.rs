@@ -1,5 +1,5 @@
-//! The view of a main window stacks the title bar, the banners, the dock or welcome screen, and the
-//! status bar. Overlays float above them.
+//! The view of a main window stacks the title bar, banners, dock or welcome screen, and status bar.
+//! Overlays float above them.
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
@@ -54,7 +54,7 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     let focus_kept = crate::workspace::keys::keep_focus(root);
     on_cleanup_local(move || drop(focus_kept));
     let showing_dock = move || workspace.has_views();
-    // In full screen on macOS, the menus are in the system menubar and the window buttons are gone,
+    // In full screen on macOS, the menus are in the system menubar and there are no window buttons,
     // so the title bar would show only the wordmark.
     let should_show_titlebar = move || !(NATIVE_FRAME && window.fullscreen().get().is_some());
 

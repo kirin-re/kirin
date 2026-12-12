@@ -1,5 +1,5 @@
-//! [`DecompilerOutput`] is the result of decompiling one function. It contains the text and the
-//! engine's mappings from parts of the text to instructions, variables, and types.
+//! [`DecompilerOutput`] is the result of decompiling one function. It contains the text with engine
+//! mappings from parts of the text to instructions, variables, and types.
 //!
 //! Offsets into the text are UTF-8 byte offsets. The `identifiers` submodule contains the spans of
 //! the names that Kirin resolves in the text.
@@ -128,7 +128,7 @@ pub struct Token {
 
     /// Position of the field within its owner type.
     ///
-    /// This is the byte offset for a structure field and the member index for a union.
+    /// This is the byte offset for a structure field, or the member index for a union.
     #[serde(default)]
     pub field: Option<i64>,
 
@@ -502,8 +502,8 @@ pub enum Annotation {
 impl Annotation {
     /// Returns `true` if the engine may decline this annotation without making the result wrong.
     ///
-    /// A declined soft annotation is recorded as a rejection, and the function is decompiled
-    /// without it.
+    /// A declined soft annotation is recorded as a rejection. The function is decompiled without
+    /// it.
     pub fn soft(&self) -> bool {
         !matches!(self, Self::RenameLocal { .. } | Self::Comment { .. })
     }

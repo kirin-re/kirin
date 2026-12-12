@@ -1,10 +1,10 @@
 //! Forces a union field at a data-flow edge (Ghidra's "Force Union Field").
 //!
 //! Where code reads or writes a union, the cast pass picks one of its fields for each data-flow
-//! edge (an op and one of its slots), and the printer shows that field. A facet is the field to
+//! edge (an op and one of its slots). The printer shows that field. A facet is the field to
 //! read at one edge. The edge is given as the data-flow hash of its op, and that hash also
-//! encodes the slot. The next decompile maps a union facet Symbol over the edge, and
-//! the cast pass does not change its locked resolution.
+//! encodes the slot. The next decompile maps a union facet Symbol over the edge. The
+//! cast pass does not change its locked resolution.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;

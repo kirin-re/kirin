@@ -28,7 +28,7 @@ use kuna_decomp::kirin_splitsymbol;
 use kuna_decomp::kuna_srcmap::CodeToken;
 
 /// Observer of one decompile request. It seeds the splits and facets of the request and then
-/// records their outcomes and the marks of each token.
+/// records their outcomes and the marks of every token.
 pub struct Marks {
     splits: Vec<Split>,
     facets: Vec<UnionField>,

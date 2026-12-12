@@ -101,7 +101,7 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
     });
     on_cleanup_local(move || drop(search));
 
-    // Rows for the current query: the Go to row and the search results.
+    // Rows for the current query, which are the Go to row and the search results.
     let shown = Memo::new(move |_| {
         let query = query.get();
         let Some(context) = context(source) else {

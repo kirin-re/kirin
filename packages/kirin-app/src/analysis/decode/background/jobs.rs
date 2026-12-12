@@ -145,7 +145,7 @@ impl BackgroundAnalysis {
                     self.pause_for_allocation(&done.attempted, &groups);
                     return Err(format!("Automatic analysis paused: {error}"));
                 }
-                // The batch stops here, and the functions are queued again for a retry.
+                // The batch stops here. Its functions are queued again for a retry.
                 self.requeue(&groups);
                 return Err(error.to_string());
             }
@@ -265,7 +265,7 @@ pub(super) struct Outcome {
     pub(super) notes: Vec<String>,
 }
 
-/// Returns the range that the job starting at `function` decodes, and the functions in it.
+/// Returns the range that the job starting at `function` decodes, with the functions in that range.
 ///
 /// A job covers one of these:
 ///

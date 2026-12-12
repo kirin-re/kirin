@@ -1,8 +1,8 @@
 //! Kirin manages the keyboard shortcuts of commands.
 //!
-//! This module contains the built-in shortcuts of commands, the user overrides of them, and the
-//! effective binding table. The keymap, the menus, the command palette, and the shortcut sheet all
-//! read that table.
+//! This module contains the built-in shortcuts of commands, user overrides of those shortcuts, and
+//! the effective binding table. The keymap, the menus, the command palette, and the shortcut sheet
+//! all read that table.
 //!
 //! Overrides are saved in `keybindings.json`, beside `preferences.json`. A command without an
 //! override uses its defaults.

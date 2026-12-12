@@ -1,5 +1,5 @@
-//! The decompiler describes its menus as plain data, and one renderer draws them. The context menu
-//! of the code, the language menu, and the suggested types menu are built this way, so ordinary
+//! The decompiler describes its menus as plain data, and one renderer draws them. The code context
+//! menu, the language menu, and the suggested types menu are built this way, so ordinary
 //! code chooses their entries.
 
 use std::rc::Rc;

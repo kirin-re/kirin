@@ -57,8 +57,8 @@ fn menu_items(
 
 /// Returns the address that a part of a block represents.
 ///
-/// A line represents its instruction, and the function comment represents the start of the
-/// function. A header represents no address.
+/// A line represents its instruction. The function comment represents the start of the function. A
+/// header represents no address.
 fn row_address(laid: &Laid, node: usize, hit: Hit) -> Option<u64> {
     let node = &laid.graph.nodes[node];
     match hit {
@@ -72,7 +72,7 @@ fn row_address(laid: &Laid, node: usize, hit: Hit) -> Option<u64> {
 ///
 /// - `state` is the [`GraphState`] of the program view, which outlives this view.
 /// - `program` and `knowledge` are the snapshots to show. The function is laid out again for each
-///   new snapshot, and the old graph remains on screen until the new layout is ready.
+///   new snapshot. The old graph remains on screen until the new layout is ready.
 /// - `selection` is the address selection of the view. Its location is the cursor.
 /// - `requests` is called with each request that presses, links, and labels make of the program
 ///   view.
@@ -525,7 +525,7 @@ pub fn GraphView(
     let wheel = move |ev: &mut EventCx<'_, events::Wheel>| {
         let delta = ev.delta.to_pixels(CssPx(24.));
         let (dx, dy) = (delta.width.0, delta.height.0);
-        // The steps of a wheel ease, and the movement of a touchpad follows the fingers.
+        // Wheel steps ease, while touchpad movement follows the fingers.
         let stepped = crate::panels::program::graph::motion::stepped(&ev.delta, (**ev).phase);
         if ev.modifiers.held().primary() {
             let at = local(ev.position);

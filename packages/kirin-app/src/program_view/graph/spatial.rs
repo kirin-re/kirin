@@ -21,7 +21,7 @@ impl Rect {
     }
 }
 
-// Tree node and the bounds of everything below it.
+// Tree node with the bounds of everything below it.
 #[derive(Clone, Debug)]
 struct Branch {
     bounds: Rect,

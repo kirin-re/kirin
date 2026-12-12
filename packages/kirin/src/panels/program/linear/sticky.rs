@@ -20,7 +20,7 @@ use super::viewport::Position;
 #[component]
 pub fn Sticky(listing: Listing) -> impl IntoView {
     let model = listing.model;
-    // Finds the row of the pinned heading and the address where its section ends.
+    // Finds the row of the pinned heading and the end address of its section.
     let pinned = Memo::new(move |_| {
         let top = listing.viewport.with(|v| v.top);
         if top.row() == 0 && top.fraction() == 0.0 {

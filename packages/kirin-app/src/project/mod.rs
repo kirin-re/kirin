@@ -1,7 +1,7 @@
 //! Kirin creates, opens, and saves projects.
 //!
 //! A project is a single `.kirin` file per analysis. It contains the user knowledge and the bytes
-//! of every file that backs program memory.
+//! of every file behind program memory.
 //!
 //! An open project edits a private working copy. Each edit is written to the working copy at once
 //! together with its undo history, but the project file changes only when the user saves. Closing a
@@ -46,7 +46,7 @@ pub fn unpacked_directory() -> PathBuf {
 
 /// Folders for working copies and unpacked sources.
 ///
-/// Tests pass their own folders, and the application uses [`Directories::standard`].
+/// Tests pass their own folders. The application uses [`Directories::standard`].
 #[derive(Clone, Debug)]
 pub struct Directories {
     /// Folder that contains the working copies of open projects.
@@ -130,7 +130,7 @@ fn image_identity(program: &Program, source: Option<&Path>) -> ImageIdentity {
 
 /// Creates an untitled project for a program just imported from `source`.
 ///
-/// The project embeds the source bytes and the other files that the program needs. Without a
+/// The project embeds the source bytes and any other files that the program needs. Without a
 /// source, the project embeds nothing.
 ///
 /// # Errors
@@ -386,8 +386,8 @@ pub fn set_manual(knowledge: &Knowledge, image: &str, manual: bool) -> Result<Kn
 /// Saves the analysis options of `program` in the project and embeds the files that the analysis
 /// read.
 ///
-/// Files missing from the project are embedded (the PDB that the debug info came from and the SVD
-/// file of the options, for example). Saving an analysis also clears the labeled-by-hand mark.
+/// Files missing from the project are embedded (e.g. the PDB behind the debug info or the SVD file
+/// of the options). Saving an analysis also clears the labeled-by-hand mark.
 ///
 /// Does nothing if `program` is not analyzed.
 ///
@@ -439,7 +439,7 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
 
 /// Adds a program just imported from `source` to an open project.
 ///
-/// The program may be another member of a static library or any other file. Its source and the
+/// The program may be another member of a static library or any other file. Its source and any
 /// other files that it needs are embedded unless the project already contains them. Does nothing if
 /// the project already contains the image.
 ///
@@ -508,7 +508,7 @@ pub fn add_program(
     Knowledge::open_working(knowledge.project_path())
 }
 
-/// Program in an opened project and the settings with which it was imported and analyzed.
+/// Program in an opened project, with the settings used to import and analyze it.
 #[derive(Clone, Debug)]
 pub struct ProjectProgram {
     /// Image identity of the program.
@@ -540,7 +540,7 @@ pub struct ProjectProgram {
 impl ProjectProgram {
     /// Creates the entry for `program`, which was read from `source`, before any edit.
     ///
-    /// The entry is named after the program, and the program starts without a manual mark.
+    /// The entry is named after the program. The program starts without a manual mark.
     pub fn new(program: &Program, source: Option<PathBuf>) -> Self {
         Self {
             image: program.image.clone(),
@@ -557,7 +557,7 @@ impl ProjectProgram {
     }
 }
 
-/// Project file opened into a working copy and the programs that it contains.
+/// Project file opened into a working copy, with its programs.
 pub struct Opened {
     /// Knowledge of the project, read from its working copy.
     pub knowledge: Knowledge,
@@ -784,7 +784,7 @@ fn find(
 /// Returns the identity, name, and size of a file that memory regions may read.
 ///
 /// The import forms call this before a project contains the file. The file is registered so that
-/// the import can read it, and the new project then embeds it.
+/// the import can read it. The new project then embeds it.
 ///
 /// # Errors
 ///

@@ -40,7 +40,8 @@ pub struct Viewport {
     pub graph_function: Option<u64>,
 }
 
-/// Entry in the navigation history for a place that a panel showed and the way it showed it.
+/// Entry in the navigation history for a place that a panel showed, including how the panel showed
+/// it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Visit {
     /// Location that the visit shows.
@@ -208,7 +209,7 @@ pub enum Binding {
     },
 }
 
-/// Registry of program panels and the program panel last active in each window.
+/// Registry of program panels that also tracks the last active one in each window.
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Sources {
     /// Window of each program panel.

@@ -1,4 +1,4 @@
-//! The raw-import wizard asks for the processor and the memory map.
+//! The raw-import wizard asks for the processor and memory map.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -55,7 +55,7 @@ pub struct Wizard {
     guessing: StoredValue<Option<usize>, LocalStorage>,
     /// Other files that regions read, with their lengths.
     ///
-    /// Each file is identified by its ID, and the project that the import creates embeds it.
+    /// Each file is identified by its ID. The project that the import creates embeds it.
     others: RwSignal<Vec<(FileChoice, u64)>, LocalStorage>,
     pub error: RwSignal<Option<String>, LocalStorage>,
     /// Owner of the tasks of the wizard. The tasks outlive the step views that start them.
@@ -232,8 +232,8 @@ impl Wizard {
     /// Guesses the load address for the chosen processor. Each processor is guessed at most once.
     ///
     /// The guess runs on a worker. If it finds an address, the start of the map moves there. The
-    /// move happens only if the same processor is still chosen and the map still places the whole
-    /// file at zero.
+    /// move happens only if the same processor is still chosen and the memory map still places the
+    /// whole file at zero.
     fn start_guess(self) {
         let Some(target) = self.target.get_untracked() else {
             return;

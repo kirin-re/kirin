@@ -1,5 +1,6 @@
-//! Kirin finds the editable local-variable spans of decompiler output and the places where a
-//! comment can be written. Strings, comments, struct fields, and globals are not editable.
+//! Kirin finds the editable local-variable spans of decompiler output here. It also finds the
+//! places where a comment can be written. Strings, comments, struct fields, and globals are not
+//! editable.
 
 use kirin_core::decompiler::{self, DecompilerOutput, TokenKind};
 use std::{

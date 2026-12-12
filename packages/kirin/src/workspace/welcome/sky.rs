@@ -1,5 +1,5 @@
 //! The welcome screen has an animated backdrop. The shader draws a black hole as a grid of 5x7
-//! glyphs, one per cell. The pointer and the press ripples warp the view, and [`SkyHandle`] passes
+//! glyphs, one per cell. The pointer and press ripples warp the view. [`SkyHandle`] passes
 //! the pointer and press input to the shader.
 
 use zgui::canvas::zgui_color::{Color, ColorSpace};
@@ -219,7 +219,7 @@ static SKY: ShaderEffect<Params> = shader! {
             let p = (at - hole) / horizon;
             let r = max(length(p), 0.001);
 
-            // The accretion disk is tilted, and the approaching side is brighter (relativistic
+            // The accretion disk is tilted. Its approaching side is brighter (relativistic
             // beaming).
             let lean = -0.3;
             let q = vec2<f32>(
@@ -349,7 +349,7 @@ impl Pointer {
 
     /// Packs `at`, in element-local device pixels, into two 16-bit halves.
     ///
-    /// Each half is offset by 16384 before packing, and the shader subtracts the same value
+    /// Each half is offset by 16384 before packing. The shader subtracts the same value
     /// (`POINTER_BIAS` there). With that offset, positions left of or above the element can still
     /// be represented. Positions beyond the 16-bit range are clamped.
     fn packed_position(at: [f32; 2]) -> u32 {
@@ -392,7 +392,7 @@ impl Ripple {
     /// Packs the age and `origin` into 32 bits. `origin` is in device pixels relative to the sky.
     ///
     /// The fields run from the high bits down as `[age: 9][y/2: 11][x/2: 12]`. Each coordinate is
-    /// stored halved, and the shader doubles it again.
+    /// stored halved for the shader to double again.
     fn packed(self, origin: [f32; 2]) -> u32 {
         let steps = |length: f32, most: f32| (length / 2.0).round().clamp(0.0, most) as u32;
         let age = ((self.age / RIPPLE_LIFE).min(1.0) * RIPPLE_OVER as f32) as u32;

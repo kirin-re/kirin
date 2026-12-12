@@ -1,5 +1,5 @@
 //! These tests split a value out of a merged decompiler variable (Ghidra's "Split Out As New
-//! Variable"). The variable keeps its name, and the split value can be renamed. Undoing restores
+//! Variable"). The variable keeps its name, while the split value can be renamed. Undoing restores
 //! the merged variable.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -228,7 +228,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         renamed.display.warnings
     );
 
-    // Undoing the rename and the split restores the merged variable under its name.
+    // Undoing the rename and split restores the merged variable under its name.
     let knowledge = knowledge.undo(knowledge.revision()).unwrap();
     let knowledge = knowledge.undo(knowledge.revision()).unwrap();
     assert!(knowledge.local_splits(&location).is_empty());

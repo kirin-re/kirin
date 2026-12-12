@@ -17,7 +17,7 @@ use crate::panels::program::menu::ListingMenuProps;
 use crate::panels::program::model::ProgramModel;
 
 impl ProgramModel {
-    /// Copies the graph camera into the viewport of `navigation`. The history and the session store
+    /// Copies the graph camera into the viewport of `navigation`. The history and session store
     /// that viewport.
     pub fn write_camera(self, navigation: &mut Navigation) {
         let camera = self.camera.get_untracked();

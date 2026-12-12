@@ -26,7 +26,7 @@ pub struct AnalysisOptions {
     /// functions.
     ///
     /// The list is built when analysis is configured. It contains the files in the signature folder
-    /// (when `folder` is true) and the files chosen for this program alone.
+    /// (when `folder` is true) and any files chosen for this program alone.
     pub signatures: Vec<PathBuf>,
 
     /// Optional entry point for a raw image.
@@ -37,7 +37,7 @@ pub struct AnalysisOptions {
 
     /// Content identity of the CMSIS-SVD file with the device's peripheral registers.
     ///
-    /// Kirin reads the registers into `Program::peripheral_registers`, and the decompiler reads the
+    /// Kirin reads the registers into `Program::peripheral_registers`. The decompiler reads the
     /// file itself. Neither step needs discovery, so a new file takes effect without analyzing
     /// again. The project embeds the file.
     pub svd: Option<String>,

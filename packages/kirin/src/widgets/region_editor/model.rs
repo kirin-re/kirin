@@ -322,7 +322,7 @@ impl RegionEditor {
 
     /// Reports the result of a commit.
     ///
-    /// On success, the open page closes. On failure, the error is shown, and the pending selection
+    /// On success, the open page closes. On failure, the error is shown and the pending selection
     /// is dropped.
     pub fn finished(self, result: Result<(), String>) {
         match result {

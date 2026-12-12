@@ -1,8 +1,8 @@
 //! A [`RawImage`] is the import description of a binary without headers, which Kirin calls a raw
 //! image.
 //!
-//! The description contains the target, the instruction set, and the memory regions into which the
-//! file is loaded. The user fills it in with the raw import wizard. [`Targets`] is the catalog of
+//! The description contains the target, the instruction set, and memory regions into which the file
+//! is loaded. The user fills it in with the raw import wizard. [`Targets`] is the catalog of
 //! languages that a raw image can be imported for.
 
 use serde::{Deserialize, Serialize};

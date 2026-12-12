@@ -192,7 +192,7 @@ pub fn blocks(program: &Program, function: &Function, flows: &BTreeMap<u64, Flow
 
 // Removes blocks that contain only filler and that neither an entry nor an edge reaches.
 //
-// Removing such a block removes its edges, and the next filler block may then be unreached. The
+// Removing such a block removes its edges. The next filler block may then be unreached. The
 // removal repeats until nothing changes.
 fn drop_unreached_filler(
     blocks: &mut Vec<Block>,

@@ -1,7 +1,7 @@
 //! Kirin reads types from the PDB of a PE program.
 //!
 //! The program database is translated into the same entry graph that the DWARF reader builds
-//! ([`super::dwarf`]), and the shared writer spells both as C. The debug-info layer, the decompiler
+//! ([`super::dwarf`]). The shared writer spells both as C. The debug-info layer, the decompiler
 //! directives, and the Types window all use the result.
 //!
 //! The engine reads only names and procedure extents from a PDB, never its types. The decompiler
@@ -599,7 +599,7 @@ impl<'t> Graph<'t> {
                 let element = self.ty(array.element_type, depth + 1);
                 let element_size = element.and_then(|e| self.size_of(e, 0)).unwrap_or(0);
 
-                // Each dimension is a size in bytes, and the outermost one comes last.
+                // Each dimension is a size in bytes. The outermost one comes last.
                 let bytes = array.dimensions.last().copied().unwrap_or(0) as u64;
                 let count = bytes.checked_div(element_size).unwrap_or(0);
                 let subrange = self.synthetic(Die {
@@ -921,8 +921,8 @@ impl<'t> Graph<'t> {
     }
 
     fn procedure(&mut self, procedure: Procedure) {
-        // The signature is read from the function type, and the parameter names from the locals of
-        // the procedure.
+        // The signature is read from the function type. Parameter names come from the locals of the
+        // procedure.
         let Some(function) = self.ty(procedure.ty, 0) else {
             return;
         };

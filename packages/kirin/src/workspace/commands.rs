@@ -1,4 +1,4 @@
-//! Kirin registers the handlers of the commands that act on windows, projects, imports, the layout,
+//! Kirin registers the handlers of the commands that act on windows, projects, imports, layout,
 //! tabs, and the palette here.
 //!
 //! Panels register their own commands.
@@ -102,7 +102,7 @@ pub fn register() {
     }
     on_frame(&commands::CLOSE_TAB, crate::workspace::tabs::close);
 
-    // The palette and the finder open in the window in which the command was run.
+    // The palette and finder open in the window in which the command was run.
     on_frame(&commands::COMMANDS, |frame, _| {
         crate::workspace::palette::open(frame, false)
     });

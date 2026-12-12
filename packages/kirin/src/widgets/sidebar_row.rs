@@ -1,6 +1,6 @@
-//! The Inventory and the Types window use the same content in their sidebar list rows.
+//! The Inventory and Types window use the same content in their sidebar list rows.
 //!
-//! The row lays out an optional colored icon, an optional muted kind, and the name. A muted value
+//! The row lays out an optional colored icon, an optional muted kind, and a name. A muted value
 //! (an address or a size, for example) ends the row.
 
 use crate::widgets::IconProps;

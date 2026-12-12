@@ -350,7 +350,7 @@ pub fn remove(frame: Frame) {
     workspaces.close_and_dispose(frame.own, frame.handle());
 }
 
-/// Renders the root of a detached window with its frame, its dock, and the overlays above the dock.
+/// Renders the root of a detached window with its frame, its dock, and overlays above the dock.
 #[component]
 fn DetachedRoot(detached: Detached) -> impl IntoView {
     let window = use_window();

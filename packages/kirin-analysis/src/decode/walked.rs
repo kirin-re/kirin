@@ -66,7 +66,7 @@ impl Walk {
 //
 // Decoding reads only the addresses in the instruction's own operands. The walk also follows the
 // values that earlier instructions set. It therefore adds the addresses that code forms in
-// registers, the targets of literal pool words, and the target of a computed call or jump.
+// registers, the targets of literal pool words, and any target of a computed call or jump.
 fn walked_references(
     program: &Program,
     instruction: &mut Instruction,
@@ -259,7 +259,7 @@ pub(super) fn select(
 // Splits `range` into function extents and the stretches between them.
 //
 // In a raw image, the functions are the entries of the walk. Each function segment extends to the
-// next entry, and the end of the function is then found from its flow.
+// next entry. The end of the function is then found from its flow.
 fn segments(program: &Program, range: &Range<u64>) -> Vec<Segment> {
     let mut segments = Vec::new();
     if program.raw_image.is_some() {

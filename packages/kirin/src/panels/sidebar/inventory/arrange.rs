@@ -32,8 +32,8 @@ pub fn arrange(inventory: Inventory) -> Arranged {
     let available = inventory.available.get();
     // Symbols is one list. The header of each subgroup is followed by its entries, unless the
     // subgroup is collapsed. The rows have one height. While a subgroup opens or closes, it shows
-    // as many of its rows as fit in the available height. The last shown row is partly visible, and
-    // the rows after it move up by the hidden part of that row.
+    // as many of its rows as fit in the available height. The last shown row is partly visible. The
+    // rows after it move up by the hidden part of that row.
     let reach = (available / ROW).ceil().max(0.) as usize + 1;
     let mut symbols = Items::new(grouped.0.clone());
     let mut shift = 0.;

@@ -82,7 +82,7 @@ pub fn install() {
 
 /// Adds panel `id`, whose model already exists, to main window `window` and shows it.
 ///
-/// The panel goes where [`place_for`] chooses, and the `placed` hook of its kind then runs.
+/// The panel goes where [`place_for`] chooses. The `placed` hook of its kind then runs.
 pub fn add_panel(window: WindowKey, id: PanelId) {
     let Some(workspace) = Workspaces::get().workspace_untracked(window) else {
         return;

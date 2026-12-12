@@ -238,7 +238,7 @@ impl OpenRequest {
     /// Opens `target` and analyzes it with `options`.
     ///
     /// A cached analysis of the same image with the same options is reused. Otherwise, the target
-    /// is analyzed, and the result is cached. The signature files of a raw image are matched later
+    /// is analyzed and the result cached. The signature files of a raw image are matched later
     /// in background decoding, not during this call.
     ///
     /// # Errors
@@ -572,7 +572,7 @@ fn read_cache(path: &Path, image: &str) -> Result<OpenedProgram, String> {
 
 /// Saves `opened` to the analysis cache and returns it.
 ///
-/// If the save fails, a note is added to `opened`, and the call still succeeds. Pruning runs after
+/// If the save fails, a note is added to `opened`. The call still succeeds. Pruning runs after
 /// the write, since the write may leave the folder over its budget.
 fn saved(mut opened: OpenedProgram) -> OpenedProgram {
     match cache_path(&opened.program.image) {

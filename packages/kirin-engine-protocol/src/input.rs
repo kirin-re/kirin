@@ -20,7 +20,7 @@ pub struct Input {
 
     /// Instruction set of a 32-bit ARM program, which is `arm` or `thumb`.
     ///
-    /// It applies to both the file and the memory map.
+    /// It applies to both the file and memory map.
     pub isa: Option<String>,
 
     /// Preset for the engine's `--mode` flag.

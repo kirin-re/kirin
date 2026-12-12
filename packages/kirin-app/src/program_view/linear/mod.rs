@@ -45,7 +45,7 @@ pub struct Listing {
     collapsed_items: BTreeSet<u64>,
 }
 
-/// Category of a run of listing rows. The minimap and the text width estimates use it.
+/// Category of a run of listing rows. The minimap and text width estimates use it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListingKind {
     /// Function headings.
@@ -250,8 +250,8 @@ impl Listing {
 
     /// Returns the index of the row that shows `address`.
     pub fn row_for_address(&self, address: u64) -> Option<u64> {
-        // Spans are in address order. The lower bound finds a function heading at an exact entry,
-        // and the span before it contains the interior bytes. No address index or row expansion is
+        // Spans are in address order. The lower bound finds a function heading at an exact entry.
+        // The span before it contains the interior bytes. No address index or row expansion is
         // needed.
         let next = self
             .spans
@@ -325,8 +325,8 @@ impl Listing {
                     let item = (address - start) / element;
                     let within = (address - start) % element;
 
-                    // Finds the deepest line that contains the byte. Lines are in byte order, and
-                    // the line of a record comes before its fields.
+                    // Finds the deepest line that contains the byte. Lines are in byte order. The
+                    // line of a record comes before its fields.
                     let mut line = lines.partition_point(|line| line.offset <= within);
 
                     while line > 0 && lines[line - 1].offset + lines[line - 1].size.max(1) <= within
@@ -732,7 +732,7 @@ mod tests {
             }
         ));
 
-        // The heading is not a byte position, and the padding run contains all of its bytes.
+        // The heading is not a byte position. The padding run contains all of its bytes.
         assert_eq!(listing.row_for_address(0x1000), Some(2));
         assert_eq!(listing.row_for_address(0x107f), Some(4));
         assert_eq!(listing.region_heading(0x1000), Some(0));

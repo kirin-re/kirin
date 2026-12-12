@@ -79,7 +79,7 @@ fn memory_map(
         load = load.region(loaded.writable(region.write).executable(region.execute));
     }
     // Kuna needs an entry to load a map. Without declared functions, the start of the first
-    // executable region is used as that entry, and the load drops it again so that nothing is
+    // executable region is used as that entry. The load drops it again so that nothing is
     // discovered.
     let view = functions.is_empty();
     let entries: Vec<u64> = if view {

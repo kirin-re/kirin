@@ -2,8 +2,8 @@
 //!
 //! A listing can contain more rows than a pixel offset can address precisely. A raw image that
 //! spans the 64-bit address space has rows near `u64::MAX`. The scroll position is therefore a
-//! [`Position`], which consists of an exact top row and the fraction of that row scrolled out of
-//! view. Only differences between nearby rows are ever converted to floats.
+//! [`Position`], which consists of an exact top row and how much of that row is scrolled out
+//! of view. Only differences between nearby rows are ever converted to floats.
 
 use std::ops::Range;
 

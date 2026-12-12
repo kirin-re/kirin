@@ -40,7 +40,7 @@ impl Branch {
     }
 }
 
-/// Branch and the lane in which it is drawn.
+/// Branch with the lane in which it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Arrow {
     /// Branch that is drawn as this arrow.
@@ -151,12 +151,12 @@ pub fn compact_through(arrows: &mut Vec<Arrow>, low: u64, high: u64, cursor: u64
 /// Shape of an arrow within a single listing row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Segment {
-    /// The row contains the branch instruction, and the arrow runs from it to the target.
+    /// The row contains the branch instruction. The arrow runs from it to the target.
     ///
     /// `down` is true when the target lies at a higher address than the branch.
     From { down: bool },
 
-    /// The row contains the target, and the arrow ends there.
+    /// The row contains the target, where the arrow ends.
     ///
     /// `from_above` is true when the branch lies at a lower address than the target.
     To { from_above: bool },

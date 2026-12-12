@@ -1,8 +1,8 @@
 //! The user can expand and collapse folds, which cover padding, arrays, and items with a type that
 //! the user set.
 //!
-//! A worker reshapes the listing, and the current listing remains usable until the new one is
-//! ready. Toggles made in quick succession are combined, and the latest one is used. The open folds
+//! A worker reshapes the listing. The current listing remains usable until the new one is
+//! ready. Toggles made in quick succession are combined into the latest one. The open folds
 //! are view state and never become project knowledge.
 
 use std::collections::BTreeMap;

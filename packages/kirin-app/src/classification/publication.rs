@@ -61,7 +61,7 @@ impl Composition {
     }
 }
 
-/// A prepared view and the inputs it was composed from.
+/// Prepared view with the inputs from which it was composed.
 ///
 /// A later `prepare` call compares the stored inputs with new knowledge and reuses the view
 /// when they match.

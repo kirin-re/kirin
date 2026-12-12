@@ -56,7 +56,7 @@ impl Wanted {
     }
 
     // Returns the file name that a user would search for. This is the link name if there is one,
-    // and the build-ID path otherwise.
+    // or else the build-ID path.
     fn name(&self) -> String {
         match (&self.link, &self.build_id) {
             (Some((name, _)), _) => name.clone(),
@@ -195,8 +195,8 @@ pub enum Located {
 ///
 /// - The program is not ELF, or it has DWARF of its own.
 /// - The program does not refer to a debug file.
-/// - The program refers to its debug file only by build ID, and the file is not found. Nearly every
-///   program has a build ID, so this is not reported as missing.
+/// - The program refers to its debug file only by build ID, and no file with that ID is found.
+///   Nearly every program has a build ID, so this is not reported as missing.
 ///
 /// Returns `Located::Missing` if the program has a debug link and the debug file or its
 /// supplementary file is not found.

@@ -11,14 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Joins unnamed engine functions inside an unwind extent to the function at its start.
 ///
 /// GCC moves the rarely run paths of a function into a fragment of its own (`f.cold`). The
-/// fragment has its own unwind entry, and the hot code jumps into it at several points. The
+/// fragment has its own unwind entry. The hot code jumps into it at several points. The
 /// engine starts a function at each jump target.
 ///
 /// - The function at the start of the extent is extended to the end of the extent, or to the
 ///   next named function inside it.
 /// - The joined starts are inner entries (`Program::inner_entries`), since jumps from other code
 ///   reach them.
-/// - Named functions inside an extent are kept, and the extended function ends before them.
+/// - Named functions inside an extent are kept. The extended function ends before them.
 pub(crate) fn join_fragments(program: &mut Program, extents: &[(u64, u64)]) {
     if extents.is_empty() {
         return;
@@ -115,7 +115,7 @@ mod tests {
             function("sub_1000", 0x1000, 0x1008),
             function("sub_1008", 0x1008, 0x1010),
             function("sub_1010", 0x1010, 0x1020),
-            // A named function inside an extent is kept, and the extended function ends before it.
+            // A named function inside an extent is kept. The extended function ends before it.
             function("sub_1020", 0x1020, 0x1028),
             function("alias", 0x1030, 0x1040),
             function("sub_1038", 0x1038, 0x1040),

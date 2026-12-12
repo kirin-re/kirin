@@ -70,7 +70,7 @@ pub struct Listing {
     /// the visible rows.
     pub content_width: Memo<f32>,
     /// Measured advance of one character at the layout zoom. The first value is for the small font
-    /// of hex cells, and the second for the body font of text cells.
+    /// of hex cells. The second is for the body font of text cells.
     pub chars: RwSignal<(f32, f32), LocalStorage>,
 }
 
@@ -172,7 +172,7 @@ impl Listing {
         }
     }
 
-    /// Returns the row at window CSS position `(x, y)` and the content x of the press.
+    /// Returns the row at window CSS position `(x, y)` with the content x of the press.
     ///
     /// The content x includes the horizontal scroll. It is in the pixels of the laid-out rows that
     /// [`Columns`] measures.

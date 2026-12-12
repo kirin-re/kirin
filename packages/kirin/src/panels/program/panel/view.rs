@@ -1,4 +1,4 @@
-//! A program view is built from its toolbar, its analysis notice, and the listing or graph.
+//! A program view is built from its toolbar, its analysis notice, and its listing or graph.
 
 use kirin_app::navigation::Presentation;
 use zgui::prelude::*;

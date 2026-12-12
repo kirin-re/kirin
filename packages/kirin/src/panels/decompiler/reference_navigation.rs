@@ -33,7 +33,7 @@ pub(crate) struct Resolved {
     pub unfollowable: Vec<lookup::Token>,
 }
 
-/// Cache of the last resolved links and the inputs for which they were resolved.
+/// Cache of the last resolved links, with the inputs for which they were resolved.
 #[derive(Default)]
 pub(crate) struct Links {
     key: Option<CacheKey>,

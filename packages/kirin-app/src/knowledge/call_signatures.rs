@@ -45,7 +45,7 @@ impl Knowledge {
 
     /// Sets the signature used to decompile the call at `address` in `function`.
     ///
-    /// With `None`, the override is removed and the decompiler infers the call again. The
+    /// With `None`, the override is removed so that the decompiler infers the call again. The
     /// edit is a single undo step.
     ///
     /// # Errors

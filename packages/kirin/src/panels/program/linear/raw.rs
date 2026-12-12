@@ -15,7 +15,7 @@ pub struct Cell {
     pub text: String,
 }
 
-/// Returns the hex text and the character text of the line that contains `start..end`.
+/// Returns the hex and character text of the line that contains `start..end`.
 ///
 /// Each byte gets one cell, and a cell is blank where the line has no byte.
 ///

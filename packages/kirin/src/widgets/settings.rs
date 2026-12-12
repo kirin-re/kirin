@@ -1,7 +1,7 @@
 //! A settings card is a titled group of settings drawn as a bordered card. Preferences and the
-//! Analysis options form use it.
+//! Analysis options form both use it.
 //!
-//! The title is above the card in muted text, and the settings rows are inside the card without
+//! The title is above the card in muted text. The settings rows are inside the card without
 //! dividers. A note can follow the card.
 
 use zgui::prelude::*;

@@ -2,7 +2,7 @@
 //!
 //! There is one window per program view, and it does not block the rest of the app. The list can be
 //! filtered and sorted, and selecting a row navigates the view. The table is rebuilt when analysis
-//! or knowledge changes. The rebuild keeps the sort, the filter, and the selected string.
+//! or knowledge changes. The rebuild keeps the sort, filter, and selected string.
 
 mod rows;
 
@@ -113,7 +113,7 @@ fn Strings(context: ProgramContext) -> impl IntoView {
         let Some(current) = current else {
             return;
         };
-        // The window moves to the newest program, which the title and the row menus read.
+        // The window moves to the newest program, which the title and row menus read.
         if latest.with_untracked(|l| !Arc::ptr_eq(&l.program, &current.program)) {
             latest.set(current.clone());
             shown.update_untracked(|c| *c = current.clone());

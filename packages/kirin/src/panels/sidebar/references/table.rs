@@ -27,7 +27,7 @@ pub struct ReferenceTable {
     pub query: RwSignal<String, LocalStorage>,
     /// If true, the table lists only outgoing references.
     targets_only: bool,
-    /// Controls the narrow columns and the navigation on double-click or Enter.
+    /// Controls the narrow columns and navigation on double-click or Enter.
     compact: bool,
     /// Rows and their order. `show` rebuilds them.
     rows: StoredValue<Rows, LocalStorage>,
@@ -89,7 +89,7 @@ impl ReferenceTable {
     /// Shows the references at `address`.
     ///
     /// The rows are rebuilt only when the program, its knowledge revision, or the address changes.
-    /// The sort and the filter are kept.
+    /// The sort and filter are kept.
     pub fn show(self, context: ProgramContext, address: u64) {
         let revision =
             crate::project::knowledge::snapshot(&context.program.image).map_or(0, |k| k.revision());

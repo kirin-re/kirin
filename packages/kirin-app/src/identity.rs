@@ -1,7 +1,7 @@
 //! Kirin gives each persisted panel instance a unique ID.
 
 use std::{collections::BTreeSet, sync::Mutex};
-// The next ID to try, and the IDs that are already allocated or reserved.
+// Next ID to try, plus the set of IDs that are already allocated or reserved.
 static IDS: Mutex<(u64, BTreeSet<u64>)> = Mutex::new((1, BTreeSet::new()));
 
 /// Returns a nonzero panel ID that is neither allocated nor reserved.

@@ -4,8 +4,8 @@
 //! address space cannot be told apart as `f64` values. Only the offsets inside a [`Window`] are
 //! converted to pixels.
 
-/// Scroll position in a listing. It consists of the top row and the fraction of that row above the
-/// viewport.
+/// Scroll position in a listing. It consists of the top row and how much of that row is above
+/// the viewport, as a fraction.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Position {
     row: u64,

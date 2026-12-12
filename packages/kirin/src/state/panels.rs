@@ -13,7 +13,7 @@ use kirin_app::navigation::PanelId;
 use zgui::prelude::*;
 use zgui::reactive::{Mounted, Scope};
 
-/// Name of a panel kind as the dock and the session record it.
+/// Name of a panel kind as the dock and session record it.
 pub type PanelKind = &'static str;
 
 /// Specification of how the workspace shows and saves panels of one kind.

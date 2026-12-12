@@ -1,7 +1,7 @@
 //! The user can edit the memory layout of a program.
 //!
-//! A layout is a list of blocks, one for each region. Each block has its permissions and the source
-//! of the bytes that it maps.
+//! A layout is a list of blocks, one for each region. Each block has its permissions and a source
+//! for the bytes that it maps.
 
 use kirin_core::program::{MemoryBlock, MemoryOverlay, Program, Region};
 use serde::{Deserialize, Serialize};

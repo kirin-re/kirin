@@ -163,7 +163,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
         )
         .unwrap();
     // Opening decodes only the entry function. Background decoding adds the other functions
-    // and the string inventory. This test runs both steps itself.
+    // and the strings. This test runs both steps itself.
     let helper = analysis
         .program
         .functions
@@ -433,8 +433,8 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
             .any(|i| i.address == distant.start - 1)
     );
 
-    // An instruction cut short by the end of the range is not decoded, and the engine reports
-    // a note.
+    // An instruction cut short by the end of the range is not decoded. The engine reports a
+    // note instead.
     let mut partial = unclassified.clone();
     let notes = engine
         .decode_ranges(
@@ -865,7 +865,7 @@ fn user_types_are_accepted_and_name_fields() {
 //
 /// Builds a static library whose two members are both named `util.o`.
 ///
-/// Returns the fixture that contains the files and the path of the library.
+/// Returns the fixture with the files and the library path.
 fn archive() -> (Fixture, PathBuf) {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -938,7 +938,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
         .find(|f| f.name == "greet")
         .unwrap();
 
-    // The engine places the external, and the name comes from the import.
+    // The engine places the external. Its name comes from the import.
     let puts = program
         .linkage
         .imports

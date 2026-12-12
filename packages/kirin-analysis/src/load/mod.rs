@@ -91,7 +91,7 @@ impl Engine {
             program.member.as_ref().map(|m| m.selector.as_str()),
         )?;
 
-        // The memory of an object depends only on where its sections are placed, and the program
+        // The memory of an object depends only on where its sections are placed. The program
         // records those places.
         let layout = ObjectLayout {
             sections: program.object_sections.clone(),
@@ -110,8 +110,8 @@ impl Engine {
 
     /// Returns `true` if `input` starts with the header of a known container format.
     ///
-    /// Formats include ELF, PE, Mach-O, COFF, archives, and the others that the `object` crate
-    /// reads. Only the first bytes of the file are read.
+    /// Formats include ELF, PE, Mach-O, COFF, archives, and any other format that the `object`
+    /// crate reads. Only the first bytes of the file are read.
     ///
     /// A file without such a header is a headerless image. It needs a raw-image interpretation
     /// before analysis.

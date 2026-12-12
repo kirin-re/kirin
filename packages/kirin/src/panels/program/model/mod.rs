@@ -34,7 +34,7 @@ pub use self::width::Width;
 use crate::panels::program::linear::scroll::Scroll;
 use crate::panels::program::linear::viewport::{Position, Viewport, shown_row_height};
 
-/// Size of the listing and the device scale, as the view last measured them.
+/// Listing size and device scale, as the view last measured them.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Geometry {
     /// Visible height of the listing in CSS pixels.
@@ -129,7 +129,7 @@ pub struct ProgramModel {
     pub text: crate::panels::program::graph::TextSelection,
     /// Camera and layout of the graph presentation.
     pub graph: crate::panels::program::graph::GraphState,
-    /// Graph camera as last reported, for history and the saved session.
+    /// Graph camera as last reported, for history and session saving.
     pub camera: RwSignal<crate::panels::program::graph::Camera, LocalStorage>,
     /// Motion that eases the wheel steps and zoom of the listing toward their targets.
     pub scroll_motion: crate::panels::program::graph::motion::Tween,

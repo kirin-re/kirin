@@ -16,10 +16,10 @@
 //! runs on a thread that a fork would not copy.
 //!
 //! Servers are pooled by `Key`, which contains everything that the load depends on: the engine, the
-//! input, and the purpose. A type edit therefore starts a new server, and the least recently used
+//! input, and the purpose. A type edit therefore starts a new server. The least recently used
 //! server of the same purpose is evicted once the pool is full. Requests take an engine slot like
 //! any other engine run (`gate::acquire`). The foreground and background limits therefore still
-//! apply, and the server process runs under the same memory cap.
+//! apply. The server process runs under the same memory cap.
 
 use super::{gate, memory, process};
 use crate::{Cancellation, Error, Result};
@@ -82,7 +82,7 @@ impl Key {
 
 type Waiting = Arc<Mutex<HashMap<u64, mpsc::Sender<Answer>>>>;
 
-/// Engine server process and the requests that wait for its answers.
+/// Engine server process with its waiting requests.
 struct Server {
     key: Key,
     child: Mutex<Child>,
@@ -92,7 +92,7 @@ struct Server {
     waiting: Waiting,
     next: AtomicU64,
 
-    /// If true, the server has stopped answering, and the pool does not hand it out again.
+    /// If true, the server has stopped answering. The pool does not hand it out again.
     dead: Arc<AtomicBool>,
     stderr: Arc<Mutex<Vec<u8>>>,
 
@@ -136,7 +136,7 @@ pub(crate) fn stop(key: &Key) {
     SERVERS.lock().unwrap().retain(|server| server.key != *key);
 }
 
-/// Decompile answer and the types that the server refused at load as `(name, reason)` pairs.
+/// Decompile answer with any types that the server refused at load, as `(name, reason)` pairs.
 pub(crate) type Reply = (Decompiled, Vec<(String, String)>);
 
 /// Recent decompile replies. The newest reply is last.
@@ -202,7 +202,7 @@ pub(crate) fn decompile(
 
 /// Sends `request` to the server for `key`, starting a server if needed.
 ///
-/// Returns the answer and the types that the server refused at load. If `background` is true, the
+/// Returns the answer with any types that the server refused at load. If `background` is true, the
 /// request waits for a background engine slot.
 ///
 /// # Errors
@@ -262,8 +262,8 @@ fn server(key: &Key, cancel: &Cancellation, background: bool) -> Result<Arc<Serv
         }
     }
 
-    // Loading runs outside the pool lock. Two requests for the same key may both load, and
-    // the later server is kept.
+    // Loading runs outside the pool lock. Two requests for the same key may both load. The
+    // later server is kept.
     let server = Arc::new(start(key, cancel, background)?);
     let mut servers = SERVERS.lock().unwrap();
     servers.retain(|other| other.key != *key);
@@ -439,8 +439,9 @@ impl Server {
         }
     }
 
-    // Waits for the server to send on `answers`. While waiting, checks cancellation, the timeout,
-    // and the resident memory of the server. `stop` runs when the wait is cancelled or times out.
+    // Waits for the server to send on `answers`. While waiting, checks for cancellation, the
+    // timeout, and the resident memory of the server. `stop` runs when the wait is cancelled or
+    // times out.
     fn wait<T>(
         &self,
         answers: &mpsc::Receiver<T>,

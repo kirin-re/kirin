@@ -1,7 +1,7 @@
 //! Kirin guesses the settings of a raw image import from the file itself.
 //!
 //! The import wizard offers these guesses as defaults. They are the load address of the image and
-//! the ARM instruction set in which its code starts.
+//! the ARM instruction set of its first code.
 
 mod address;
 

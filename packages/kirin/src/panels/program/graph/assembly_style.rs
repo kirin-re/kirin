@@ -1,5 +1,5 @@
 //! Kirin draws the token kinds of assembly text in theme colors. The listing, the graph, hover
-//! cards, the Context panel, and the references table all use the same colors.
+//! cards, the Context panel, and references tables all use the same colors.
 //!
 //! Each kind maps to a class (`kirin-asm-mnemonic`, for example). The rules in `assembly.css` map
 //! each class to a `--kirin-syntax-*` theme token, so a theme switch recolors the text without

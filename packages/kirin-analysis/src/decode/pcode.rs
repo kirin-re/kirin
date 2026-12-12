@@ -1,8 +1,8 @@
 //! Kirin reads the raw p-code of lifted instructions and classifies the address space of each
 //! varnode.
 //!
-//! In the engine's output, the space of a varnode is an index into the space names of the window,
-//! and the operations of a whole window are in one list. Kirin splits them up so that each
+//! In the engine's output, the space of a varnode is an index into the space names of the window.
+//! All operations of a window are in one list. Kirin splits them up so that each
 //! instruction has its own operations with the kind of each space. An instruction can then be read
 //! outside its window.
 

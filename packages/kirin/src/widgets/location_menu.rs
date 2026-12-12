@@ -94,7 +94,7 @@ pub fn LocationMenuItems(
             }
         })
     };
-    // The mark is at the top-left corner of the menu, and the menu opens at the pointer. Forms
+    // The mark is at the top-left corner of the menu, which opens at the pointer. Forms
     // opened from the menu are anchored there.
     let mark = NodeRef::new();
     let anchor = {

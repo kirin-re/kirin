@@ -75,8 +75,8 @@ impl Token {
 
 /// Returns the identifiers and integer literals of `result` that Ctrl+click can follow.
 ///
-/// Tokens that `resolved` already links, locals, and the function's own name are left out. The
-/// result is empty when `result` comes from another image or address space.
+/// Locals, tokens that `resolved` already links, and the name of the function itself are left out.
+/// The result is empty when `result` comes from another image or address space.
 pub fn tokens(
     result: &DecompilerOutput,
     program: &Program,

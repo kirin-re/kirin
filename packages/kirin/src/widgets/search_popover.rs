@@ -75,7 +75,7 @@ pub fn SearchPopover(
                 {children.into_view_once()}
             }
             PopoverContent(class = "kirin-search-popover") {
-                // Each opening starts a new search, and the input takes typing at once.
+                // Each opening starts a new search with the input ready for typing.
                 Command {
                     CommandInput(placeholder = placeholder.to_owned())
                     CommandList(class = "kirin-search-popover-list") {

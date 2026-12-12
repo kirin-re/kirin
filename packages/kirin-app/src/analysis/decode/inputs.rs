@@ -12,7 +12,7 @@ pub struct Inputs {
     /// Address ranges the user classified.
     pub ranges: Vec<ClassifiedRange>,
 
-    /// Seeds of the project and the instruction set chosen for each one.
+    /// Seeds of the project, each with its chosen instruction set.
     pub seeds: BTreeMap<u64, Option<String>>,
 
     /// Starts of user-created functions.

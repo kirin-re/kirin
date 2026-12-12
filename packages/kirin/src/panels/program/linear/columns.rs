@@ -1,6 +1,6 @@
 //! Kirin computes the column positions of a listing row at a given zoom.
 //!
-//! The stylesheet and the hit test for presses both read these values, so the columns that are
+//! The stylesheet and the press hit test both read these values, so the columns that are
 //! drawn always match the columns that are clicked.
 
 use super::arrows;
@@ -21,7 +21,7 @@ pub struct Columns {
     pub bytes: bool,
     /// If true, addresses are 16 digits wide.
     pub wide_addresses: bool,
-    /// Measured advance of one character in the byte column and the body.
+    /// Measured advance of one character in the byte column and in the body.
     ///
     /// The value is 0 until the listing has been laid out once.
     pub small_char: f32,

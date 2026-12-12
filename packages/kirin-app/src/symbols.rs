@@ -168,8 +168,7 @@ fn operand_name<'a>(
     }
 }
 
-// Returns the displayed operand text and the ranges in it where a name replaced a referenced
-// address.
+// Returns the displayed operand text with the ranges where a name replaced a referenced address.
 fn named_operands(
     program: &Program,
     knowledge: Option<&Knowledge>,

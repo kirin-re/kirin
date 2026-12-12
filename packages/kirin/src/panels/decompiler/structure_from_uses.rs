@@ -172,7 +172,7 @@ impl Decompiler {
     }
 }
 
-/// Returns the message that Auto fill shows for the fields that it added and the conflicts that it
+/// Returns the message that Auto fill shows for the fields that it added and any conflicts that it
 /// found.
 fn fill_report(added: usize, conflicts: &[String]) -> String {
     let mut message = match added {

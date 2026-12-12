@@ -4,8 +4,8 @@
 //! `$XDG_STATE_HOME/kirin/logs/kirin.log`.
 //!
 //! On a panic, Kirin writes a crash report to `$XDG_STATE_HOME/kirin/logs/crashes/`. Each report
-//! contains the panic message and location, a backtrace, the versions, and the latest log lines of
-//! the crashing process. At the next launch, [`unseen_crashes`] returns the reports that the user
+//! contains the panic message and location, a backtrace, the versions, and recent log lines of the
+//! crashing process. At the next launch, [`unseen_crashes`] returns the reports that the user
 //! has not seen yet. Nothing leaves the machine.
 
 use std::{

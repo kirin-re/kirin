@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 /// Inventory group that a row belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Category {
-    /// Functions and the labels in executable memory.
+    /// Functions and labels in executable memory.
     Code,
 
-    /// Data items and the labels outside executable memory.
+    /// Data items and labels outside executable memory.
     Data,
 
     /// User annotations (the names and comments that the user added, for example).
@@ -64,7 +64,7 @@ pub struct Row {
     /// Annotations, types, regions, and group titles have no symbol kind.
     pub symbol: Option<Symbol>,
 
-    /// Name shown for the row. A group title row shows the title and the number of entries.
+    /// Name shown for the row. A group title row shows the title and entry count.
     pub label: String,
 
     /// Longer description. It is shown as a tooltip and matched by the filter.

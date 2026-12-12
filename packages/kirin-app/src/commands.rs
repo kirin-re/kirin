@@ -1,4 +1,4 @@
-//! Kirin defines its built-in commands and the menus that list them.
+//! Kirin defines its built-in commands and their menus here.
 //!
 //! A [`Command`] is plain data. Built-in commands are statics. Code refers to them as
 //! `commands::SAVE`, so a misspelled command does not compile. The desktop host registers a handler
@@ -665,7 +665,7 @@ pub static TOGGLE_FULLSCREEN: Command = builtin(
     "Fill the screen with this window, or return it to its size",
     &[],
 );
-/// Command that switches the program view between its listing and the graph.
+/// Command that switches the program view between listing and graph.
 pub static TOGGLE_GRAPH: Command = builtin(
     "kirin.toggle-graph",
     "Graph view",

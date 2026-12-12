@@ -1,7 +1,7 @@
 //! The decompiler panel decompiles the function at the cursor of the program view and shows the
 //! result in a code editor. Names, comments, declarations, and types can be edited there in place.
 //!
-//! [`register`] adds the `decompiler` panel kind and the commands that open one, `kirin.decompiler`
+//! [`register`] adds the `decompiler` panel kind and its commands, `kirin.decompiler`
 //! and `kirin.show-decompiler`. The forms that the panel opens (Change type and Override call
 //! signature, for example) are in separate modules.
 
@@ -36,7 +36,7 @@ use zgui::prelude::*;
 pub use model::Decompiler;
 pub use view::DecompilerViewProps;
 
-/// Panel kind name that the dock and the session use.
+/// Panel kind name that the dock and session use.
 pub const KIND: &str = "decompiler";
 
 /// Registers the decompiler panel kind and its commands. `main` calls this once at startup.

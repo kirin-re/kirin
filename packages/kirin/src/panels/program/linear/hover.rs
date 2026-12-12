@@ -1,7 +1,7 @@
 //! The listing shows hover cards that preview the target of an operand or the references behind an
 //! Xrefs count.
 //!
-//! The listing shows one card at a time, and the card appears once the pointer rests on its source
+//! The listing shows one card at a time. A card appears once the pointer rests on its source
 //! for a moment. When the pointer leaves the source, the card hides after a short delay, unless the
 //! pointer moves onto the card first. The rows of the card are coloured like code, and clicking a
 //! line that has an address navigates to it. The card closes when the pointer leaves it, or on any
@@ -28,8 +28,8 @@ const LINES: usize = 8;
 
 /// Starts a preview of `address` for the text at `area`, or keeps the preview already shown.
 ///
-/// `area` is x, y, width, and height in window CSS pixels. The card opens below `area`, and the
-/// pointer leaving `area` hides it.
+/// `area` is x, y, width, and height in window CSS pixels. The card opens below `area` and hides
+/// when the pointer leaves `area`.
 pub fn start(
     model: ProgramModel,
     timers: Option<Timers>,

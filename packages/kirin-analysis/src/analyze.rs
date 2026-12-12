@@ -39,7 +39,7 @@ impl Engine {
     /// A relocatable object is the one exception. The engine must place its sections before the
     /// object can be read, so discovery runs for it.
     ///
-    /// The result contains the bytes, the regions, and the loader symbols as labels. For a
+    /// The result contains the bytes, regions, and loader symbols as labels. For a
     /// relocatable object, it also contains the relocated bytes. Analysis runs later with the
     /// options that the user chooses.
     pub fn load(

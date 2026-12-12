@@ -125,7 +125,7 @@ impl InitialQueue {
 /// Handle to a background decoding session.
 ///
 /// Clones share the job queue, so each clone sees the same progress and pauses the same work.
-/// Clones also share the decode session and the cancellation.
+/// Clones also share the decode session and cancellation.
 #[derive(Clone, Default)]
 pub struct BackgroundAnalysis {
     queue: Arc<Mutex<Queue>>,
@@ -465,7 +465,7 @@ impl BackgroundAnalysis {
             notes.push(format!("Strings unavailable: {error}"));
         }
 
-        // Each batch ends with whole-program work: call targets, inference, and the published
+        // Each batch ends with whole-program work: call targets, inference, and publishing the
         // snapshot. Decoding runs four times as long as that overhead, clamped to 250 ms to 8 s.
         // The overhead then stays near a fifth of the batch.
         let budget = (*self.overhead.lock().unwrap() * 4)
@@ -686,7 +686,8 @@ impl BackgroundAnalysis {
         }
     }
 
-    // Queues the new functions in `added` and the functions in `changed` to be decoded again.
+    // Queues the new functions in `added`. Also queues the functions in `changed` to be decoded
+    // again.
     fn reopen(&self, added: &[u64], changed: impl IntoIterator<Item = u64>) {
         let mut q = self.queue.lock().unwrap();
         q.total += added.len();

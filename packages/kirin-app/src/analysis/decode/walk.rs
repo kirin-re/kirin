@@ -249,7 +249,7 @@ impl References {
     ///
     /// # Returns
     ///
-    /// Returns `true` if the references of `program` changed, and the notes for the user.
+    /// Returns whether the references of `program` changed, together with any notes for the user.
     pub(super) fn merge(&self, program: &mut Program) -> (bool, Vec<String>) {
         let mut state = self.state.lock().unwrap();
         let mut changed = false;

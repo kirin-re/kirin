@@ -1,5 +1,5 @@
 //! The region editor shows the place in memory of the selected region, the source of its bytes, and
-//! the actions that apply to it.
+//! actions that apply to it.
 
 use kirin_app::memory::layout::{Backing, Block};
 use zgui::prelude::*;
@@ -139,8 +139,8 @@ pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl In
 
 /// Returns the rows that show the source of the bytes of `block`.
 ///
-/// For a file region, the rows also give the number of bytes from the file and the number of
-/// zero-filled bytes. Both counts appear only when the file does not fill the region.
+/// For a file region, the rows also give how many bytes come from the file and how many are
+/// zero-filled. Both counts appear only when the file does not fill the region.
 fn backing_rows(editor: RegionEditor, block: &Block) -> impl IntoView + use<> {
     let rows: Vec<(String, String, bool)> = match &block.backing {
         Backing::File {

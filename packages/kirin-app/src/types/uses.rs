@@ -222,8 +222,8 @@ pub struct Fill {
 ///
 /// - New fields are placed in bytes that no existing field covers.
 /// - An access that matches an existing field is already known.
-/// - Any other overlap with an existing field is a conflict. Conflicts are listed, and the access
-///   is not forced into the structure.
+/// - Any other overlap with an existing field is a conflict. Conflicts are listed instead of being
+///   forced into the structure.
 ///
 /// An access inside a field that the same call adds is a narrower read of that field, so it is not
 /// reported.

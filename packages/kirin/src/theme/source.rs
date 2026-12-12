@@ -48,7 +48,7 @@ pub struct ThemeSource {
     pub origin: Origin,
     /// Custom property declarations from the `:root` rules, one per line.
     pub root: String,
-    /// Rules for other selectors and the at-rules, copied as written.
+    /// Rules for other selectors and at-rules, copied as written.
     pub rules: String,
 }
 
@@ -134,7 +134,7 @@ fn uncommented(css: &str) -> String {
 
 /// Splits a stylesheet into its top-level blocks.
 ///
-/// Each block consists of the prelude of a rule or at-rule and the text between its braces. Nested
+/// Each block consists of the prelude of a rule or at-rule and the text inside its braces. Nested
 /// blocks are left unsplit inside that text. Text outside any rule has no prelude.
 fn blocks(css: &str) -> Vec<(Option<String>, String)> {
     let css = uncommented(css);

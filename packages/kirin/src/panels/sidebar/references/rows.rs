@@ -7,7 +7,7 @@ use kirin_app::reference_listing::Row;
 
 use crate::widgets::table::Sort;
 
-/// Rows of a references table and the order in which they are shown.
+/// Rows of a references table with the order in which they are shown.
 #[derive(Default)]
 pub struct Rows {
     /// Every reference of the address of the table.

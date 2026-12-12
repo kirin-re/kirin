@@ -1,7 +1,7 @@
 //! The window buttons (minimize, maximize, and close) are laid out in the order that the desktop
 //! specifies. Maximize turns into restore while the window is maximized.
 //!
-//! On macOS, the desktop draws its own buttons, and the title bar only leaves room for them.
+//! On macOS, the desktop draws its own buttons. The title bar only leaves room for them.
 
 use crate::state::App;
 use crate::state::button_layout::TitleButton;

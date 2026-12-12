@@ -1,5 +1,5 @@
 //! The listing draws the hex or text column of a row of unclassified bytes as a single text and
-//! marks the selection and the cursor on top.
+//! marks the selection and cursor on top.
 //!
 //! The listing finds the byte under a press with [`super::raw::address_at`].
 
@@ -7,7 +7,7 @@ use zgui::prelude::*;
 
 use super::state::Listing;
 
-/// Returns the selected columns of the line from `start` to `end` and the column of the cursor.
+/// Returns the selected columns of the line from `start` to `end`, with the column of the cursor.
 ///
 /// Bit `n` of the mask is set when column `n` is selected. The column of the cursor is `None` when
 /// the cursor is not on the line.
@@ -54,7 +54,7 @@ fn runs(mask: u16) -> Vec<(u8, u8)> {
 // allowed here.
 /// Shows the hex column (when `hex` is true) or the text column of the bytes from `start` to `end`.
 ///
-/// The marks for the selection and the cursor are drawn on top of `text`.
+/// The marks for the selection and cursor are drawn on top of `text`.
 #[allow(clippy::redundant_closure)]
 #[component]
 pub fn RawCells(listing: Listing, start: u64, end: u64, hex: bool, text: String) -> impl IntoView {

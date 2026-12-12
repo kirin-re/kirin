@@ -50,7 +50,7 @@ pub fn ContextView(companion: Companion) -> impl IntoView {
 /// Inputs of the details. The details are rebuilt only when one of these inputs changes.
 ///
 /// The program, references, and knowledge are compared by pointer, so a new snapshot of any of them
-/// counts as a change. The selection and the error are compared by value.
+/// counts as a change. The selection and error are compared by value.
 #[derive(PartialEq)]
 struct DetailsKey {
     program: usize,

@@ -14,7 +14,7 @@ use crate::panels::program::graph::assembly_style;
 
 const CSS: &str = include_str!("run.css");
 
-/// Callback called with the target of a link under the pointer and the bounds of its text.
+/// Callback called with the target of a link under the pointer and its text bounds.
 pub type Hover = Rc<dyn Fn(u64, Rect<CssPx, Css>)>;
 
 /// Links in the text of a run. Each link leads to an address.
@@ -25,7 +25,7 @@ pub struct Links {
     /// Callback called with the target of a link that the user follows by Ctrl/Cmd+click or
     /// double-click.
     pub follow: Rc<dyn Fn(u64)>,
-    /// Callback called with the target under the pointer and the bounds of its text for previews.
+    /// Callback called with the target under the pointer and its text bounds for previews.
     ///
     /// The bounds are in CSS pixels from the corner of the window.
     pub hover: Option<Hover>,
@@ -84,7 +84,7 @@ fn hit(text: &str, chars: usize, x: f32, bounds: Rect<DevicePx, Device>, scale: 
     }
 }
 
-/// Splits a run into pieces by token kind, selection, occurrences of the clicked token, and the
+/// Splits a run into pieces by token kind, selection, occurrences of the clicked token, and any
 /// link under the pointer.
 ///
 /// Neighbouring pieces that are drawn in the same style are merged.

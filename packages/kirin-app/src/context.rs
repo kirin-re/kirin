@@ -1,8 +1,8 @@
 //! Kirin tracks which program and selection each dependent panel shows.
 //!
 //! Dependent panels (the decompiler and References, for example) show information about the
-//! selection in a program panel. Each one has a `Binding` that picks the program panel to follow,
-//! and the panel stores the last context that it showed.
+//! selection in a program panel. Each one has a `Binding` that picks the program panel to follow.
+//! The panel stores the last context that it showed.
 
 use crate::navigation::{Binding, PanelId, Sources, WindowId};
 use kirin_core::{Selection, program::Program};
@@ -31,7 +31,7 @@ impl ProgramContext {
     }
 }
 
-/// Context that a dependent panel shows and the binding that chooses it.
+/// Context that a dependent panel shows, with the binding that chooses it.
 pub struct BoundContext {
     /// Binding that chooses the program panel to follow.
     pub binding: Binding,

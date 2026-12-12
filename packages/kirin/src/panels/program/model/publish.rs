@@ -73,7 +73,7 @@ impl ProgramModel {
 ///
 /// The effects end when the reactive owner of the panel is disposed, which closes the view.
 pub(super) fn start(model: ProgramModel) {
-    // The context follows the program, its references, and the selection.
+    // The context follows the program, its references, and its selection.
     let context = RenderEffect::new(move |_| {
         model.window.track();
         model.program.track();
@@ -100,7 +100,7 @@ pub(super) fn start(model: ProgramModel) {
     });
     let app = App::get();
     let image = model.image();
-    // Background decoding publishes notes for the image, and the view merges them in.
+    // Background decoding publishes notes for the image, which the view merges in.
     let notes = {
         let image = image.clone();
         RenderEffect::new(move |_| {

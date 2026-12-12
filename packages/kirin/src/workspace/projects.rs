@@ -294,7 +294,7 @@ pub fn close_panel(id: PanelId) {
         remove_panel(id);
         return;
     };
-    // Program views and the decompiler remain open while they contain an unsaved decompiler edit.
+    // Program views and decompilers remain open while they contain an unsaved decompiler edit.
     if blocks_close(id) && drafts_block(frame) {
         return;
     }

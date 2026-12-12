@@ -232,7 +232,7 @@ impl Model {
     /// Applies `text` to the cell at `cursor` and moves the cursor by `step`.
     ///
     /// A valid edit is saved as one change. An invalid edit keeps its text in the cell and shows
-    /// its error, and the cursor does not move.
+    /// its error. The cursor does not move.
     pub(crate) fn apply_edit(self, cursor: Cursor, text: String, step: Move) {
         let Some((id, def)) = self.current_untracked() else {
             return;

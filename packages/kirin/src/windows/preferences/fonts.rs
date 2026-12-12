@@ -32,7 +32,7 @@ pub fn choice(value: &str) -> FontChoice {
 
 /// Returns every choice as a pair of value and label.
 ///
-/// The bundled font is offered only for code, and the system default has the value `system`. A
+/// The bundled font is offered only for code. The system default has the value `system`. A
 /// chosen family that is not installed is still listed, and its label shows which font is used
 /// instead.
 pub fn options(

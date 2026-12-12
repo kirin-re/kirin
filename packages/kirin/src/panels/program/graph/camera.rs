@@ -1,7 +1,7 @@
 //! The camera of the graph is the layout point at the center of the surface together with the zoom.
 //!
-//! This module also computes the values that follow from a camera: device-pixel snapping, the fit
-//! of the graph into the view, and the placement of the overview.
+//! This module also computes the values that follow from a camera: device-pixel snapping, fitting
+//! the graph into the view, and placing the overview.
 
 use kirin_app::navigation::Navigation;
 use kirin_app::program_view::graph::{Graph, overview};

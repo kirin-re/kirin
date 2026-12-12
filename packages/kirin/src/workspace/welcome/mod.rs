@@ -27,7 +27,7 @@ const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in file manager"
 };
 
-/// Commands whose shortcuts the welcome screen teaches and the description of each.
+/// Commands whose shortcuts the welcome screen teaches, each with its description.
 const TIPS: &[(&Command, &str)] = &[
     (&commands::FIND, "Go to or find in program"),
     (&commands::FOLLOW_TARGET, "Follow the selected reference"),

@@ -23,7 +23,7 @@ pub(crate) struct Cache {
 impl Decompiler {
     /// Returns the records to offer for the shown result.
     ///
-    /// The read tracks the result and the knowledge, so a view that calls this function updates
+    /// The read tracks the result and knowledge, so a view that calls this function updates
     /// when either changes.
     pub(crate) fn suggestions(self) -> Vec<Suggestion> {
         let app = App::get();

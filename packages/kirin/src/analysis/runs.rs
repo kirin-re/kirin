@@ -126,8 +126,8 @@ pub fn after_import(targets: Vec<Target>, here: Option<WindowHandle>) {
     prompt(targets, here);
 }
 
-/// Opens the Analysis options dialog for `targets`. Analyze program… and the notice in an
-/// unanalyzed view use it.
+/// Opens the Analysis options dialog for `targets`. Analyze program… uses it, as does the
+/// notice in an unanalyzed view.
 pub fn prompt(targets: Vec<Target>, here: Option<WindowHandle>) {
     if targets.is_empty() {
         return;
@@ -277,10 +277,10 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
 ///
 /// - New signature files are matched against unnamed functions in the background.
 /// - Removed signature files name no more functions, but the names that they gave are kept.
-/// - The registers of a new SVD file are read, and the mapped registers are typed as data.
+/// - The registers of a new SVD file are read. Mapped registers are typed as data.
 ///
 /// The new baseline is cached and recorded in the project like an analysis. If the options cannot
-/// be applied, the program keeps its options, and the reason is recorded in its analysis notes.
+/// be applied, the program keeps its options. The reason is recorded in its analysis notes.
 pub fn apply(targets: Vec<Target>, choice: Choice) {
     let hub = App::get().hub;
     for target in targets {

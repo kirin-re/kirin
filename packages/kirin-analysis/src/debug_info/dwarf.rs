@@ -9,7 +9,7 @@
 //!
 //! Only types with C names are written, so C++ templates and similar names are skipped. A member of
 //! such a type becomes a byte array of its size, and a pointer to such a type becomes `void *`.
-//! Each type name is written once, and the first definition is used.
+//! Each type name is written once, with its first definition.
 
 use gimli::{AttributeValue, EndianSlice, Reader as _, RunTimeEndian};
 use object::{Object, ObjectSection};
@@ -300,7 +300,7 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
             .map_err(|e| format!("Invalid debug info: {e}"))?;
     }
 
-    // Reads the supplementary units that the program imports, and the units that those import.
+    // Reads the supplementary units that the program imports, along with their own imports.
     if let Some(sup) = &sup_dwarf {
         dies.sup = true;
 
@@ -539,8 +539,8 @@ impl Dies {
             }
         }
         if tag == Tag::Other {
-            // Types nested in functions, namespaces, and the unit are reached through their own
-            // entries.
+            // Types nested in functions, namespaces, or the unit itself are reached through their
+            // own entries.
             return Ok(None);
         }
         self.dies.insert(offset, die);

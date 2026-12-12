@@ -1,5 +1,5 @@
 //! This is the view of an Inventory, Context, or References panel. The dock mounts a new view
-//! whenever the panel moves, and the view reads the model of the panel.
+//! whenever the panel moves. The view reads the model of the panel.
 
 use crate::widgets::icons;
 use crate::widgets::panel_state::{EmptyStateProps, NoticeProps, Tone};

@@ -1,5 +1,5 @@
 //! The wizard dialog shows a description of the file, the list of steps, the current step, and the
-//! buttons.
+//! dialog buttons.
 
 use zgui::prelude::*;
 use zgui_ui::prelude::*;

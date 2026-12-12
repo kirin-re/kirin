@@ -45,7 +45,7 @@ pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> 
     let moving = |progress: f32, before: &Placed, after: &Placed| {
         before.height + (after.height - before.height) * progress
     };
-    // Animating groups use their interpolated heights, and the other open groups share the
+    // Animating groups use their interpolated heights. Other open groups share the
     // remaining space.
     let mut space = available - gap_total(nodes, metrics);
     let mut demands = Vec::new();

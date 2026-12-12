@@ -42,7 +42,7 @@ pub struct Identified {
 impl Engine {
     /// Matches the signature files from the analysis options of `program` against its functions.
     ///
-    /// Matching covers every function start of `program` and the starts in `created`. The starts in
+    /// Matching covers every function start of `program` and of `created`. The starts in
     /// `created` belong to functions that the user created and that the baseline `program` lacks.
     ///
     /// - Every start is matched. A name that the program already uses for one function is not given
@@ -162,7 +162,7 @@ impl Engine {
             }
             let starts: BTreeSet<u64> = starts.into_iter().collect();
 
-            // FLIRT names are the original symbols, and the server demangles them for C++, Rust,
+            // FLIRT names are the original symbols. The server demangles them for C++, Rust,
             // MSVC, and Swift. They take precedence over function-ID names. A function-ID database
             // contains names in the shorter form that it was built with.
             let mut names = answer.names;

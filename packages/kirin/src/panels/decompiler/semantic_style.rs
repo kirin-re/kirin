@@ -70,7 +70,7 @@ pub(crate) fn table(colors: &[Option<Color>]) -> Vec<TextStyle> {
 
 /// Returns the styled spans of the identifiers in `result`. `program` is used to tell them apart.
 ///
-/// The declaration of the function and the declarations of its locals get their own tokens. A
+/// Declarations of the function and its locals get their own tokens. A
 /// reference to an import gets the import token. Any other reference is a function if it starts a
 /// function, a label if it is inside one, and a variable otherwise. Without a `program`, every
 /// reference is a variable.

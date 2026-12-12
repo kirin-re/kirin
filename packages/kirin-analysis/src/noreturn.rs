@@ -1,4 +1,4 @@
-//! Kirin infers which functions never return from their blocks and the calls in them.
+//! Kirin infers which functions never return from their blocks and calls.
 
 use kirin_core::program::{Function, Program, ReferenceKind};
 use std::collections::{BTreeMap, BTreeSet};

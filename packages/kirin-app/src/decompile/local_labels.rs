@@ -48,8 +48,7 @@ pub(super) fn apply(
         })
         .collect();
     // Saved names take precedence over debug-info names. A debug-info name applies only to a local
-    // that is alone at its stack offset, among both the engine's locals and the locals of the debug
-    // info.
+    // that is alone at its stack offset, among the locals of both the engine and the debug info.
     let from_debug: std::collections::BTreeMap<usize, String> = program
         .debug
         .from_kirin()
@@ -134,7 +133,8 @@ pub(super) fn apply(
                 return Err(error.into());
             }
 
-            // A debug-info name that would collide is skipped, and the engine's name is used.
+            // A debug-info name that would collide is skipped in favour of the name from the
+            // engine.
             if variable.is_none() {
                 continue;
             }

@@ -1,6 +1,6 @@
 //! Kirin imports binaries into a window here.
 //!
-//! An import goes into the project of the window or into a new window, and the user chooses which
+//! An import goes into the project of the window or into a new window. The user chooses which
 //! when the window already contains a project. A recognized executable loads directly. A file
 //! without an executable header, or any file imported as raw, goes through the raw-import wizard. A
 //! static library goes through the member picker. Once the programs are open, Kirin opens the
@@ -308,8 +308,8 @@ fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedP
             )
         })
         .collect();
-    // The task runs to the end even if the window closes so that the project is never left busy,
-    // and the knowledge that the import builds is installed or discarded.
+    // The task runs to the end even if the window closes so that the project is never left busy.
+    // The knowledge that the import builds is then installed or discarded.
     crate::state::tasks::run(async move {
         let (result, prepared) = blocking(move || {
             let result = crate::forms::import::target::add_programs(&document, &prepared);

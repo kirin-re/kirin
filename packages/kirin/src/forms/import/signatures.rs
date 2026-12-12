@@ -53,8 +53,8 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
         SignatureKind::Fid => "Export Function ID database",
     };
     spawn_local(async move {
-        // The functions that have names of their own are found, and the signatures folder is
-        // created on first use. Both steps run off the UI thread.
+        // The functions that have names of their own are found. The signatures folder is created
+        // on first use. Both steps run off the UI thread.
         let named = std::sync::Arc::clone(&program);
         let (functions, folder) = zgui::reactive::blocking(move || {
             let functions = signatures::exportable(&named, knowledge.as_deref());

@@ -1,7 +1,7 @@
 //! Kirin builds the linear listing of a program.
 //!
 //! The builder visits the memory regions in address order. Each region gets a heading row unless an
-//! object crosses into it, and the objects inside it become rows. Bytes inside a region that no
+//! object crosses into it. Objects inside the region become rows. Bytes inside a region that no
 //! object covers become unclassified rows, and runs of filler are collapsed into padding.
 
 use super::Listing;

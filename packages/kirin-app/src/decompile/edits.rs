@@ -1,8 +1,8 @@
 //! Kirin applies the edits that the user makes in the decompiler.
 //!
-//! Each edit is saved to the project as one undo step, and the function is then decompiled again in
-//! the language of the result being edited. Every edit method returns the saved knowledge and the
-//! decompilation rendered with it.
+//! Each edit is saved to the project as one undo step. The function is then decompiled again in
+//! the language of the result being edited. Every edit method returns the saved knowledge with a
+//! decompilation rendered from it.
 
 use super::{
     Decompilation, DecompileRequest,
@@ -493,7 +493,7 @@ impl DecompileRequest {
     /// Renames a field of a user structure or union and saves the type.
     ///
     /// The type itself changes, so every item and function that uses it changes too. If the engine
-    /// fails after the save, the edit stands, and the result shown in the panel is returned.
+    /// fails after the save, the edit stands. The result shown in the panel is returned instead.
     ///
     /// # Errors
     ///
@@ -559,9 +559,9 @@ impl DecompileRequest {
 
     /// Splits a value out of its merged variable, like Ghidra's "Split Out As New Variable".
     ///
-    /// The value and the values that must stay with it become a variable of their own. Saved local
-    /// names, types, and comments move with their variables into the split result in a single undo
-    /// step.
+    /// The value becomes a variable of its own, together with any values that must stay with it.
+    /// Saved local names, types, and comments move with their variables into the split result in a
+    /// single undo step.
     ///
     /// # Errors
     ///
@@ -795,9 +795,9 @@ impl DecompileRequest {
 
     /// Saves a declaration edited as text (see [`declarations`]) as a single undo step.
     ///
-    /// The edit can change the type of a local, the names of locals, and the function prototype and
-    /// name. If the engine fails after the save, the edit stands, and the result shown in the panel
-    /// is returned.
+    /// The edit can change the type of a local, the names of locals, and the name and prototype of
+    /// the function. If the engine fails after the save, the edit stands. The result shown in the
+    /// panel is returned instead.
     ///
     /// # Errors
     ///

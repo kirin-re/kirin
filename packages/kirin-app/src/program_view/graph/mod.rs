@@ -43,7 +43,7 @@ pub struct Node {
     /// Width and height in layout coordinates.
     pub size: [f32; 2],
 
-    /// Heading above the block. It shows the name and start address, or `Block` and the address
+    /// Heading above the block. It shows the name and start address, or `Block` with the address
     /// when the block has no name.
     pub title: String,
 
@@ -66,10 +66,10 @@ pub struct InstructionLine {
     /// Label shown above the instruction.
     pub label: Option<String>,
 
-    /// Text of the instruction and the kind of each token span in it.
+    /// Text of the instruction with the kind of each token span.
     pub assembly: crate::assembly::Line,
 
-    /// Byte ranges of `assembly.text` that contain an address, and the address in each range.
+    /// Byte ranges of `assembly.text` that contain an address, each with its address.
     pub links: Vec<(std::ops::Range<usize>, u64)>,
 }
 
@@ -393,7 +393,7 @@ impl Graph {
         self.edge_index.intersecting(spatial::Rect(low, high))
     }
 
-    /// Returns the index of the block under `point` and the part of that block at `point`.
+    /// Returns the index of the block under `point` and which part of that block is there.
     ///
     /// `point` is in layout coordinates.
     pub fn hit(&self, point: [f32; 2]) -> Option<(usize, Hit)> {
@@ -492,7 +492,7 @@ impl Graph {
 //
 // triskel lays out each single-entry, single-exit region (an `if` or a loop body, for example) as a
 // unit, so nesting in the code shows as nesting in the graph. Its edges are orthogonal. Returns the
-// edges and the size of the drawing.
+// edges and the drawing size.
 fn place(
     function: &Function,
     indices: &BTreeMap<u64, usize>,

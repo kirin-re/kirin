@@ -1,5 +1,5 @@
 //! Kirin opens, saves, and closes project files here. The functions here also report on open
-//! projects for the unsaved-changes prompts and the recent files list.
+//! projects for unsaved-changes prompts and the recent files list.
 //!
 //! Each project is identified by its image, and each main window has at most one project. Edits go
 //! to a private working copy at once, and only Save writes the project file. File work runs on
@@ -218,7 +218,7 @@ pub struct Saved {
     pub file: PathBuf,
     /// Title of the recent entry, which is the file stem.
     ///
-    /// The detail line is the path, or the interpretation and the path of a raw image.
+    /// The detail line is the path, or the interpretation and path of a raw image.
     pub title: String,
     pub detail: String,
 }
@@ -421,8 +421,7 @@ pub fn still_open(image: &str) -> bool {
 /// Returns the image and title of the project that `panel` shows if closing `panel` needs an
 /// unsaved-changes prompt first.
 ///
-/// That is the case when `panel` is the last view of its project and the project has unsaved
-/// changes.
+/// That is the case when `panel` is the last view of a project with unsaved changes.
 pub fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
     let hub = App::get().hub;
     let image = hub.image_of_untracked(panel)?;

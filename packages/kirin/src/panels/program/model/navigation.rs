@@ -31,7 +31,7 @@ pub enum Motion {
 impl ProgramModel {
     /// Returns the navigation with the scroll of the listing written into it.
     ///
-    /// History entries and the saved session are built from this snapshot.
+    /// History entries and saved sessions are built from this snapshot.
     pub fn snapshot(self) -> Navigation {
         let mut navigation = self.view.with_untracked(|v| v.navigation.clone());
         self.write_camera(&mut navigation);
@@ -330,7 +330,7 @@ impl ProgramModel {
         }
     }
 
-    /// Switches between the listing and the graph.
+    /// Switches between listing and graph.
     pub fn change_presentation(self, mode: Presentation) {
         if self.presentation.get_untracked() == mode {
             return;

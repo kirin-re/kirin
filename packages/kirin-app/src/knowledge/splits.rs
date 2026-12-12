@@ -2,7 +2,7 @@
 //! New Variable feature.
 //!
 //! A split is one value. It is stored as a `kirin_core::decompiler::Split`, which contains the
-//! engine data-flow hash of the value and the address where the hash is anchored. The project
+//! engine data-flow hash of the value and the address where that hash is anchored. The project
 //! stores the splits of each function, and Kirin sends them with every decompile of that function,
 //! including the unannotated baseline. A split-out variable is then an ordinary local. Local names,
 //! types, and comments are matched to it by evidence in the baseline, the same way as for any other

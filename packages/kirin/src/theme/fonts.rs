@@ -24,7 +24,7 @@ const FACES: [&[u8]; 8] = [
     include_bytes!("../../fonts/jetbrains-mono/JetBrainsMono-BoldItalic.ttf"),
 ];
 
-/// Installed font families and the interface and code fonts that the desktop uses.
+/// Installed font families, plus the interface and code fonts of the desktop.
 #[derive(Clone, Debug, Default)]
 pub struct Fonts {
     pub families: Vec<String>,
@@ -143,7 +143,7 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
 /// fontconfig's `system-ui` is not the font of the desktop. On Fedora, for example, it prefers
 /// Cantarell while GNOME uses Adwaita Sans.
 ///
-/// KDE reads its fonts from `kdeglobals`. GNOME and the desktops built on GTK read theirs from
+/// KDE reads its fonts from `kdeglobals`. GNOME and other desktops built on GTK read theirs from
 /// GSettings. On other platforms, and when neither source reports a font, the result is empty.
 fn desktop_fonts() -> (Option<String>, Option<String>) {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();

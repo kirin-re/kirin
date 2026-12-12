@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-// One edit of the field value and the state that undo and redo need to restore it.
+// One edit of the field value, with the state that undo and redo need to restore it.
 #[derive(Clone, Debug)]
 struct Change {
     before: String,
@@ -94,7 +94,7 @@ impl History {
         }
     }
 
-    /// Returns the value before the last change and the range to select in it.
+    /// Returns the value before the last change, with the range to select in it.
     pub fn undo(&mut self) -> Option<(String, Range<usize>)> {
         let mut change = self.undo.pop_back()?;
         change.typing = false;
@@ -103,7 +103,7 @@ impl History {
         Some(result)
     }
 
-    /// Returns the value after the last undone change and the caret position in it.
+    /// Returns the value after the last undone change, with the caret position in it.
     pub fn redo(&mut self) -> Option<(String, Range<usize>)> {
         let change = self.redo.pop()?;
         let result = (change.after.clone(), change.cursor..change.cursor);

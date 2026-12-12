@@ -74,7 +74,8 @@ impl Decompiler {
         })
     }
 
-    /// Returns the split for the variable token at `offset` and the instruction that it represents.
+    /// Returns the split for the variable token at `offset`, with the instruction that it
+    /// represents.
     ///
     /// Only a variable that merges values which could be kept apart can be split.
     pub(crate) fn split_at(self, offset: usize) -> Option<(Split, u64)> {
@@ -100,7 +101,7 @@ impl Decompiler {
         crate::project::knowledge::snapshot(&image)
     }
 
-    /// Returns the union edge of the field token at `offset` and the field forced there, if any.
+    /// Returns the union edge of the field token at `offset`, with any field forced there.
     pub(crate) fn union_edge_at(self, offset: usize) -> Option<(UnionEdge, Option<UnionField>)> {
         if !self.can_edit_knowledge() || self.baseline.with_untracked(Option::is_none) {
             return None;
@@ -231,7 +232,7 @@ impl Decompiler {
         let previous = self.selection.get_untracked();
         self.selection.set((range.clone(), false));
         // Opening a draft does not change the text. It goes through the same path as typing, with
-        // the same resolver, the captured knowledge revision, and the same save and cancel path.
+        // the same resolver, save, and cancel handling, and with the captured knowledge revision.
         if !self.accept_edit(&text) {
             self.selection.set(previous);
             return;

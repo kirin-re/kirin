@@ -27,7 +27,7 @@ impl Scopes {
 
 /// Key bindings in effect, which are the defaults with the user's overrides applied.
 ///
-/// Most getters are tracked, so menus and the palette update when a binding changes. The
+/// Most getters are tracked, so menus and palette update when a binding changes. The
 /// [`Self::resolve`] read is not tracked.
 #[derive(Copy, Clone)]
 pub struct Keymap {
@@ -40,7 +40,7 @@ pub struct Keymap {
 impl Keymap {
     /// Loads the saved binding table.
     ///
-    /// If the file cannot be read, the defaults are used, and the second value is the reason.
+    /// If the file cannot be read, the defaults are used. The second value is then the reason.
     pub fn load() -> (Self, Option<String>) {
         let (overrides, problem) = match Keybindings::load() {
             Ok(overrides) => (overrides, None),

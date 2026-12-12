@@ -94,8 +94,8 @@ fn placed(id: PanelId, window: WindowKey) {
 
 /// Returns the text and tooltip of the tab.
 ///
-/// When the project has several programs, the text is the name of the program, and the tooltip is
-/// the title of the project followed by that name.
+/// When the project has several programs, the text is the name of the program. The tooltip is the
+/// title of the project followed by that name.
 fn title(id: PanelId) -> (String, Option<String>) {
     let app = App::get();
     let Some(model) = model(id) else {

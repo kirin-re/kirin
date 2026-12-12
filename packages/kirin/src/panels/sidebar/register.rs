@@ -19,7 +19,7 @@ use crate::panels::sidebar::panel::CompanionPanelProps;
 
 /// Registers the Inventory, Context, and References panel kinds.
 ///
-/// Also registers the commands that show those panels, and the commands for Strings and References.
+/// Also registers commands that show those panels, along with the Strings and References commands.
 ///
 /// `main` calls this once at startup, after the program and decompiler panels are registered.
 pub fn register() {

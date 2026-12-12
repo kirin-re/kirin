@@ -476,7 +476,7 @@ impl<'a> Inference<'a> {
                     self.place(extent, kind);
                 }
 
-                // The symbol is treated as a structure, and the later passes type its fields.
+                // The symbol is treated as a structure. Later passes type its fields.
                 // If no field starts at the symbol, the untyped prefix is labeled with the
                 // symbol's name.
                 None => {
@@ -584,7 +584,7 @@ impl<'a> Inference<'a> {
     ///
     /// Returns `None` if no string starts at `address`.
     ///
-    /// The window is read once, and the scan for each encoding stops at the first byte that ends
+    /// The window is read once. The scan for each encoding stops at the first byte that ends
     /// the text. A short string therefore costs only its length.
     ///
     /// `run` is the printable ASCII run that the previous call read, and this call updates it. For
@@ -891,7 +891,7 @@ fn ascii_text(bytes: &[u8]) -> Scan {
 
 /// Counts the printable units of a wide encoding at the start of `bytes`.
 ///
-/// Returns the count and the unit that ends the run. That unit is `None` if the run reaches
+/// Returns the count with the unit that ends the run. The unit is `None` if the run reaches
 /// the end of `bytes`.
 ///
 /// - UTF-16 text must be printable ASCII.

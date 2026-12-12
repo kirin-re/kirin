@@ -1,7 +1,7 @@
 //! The Inventory, Context, and References panels share one model.
 //!
 //! The three panels have one panel type and differ only in their role. Each is bound to a program
-//! view, and the session saves each one.
+//! view and saved in the session.
 
 use std::collections::BTreeSet;
 
@@ -16,7 +16,7 @@ use crate::panels::sidebar::bound::Bound;
 use crate::panels::sidebar::inventory::Inventory;
 use crate::panels::sidebar::references::References;
 
-/// Kind of the Inventory panel. The dock and the session use it.
+/// Kind of the Inventory panel. The dock and session use it.
 pub const INVENTORY: PanelKind = "inventory";
 /// Kind of the Context panel.
 pub const CONTEXT: PanelKind = "context";

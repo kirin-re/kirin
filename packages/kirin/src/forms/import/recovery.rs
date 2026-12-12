@@ -36,7 +36,7 @@ pub fn check(window: Option<WindowId>) {
 
 /// Shows the recovery dialog for `crashes` and `orphans` over `window`.
 ///
-/// `crashes` is ordered newest first. The first report is shown, and the others are counted.
+/// `crashes` is ordered newest first. The first report is shown. The others are only counted.
 pub fn show(window: Option<WindowId>, crashes: Vec<CrashReport>, orphans: Vec<Orphan>) {
     let shown = show_modal(window, move |modal| {
         let startup = Startup::new(crashes, orphans);

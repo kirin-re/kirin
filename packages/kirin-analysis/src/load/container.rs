@@ -187,8 +187,8 @@ pub fn add_strings(
             continue;
         }
 
-        // Program memory also contains the relocated bytes of objects and the regions of raw
-        // images, so the bytes are read from it.
+        // Program memory also contains relocated object bytes and raw image regions, so the bytes
+        // are read from it.
         if let Some(raw) = program.read(string.address..end) {
             let raw = &raw[..];
             let kind = kirin_core::data::DataType::String(encoding);

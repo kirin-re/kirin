@@ -208,7 +208,7 @@ impl WalkedCode {
 /// the engine finds.
 ///
 /// The roots are sorted in ascending order. They are the functions in `declared`, the seeds of
-/// `program`, and the entry that the analysis options set for a raw image. A raw image has no
+/// `program`, and any raw-image entry set in the analysis options. A raw image has no
 /// entries of its own. `declared` contains the functions that the walk cannot find by itself
 /// (functions that the user created, for example).
 ///

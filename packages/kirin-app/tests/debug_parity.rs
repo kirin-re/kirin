@@ -183,7 +183,7 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
         let binary = dir.join(format!("{name}.exe"));
         if compiled
             && run(Command::new(&lld)
-                // i686 decorates C names with a leading underscore, and the linker adds it itself.
+                // i686 decorates C names with a leading underscore that the linker adds itself.
                 .args(["-flavor", "link", "/nologo", "/debug", "/entry:_start"])
                 .args(["/subsystem:console", "/nodefaultlib", "/safeseh:no"])
                 .arg(format!("/out:{}", binary.display()))
@@ -349,7 +349,7 @@ fn kirins_debug_info_reads_as_well_as_the_engines() {
 
 /// Debug info in a language that Kirin's C model cannot express is left to the engine.
 ///
-/// Its types are listed but cannot be edited, and the names in the decompiled output still come
+/// Its types are listed but cannot be edited. The names in the decompiled output still come
 /// from the engine's reading of the debug info.
 #[test]
 #[ignore = "requires kirin-engine and g++ or rustc"]

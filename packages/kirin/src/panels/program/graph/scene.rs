@@ -249,7 +249,7 @@ pub fn build(input: &Input) -> Scene {
         scene.fill(Layer::Block, frame, radius);
         let header = row(0., BLOCK_HEADER_HEIGHT);
         scene.fill(Layer::Header, header, radius);
-        // The heading text is 12 pixels and the row text is 14, so the bar is scaled by 12/14.
+        // Heading text is 12 pixels and row text is 14, so the bar is scaled by 12/14.
         scene.fill(
             Layer::Title,
             bar(header, 0., node.title.chars().count() as f32 * 12. / 14.),
@@ -375,8 +375,7 @@ fn stroke(path: &mut BezPath, a: [f32; 2], b: [f32; 2], width: f32) {
     path.close_path();
 }
 
-/// Returns the words of `line`, each with its column range and the kind of the token in which it
-/// starts.
+/// Returns the words of `line`, each with its column range and the token kind where it starts.
 ///
 /// A word is a run of characters that are not whitespace. Column ranges count characters, not
 /// bytes.

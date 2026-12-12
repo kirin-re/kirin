@@ -58,7 +58,7 @@ pub(crate) struct Ctx {
 /// Returns the top and height of a block row that spans the layout range `y0` to `y1`.
 ///
 /// `top` is the layout top of the block. The returned top is relative to the snapped top of the
-/// block, and the height is in world pixels.
+/// block. The height is in world pixels.
 pub(crate) fn slot(top: f32, y0: f32, y1: f32, scale: f32, device: f32) -> (f32, f32) {
     let edge = snap_to_device(top * scale, device);
     let (a, b) = (

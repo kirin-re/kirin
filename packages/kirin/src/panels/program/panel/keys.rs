@@ -22,7 +22,7 @@ pub fn handle(
     clipboard: Option<&Clipboards>,
     here: Option<WindowId>,
 ) -> bool {
-    // A key bound to a command belongs to that command, and the workspace runs it. A user may bind
+    // A key bound to a command belongs to that command, which the workspace runs. A user may bind
     // a cursor key, so command bindings take precedence over the fixed keys here.
     let chords = crate::state::keys::chords(ev);
     let scopes = crate::state::keys::Scopes {

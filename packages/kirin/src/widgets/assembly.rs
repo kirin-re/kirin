@@ -20,8 +20,8 @@ fn token_class(kind: Option<Kind>) -> &'static str {
     }
 }
 
-/// Splits `line` into runs. Each token becomes a run tagged with its kind, and the plain text
-/// between tokens becomes runs without a kind.
+/// Splits `line` into runs. Each token becomes a run tagged with its kind. Plain text between
+/// tokens becomes runs without a kind.
 fn runs(line: &Line) -> Vec<(String, Option<Kind>)> {
     let mut runs = Vec::new();
     let mut at = 0;

@@ -2,7 +2,7 @@
 //! suggests type names in a popup under the caret.
 //!
 //! The panel keeps a [`Scope`] up to date with the declarations in the shown code or in the draft
-//! being edited. Completion reads only that scope and the typed text.
+//! being edited. Completion reads only that scope and the text typed so far.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -33,7 +33,7 @@ pub(crate) struct Item {
     pub detail: String,
 }
 
-/// Open completion popup with the items that it offers and the selected item.
+/// Open completion popup with its items and the selected item.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Completion {
     pub items: Vec<Item>,

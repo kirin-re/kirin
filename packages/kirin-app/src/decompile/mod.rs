@@ -119,7 +119,7 @@ pub struct Decompilation {
 
 /// Program state that one decompilation of a function depends on.
 ///
-/// The source file and the user annotations are not part of it. The engine analyzes only the
+/// Neither the source file nor user annotations are part of it. The engine analyzes only the
 /// function itself, so background decoding elsewhere raises the program revision without changing
 /// the output. A result whose inputs are unchanged can be moved to the newer revision with
 /// [`rebase`] instead of decompiling again.

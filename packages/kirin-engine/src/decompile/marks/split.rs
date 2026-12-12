@@ -4,10 +4,10 @@
 //! overlap. Each value has the merge group it was given, so a variable whose values belong to
 //! several groups is one that the pass chose to merge.
 //!
-//! A split is given as the data-flow hash of one value and the address that the hash is anchored
-//! at. The next decompile maps an unnamed, isolated Symbol over that value without a type lock. The
-//! merge pass then gives the value its own variable. Any values that must stay with it join that
-//! variable. The naming pass numbers that variable, and type inference types it.
+//! A split is given as the data-flow hash of one value, with the address at which that hash is
+//! anchored. The next decompile maps an unnamed, isolated Symbol over that value without a type
+//! lock. The merge pass then gives the value its own variable. Any values that must stay with it
+//! join that variable. The naming pass numbers that variable, and type inference types it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -126,9 +126,9 @@ pub(super) fn mark(
 }
 
 // The merge pass splits out a whole merge group as one variable, so the split is anchored at the
-// earliest value of the group whose hash leads back to it. A later value (the output of a call, for
-// example) may not exist yet when the next decompile maps the Symbol, and the merge would then go
-// on without it.
+// earliest value of the group whose hash leads back to it. A later value (e.g. the output of a
+// call) may not exist yet when the next decompile maps the Symbol. The merge would then go on
+// without it.
 fn group_split(
     prog: &ConsoleProgram,
     fd: &mut Funcdata,

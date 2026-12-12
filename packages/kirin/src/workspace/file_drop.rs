@@ -3,7 +3,7 @@
 //! When a drop contains a project, the first project opens in this window if the window is free,
 //! and in a new window otherwise. Each further project opens in a new window. Binaries in that drop
 //! are not imported, because an import opens dialogs of its own. When a drop contains no project,
-//! the first binary is imported, and the other binaries are listed in a toast. Drops are ignored
+//! the first binary is imported. The other binaries are listed in a toast. Drops are ignored
 //! while the window waits for the user or the Move panel dialog is open.
 
 use std::path::PathBuf;

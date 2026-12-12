@@ -1,5 +1,5 @@
 //! At zooms of [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE) and above, the
-//! graph draws each block as elements for its heading, the function comment, and the rows in view.
+//! graph draws each block as elements for its heading, function comment, and rows in view.
 
 use std::rc::Rc;
 

@@ -228,7 +228,7 @@ pub fn anchor_at_pointer(window: WindowId, x: f32, y: f32) {
     POINTER.with(|p| *p.borrow_mut() = Some((window, rect, Instant::now())));
 }
 
-/// Returns the anchor for a form in the window of `host` and the panel that provided it.
+/// Returns the anchor for a form in the window of `host`, with the panel that provided it.
 ///
 /// A recent pointer anchor takes precedence over the anchor of the panel that has focus.
 fn anchor_for(host: Host) -> (Option<Anchor>, Option<NodeRef>) {

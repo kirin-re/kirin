@@ -1,4 +1,4 @@
-//! A program listing consists of rows, and the listing builds them from spans.
+//! A program listing consists of rows that it builds from spans.
 //!
 //! A span is a run of rows (the instructions of a function or the lines of an array, for example),
 //! so the listing has no row for each byte. Rows are built from a span only when they are shown.
@@ -117,7 +117,7 @@ pub enum Row {
         /// Type of the item (e.g. `u32[16]` or `struct sensor[3]`).
         title: String,
 
-        /// If true, only this heading is shown, and the elements and fields are hidden.
+        /// If true, only this heading is shown. Its elements and fields are hidden.
         collapsed: bool,
     },
 
@@ -454,7 +454,7 @@ impl ElementRows {
         (end - 1) / per_row - start / per_row + 1
     }
 
-    // Returns the first row after `run` and the first element after it. Without a run, both are
+    // Returns the first row and first element after `run`. Without a run, both are
     // zero.
     fn after(run: Option<&Run>) -> (u64, u64) {
         run.map_or((0, 0), |run| (run.row + 1, run.first + run.count))
@@ -466,8 +466,7 @@ impl ElementRows {
         row + Self::gap_rows(start, self.count, self.per_row)
     }
 
-    /// Returns the first element and the element count of the element row `row`, and whether the
-    /// row is a repeated run.
+    /// Returns the first element, element count, and repeated-run flag of the element row `row`.
     pub(super) fn elements(&self, row: u64) -> (u64, u64, bool) {
         let index = self.runs.partition_point(|run| run.row <= row);
         let previous = index.checked_sub(1).map(|index| &self.runs[index]);

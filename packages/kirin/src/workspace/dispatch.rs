@@ -15,7 +15,7 @@ use crate::workspace::workspaces::Workspaces;
 /// A command that cannot run now shows its reason in an Info toast in that window. When `frame` is
 /// a detached window and the command targets the main window, the main window runs it instead.
 pub fn run(frame: Frame, id: &str) {
-    // Reads in this zone are untracked, so the availability check and the run both use the current
+    // Reads in this zone are untracked, so the availability check and run both use the current
     // state.
     let _zone = zgui::reactive::enter_non_reactive_zone();
     let workspaces = Workspaces::get();

@@ -208,7 +208,7 @@ fn press(listing: Listing, data: &RowData, x: f32, shift: bool) -> bool {
 
 /// Returns the anchor for forms opened from the listing.
 ///
-/// The anchor is the cursor row if it is on screen, and the listing otherwise.
+/// The anchor is the cursor row if it is on screen, or else the listing.
 ///
 /// Returns `None` if there is no cursor row.
 fn form_anchor(listing: Listing) -> Option<Anchor> {
@@ -419,7 +419,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         drag_to(listing, position.0, position.1);
     };
     // The selection drag holds the pointer capture, so its release reaches the listing even outside
-    // it. A text drag does not hold the capture, and the pointer leaving the listing ends the drag.
+    // it. A text drag does not hold the capture. The drag ends when the pointer leaves the listing.
     let on_pointer_up = move |_: &mut EventCx<'_, events::PointerUp>| {
         model.text.end_drag();
         end_drag();

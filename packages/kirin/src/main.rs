@@ -39,9 +39,9 @@ pub const APP_ID: &str = "re.kirin.Kirin";
 
 // Kirin uses mimalloc as the global allocator, except in `dynamic_linking` builds.
 //
-// Programs are built, cloned, and freed on background threads while the interface draws, and the
-// arena locks of glibc make the interface wait on them. A `dynamic_linking` build keeps the system
-// allocator, because zgui and the standard library that it shares are built for it. Memory freed by
+// Programs are built, cloned, and freed on background threads while the interface draws. The arena
+// locks of glibc would make the interface wait on them. A `dynamic_linking` build keeps the system
+// allocator, because zgui and its shared standard library are built for it. Memory freed by
 // the other allocator crashes.
 #[cfg(not(feature = "dynamic_linking"))]
 #[global_allocator]

@@ -1,7 +1,7 @@
 //! The scrollbar minimap draws an overview of the listing.
 //!
 //! Kirin bins the listing rows by kind for the overview and places labels for the mapped regions.
-//! The functions here also compute the scrollbar thumb and the row that a dragged thumb selects.
+//! The functions here also compute the scrollbar thumb and which row a dragged thumb selects.
 
 use crate::program_view::linear::{Listing, ListingKind};
 
@@ -94,8 +94,8 @@ impl Overview {
 
     /// Returns the region labels that fit a minimap of `height` and their y positions.
     ///
-    /// `content_height` is the height at which the overview is drawn, and the y positions are
-    /// scaled to it. When labels collide, the label of the larger region is kept, and a tiny
+    /// `content_height` is the height at which the overview is drawn. The y positions are scaled
+    /// to it. When labels collide, the label of the larger region is kept, and a tiny
     /// neighboring fragment loses its label instead.
     ///
     /// Each label is 14 pixels high and takes up 18 pixels, so neighboring labels are at least 18
@@ -227,7 +227,7 @@ mod tests {
         assert_eq!(scroll_row(-20., 0., 600., size, 100, 25.), 0);
         assert_eq!(scroll_row(600., size, 600., size, 100, 25.), 75);
 
-        // The length of the thumb matches the rows on screen, and the thumb reaches the bottom of
+        // The length of the thumb matches the rows on screen. The thumb reaches the bottom of
         // the track.
         assert_eq!(thumb(400., 100, 25., 0.), (0., 100.));
         assert_eq!(thumb(400., 100, 25., 75.), (300., 100.));

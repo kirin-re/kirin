@@ -15,7 +15,7 @@ use crate::widgets::controls::ErrorLineProps;
 use crate::widgets::settings::SettingsCardProps;
 
 /// Returns the choices of the theme select. They are Follow system, every loaded theme, and the
-/// chosen theme when it is missing from the catalog.
+/// chosen theme if it is missing from the catalog.
 fn theme_choices() -> Vec<(String, String)> {
     let app = App::get();
     let current = app.prefs.values.with(|v| v.theme.clone());
@@ -176,7 +176,7 @@ fn FontItem(monospace: bool) -> impl IntoView {
 fn CodePreview() -> impl IntoView {
     let line = assembly::instruction("x86_64", "mov", "rax, [rbp + 0x10]  // 0O 1Il", false);
     // Text between tokens is joined to the token after it. zgui drops a run that consists only of
-    // spaces and the spaces at the end of a run, so a gap never stands alone.
+    // spaces, as well as spaces at the end of a run, so a gap never stands alone.
     let mut spans: Vec<(String, Option<Kind>)> = Vec::new();
     let mut gap = String::new();
     let mut at = 0;

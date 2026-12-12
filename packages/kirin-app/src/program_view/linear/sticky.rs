@@ -6,7 +6,7 @@
 use crate::program_view::linear::Listing;
 use kirin_core::program::Program;
 
-/// Returns the heading row and the end address of the section that contains `address`.
+/// Returns the heading row and end address of the section that contains `address`.
 ///
 /// The section is the first of these that contains `address`:
 ///

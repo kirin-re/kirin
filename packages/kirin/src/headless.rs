@@ -41,7 +41,7 @@ use zgui_render_wgpu::{Builder, Pixels, WgpuRenderer, wgpu};
 /// Length of one frame at 60 Hz. The clock moves in steps of this length.
 const TICK: Duration = Duration::from_micros(16_667);
 
-/// Frames that `shot` reads back. The driver and the renderer of each window use them.
+/// Frames that `shot` reads back. The driver and renderer of each window use them.
 #[derive(Clone, Default)]
 struct Captures {
     /// If true, the next frame of each window is read back.
@@ -305,8 +305,8 @@ impl Driver {
             .remove(&surface);
         // A resized window redraws its whole scene, and that frame is read back. The window is made
         // a pixel wider and then resized back so that the frame is read at its own size. The window
-        // is not hidden and shown for this, because that drops renderer state (glyphs, for
-        // example), and the next frame would be composed from nothing.
+        // is not hidden and shown for this, because that drops renderer state (e.g. glyphs).
+        // The next frame would then be composed from nothing.
         let size = self
             .harness
             .platform()

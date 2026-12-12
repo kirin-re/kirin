@@ -118,7 +118,7 @@ impl Knowledge {
         serde_json::from_str(&self.project.assertion(&key)?.value).ok()
     }
 
-    /// Returns each saved signature of `program` and the start address of its function.
+    /// Returns each saved signature of `program` with the start address of its function.
     pub fn signatures(&self, program: &Program) -> Vec<(u64, Signature)> {
         self.project
             .assertions()
@@ -182,8 +182,8 @@ impl Knowledge {
 
     /// Saves a declaration edited in the decompiler as one undo step.
     ///
-    /// The edit may change the function name and signature, the type of a local, and the
-    /// names of locals. `baseline` must be the unannotated output that the variables and
+    /// The edit may change the name and signature of the function, the type of a local,
+    /// and the names of locals. `baseline` must be the unannotated output that the variables and
     /// selectors come from.
     ///
     /// # Errors

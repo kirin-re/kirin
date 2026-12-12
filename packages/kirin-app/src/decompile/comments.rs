@@ -159,7 +159,7 @@ pub(super) fn prepend_function(result: &mut DecompilerOutput, text: &str) {
     }
 
     // The engine appends a `· line N` suffix to located warnings. Only that line number
-    // moves, and the address and message are unchanged.
+    // moves. The address and message are unchanged.
     shift_warnings(result, 0, lines);
     result.identifiers.replace(0..0, header.len());
     result.shift_tokens(0..0, header.len());

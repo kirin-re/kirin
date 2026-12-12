@@ -1,7 +1,7 @@
 //! The warnings button is a toolbar button in the warning color that opens a list of warnings or
 //! notes.
 //!
-//! The listing uses it for analysis notes, and the decompiler for its warnings. The list is
+//! The listing uses it for analysis notes. The decompiler uses it for its warnings. The list is
 //! virtualized, so only the rows on screen are built, even for thousands of lines.
 
 use std::rc::Rc;

@@ -1,10 +1,10 @@
 //! Kirin draws a frame around every window with corners, a border, resize edges, a title bar, and
-//! the window buttons.
+//! window buttons.
 //!
-//! Every window draws its own title bar. On macOS, the desktop draws the rest of the frame (the
-//! corners, the shadow, the resize edges, and the window buttons), and the title bar leaves room
-//! for those buttons. Other desktops give a window either the whole frame or none of it, so Kirin
-//! draws all of it there.
+//! Every window draws its own title bar. On macOS, the desktop draws the rest of the frame
+//! (corners, shadow, resize edges, and window buttons). The title bar leaves room for those
+//! buttons. Other desktops give a window either the whole frame or none of it, so Kirin draws all
+//! of it there.
 //!
 //! Place [`WindowFrame`] outermost in a window. Place [`WindowBar`] first inside it, unless the
 //! window has a title bar of its own that contains [`WindowControls`](controls::WindowControls).
@@ -18,7 +18,7 @@ use grips::GripsProps;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 
-/// If true, the desktop draws the frame and the window buttons around Kirin's title bar. This is
+/// If true, the desktop draws the frame and window buttons around Kirin's title bar. This is
 /// the case on macOS.
 pub const NATIVE_FRAME: bool = cfg!(target_os = "macos");
 
@@ -29,7 +29,7 @@ const TITLE_BAR_HEIGHT: f32 = 32.0;
 /// Creates the options for a Kirin window titled `title`.
 ///
 /// On macOS, the window keeps the desktop frame without its title bar. Elsewhere, it has no desktop
-/// decorations. [`WindowFrame`] draws the frame instead, and the window is transparent outside its
+/// decorations. [`WindowFrame`] draws the frame instead. The window is transparent outside its
 /// rounded corners.
 ///
 /// Every window sets its application ID to [`crate::APP_ID`] so that the desktop groups it under

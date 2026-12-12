@@ -101,7 +101,7 @@ impl Engine {
 
     /// Decodes each of `ranges` linearly into `program` without inferring function boundaries.
     ///
-    /// The ranges of each instruction set are lifted in a single engine request, and the program is
+    /// The ranges of each instruction set are lifted in a single engine request. The program is
     /// checked once afterwards. Returns notes for the user. On an error, the caller discards
     /// `program`.
     ///
@@ -133,7 +133,7 @@ impl Engine {
     /// Decodes `requested` into `program` in place with the strategy in `mode`.
     ///
     /// If `verified` is true, the caller has already checked the source hash. Decoding then runs as
-    /// background work, and the final program check is skipped.
+    /// background work and skips the final program check.
     ///
     /// # Errors
     ///
@@ -276,7 +276,7 @@ impl Engine {
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
 
-        // For a raw image, only the code that the walk decoded and the padding after it are kept.
+        // For a raw image, only the code that the walk decoded is kept, with its trailing padding.
         // The window therefore ends at the alignment gap after that code instead of running over
         // data.
         let window = if program.raw_image.is_some() {
@@ -383,8 +383,8 @@ fn verify(input: &Path, program: &Program, cancel: &Cancellation) -> Result<()> 
 
 impl Engine {
     // Splits `range` into windows with `walked::windows` and lifts each window on the decode server
-    // for the mode of its code. Returns the instructions of the windows in address order and the
-    // engine notes.
+    // for the mode of its code. Returns the instructions of the windows in address order, followed
+    // by the engine notes.
     fn lift_walked(
         &self,
         program: &Program,

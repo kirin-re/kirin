@@ -2,7 +2,7 @@
 //!
 //! The menu starts with the actions for the clicked token, which may be a name, a local, a
 //! constant, a union field, or a call. The items for the places where the token leads come next.
-//! The signature items follow, and the clipboard items come last.
+//! The signature items follow. Clipboard items come last.
 
 use crate::state::App;
 use kirin_app::decompile::references::Target;

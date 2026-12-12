@@ -105,8 +105,8 @@ impl ProgramModel {
 
     /// Returns the point that a zoom holds in place.
     ///
-    /// That point is `anchor` if given, the cursor row while it is visible, and the top left
-    /// otherwise.
+    /// That point is `anchor` if given, the cursor row while it is visible, or else the top
+    /// left.
     fn zoom_anchor(self, anchor: Option<(f32, f32)>) -> (f32, f32) {
         if let Some((x, y)) = anchor {
             return (x.max(0.0), y);

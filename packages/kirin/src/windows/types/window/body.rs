@@ -15,7 +15,7 @@ use super::numbers::count;
 use super::{c_view::CViewProps, header::HeaderProps, import::ImportPageProps};
 use crate::widgets::type_input::TypeInputProps;
 
-/// Shows the import page while an import is open, and the selected type otherwise.
+/// Shows the import page while an import is open, or else the selected type.
 #[component]
 pub(crate) fn Main(model: Model) -> impl IntoView {
     let importing = move || model.import.with(Option::is_some);

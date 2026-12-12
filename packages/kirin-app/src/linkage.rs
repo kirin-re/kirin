@@ -11,7 +11,7 @@ use kirin_core::{
 };
 use std::collections::{HashMap, HashSet};
 
-/// Import and the address through which code reaches it.
+/// Import with the address through which code reaches it.
 pub struct Reached {
     /// Index into `program.linkage.imports`.
     pub import: usize,

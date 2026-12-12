@@ -1,5 +1,5 @@
-//! The Keyboard shortcuts page of Preferences lists each command under its menu with its keys, and
-//! the user can change the keys here.
+//! The Keyboard shortcuts page of Preferences lists each command under its menu with its keys. The
+//! user can change the keys here.
 //!
 //! Changes are saved to `keybindings.json` and apply everywhere at once. Key recording happens in
 //! the capture phase, before the window handles Escape or runs commands, so a recorded key does not
@@ -49,8 +49,8 @@ impl State {
 
     /// Assigns `key` to the command being recorded. A `None` key cancels the recording.
     ///
-    /// Assigning a key writes a note under the row. The note lists the commands that lost the key
-    /// and the program view keys over which it now takes precedence.
+    /// Assigning a key writes a note under the row. The note lists the commands that lost the key,
+    /// plus any program view keys that it now overrides.
     fn recorded(self, key: Option<String>) {
         let app = App::get();
         let Some(command) = self.recording.get_untracked() else {

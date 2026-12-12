@@ -115,7 +115,7 @@ impl Knowledge {
         types.get(&program.image).unwrap_or(&NONE)
     }
 
-    /// Returns the types that refer to `id` and the data ranges typed with it.
+    /// Returns the types that refer to `id` and any data ranges typed with it.
     ///
     /// # Errors
     ///
@@ -206,8 +206,8 @@ impl Knowledge {
             }
         }
 
-        // Structs laid out by C rules are packed again when a member changes size, and the
-        // records that use them are laid out again as well.
+        // Structs laid out by C rules are packed again when a member changes size. Records that
+        // use them are laid out again as well.
         let set: Vec<_> = edits
             .iter()
             .filter_map(|edit| match edit {
@@ -280,7 +280,7 @@ impl Knowledge {
             }
         }
 
-        // Typed data is resized along with its type, and the data of removed types is released.
+        // Typed data is resized along with its type. Data of removed types is released.
         let mut typed = program.clone();
         typed.types = std::sync::Arc::new(after.clone());
         let previous = self.classifications(program)?;

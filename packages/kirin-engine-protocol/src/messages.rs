@@ -1,4 +1,4 @@
-//! Requests that one-off runs and servers read and the results that they write.
+//! Requests that one-off runs and servers read, with the results that they write.
 
 use crate::{EngineTypes, Input, Op};
 use kirin_core::{
@@ -207,7 +207,7 @@ pub struct ArchiveMember {
 
 /// First message that a server reads.
 ///
-/// It contains the program to load and the work that the server does with it.
+/// It contains the program to load and the work to do on it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Open {
     /// Program to load.

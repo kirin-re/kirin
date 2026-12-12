@@ -50,7 +50,7 @@ pub struct EngineField {
 
 /// Bit-field of an [`EngineRecord`].
 ///
-/// The storage unit is `size` bytes at `offset`, and the field contains bits
+/// The storage unit is `size` bytes at `offset`. The field contains bits
 /// `lsb..lsb + width` of the value of that unit.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EngineBits {
@@ -83,7 +83,7 @@ impl EngineTypes {
     ///
     /// # Returns
     ///
-    /// Returns the engine types and the records that could only be approximated. Each
+    /// Returns the engine types with any records that could only be approximated. Each
     /// approximated record comes with the reason.
     pub fn build(
         table: &TypeTable,
@@ -135,7 +135,7 @@ impl EngineTypes {
             }
         }
 
-        // Opaque types and the records that the engine already has need forward declarations,
+        // Opaque types and records that the engine already has need forward declarations,
         // because the sent types may point at them.
         for id in &ids {
             let Some(def) = table.get(*id) else { continue };

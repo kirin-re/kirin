@@ -77,7 +77,7 @@ impl Instructions {
 
     /// Returns `true` if the sorted instructions cover the half-open `range` exactly.
     ///
-    /// Both ends must be instruction boundaries, and the instructions inside `range` must have no
+    /// Both ends must be instruction boundaries. The instructions inside `range` must have no
     /// gap or overlap between them. An empty range is covered, and a reversed range is not.
     pub fn covers(&self, range: Range<u64>) -> bool {
         if range.start >= range.end {
@@ -103,7 +103,7 @@ impl Instructions {
     /// Replaces the instructions in each range of `replacements` with the instructions given
     /// for it. The list is rebuilt in a single pass.
     ///
-    /// The ranges must be sorted and disjoint, and the instructions of each must be sorted
+    /// The ranges must be sorted and disjoint. The instructions of each range must be sorted
     /// and lie inside its range.
     ///
     /// If a snapshot still shares the list, its instructions are cloned into the new list.

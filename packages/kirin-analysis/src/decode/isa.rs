@@ -25,7 +25,7 @@ fn image(program: &Program) -> String {
 
 /// Returns the ISA mode used to decode `address`, or `None` if `program` is not modal.
 ///
-/// Uses the mode of the enclosing function if known, and the image default otherwise.
+/// Uses the mode of the enclosing function if known, or else the image default.
 pub fn at(program: &Program, address: u64) -> Option<String> {
     modal(program).then(|| of_function(program, address))
 }
@@ -93,9 +93,9 @@ pub fn call_target(program: &Program, call: &Instruction) -> Option<String> {
 
 /// Sets load options on `input` that skip the function discovery the engine runs at load.
 ///
-/// Decode servers lift only the ranges they are asked for, and the reference walk finds code
-/// itself. Neither needs that discovery, which walks the whole program a second time. On a
-/// large library, discovery delays the start of the reference walk by tens of seconds.
+/// Decode servers lift only the ranges they are asked for. The reference walk finds code itself.
+/// Neither needs that discovery, which walks the whole program a second time. On a large library,
+/// discovery delays the start of the reference walk by tens of seconds.
 ///
 /// The options set the `fast` mode and turn off the listing and fast function discovery.
 /// Programs for 32-bit ARM keep their options, since their ARM and Thumb decoding depends
@@ -106,7 +106,7 @@ pub(crate) fn without_discovery(program: &Program, input: &mut kirin_engine_prot
         // named entry. Elsewhere it loads the whole inventory with its discovery walk, which takes
         // seconds on a large binary. Any window of a container without symbols is loaded that way.
         // These options are the only difference between the two loads. With them set, every window
-        // is loaded in the windowed form, and the output is the same.
+        // is loaded in the windowed form. The output does not change.
         input.mode = Some("fast".into());
         input.options.extend(
             [("listing", "off"), ("fast_funcdisc", "off")]

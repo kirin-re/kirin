@@ -22,7 +22,7 @@
 //!   infers data.
 //! - `project`, `knowledge`, and `types` store the facts that the user records.
 //! - `classification` layers user classifications over the analysis.
-//! - `program_view` builds the linear listing and the graph.
+//! - `program_view` builds the linear listing and graph.
 //! - `decompile` sends decompiler requests and makes the edits that the user starts from decompiler
 //!   output.
 //! - `memory` models the memory map, its region edits, and the memory overview.

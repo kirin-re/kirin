@@ -1,7 +1,7 @@
 //! Kirin decodes known functions and seeds off the UI thread.
 //!
 //! This module contains the coverage checks and whole-program passes that the background worker
-//! (`background`) uses. The prepared inputs are in `inputs`, and the reference walk that decoding
+//! (`background`) uses. The prepared inputs are in `inputs`. The reference walk that decoding
 //! follows is in `walk`.
 
 pub mod background;

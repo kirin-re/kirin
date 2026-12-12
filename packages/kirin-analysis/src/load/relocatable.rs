@@ -2,7 +2,7 @@
 //! library.
 //!
 //! A relocatable object has no addresses of its own. When the engine loads the object, it places
-//! the sections and the external symbols that the relocations reference. The engine reports those
+//! the sections and any external symbols that the relocations reference. The engine reports those
 //! addresses in an `ObjectLayout` in its load facts. Kirin then reads the sections, symbols, and
 //! bytes from the file at those addresses. The relocations that the engine applied are reported as
 //! load fixups (`load::fixups`).
@@ -159,7 +159,7 @@ fn permissions(section: &object::Section) -> (bool, bool) {
     }
 }
 
-// Returns the region and the memory of each placed section.
+// Returns the region and memory of each placed section.
 fn sections(
     object: &object::File,
     bytes: &Bytes,
@@ -218,7 +218,7 @@ fn sections(
     Ok((regions, memory))
 }
 
-// Returns the data symbols and the linkage of `object` at the addresses of `layout`.
+// Returns the data symbols and linkage of `object` at the addresses of `layout`.
 //
 // The address of an import is the one the engine placed for its external symbol. An import
 // that no relocation references has no address.

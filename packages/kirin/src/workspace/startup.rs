@@ -19,7 +19,7 @@ use crate::workspace::workspaces::Workspaces;
 pub struct Arguments {
     /// File to import in the first window.
     pub import: Option<PathBuf>,
-    /// If true, `--import-raw` was given, and the file is imported through the raw-import wizard.
+    /// If true, `--import-raw` was given, so the file is imported through the raw-import wizard.
     pub raw: bool,
 }
 
@@ -74,7 +74,7 @@ pub fn start(arguments: Arguments) {
         crate::workspace::import::begin(first, path, arguments.raw);
     }
     crate::forms::import::recovery::check(first.frame.window_id());
-    // This runs on each change, and the session writer then saves after a short delay.
+    // This runs on each change. The session writer then saves after a short delay.
     let effect = RenderEffect::new(move |_| {
         let session = snapshot();
         workspaces.session.changed(session, |error| {

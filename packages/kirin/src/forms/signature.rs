@@ -1,7 +1,7 @@
 //! Two small forms over the decompiler change the type of a local or override the signature of one
 //! call.
 //!
-//! Both are saved as project knowledge, and the next decompile applies them. The signature of a
+//! Both are saved as project knowledge for the next decompile to apply. The signature of a
 //! function itself is edited with `crate::forms::function::edit`.
 
 use std::rc::Rc;

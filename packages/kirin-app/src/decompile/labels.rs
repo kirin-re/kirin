@@ -123,7 +123,7 @@ pub(crate) fn validate_local_label(name: &str) -> Result<(), &'static str> {
 
 /// Renames the function declaration in `result` to `name`.
 ///
-/// The rest of the code and the line mappings stay in place. Comments after the name move with it,
+/// The rest of the code and its line mappings stay in place. Comments after the name move with it,
 /// and a comment that overlaps the name makes the rename fail. On error, `result` is unchanged.
 ///
 /// # Errors

@@ -1,7 +1,7 @@
-//! A [`Program`] is an immutable snapshot of one analysis of a program. Kirin builds it from the
-//! loader's metadata and the engine's analysis results.
+//! A [`Program`] is an immutable snapshot of one analysis of a program. Kirin builds it from loader
+//! metadata and engine analysis results.
 //!
-//! The instruction list, the function index, and the other large parts of a snapshot are shared
+//! The instruction list, the function index, and other large parts of a snapshot are shared
 //! between clones, so that cloning a program is cheap. The `instructions` and `references`
 //! submodules contain the shared storage for those parts.
 
@@ -58,7 +58,7 @@ impl Region {
     }
 }
 
-/// Section of a relocatable object and the address at which the engine placed it.
+/// Section of a relocatable object, with the address at which the engine placed it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectSection {
     /// Index of the section in the object file.
@@ -1244,7 +1244,7 @@ mod tests {
 //
 // MARK: Function index
 //
-/// Functions of a program and the index that [`Program::function_at`] uses.
+/// Functions of a program, indexed for [`Program::function_at`].
 ///
 /// The list and its index are shared between clones, so cloning a program does not copy its
 /// functions. Mutable access copies the list if a clone shares it and drops the index, so that no

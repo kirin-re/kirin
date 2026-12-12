@@ -1,6 +1,6 @@
 //! The Inventory panel keeps its state in a model.
 //!
-//! The state consists of the filter, the collapsed groups, and the groups that are opening or
+//! The state consists of the filter, the collapsed groups, and any groups that are opening or
 //! closing. It also includes the rows built for the current program and knowledge. A worker
 //! rebuilds the rows when the program, the knowledge, or the filter changes.
 
@@ -30,7 +30,7 @@ pub const GAP: f32 = 4.;
 pub const MOTION: std::time::Duration = std::time::Duration::from_millis(160);
 
 /// Inputs of a row build: the image and revision of the program, the knowledge revision, and the
-/// filter.
+/// filter text.
 type Key = (String, u64, Option<u64>, String);
 
 /// Rebuild that waits for the worker.

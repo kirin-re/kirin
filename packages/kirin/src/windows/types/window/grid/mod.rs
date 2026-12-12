@@ -23,7 +23,7 @@ use kirin_core::{
 
 use super::numbers::{parse_number, parse_signed};
 
-/// Key of a row of the layout table for the cursor and the selection.
+/// Key of a row of the layout table for the cursor and selection.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Key {
     /// Field or member, by index.
@@ -121,8 +121,8 @@ pub(crate) fn title(def: &TypeDef, column: Column) -> &'static str {
 
 /// Returns the rows of the layout table for `def`.
 ///
-/// Each field or member has a row. A structure also has a gap row for each run of undefined bytes,
-/// and the blank row that adds a field or member comes last. A kind without a table has no rows.
+/// Each field or member has a row. A structure also has a gap row for each run of undefined bytes.
+/// The blank row that adds a field or member comes last. A kind without a table has no rows.
 pub(crate) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<Row> {
     let mut rows = Vec::new();
     match &def.kind {
@@ -453,7 +453,7 @@ mod tests {
         assert_eq!(key, Key::Item(0));
         assert_eq!(label, "Add field field_0x0");
         assert_eq!(def.kind.fields()[0].offset, 0);
-        // The blank row appends a field after the last one, and the record grows to fit it.
+        // The blank row appends a field after the last one. The record grows to fit it.
         let cursor = Cursor {
             key: Key::New,
             column: Column::Type,

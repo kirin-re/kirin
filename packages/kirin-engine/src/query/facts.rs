@@ -1,5 +1,5 @@
-//! Load facts are the bytes that the loader wrote over the file and the metadata that
-//! describes the program.
+//! Load facts are the bytes that the loader wrote over the file, plus metadata about the
+//! program.
 //!
 //! - Fixups are the slots whose loaded bytes differ from the file. For a relocatable object
 //!   they are the relocations Kuna applied, found by comparing each laid-out section with its

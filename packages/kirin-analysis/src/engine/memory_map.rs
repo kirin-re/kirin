@@ -1,5 +1,5 @@
-//! The engine reads a raw image, and the code of a linked program, through a memory map that Kirin
-//! builds.
+//! The engine reads a raw image through a memory map that Kirin builds. It reads the code of a
+//! linked program the same way.
 //!
 //! A memory map contains the target language and, for 32-bit ARM, the instruction set to decode in.
 //! Each region has an address, permissions, and a backing. The backing is either bytes read from a
@@ -78,8 +78,8 @@ pub(super) fn verified(path: &Path, identity: &str, cancel: &Cancellation) -> Re
     Ok(std::path::absolute(path)?)
 }
 
-// Returns the memory-map regions of `region`. The first reads its bytes from `file`, and the
-// second is its zero fill.
+// Returns the memory-map regions of `region`. The first part reads its bytes from `file`. The
+// second part is its zero fill.
 fn parts(region: &RawRegion, file: Option<&Path>) -> Vec<Region> {
     let loaded = region.file_length();
     let mut parts = Vec::new();

@@ -197,7 +197,7 @@ pub struct TypeDef {
 /// Spelling of type names produced by [`TypeTable::declare`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spelling {
-    /// Kirin's short names (`u32`, `i8`, `void *`). They are used in tables and the listing.
+    /// Kirin's short names (`u32`, `i8`, `void *`). They are used in tables and in the listing.
     Short,
 
     /// Standard C names (`unsigned int`). The C view uses them.
@@ -326,7 +326,7 @@ pub struct DebugInfo {
     /// Language whose debug info only the engine can model. C++, Rust, and Go are such languages.
     ///
     /// When this is set, the engine reads the debug info itself, and these types are only for
-    /// reference. `None` means C, and the decompiler uses these types directly.
+    /// reference. `None` means C. The decompiler uses these types directly.
     pub engine_language: Option<String>,
 }
 
@@ -1008,7 +1008,7 @@ impl TypeTable {
     /// Returns the C text of `id` for the editor.
     ///
     /// Bytes outside every field are written as `_gap_0x…` arrays. If `offsets` is true, each field
-    /// line has its offset as a comment, and the record line has the record size.
+    /// line has its offset as a comment. The record line has the record size.
     ///
     /// Returns an empty string for a missing type.
     pub fn to_c(&self, id: TypeId, layout: DataLayout, offsets: bool) -> String {
@@ -1353,7 +1353,7 @@ impl TypeTable {
     /// Returns the structure or union that declares the field at a listing `path`.
     ///
     /// `path` is relative to an item of type `ty` (e.g. `header.flags`, `[2].next`, or
-    /// `entries[3].len`). Returns the declaring type and the index of the field in its declaration.
+    /// `entries[3].len`). Returns the declaring type and the index of the field in it.
     pub fn field_owner(&self, ty: &TypeExpr, path: &str) -> Option<(TypeId, usize)> {
         let mut ty = ty;
         let mut owner = None;
@@ -1506,7 +1506,7 @@ impl TypeTable {
     /// Returns `None` in these cases:
     ///
     /// - `id` is not an enumeration.
-    /// - No member has the value, and the flags do not combine into it.
+    /// - No member has the value, and no combination of flags makes it.
     pub fn enum_names(&self, id: TypeId, value: u64, size: u32) -> Option<String> {
         let Some(TypeKind::Enum { members, flags, .. }) = self.get(id).map(|d| &d.kind) else {
             return None;

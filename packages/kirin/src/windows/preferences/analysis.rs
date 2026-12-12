@@ -1,5 +1,5 @@
 //! On the Analysis page of Preferences, the user sets the library signatures, the engine processes
-//! and their memory limits, and the memory that background analysis may use.
+//! and their memory limits, and how much memory background analysis may use.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
@@ -62,8 +62,8 @@ fn SignaturesGroup() -> impl IntoView {
     }
 }
 
-/// Shows the engine path, the number of engines that decode in the background at once, and the
-/// memory that each engine process may use.
+/// Shows the engine path, how many engines decode in the background at once, and how much memory
+/// each engine process may use.
 #[component]
 fn EnginesGroup() -> impl IntoView {
     let app = App::get();

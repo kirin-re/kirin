@@ -38,7 +38,7 @@ pub fn data() -> PathBuf {
         .join(NAME)
 }
 
-/// Returns the folder for machine-local state such as working copies, logs, and the session.
+/// Returns the folder for machine-local state such as working copies, logs, and session files.
 ///
 /// On Linux this is the XDG state folder. macOS and Windows have no state folder, so the local
 /// application data folder is used instead.

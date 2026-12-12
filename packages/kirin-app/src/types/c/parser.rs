@@ -1,7 +1,7 @@
 //! The C parser is a recursive-descent parser that turns the tokens of a C text into type
 //! definitions.
 //!
-//! The lexer supplies the tokens and the comments. This module also evaluates the constant
+//! The lexer supplies tokens and comments. This module also evaluates the constant
 //! expressions of array lengths, bit field widths, and enum values.
 
 use super::lexer::{Comment, Kind, Token, lex, number};
@@ -22,7 +22,7 @@ pub(super) struct Parser<'a> {
     table: &'a TypeTable,
     layout: DataLayout,
     provenance: Provenance,
-    // Type names that the text can use. These are the names of the scope and the names that the
+    // Type names that the text can use. These are the names of the scope plus any names that the
     // text defines. The map is borrowed from the scope until the first new name copies it.
     names: Cow<'a, HashMap<String, TypeId>>,
     defs: BTreeMap<TypeId, TypeDef>,
@@ -1173,7 +1173,7 @@ fn capped(align: u64, max: Option<u64>) -> u64 {
     max.map_or(align, |max| align.min(max.max(1)))
 }
 
-// Places fields by C rules with alignment capped by packing. Returns the size and the fields.
+// Places fields by C rules with alignment capped by packing. Returns the size and fields.
 fn pack_capped(
     table: &TypeTable,
     fields: &mut [Field],

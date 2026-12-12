@@ -28,7 +28,7 @@ pub struct Choice {
     pub run: Rc<dyn Fn()>,
 }
 
-/// Question shown in a dialog over a window and the answers that the user can pick.
+/// Question shown in a dialog over a window, with the answers that the user can pick.
 #[derive(Clone)]
 pub struct Prompt {
     pub title: String,

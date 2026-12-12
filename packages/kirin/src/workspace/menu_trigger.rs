@@ -23,8 +23,8 @@ pub fn PressTrigger(title: &'static str) -> impl IntoView {
         return view! { MenubarTrigger {{title}} }.boxed();
     };
     // If true, the menu was open before the press. A press outside an open menu closes it in the
-    // capture phase before the listeners of this title run, and the tracking effect has not caught
-    // up yet.
+    // capture phase before the listeners of this title run. The tracking effect has not caught up
+    // yet at that point.
     let was_open = StoredValue::new_local(false);
     let tracking = {
         let menu = menu.clone();

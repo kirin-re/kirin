@@ -40,8 +40,8 @@ impl std::fmt::Display for ParseError {
 
 /// Types defined by a C text and their identities.
 ///
-/// If `table` already has a type of the same name, that type keeps its identity, and the text
-/// replaces its definition. A new name gets a new identity.
+/// If `table` already has a type of the same name, that type keeps its identity. The text replaces
+/// its definition. A new name gets a new identity.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parsed {
     /// Defined types in ascending identity order. Tags that were used but not defined are included

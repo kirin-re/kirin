@@ -13,7 +13,7 @@ pub struct WidthHint {
     /// Estimated width of the widest row text in character cells.
     pub text_columns: usize,
 
-    /// If true, the listing has unclassified or unmapped rows, and the layout reserves room for the
+    /// If true, the listing has unclassified or unmapped rows. The layout reserves room for the
     /// raw bytes beside their text.
     pub raw_rows: bool,
 
@@ -207,8 +207,8 @@ pub fn data_text(
 
 /// Returns the comment shown on `row`.
 ///
-/// A function heading shows the comment of the function, and the instruction at the entry address
-/// shows the comment of that address. A field row shows the comment from its type.
+/// A function heading shows the comment of the function. The instruction at the entry address shows
+/// the comment of that address. A field row shows the comment from its type.
 pub fn row_comment<'a>(
     program: &Program,
     row: &'a crate::program_view::linear::Row,
@@ -260,7 +260,7 @@ pub fn field_line(
     )
 }
 
-/// Returns the line of an array row. The element index and the values are in aligned columns.
+/// Returns the line of an array row. The element index and values are in aligned columns.
 ///
 /// A repeated run shows its index range and its value times its count (e.g. `[16]–[47]` and
 /// `0x00 × 32`). A pointer value is followed by its destination.

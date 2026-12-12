@@ -1,8 +1,8 @@
 //! Kirin manages the working copies that open projects edit.
 //!
 //! While a working copy is open, the process that opened it holds a lock on `COPY.lock`. The
-//! [`Owner`] of a copy is written to `COPY.json` beside it. It contains the project file and the
-//! revision of that file. A copy that no process holds was left by a Kirin that stopped without
+//! [`Owner`] of a copy is written to `COPY.json` beside it. It contains the project file and its
+//! revision. A copy that no process holds was left by a Kirin that stopped without
 //! closing its project. [`orphans`] lists the copies with changes that are not in their project
 //! file. The user can recover each one with [`recover`] or discard it with [`discard_orphan`].
 

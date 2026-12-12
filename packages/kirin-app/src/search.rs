@@ -81,8 +81,8 @@ fn tier(text: &str, query: &str) -> Option<u8> {
 /// Returns up to `limit` matches for `query`. The best match comes first.
 ///
 /// The search covers a mapped hexadecimal address, function and data names, data values, loader
-/// labels, and user annotations. A user-assigned name replaces the original name, and the original
-/// name is still searchable at a lower rank.
+/// labels, and user annotations. A user-assigned name replaces the original name, which is still
+/// searchable at a lower rank.
 pub fn search_with_knowledge(
     program: &Program,
     knowledge: Option<&crate::knowledge::Knowledge>,

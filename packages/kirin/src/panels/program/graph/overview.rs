@@ -1,8 +1,8 @@
 //! The overview is a small map of the whole graph that floats over it. It shows the selected block
-//! and the visible area.
+//! and visible area.
 //!
 //! Pressing or dragging on the map moves the camera to that point. Dragging the header moves the
-//! overview, and the × button hides it.
+//! overview. The × button hides it.
 
 use std::sync::Arc;
 
@@ -57,8 +57,8 @@ impl CustomElement for Blocks {
 
 #[derive(Clone, Copy)]
 enum Drag {
-    /// Moves the overview. The fields are the pointer position at the press and the corner of the
-    /// overview at that time.
+    /// Moves the overview. The fields are the pointer position and overview corner at the time of
+    /// the press.
     Move([f32; 2], [f32; 2]),
     /// Moves the camera while the pointer drags over the map.
     Navigate,

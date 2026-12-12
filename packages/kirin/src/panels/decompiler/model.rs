@@ -48,8 +48,8 @@ pub(crate) struct Inner {
     pub inputs: Option<Inputs>,
     /// Decompile request in progress. It is cancelled when the target changes.
     pub request: Option<DecompileRequest>,
-    /// Cached check of whether the bytes at the cursor are unclassified, keyed by the location, the
-    /// program revision, and the knowledge revision.
+    /// Cached check of whether the bytes at the cursor are unclassified, keyed by the location and
+    /// by the program and knowledge revisions.
     pub unclassified: Option<(kirin_core::Location, u64, u64, bool)>,
     /// Program view selection last synced into the editor. Its elements are the source panel, the
     /// selection, and the panel that owns the selection, if any.
@@ -147,7 +147,7 @@ pub struct Decompiler {
     /// when nothing changed.
     pub(crate) retry: RwSignal<u64, LocalStorage>,
     /// If true, the panel writes the text of the editor itself. The editor reports those writes as
-    /// edits, and the panel must not treat them as typing.
+    /// edits, which the panel must not treat as typing.
     pub(crate) writing: StoredValue<Rc<Cell<bool>>, LocalStorage>,
     pub(crate) inner: StoredValue<Inner, LocalStorage>,
 }

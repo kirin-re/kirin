@@ -1,9 +1,9 @@
 //! The user can choose how a constant is printed in the decompiled code of a function.
 //!
 //! This is the Binary Ninja Display As feature. A constant is printed in a chosen number format, or
-//! as the enumeration members that make up its value. Each choice is stored on its function. Its
-//! key is the address of the instruction that reads the constant and the value that the instruction
-//! reads. Kirin sends the choices with each annotated decompile of the function.
+//! as the enumeration members that make up its value. Each choice is stored on its function. It is
+//! keyed by the address of the instruction that reads the constant and by the value that it reads.
+//! Kirin sends the choices with each annotated decompile of the function.
 
 use super::*;
 use kirin_core::decompiler::{Constant, DisplayAs};

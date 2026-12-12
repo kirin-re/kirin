@@ -1,6 +1,6 @@
 //! These tests read debug info that is stored outside the program's own sections.
 //!
-//! The cases are compressed sections, separate debug files, and the supplementary file of dwz. A
+//! The cases are compressed sections, separate debug files, and dwz supplementary files. A
 //! separate debug file is found through its `.gnu_debuglink` or build ID, or the user chooses it.
 //! The tests need gcc, objcopy, dwz, and the pinned Kuna engine, which is found through
 //! `KIRIN_ENGINE` or the search path.
@@ -240,7 +240,7 @@ fn dwz_supplementary_files_are_followed() {
 /// Checks that a separate debug file embedded in the project is still found after the program
 /// moves.
 ///
-/// The program is copied elsewhere and the original debug file is deleted. The debug info is found
+/// The program is copied elsewhere, and its original debug file is deleted. The debug info is found
 /// again once the project is opened.
 #[test]
 #[ignore = "requires gcc, objcopy and the kirin-engine"]

@@ -2,7 +2,7 @@
 //!
 //! This covers field types, typedef targets, retyped locals, prototypes, and data definitions. The
 //! identifier at the cursor is completed only where a type name is allowed. Candidates come from
-//! the project types and the built-in names that the parser accepts.
+//! the project types and the built-in type names of the parser.
 
 use kirin_core::{
     data::DataLayout,
@@ -28,7 +28,7 @@ pub struct Candidate {
     pub user: bool,
 }
 
-/// Word being typed and the type names that can replace it.
+/// Word being typed, with the type names that can replace it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Completion {
     /// Byte range of the word in the text. A chosen candidate replaces it.
@@ -261,7 +261,7 @@ pub fn complete_in(
 
 /// Replaces the completed word in `text` with `candidate`.
 ///
-/// Returns the new text and the cursor offset just after the inserted name.
+/// Returns the new text with the cursor offset just after the inserted name.
 pub fn apply(text: &str, completion: &Completion, candidate: &Candidate) -> (String, usize) {
     let mut out = String::with_capacity(text.len() + candidate.name.len());
     out.push_str(&text[..completion.range.start]);

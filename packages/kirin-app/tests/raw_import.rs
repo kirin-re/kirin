@@ -216,7 +216,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     assert_eq!(block.bytes.as_ref(), [0xb8, 7, 0, 0, 0, 0xc3]);
     assert_eq!(block.source.as_deref(), Some(rom_file.id.as_str()));
 
-    // The project embeds both files, so it reopens after the rom file and the cache are gone.
+    // The project embeds both files, so it reopens after the rom file and cache are gone.
     let knowledge = project::create(&both.program, Some(&source)).unwrap();
     assert_eq!(knowledge.sources().len(), 2);
     let file = root.join("two.kirin");

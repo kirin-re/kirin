@@ -1,7 +1,7 @@
 //! Each listing row builds its text once from its [`RowData`].
 //!
-//! While the row is on screen, only its selection, the visibility of its columns, and the prototype
-//! of a function change.
+//! While the row is on screen, only its selection, the visibility of its columns, and any function
+//! prototype change.
 
 use crate::state::App;
 use std::sync::Arc;

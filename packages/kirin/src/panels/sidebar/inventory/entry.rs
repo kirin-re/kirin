@@ -9,7 +9,7 @@ use super::rename::RenameFieldProps;
 use super::view::{Context, MenuTarget};
 use crate::widgets::icons;
 
-/// Returns the icon for a symbol row and the class that colors it.
+/// Returns the icon for a symbol row with its color class.
 ///
 /// Imports and exports use the function and data icons so that they look like the code and data to
 /// which they link.

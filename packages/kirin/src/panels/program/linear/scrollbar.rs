@@ -11,7 +11,7 @@ use crate::panels::program::model::ProgramModel;
 
 /// Returns the offset and length of the thumb along a track of `track` pixels.
 ///
-/// The content is `total` units long, and the `visible` units from `start` are shown.
+/// The content is `total` units long. The `visible` units from `start` are shown.
 pub fn thumb(track: f32, total: f64, visible: f64, start: f64) -> (f32, f32) {
     if total <= 0.0 || track <= 0.0 {
         return (0.0, track.max(0.0));

@@ -1,4 +1,4 @@
-//! The Strings table shows a row only when it matches every word of the filter, and the rows are
+//! The Strings table shows a row only when it matches every word of the filter. The rows are
 //! sorted.
 //!
 //! The selection is stored as an address, so sorting and rebuilding do not clear it.

@@ -21,7 +21,7 @@ use crate::panels::decompiler::model::Decompiler;
 use crate::panels::decompiler::refresh::floor_char_boundary;
 use crate::project::knowledge;
 
-/// Open draft and the state that saving it needs.
+/// Open draft with the state that saving it needs.
 #[derive(Clone)]
 pub(crate) struct EditState {
     /// Draft that contains the edited text and its undo history.
@@ -69,7 +69,7 @@ enum EditTarget {
     /// Comment on a statement, on a function, or on a local.
     Comment {
         address: u64,
-        /// If true, the comment does not exist yet, and the draft starts it.
+        /// If true, the comment does not exist yet. The draft starts it.
         introduced: bool,
         /// If true, the comment is rendered as a block comment, so the draft contains only its
         /// body.
@@ -201,7 +201,7 @@ impl Decompiler {
 
     /// Opens the comment of the statement at the caret for editing.
     ///
-    /// A statement without a comment gets a `// ` marker, and the caret is placed after it.
+    /// A statement without a comment gets a `// ` marker with the caret after it.
     pub(crate) fn begin_comment(self) {
         if self.edit.with_untracked(Option::is_some)
             || self.saving.get_untracked()

@@ -17,12 +17,12 @@ pub fn directory() -> PathBuf {
     kirin_app::preferences::path().with_file_name("themes")
 }
 
-/// Themes that Kirin can choose from and the problems found while loading them.
+/// Themes that Kirin can choose from, with any problems found while loading them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
     /// Themes in file order. The bundled themes come first, and then the user's.
     pub themes: Vec<ThemeSource>,
-    /// Files that could not be read and the reason for each.
+    /// Files that could not be read, each with its reason.
     pub errors: Vec<String>,
 }
 

@@ -171,8 +171,8 @@ impl Patterns<'_> {
     }
 }
 
-/// Writes the records of the request to the function-ID database and the FLIRT signature file that
-/// the request specifies.
+/// Writes the records of the request to the function-ID database and FLIRT signature file that it
+/// specifies.
 ///
 /// # Errors
 ///
@@ -248,8 +248,8 @@ fn write_fid(
             name: r.name.as_str().into(),
         })
         .collect();
-    // Matching ignores the variant and the compiler spec, but they are still written to the header.
-    // The first four parts of the archid form the language id, and the fifth part is the compiler.
+    // Matching ignores the variant and compiler spec, but they are still written to the header.
+    // The first four parts of the archid form the language id. The fifth part is the compiler.
     let archid = &prog.arch().archid;
     let (language, compiler) = match archid.split(':').collect::<Vec<_>>().as_slice() {
         [a, b, c, d, compiler, ..] => (format!("{a}:{b}:{c}:{d}"), (*compiler).to_owned()),

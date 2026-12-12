@@ -1,6 +1,6 @@
 //! Kirin sends decompile requests to the engine and converts the replies.
 //!
-//! Each request contains the function entry, the user's annotations, and the output language. Each
+//! Each request contains the function entry, user annotations, and output language. Each
 //! reply is converted to a [`DecompilerOutput`]. The output contains the decompiled text, its line
 //! and token maps, and a rejection for each annotation that the engine declined.
 
@@ -140,9 +140,9 @@ fn declaration(text: &str) -> Result<()> {
 
 // Checks that the engine answered every requested directive and applied each hard annotation.
 //
-// Each entry of `requested` is an annotation and the directive that Kirin sent for it. If the
-// engine declined a soft annotation, the annotation is reported as a rejection, and the request
-// still succeeds.
+// Each entry of `requested` pairs an annotation with the directive that Kirin sent for it. If the
+// engine declined a soft annotation, the annotation is reported as a rejection. The request still
+// succeeds.
 fn check_assertions(
     requested: &[(&Annotation, String)],
     reported: &[DirectiveOutcome],

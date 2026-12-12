@@ -4,7 +4,7 @@ use crate::knowledge::{Knowledge, Property};
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 use std::ops::Range;
 
-/// External symbol in decompiled text and the native address that it stands for.
+/// External symbol in decompiled text, with the native address that it stands for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     /// Byte range of the symbol in the text.

@@ -26,7 +26,7 @@ pub enum Evidence {
     VectorTable { handlers: usize },
 }
 
-/// Guessed load address of a raw image and the evidence for it.
+/// Guessed load address of a raw image with its evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoadAddressGuess {
     /// Address where the first byte of the file is loaded.
@@ -300,7 +300,7 @@ fn by_strings(
 }
 
 // A Cortex-M image starts with its vector table. The table contains the initial stack pointer, then
-// the reset handler and the other exception and interrupt handlers. Each handler is a Thumb address
+// the reset handler and other exception and interrupt handlers. Each handler is a Thumb address
 // (odd) or zero. At the right base, each handler lands past the table and inside the file, on an
 // instruction that handlers usually start with.
 fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {

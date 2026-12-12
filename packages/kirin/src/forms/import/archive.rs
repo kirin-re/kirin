@@ -48,7 +48,7 @@ pub struct Imported {
 /// Imports the members selected by `selectors` from the static library at `path`.
 ///
 /// Without `adding`, the imported members form one new untitled project. With `adding`, they are
-/// only loaded, and the caller adds them to its project. Members that are already open in a project
+/// only loaded. The caller adds them to its project. Members that are already open in a project
 /// are skipped.
 ///
 /// This runs the engine, so call it on a worker. If the import has been superseded, the caller

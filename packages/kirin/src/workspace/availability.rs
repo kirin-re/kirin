@@ -41,7 +41,7 @@ pub fn label(workspace: Workspace, id: &str) -> String {
 
 /// Returns `true` if `id` applies to the active program at all.
 ///
-/// Menus and the palette hide commands that do not apply instead of disabling them. The ARM and
+/// Menus and palette hide commands that do not apply instead of disabling them. The ARM and
 /// Thumb commands, for example, do not apply to an x86 program.
 pub fn applies(workspace: Workspace, id: &str) -> bool {
     let Some(command) = App::get().commands.command(id) else {

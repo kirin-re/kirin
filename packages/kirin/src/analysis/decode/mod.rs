@@ -379,7 +379,7 @@ pub fn retry_decoding(program: &Program, address: u64) {
 /// without copying or comparing the strings. Holding a `Weak` also prevents the address of the
 /// allocation from being reused while `previous` contains it.
 ///
-/// A view that merges the notes of an image passes its anchor and the notes of the baseline.
+/// A view that merges the notes of an image passes its anchor and the baseline notes.
 pub fn changed_notes(previous: &mut Option<Weak<Vec<String>>>, notes: &Arc<Vec<String>>) -> bool {
     let current = Arc::downgrade(notes);
     if previous

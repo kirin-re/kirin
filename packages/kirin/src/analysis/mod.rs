@@ -26,7 +26,8 @@ fn drive() {
     let app = App::get();
     let hub = app.hub;
     app.decode.track();
-    // The inputs change with the baselines, the knowledge, and the open views and their selections.
+    // The inputs change with the baselines, the knowledge, and the open views with their
+    // selections.
     hub.baselines.track();
     hub.projects.track();
     let sources = hub.sources.get();

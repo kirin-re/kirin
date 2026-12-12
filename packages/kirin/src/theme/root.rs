@@ -80,7 +80,7 @@ impl Applied {
     }
 }
 
-/// Builds the stylesheet of Kirin's own tokens and the other rules of the theme.
+/// Builds the stylesheet of Kirin's own tokens and other theme rules.
 ///
 /// With the system scheme, each theme is placed behind the media query that the token provider
 /// uses, so both follow the desktop together.

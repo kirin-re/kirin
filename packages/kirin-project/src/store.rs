@@ -112,8 +112,8 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// - [`Error::Invalid`] if the file does not have the Kirin application ID and the current
-    ///   schema version.
+    /// - [`Error::Invalid`] if the file does not have the Kirin application ID and current schema
+    ///   version.
     /// - [`Error::Sql`] if the file cannot be read as a database.
     pub fn open(path: &Path) -> Result<Self> {
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
@@ -340,7 +340,7 @@ impl Store {
 
     /// Embeds a source file unless a file with the same identity is already present.
     ///
-    /// If the file is already present, nothing changes and the current revision is returned.
+    /// If the file is already present, nothing changes. The current revision is returned.
     pub fn add_source(&mut self, expected: u64, source: &SourceFile, bytes: &[u8]) -> Result<u64> {
         let tx = self
             .connection

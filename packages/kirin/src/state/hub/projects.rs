@@ -1,5 +1,4 @@
-//! The hub tracks the open projects, the knowledge that each one edits, and the file to which each
-//! is saved.
+//! The hub tracks the open projects, the knowledge that each one edits, and where each is saved.
 
 use kirin_app::{knowledge::Knowledge, project::ProjectProgram};
 use std::{path::PathBuf, sync::Arc};
@@ -130,7 +129,7 @@ impl Projects {
             .position(|state| state.program(image).is_some())?;
         Some(self.0.remove(index))
     }
-    /// Returns the first image and the project of the main window `window`.
+    /// Returns the first image and project of the main window `window`.
     pub fn of_window(&self, window: u64) -> Option<(&String, &State)> {
         self.iter().find(|(_, state)| state.window == window)
     }

@@ -88,7 +88,7 @@ pub(super) fn background_limit(share: usize) -> (Option<u64>, bool) {
     }
 }
 
-/// Memory figures in bytes for this process and the system.
+/// Memory figures in bytes for this process and for the whole system.
 ///
 /// Each field is `None` where the platform does not report it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

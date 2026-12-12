@@ -5,7 +5,7 @@
 
 use kirin_app::keybindings::normalize;
 
-/// Fixed panel keys, spelled as in the binding table, and the action of each.
+/// Fixed panel keys, spelled as in the binding table, each with its action.
 const FIXED: &[(&str, &str)] = &[
     ("left", "MoveCursor"),
     ("right", "MoveCursor"),

@@ -1,7 +1,7 @@
 //! Kirin converts the engine listing into instructions and their flow.
 //!
-//! Conversion sets the operands of each instruction and the references in its own operands. It also
-//! splits delay-slot branches from their slots. The references that follow from earlier
+//! Conversion sets the operands of each instruction and the references that those operands contain.
+//! It also splits delay-slot branches from their slots. The references that follow from earlier
 //! instructions come from the reference walk (`walked`).
 
 use super::{flow, pcode};

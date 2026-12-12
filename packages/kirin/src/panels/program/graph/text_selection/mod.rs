@@ -1,4 +1,4 @@
-//! The user can select text across rows of the listing and the graph.
+//! The user can select text across rows of the listing and graph.
 //!
 //! zgui selects text only in editable fields, so the rows implement selection themselves. A
 //! selection consists of two carets. Each caret is a byte offset into a run of text. The *order* of

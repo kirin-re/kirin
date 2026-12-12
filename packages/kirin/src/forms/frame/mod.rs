@@ -71,7 +71,7 @@ pub fn FormFrame(
     /// Text of the title bar.
     #[prop(into)]
     title: Signal<String, LocalStorage>,
-    /// If true, a save is running, and the form cannot be closed until it finishes.
+    /// If true, a save is running. The form cannot be closed until it finishes.
     #[prop(into, default = Signal::stored_local(false))]
     busy: Signal<bool, LocalStorage>,
     /// If true, the window itself is focused on open so that its keys (Escape, for example) work at

@@ -33,7 +33,7 @@ pub struct Themes {
 }
 
 impl Themes {
-    /// Loads the bundled themes and the themes folder.
+    /// Loads the bundled themes and the themes in the themes folder.
     pub fn load(fonts: Fonts) -> Self {
         Self {
             catalog: RwSignal::new_local(Catalog::load()),

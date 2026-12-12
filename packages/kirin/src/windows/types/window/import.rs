@@ -191,9 +191,9 @@ impl Model {
 ///
 /// - An error tone with the parse error if the text does not parse. Nothing can be imported.
 /// - An info tone with a hint if the text defines no types. Nothing can be imported.
-/// - Otherwise, a summary of the types, the names of the types that replace existing ones, and the
-///   first note with the count of notes. The tone is a warning if there are notes, and info
-///   otherwise. The types can be imported.
+/// - Otherwise, a summary of the types, the names of types that replace existing ones, and the
+///   first note with the note count. The tone is a warning if there are notes, and info otherwise.
+///   The types can be imported.
 fn summary(import: &Import, table: &kirin_core::types::TypeTable) -> (Tone, String, bool) {
     match &import.preview {
         Err(error) => (Tone::Error, error.clone(), false),
@@ -231,7 +231,7 @@ fn summary(import: &Import, table: &kirin_core::types::TypeTable) -> (Tone, Stri
     }
 }
 
-/// Draws the Import C page with its source buttons, its messages, and the code editor.
+/// Draws the Import C page with its source buttons, its messages, and its code editor.
 #[component]
 pub(crate) fn ImportPage(model: Model) -> impl IntoView {
     let state = Memo::new(move |_| {

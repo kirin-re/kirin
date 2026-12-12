@@ -1,7 +1,7 @@
 //! The Edit function… form edits the name, signature, end, and does-not-return flag of a function.
 //!
 //! For a raw image with an instruction set, the form also chooses ARM or Thumb. The name field and
-//! the name in the signature follow each other, and the name typed last is saved.
+//! the name in the signature follow each other. Whichever was typed last is saved.
 
 use std::path::PathBuf;
 use std::sync::Arc;

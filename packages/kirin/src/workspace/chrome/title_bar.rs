@@ -1,4 +1,4 @@
-//! The title bar of a main window shows the wordmark, the menubar, and the window buttons.
+//! The title bar of a main window shows the wordmark, menubar, and window buttons.
 //!
 //! When the menubar does not fit, a ☰ button replaces it. Dragging empty space moves the window,
 //! and double-clicking it maximizes the window.

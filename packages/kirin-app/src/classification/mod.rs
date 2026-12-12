@@ -1,7 +1,7 @@
 //! Kirin applies user knowledge on top of an automatic-analysis snapshot.
 //!
 //! Composition runs on a worker thread because decoding classified code calls the engine, which is
-//! a separate process. The composed program is a new value, and the baseline is left unchanged.
+//! a separate process. The composed program is a new value. The baseline is left unchanged.
 //! Undoing an edit therefore restores the analysis as it was found.
 
 mod publication;
@@ -140,8 +140,8 @@ impl ClassificationRequest {
 
     /// Composes the program that `knowledge` describes over `baseline`.
     ///
-    /// Returns the composed program and its notes (saved items that were suspended and the
-    /// diagnostics of decoding, for example). `source` is the original file, which decoding saved
+    /// Returns the composed program and its notes (e.g. saved items that were suspended or
+    /// decoding diagnostics). `source` is the original file, which decoding saved
     /// code requires.
     ///
     /// # Errors

@@ -1,5 +1,5 @@
 //! The toolbar of a program view has Back and Forward, the breadcrumb of the cursor location, a
-//! spinner while functions decode, the analysis notes, and the switch between Linear and Graph.
+//! spinner while functions decode, the analysis notes, and a Linear and Graph switch.
 //!
 //! The toolbar never shrinks. Pressing one of its buttons returns focus to the view, so the keys of
 //! the view keep working.

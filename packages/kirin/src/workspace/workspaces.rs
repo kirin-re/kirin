@@ -17,7 +17,7 @@ use crate::workspace::frame::{Frame, Workspace};
 use crate::workspace::recent::Recent;
 use crate::workspace::session::Saver;
 
-/// Last pointer position that a window received and the time when it was received.
+/// Last pointer position that a window received, with the time when it arrived.
 #[derive(Copy, Clone, Debug)]
 pub struct Pointer {
     /// Key of the window that received the pointer.
@@ -50,8 +50,8 @@ pub struct Workspaces {
     touched: RwSignal<u64, LocalStorage>,
     /// Recently opened projects. Every window uses this list.
     pub recent: Recent,
-    /// Last pointer position that a window received, in its CSS pixels, and the time when it was
-    /// received.
+    /// Last pointer position that a window received, in its CSS pixels, with the time when it
+    /// arrived.
     ///
     /// When a tab is released outside its window, it lands in the window of the same main window
     /// that receives the pointer next. See `dropped_outside` in `detached.rs`.

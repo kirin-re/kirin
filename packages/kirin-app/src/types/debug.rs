@@ -5,7 +5,7 @@
 //! type is stored as user knowledge over the same identity, so reanalysis keeps it.
 //!
 //! For C, the decompiler uses the types read here. When Kirin supplies them, the engine's own DWARF
-//! reader is turned off, and the engine receives these types, signatures, and globals through
+//! reader is turned off. The engine receives these types, signatures, and globals through
 //! `decompile::annotations`. That leaves a single type system. The debug info of languages such as
 //! C++, Rust, and Go contains things that Kirin's C model cannot express. For those, the engine
 //! reads the debug info itself, and these types are for reference only (see
@@ -27,7 +27,7 @@ pub const PROVENANCE: &str = "debug info";
 /// The types are numbered from `DERIVED_BASE`.
 ///
 /// The layer is empty for raw images and for files without debug info. For a language that the
-/// engine reads itself, only the types and the file identities are filled in.
+/// engine reads itself, only the types and file identities are filled in.
 ///
 /// # Errors
 ///
@@ -295,14 +295,14 @@ pub fn choose_pdb(source: &Path, pdb: &Path) -> Result<(), String> {
 
 /// Reads the debug info of the program in `source` as C declarations.
 ///
-/// `member` selects an archive member. The sources are checked in this order, and the first one
-/// with debug info is read:
+/// `member` selects an archive member. The sources are checked in this order. The first one with
+/// debug info is read:
 ///
 /// - DWARF in the file itself, with its dwz supplementary file.
 /// - The separate DWARF debug file, for an ELF without DWARF.
 /// - For a PE, the PDB that it was linked with, found beside it or in an open project.
 ///
-/// Returns the declarations and the content identities of the external files that were read. Reads
+/// Returns the declarations with the content identities of any external files that were read. Reads
 /// files, so call it on a worker.
 ///
 /// # Errors

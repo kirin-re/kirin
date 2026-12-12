@@ -18,7 +18,7 @@ struct Seed {
 }
 
 impl Knowledge {
-    /// Returns the seeds of `program` and the instruction set chosen for each one.
+    /// Returns the seeds of `program`, each with its chosen instruction set.
     ///
     /// The instruction set is `None` when the user did not choose one.
     ///

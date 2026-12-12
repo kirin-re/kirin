@@ -8,7 +8,7 @@ use std::path::PathBuf;
 pub struct PickFile {
     pub title: String,
     pub directory: Option<PathBuf>,
-    /// Name shown for a file filter and the extensions that it matches. Extensions have no dots.
+    /// Name shown for a file filter, with the extensions that it matches. Extensions have no dots.
     pub filter: Option<(String, Vec<String>)>,
     pub multiple: bool,
 }
@@ -84,7 +84,7 @@ pub async fn pick_file(request: PickFile) -> Vec<PathBuf> {
 
 /// Shows a Save picker and returns the path chosen, or `None` if the picker was cancelled.
 ///
-/// When the desktop cannot show a picker, a toast gives the reason, and the result is `None`.
+/// When the desktop cannot show a picker, a toast shows the reason. The result is `None`.
 pub async fn save_file(request: SaveFile) -> Option<PathBuf> {
     let chosen = zgui::reactive::blocking(move || {
         if let Some(reason) = unavailable() {

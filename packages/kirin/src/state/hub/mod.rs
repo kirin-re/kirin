@@ -51,7 +51,7 @@ pub struct ViewsClosed {
 /// Its getters are tracked, so a component that calls one updates when the value changes.
 #[derive(Copy, Clone)]
 pub struct Hub {
-    /// Program view that each panel follows and the active program view of each window.
+    /// Program view that each panel follows, plus the active program view of each window.
     pub sources: RwSignal<Sources, LocalStorage>,
     /// Program and selection of each program view, published for the panels that follow it.
     pub contexts: RwSignal<BTreeMap<PanelId, ProgramContext>, LocalStorage>,

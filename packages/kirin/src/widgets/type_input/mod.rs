@@ -1,7 +1,7 @@
 //! Every field in which the user types a type completes type names.
 //!
-//! `TypeInput` is the field. Suggestions appear under it while the user types, and the list scrolls
-//! and follows the pointer. A click inserts a suggestion. The keys are:
+//! `TypeInput` is the field. Suggestions appear under it while the user types. The list scrolls and
+//! follows the pointer. A click inserts a suggestion. The keys are:
 //!
 //! - Down opens the list, and Up and Down choose a suggestion.
 //! - Enter inserts the chosen suggestion, or submits the text when none is chosen.
@@ -46,7 +46,7 @@ pub fn offer(
     (!only_itself && !found.items.is_empty()).then_some(found)
 }
 
-/// Returns `text` with `candidate` in place of the completed word and the caret byte after it.
+/// Returns `text` with `candidate` in place of the completed word, with the caret byte after it.
 ///
 /// Returns `None` if the completed word is no longer at its range in `text`, which means that the
 /// rows are stale.

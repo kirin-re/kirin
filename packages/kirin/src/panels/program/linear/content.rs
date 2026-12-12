@@ -40,7 +40,7 @@ pub struct Span {
     pub import: bool,
 }
 
-/// Kind of a listing row, which sets its look and the effect of a press on it.
+/// Kind of a listing row, which sets how it looks and what a press on it does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     Function,
@@ -169,8 +169,8 @@ impl RowData {
     /// Padding counts as selected if any of its bytes is selected.
     ///
     /// An expanded item is not drawn selected, because its first element is. Functions and labels
-    /// are not drawn selected either, because their entry instruction and the instruction below
-    /// them are. Rows of raw bytes mark their selected cells themselves.
+    /// are not drawn selected either, because the instruction at their address is drawn selected
+    /// instead. Rows of raw bytes mark their selected cells themselves.
     pub fn selected(&self, selection: &kirin_core::Selection) -> bool {
         let shown = match self.shape {
             Shape::Item { collapsed } => collapsed,
@@ -237,7 +237,7 @@ pub fn plain(text: String) -> Line {
     }
 }
 
-/// Body of a row: its line, its links, and the ranges that are imports.
+/// Body of a row: its line, its links, and its import ranges.
 type Body = (Line, Vec<(Range<usize>, u64)>, Vec<Range<usize>>);
 
 /// Returns the label that row `index` draws, or `None` if it draws none.

@@ -1,7 +1,7 @@
 //! The Change type… form defines data with a type.
 //!
-//! This is the only classification edit that needs input. The form has a field for the type, and
-//! the selection sets which bytes it covers.
+//! This is the only classification edit that needs input. The form has a field for the type. The
+//! selection sets which bytes it covers.
 
 use std::rc::Rc;
 use std::sync::Arc;

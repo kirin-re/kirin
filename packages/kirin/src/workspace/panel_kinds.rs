@@ -5,8 +5,8 @@
 //! a panel that could not be restored (a program view whose file is gone, for example). The
 //! placeholder retains the saved state of that panel so that a later session can try again.
 //!
-//! A saved panel of a kind that this build does not know is restored as a placeholder, and the
-//! saved state is kept unchanged.
+//! A saved panel of a kind that this build does not know is restored as a placeholder that keeps
+//! the saved state unchanged.
 
 use std::rc::Rc;
 

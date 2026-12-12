@@ -72,7 +72,7 @@ pub fn description(status: &Status) -> String {
     }
 }
 
-/// Shows the running task and the analysis slot.
+/// Shows the running task and analysis slot.
 #[component]
 pub fn Activity(workspace: Workspace) -> impl IntoView {
     let app = App::get();

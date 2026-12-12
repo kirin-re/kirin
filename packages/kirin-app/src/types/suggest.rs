@@ -101,7 +101,7 @@ pub fn suggestions(
 
 /// Computes the changes that adopting `suggestion` makes to the locals of `baseline`.
 ///
-/// Returns the identity of the type to create or reuse and the locals to retype. Each local is
+/// Returns the identity of the type to create or reuse, with the locals to retype. Each local is
 /// given as its printed selector and its new type.
 pub fn adoption(
     baseline: &DecompilerOutput,
@@ -410,7 +410,7 @@ mod tests {
             panic!()
         };
 
-        // The filler bytes stay undefined, and the self pointer points to the new type.
+        // The filler bytes stay undefined. The self pointer points to the new type.
         assert_eq!(
             fields.iter().map(|f| f.offset).collect::<Vec<_>>(),
             [0, 8, 0x10, 0x18]

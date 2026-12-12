@@ -1,4 +1,4 @@
-//! A [`Submission`] tracks the save of a form, and the Cancel and Save buttons act on it.
+//! A [`Submission`] tracks the save of a form. The Cancel and Save buttons act on it.
 //!
 //! A form saves through [`Submission::run`], which disables the form while the save runs and shows
 //! its error under the fields. The frame keeps the form open until the save finishes.
@@ -12,7 +12,7 @@ use zgui_ui::prelude::*;
 /// Save state of a form. Its fields and buttons read it to disable themselves during a save.
 #[derive(Clone, Copy)]
 pub struct Submission {
-    /// If true, a save is running and the form is disabled.
+    /// If true, a save is running, so the form is disabled.
     pub busy: RwSignal<bool, LocalStorage>,
     /// Error shown under the fields. A failed save or the input check sets it.
     pub error: RwSignal<Option<String>, LocalStorage>,

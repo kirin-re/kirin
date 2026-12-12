@@ -1,8 +1,8 @@
 //! Kirin opens projects and edits their knowledge here.
 //!
 //! Projects are stored in `app.hub.projects`, where code for any image of a project reads them.
-//! Each edit runs on a worker against the current revision of the knowledge, and the project is
-//! marked busy until the edit finishes. A successful edit replaces the knowledge of the project,
+//! Each edit runs on a worker against the current revision of the knowledge. The project is marked
+//! busy until the edit finishes. A successful edit replaces the knowledge of the project,
 //! and every view, panel, and menu that reads it then updates.
 //!
 //! Functions here read without tracking unless their documentation says otherwise, so they are safe
@@ -145,8 +145,7 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
 /// Adopts a project opened from `file` as the project of main window `window`.
 ///
 /// `file` is `None` for an untitled project (the members of a static library imported into one
-/// project, for example). Each entry of `programs` contains an image and the path from which its
-/// source is read.
+/// project, for example). Each entry of `programs` contains an image and the path to its source.
 pub fn install(
     programs: Vec<ProjectProgram>,
     name: String,
@@ -233,7 +232,7 @@ pub trait Edited {
     /// Value to which the edit resolves besides the knowledge that it installs.
     type Output;
 
-    /// Splits the output into the next knowledge and the value for the caller.
+    /// Splits the output into the next knowledge and a value for the caller.
     fn into_parts(self) -> (Arc<Knowledge>, Self::Output);
 }
 
