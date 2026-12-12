@@ -23,23 +23,8 @@ impl Decompiler {
     /// of the local or from a signature parameter.
     pub(crate) fn pointed_structure(self, variable: &Variable) -> Option<(TypeId, String)> {
         let context = self.context.get_untracked()?;
-        let baseline = self.baseline.get_untracked()?;
         let document = crate::project::knowledge::snapshot(&context.program.image)?;
-        let ty = document
-            .local_type(&baseline.function, variable)
-            .map(|record| record.ty)
-            .or_else(|| {
-                let index = usize::try_from(variable.arg_index?).ok()?;
-                Some(
-                    document
-                        .signature(&baseline.function)?
-                        .params
-                        .get(index)?
-                        .ty
-                        .clone(),
-                )
-            })?;
-        let TypeExpr::Pointer(inner) = ty else {
+        let TypeExpr::Pointer(inner) = self.saved_local_type(variable)? else {
             return None;
         };
         let TypeExpr::Named(id) = *inner else {

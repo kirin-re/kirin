@@ -66,6 +66,14 @@ impl Decompiler {
                 ),
             });
         }
+        if let Some((id, name)) = self.type_at(offset)
+            && let Some(context) = self.context.get_untracked()
+        {
+            entries.push(Entry::item(
+                tr!("decompiler-edit-type", name = name),
+                move || crate::windows::types::open(context.clone(), Some(id)),
+            ));
+        }
         if self.split_at(offset).is_some() {
             entries.push(Entry::item(tr!("decompiler-split-variable"), move || {
                 self.split_variable(generation, offset)

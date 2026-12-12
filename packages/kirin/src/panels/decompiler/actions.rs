@@ -17,9 +17,12 @@ use kirin_app::decompile::{
     references::{Reference, Target},
 };
 use kirin_app::knowledge::Knowledge;
+use kirin_app::types::c;
+use kirin_core::data::DataType;
 use kirin_core::decompiler::{
-    CallSite, Constant, DisplayAs, Split, UnionEdge, UnionField, Variable,
+    CallSite, Constant, DisplayAs, Split, TokenKind, UnionEdge, UnionField, Variable,
 };
+use kirin_core::types::{TypeExpr, TypeId};
 use zgui::prelude::*;
 
 use crate::panels::decompiler::model::Decompiler;
@@ -168,6 +171,83 @@ impl Decompiler {
             .with_untracked(|r| r.as_ref().map(|r| r.function.virtual_address));
         self.token_at(offset, |token, _| token.callee)
             .filter(|callee| Some(*callee) != function)
+    }
+
+    /// Returns the type of `variable` that the project saved for the local or for the parameter in
+    /// the signature of the function.
+    pub(crate) fn saved_local_type(self, variable: &Variable) -> Option<TypeExpr> {
+        let context = self.context.get_untracked()?;
+        let baseline = self.baseline.get_untracked()?;
+        let document = knowledge::snapshot(&context.program.image)?;
+        document
+            .local_type(&baseline.function, variable)
+            .map(|record| record.ty)
+            .or_else(|| {
+                let index = usize::try_from(variable.arg_index?).ok()?;
+                Some(
+                    document
+                        .signature(&baseline.function)?
+                        .params
+                        .get(index)?
+                        .ty
+                        .clone(),
+                )
+            })
+    }
+
+    /// Returns the type in the type table that the token at `offset` is about, with its name.
+    ///
+    /// The type is one of these:
+    ///
+    /// - the declaring structure or union of a field name
+    /// - the type of a type name
+    /// - the user type of the data item at a global
+    /// - the type of a local behind any pointers and arrays
+    pub(crate) fn type_at(self, offset: usize) -> Option<(TypeId, String)> {
+        let context = self.context.get_untracked()?;
+        let result = self.result.get_untracked()?;
+        let document = knowledge::snapshot(&context.program.image)?;
+        let table = document.types(&context.program);
+        let member = decompile::members::members(&result, &table)
+            .into_iter()
+            .find(|member| member.range.contains(&offset))
+            .map(|member| member.owner);
+        let named = || {
+            self.token_at(offset, |token, code| {
+                (token.kind == TokenKind::Type)
+                    .then(|| table.by_name(code.get(token.range.clone())?))
+                    .flatten()
+            })
+        };
+        let global = || {
+            let address = self.token_at(offset, |token, _| token.global)?;
+            match context.program.data_at(address)?.kind {
+                DataType::Typed { id, .. } => Some(id),
+                _ => None,
+            }
+        };
+        let local = || {
+            let local = self.local_at(offset)?;
+            // Without a saved type, the engine's spelling of the type is parsed. It names types of
+            // the table, such as `Node *`.
+            let mut ty = self.saved_local_type(&local.variable).or_else(|| {
+                c::parse_type(
+                    local.variable.ty.as_deref()?,
+                    &table,
+                    context.program.layout,
+                )
+                .ok()
+            })?;
+            loop {
+                match ty {
+                    TypeExpr::Pointer(inner) | TypeExpr::Array(inner, _) => ty = *inner,
+                    TypeExpr::Named(id) => return Some(id),
+                    _ => return None,
+                }
+            }
+        };
+        let id = member.or_else(named).or_else(global).or_else(local)?;
+        Some((id, table.get(id)?.name.clone()))
     }
 
     /// Returns `true` if `offset` is on the name of the shown function in its declaration.
