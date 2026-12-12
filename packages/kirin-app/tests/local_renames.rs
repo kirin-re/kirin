@@ -40,7 +40,7 @@ fn argument_collisions_are_rejected_and_duplicate_arguments_can_be_repaired() {
     );
 
     let program = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let function = program

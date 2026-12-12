@@ -44,7 +44,7 @@ fn background_analysis_indexes_the_calls_that_kuna_xrefs_reports() {
     );
 
     let opened = kirin_analysis::Engine::discover()
-        .analyze_initial(&binary, &Default::default())
+        .analyze_with(&binary, None, &Default::default(), &Default::default())
         .unwrap();
     let analysis = BackgroundAnalysis::default();
     let mut program = std::sync::Arc::new(opened.program);
@@ -166,7 +166,7 @@ fn the_walk_starts_again_from_functions_the_user_creates() {
     );
 
     let opened = kirin_analysis::Engine::discover()
-        .analyze_initial(&binary, &Default::default())
+        .analyze_with(&binary, None, &Default::default(), &Default::default())
         .unwrap();
     let analysis = BackgroundAnalysis::default();
     let mut program = std::sync::Arc::new(opened.program);

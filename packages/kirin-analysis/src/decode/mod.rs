@@ -35,44 +35,6 @@ use std::{
 };
 
 impl Engine {
-    /// Decodes the function starting at `address` from the code the reference walk reaches.
-    ///
-    /// Walks the whole program first, so it suits small programs. Background analysis
-    /// instead shares a single walk across its jobs.
-    ///
-    /// Returns an updated copy of `program` and notes for the user.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Protocol` if no function starts at `address`, and the engine's
-    /// failure if the walk fails.
-    pub fn decode_function(
-        &self,
-        input: &Path,
-        program: &Program,
-        address: u64,
-        cancel: &Cancellation,
-    ) -> Result<(Program, Vec<String>)> {
-        let function = program
-            .functions
-            .iter()
-            .find(|f| f.start == address)
-            .ok_or_else(|| Error::Protocol("No function starts at the requested address".into()))?;
-        crate::source::verify(input, program.source_identity(), cancel)?;
-        let roots = crate::references::roots(program, &BTreeSet::new());
-        let code = self.walked_code(input, program, &roots, cancel)?;
-        let mut updated = program.clone();
-        let notes = self.decode_range_mut(
-            input,
-            &mut updated,
-            function.start..function.end,
-            cancel,
-            false,
-            Decoding::Walked(&code),
-        )?;
-        Ok((updated, notes))
-    }
-
     /// Returns the half-open code ranges reachable from `start` through fall-through and jumps.
     ///
     /// Only direct jumps are followed. The walk stops at calls, computed jumps, data items,

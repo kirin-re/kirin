@@ -324,11 +324,7 @@ mod tests {
         comment.accept_document("/* α\nβ */ v").unwrap();
         assert_eq!(comment.unchanged_range(8..9), Some(12..13));
     }
-}
 
-#[cfg(test)]
-mod boundary_tests {
-    use super::*;
     #[test]
     fn repeated_deletion_cannot_move_into_identical_protected_whitespace() {
         let mut draft = Draft::new(

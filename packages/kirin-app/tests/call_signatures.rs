@@ -69,7 +69,7 @@ fn a_call_signature_types_one_call() {
     );
 
     let program = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let start = |name: &str| {

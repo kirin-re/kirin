@@ -84,6 +84,7 @@ pub enum Opcode {
 }
 
 // Each opcode with the name SLEIGH and the engine give it.
+#[cfg(any(test, feature = "opcode-names"))]
 const NAMES: [(Opcode, &str); 73] = [
     (Opcode::Copy, "COPY"),
     (Opcode::Load, "LOAD"),
@@ -160,6 +161,7 @@ const NAMES: [(Opcode, &str); 73] = [
     (Opcode::Spull, "SPULL"),
 ];
 
+#[cfg(any(test, feature = "opcode-names"))]
 impl Opcode {
     /// Returns the opcode SLEIGH names `name`, such as `INT_ADD`.
     pub fn from_name(name: &str) -> Option<Opcode> {

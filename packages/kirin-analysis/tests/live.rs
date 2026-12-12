@@ -1,8 +1,42 @@
 //! Run with KIRIN_ENGINE=/path/to/kirin-engine cargo test -p kirin-analysis --test live -- --ignored.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use kirin_analysis::{Cancellation, Engine, Error};
-use std::{path::PathBuf, process::Command};
+use kirin_analysis::{Cancellation, DecodeSession, Engine, Error, references::WalkedCode};
+use kirin_core::program::Program;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+// Decodes the function that starts at `address` as background decoding does: from the code of
+// a complete reference walk of the program.
+fn decode_function(
+    input: &Path,
+    program: &Program,
+    address: u64,
+    cancel: &Cancellation,
+) -> Result<(Program, Vec<String>), Error> {
+    let function = program
+        .functions
+        .starting_at(address)
+        .expect("a function starts at the address");
+    let session = DecodeSession::new(input, program, cancel)?;
+    let roots = kirin_analysis::references::roots(program, &Default::default());
+    let walk = session.reference_walk(program, &roots, cancel)?;
+    let mut code = WalkedCode::default();
+    loop {
+        let mut walked = walk.next(None, cancel)?;
+        let ended = walked.complete;
+        code.add(&mut walked);
+        if ended {
+            break;
+        }
+    }
+    let decoded = session.decode_walked(program, function.start..function.end, &code, cancel)?;
+    let mut updated = program.clone();
+    let notes = session.apply(&mut updated, vec![decoded])?;
+    Ok((updated, notes))
+}
 
 struct Fixture(PathBuf);
 
@@ -42,7 +76,9 @@ fn decompiler_annotations_round_trip_and_report_rejections() {
     let engine = Engine::discover();
     let cancel = Cancellation::default();
     let input = fixture.0.join("example");
-    let analysis = engine.analyze(&input, &cancel).unwrap();
+    let analysis = engine
+        .analyze_with(&input, None, &Default::default(), &cancel)
+        .unwrap();
     let function = analysis
         .program
         .functions
@@ -114,9 +150,30 @@ fn decompiler_annotations_round_trip_and_report_rejections() {
 fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
     let fixture = fixture();
     let analysis = Engine::discover()
-        .analyze(&fixture.0.join("example"), &Cancellation::default())
+        .analyze_with(
+            &fixture.0.join("example"),
+            None,
+            &Default::default(),
+            &Cancellation::default(),
+        )
         .unwrap();
-    let program = &analysis.program;
+    // Opening decodes only the entry function. Background decoding adds the other functions
+    // and the string inventory.
+    let helper = analysis
+        .program
+        .functions
+        .iter()
+        .find(|f| f.name == "helper")
+        .expect("helper symbol")
+        .start;
+    let cancel = Cancellation::default();
+    let (mut program, _) =
+        decode_function(&analysis.input, &analysis.program, helper, &cancel).unwrap();
+    DecodeSession::new(&analysis.input, &program, &cancel)
+        .unwrap()
+        .discover_strings(&mut program, &cancel)
+        .unwrap();
+    let program = &program;
     assert!(program.image.starts_with("sha256:"));
     let file = std::fs::read(&analysis.input).unwrap();
     assert!(!program.memory.is_empty());
@@ -257,7 +314,12 @@ fn cancelled_open_does_not_start_engine_work() {
     let cancel = Cancellation::default();
     cancel.cancel();
     assert!(matches!(
-        Engine::discover().analyze(std::path::Path::new("/bin/true"), &cancel),
+        Engine::discover().analyze_with(
+            std::path::Path::new("/bin/true"),
+            None,
+            &Default::default(),
+            &cancel
+        ),
         Err(Error::Cancelled)
     ));
 }
@@ -281,7 +343,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     );
     let engine = Engine::discover();
     let original = engine
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let distant = original
@@ -301,9 +363,8 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
         .iter()
         .find(|f| f.name == "helper")
         .unwrap();
-    let (updated, notes) = engine
-        .decode_function(&binary, &original, distant.start, &Cancellation::default())
-        .unwrap();
+    let (updated, notes) =
+        decode_function(&binary, &original, distant.start, &Cancellation::default()).unwrap();
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(updated.revision, original.revision + 1);
     assert_eq!(updated.instructions.len(), original.instructions.len() + 2);
@@ -399,13 +460,12 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     let cancelled = Cancellation::default();
     cancelled.cancel();
     assert!(matches!(
-        engine.decode_function(&binary, &original, distant.start, &cancelled),
+        decode_function(&binary, &original, distant.start, &cancelled),
         Err(Error::Cancelled)
     ));
     std::fs::write(&binary, b"changed").unwrap();
     assert!(
-        engine
-            .decode_function(&binary, &original, distant.start, &Cancellation::default())
+        decode_function(&binary, &original, distant.start, &Cancellation::default())
             .unwrap_err()
             .to_string()
             .contains("Input changed")
@@ -523,9 +583,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
             "{}",
             code.code
         );
-        let (decoded, _) = engine
-            .decode_function(&input, &analysis.program, 0x4000, &cancel)
-            .unwrap();
+        let (decoded, _) = decode_function(&input, &analysis.program, 0x4000, &cancel).unwrap();
         assert_eq!(decoded.instructions[0].address, 0x4000);
         let mut moved = raw.clone();
         moved.regions[0].address = 0x8000;
@@ -693,7 +751,9 @@ fn user_types_are_accepted_and_name_fields() {
     assert_eq!(parameter, "struct Node *n");
     let engine = Engine::discover();
     let cancel = Cancellation::default();
-    let analysis = engine.analyze(&binary, &cancel).unwrap();
+    let analysis = engine
+        .analyze_with(&binary, None, &Default::default(), &cancel)
+        .unwrap();
     let walk = analysis
         .program
         .functions
@@ -849,7 +909,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     assert!(members.iter().all(|m| m.object));
 
     let first = engine
-        .analyze_member(&library, "util.o#1", &cancel)
+        .analyze_with(&library, Some("util.o#1"), &Default::default(), &cancel)
         .unwrap();
     let program = &first.program;
     let member = program.member.as_ref().unwrap();
@@ -921,21 +981,34 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     }
 
     let second = engine
-        .analyze_member(&library, "util.o#2", &cancel)
+        .analyze_with(&library, Some("util.o#2"), &Default::default(), &cancel)
         .unwrap();
     assert_ne!(second.program.image, program.image);
     assert!(second.program.functions.iter().any(|f| f.name == "twice"));
-    assert!(engine.analyze_member(&library, "util.o", &cancel).is_err());
+    assert!(
+        engine
+            .analyze_with(&library, Some("util.o"), &Default::default(), &cancel)
+            .is_err()
+    );
 
     // A plain object file loads the same way.
     let object = engine
-        .analyze_initial(&fixture.0.join("b/util.o"), &cancel)
+        .analyze_with(
+            &fixture.0.join("b/util.o"),
+            None,
+            &Default::default(),
+            &cancel,
+        )
         .unwrap();
     assert!(object.program.member.is_none());
     assert!(object.program.functions.iter().any(|f| f.name == "big"));
 
     // The archive itself names its members rather than loading one.
-    assert!(engine.analyze_initial(&library, &cancel).is_err());
+    assert!(
+        engine
+            .analyze_with(&library, None, &Default::default(), &cancel)
+            .is_err()
+    );
 }
 
 #[test]
@@ -961,7 +1034,7 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
     );
     let engine = Engine::discover();
     let mut program = engine
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let start = |program: &kirin_core::program::Program, name: &str| {
@@ -974,8 +1047,7 @@ fn alignment_padding_after_a_function_belongs_to_no_function() {
     };
     for name in ["_start", "helper", "table"] {
         let address = start(&program, name);
-        program = engine
-            .decode_function(&binary, &program, address, &Cancellation::default())
+        program = decode_function(&binary, &program, address, &Cancellation::default())
             .unwrap()
             .0;
     }
@@ -1040,7 +1112,7 @@ fn alignment_padding_that_no_flow_reaches_has_no_block() {
     );
     let engine = Engine::discover();
     let program = engine
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let entry = program
@@ -1049,8 +1121,7 @@ fn alignment_padding_that_no_flow_reaches_has_no_block() {
         .find(|f| f.name == "_start")
         .unwrap()
         .start;
-    let program = engine
-        .decode_function(&binary, &program, entry, &Cancellation::default())
+    let program = decode_function(&binary, &program, entry, &Cancellation::default())
         .unwrap()
         .0;
     let function = program.function_at(entry).unwrap();
@@ -1116,7 +1187,7 @@ fn an_import_thunk_ends_at_its_jump_through_the_slot() {
     );
     let engine = Engine::discover();
     let program = engine
-        .analyze_initial(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let thunk = program
@@ -1125,9 +1196,7 @@ fn an_import_thunk_ends_at_its_jump_through_the_slot() {
         .find(|f| f.name == "getenv")
         .unwrap()
         .start;
-    let (program, _) = engine
-        .decode_function(&binary, &program, thunk, &Cancellation::default())
-        .unwrap();
+    let (program, _) = decode_function(&binary, &program, thunk, &Cancellation::default()).unwrap();
     let function = program.function_at(thunk).unwrap();
     let jump = program
         .instructions
@@ -1176,7 +1245,7 @@ fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools(
     );
     let engine = Engine::discover();
     let analysis = engine
-        .analyze_initial(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let start = |name: &str| {
         analysis
@@ -1192,9 +1261,8 @@ fn thumb_firmware_enters_at_an_even_address_and_decodes_past_many_literal_pools(
     assert_eq!(analysis.program.entry, start("entry"));
 
     let pools = start("pools");
-    let (program, _) = engine
-        .decode_function(&binary, &analysis.program, pools, &Cancellation::default())
-        .unwrap();
+    let (program, _) =
+        decode_function(&binary, &analysis.program, pools, &Cancellation::default()).unwrap();
     let function = program.function_at(pools).unwrap();
     let ret = program
         .instructions
@@ -1246,7 +1314,7 @@ int main(int argc, char **argv) {
     );
     let engine = Engine::discover();
     let program = engine
-        .analyze_initial(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let function = |program: &kirin_core::program::Program, name: &str| {
@@ -1260,9 +1328,7 @@ int main(int argc, char **argv) {
     assert!(function(&program, "exit").noreturn);
 
     let die = function(&program, "die").start;
-    let (program, _) = engine
-        .decode_function(&binary, &program, die, &Cancellation::default())
-        .unwrap();
+    let (program, _) = decode_function(&binary, &program, die, &Cancellation::default()).unwrap();
     assert!(function(&program, "die").noreturn);
 }
 
@@ -1317,7 +1383,7 @@ int main(int argc, char **argv) { return work(argc, argc - 1, argc - 2); }
             .success()
     );
     let program = Engine::discover()
-        .analyze_initial(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let fragment = program.function_at(cold).unwrap();
@@ -1361,7 +1427,7 @@ fn an_object_without_functions_still_has_its_relocations_applied() {
 
     // Discovery finds no function in untyped labels, yet the pointer is relocated.
     let program = Engine::discover()
-        .analyze_initial(&object, &Cancellation::default())
+        .analyze_with(&object, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     assert!(!program.object_sections.is_empty());
@@ -1413,7 +1479,7 @@ fn an_object_reads_external_data_where_the_engine_placed_it() {
             .success()
     );
     let program = Engine::discover()
-        .analyze_initial(&object, &Cancellation::default())
+        .analyze_with(&object, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
 
@@ -1447,7 +1513,7 @@ fn mach_o_chained_fixups_load_as_pointers() {
     let binary = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/macho-chained-fixups-arm64");
     let program = Engine::discover()
-        .analyze_initial(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let word = |address: u64| {
@@ -1515,7 +1581,7 @@ fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
 
     let engine = Engine::discover();
     let program = engine
-        .analyze_initial(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let read = |memory: &[kirin_core::program::MemoryBlock]| {
@@ -1566,7 +1632,7 @@ fn object_without_function_symbols_decodes_its_first_label() {
             .success()
     );
     let analysis = Engine::discover()
-        .analyze_initial(&object, &Cancellation::default())
+        .analyze_with(&object, None, &Default::default(), &Cancellation::default())
         .unwrap();
 
     // Nothing says either label is a function: both stay labels. The code

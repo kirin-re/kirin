@@ -356,20 +356,29 @@ mod tests {
         let knowledge = Knowledge::load_at(&program, None, path.clone()).unwrap();
         let code = "long main(long count) {\nreturn helper() + dat_2000; /* note */\n}";
         let start = code.find("note").unwrap();
-        let mut helper =
-            super::super::word_tokens(code, "helper", kirin_core::decompiler::TokenKind::Function);
+        let mut helper = super::super::fixtures::word_tokens(
+            code,
+            "helper",
+            kirin_core::decompiler::TokenKind::Function,
+        );
         helper[0].callee = Some(0x1040);
-        let mut count =
-            super::super::word_tokens(code, "count", kirin_core::decompiler::TokenKind::Variable);
+        let mut count = super::super::fixtures::word_tokens(
+            code,
+            "count",
+            kirin_core::decompiler::TokenKind::Variable,
+        );
         count[0].declaration = Some(kirin_core::decompiler::Declaration::Param);
-        let mut main =
-            super::super::word_tokens(code, "main", kirin_core::decompiler::TokenKind::Function);
+        let mut main = super::super::fixtures::word_tokens(
+            code,
+            "main",
+            kirin_core::decompiler::TokenKind::Function,
+        );
         main[0].declaration = Some(kirin_core::decompiler::Declaration::Function);
         let mut tokens = [
             main,
             count,
             helper,
-            super::super::word_tokens(
+            super::super::fixtures::word_tokens(
                 code,
                 "dat_2000",
                 kirin_core::decompiler::TokenKind::Variable,

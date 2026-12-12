@@ -6,6 +6,10 @@ license.workspace = true
 repository.workspace = true
 description = "Semantic program data and analysis snapshots"
 
+[features]
+# Builds `program::sample`, a hand-written program for the tests and examples of other crates.
+sample = []
+
 [dependencies]
 serde.workspace = true
 

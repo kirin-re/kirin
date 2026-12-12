@@ -170,7 +170,7 @@ mod tests {
     #[test]
     fn language_specific_selector_changes_keep_the_same_durable_variable_record() {
         let program = kirin_core::program::sample();
-        let baseline = crate::decompile::c_tokens(DecompilerOutput {
+        let baseline = crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -213,7 +213,7 @@ mod tests {
         let mut rust = baseline.clone();
         rust.language = "rust".into();
         rust.code = "fn main(argument: i64) -> i64 { argument }".into();
-        rust.tokens = super::super::word_tokens(
+        rust.tokens = super::super::fixtures::word_tokens(
             &rust.code,
             "argument",
             kirin_core::decompiler::TokenKind::Variable,
@@ -276,7 +276,7 @@ mod tests {
             include_str!("../../tests/fixtures/identifiers/go-read_line.part.0.json"),
         ] {
             let program = kirin_core::program::sample();
-            let baseline = super::super::fixture(json, &program);
+            let baseline = super::super::fixtures::fixture(json, &program);
             let path = std::env::temp_dir().join(format!(
                 "kirin-local-labels-{}-{}.kirin",
                 baseline.language,

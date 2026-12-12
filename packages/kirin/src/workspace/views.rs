@@ -86,18 +86,3 @@ pub fn show_program(workspace: Workspace, image: &str) {
         }
     });
 }
-
-/// Shows the built-in sample program (`--sample`) in a program view of `workspace`.
-pub fn open_sample(workspace: Workspace) {
-    let view = match kirin_app::program_view::ProgramView::new(kirin_core::program::sample()) {
-        Ok(view) => view,
-        Err(error) => {
-            log::warn!(target: "kirin::ui", "The sample program could not be shown: {error}");
-            return;
-        }
-    };
-    let id = kirin_app::identity::allocate();
-    crate::panels::program::create(id, view, Vec::new(), None);
-    crate::workspace::shell::add_panel(workspace.key, id);
-    crate::workspace::layout::remove_welcome(workspace);
-}

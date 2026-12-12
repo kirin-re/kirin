@@ -181,7 +181,8 @@ mod tests {
         let code = "long walk(Node *list, Pair *pair)\n{\n  return list->val + pair->head->next + pair->bits + list->other + list->val;\n}\n";
         let mut result = result(code);
         let field = |word: &str, nth: usize, owner: &str, offset: Option<i64>| {
-            let mut token = super::super::word_tokens(code, word, TokenKind::Field).remove(nth);
+            let mut token =
+                super::super::fixtures::word_tokens(code, word, TokenKind::Field).remove(nth);
             token.ty = Some(owner.into());
             token.field = offset;
             token

@@ -3,6 +3,29 @@
 
 use kirin_app::program_view::linear::Listing;
 use kirin_core::data::{DataType, Scalar};
+use kirin_core::program::Program;
+use std::path::Path;
+
+// Returns `program` once background decoding of it from `source` is idle.
+fn decoded(source: &Path, program: Program) -> Program {
+    let background = kirin_app::analysis::decode::background::BackgroundAnalysis::default();
+    let mut shared = std::sync::Arc::new(program);
+    while !background.idle() {
+        let batch = background
+            .run_batch(
+                source,
+                &shared,
+                &[],
+                &Default::default(),
+                &Default::default(),
+            )
+            .unwrap();
+        if let Some(view) = batch.view {
+            shared = view.program;
+        }
+    }
+    std::sync::Arc::unwrap_or_clone(shared)
+}
 
 #[test]
 #[ignore = "requires kirin-engine and installed binaries"]
@@ -11,7 +34,12 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
 
     for input in inputs.split_whitespace() {
         let analysis = kirin_analysis::Engine::discover()
-            .analyze(input.as_ref(), &Default::default())
+            .analyze_with(
+                input.as_ref(),
+                None,
+                &Default::default(),
+                &Default::default(),
+            )
             .unwrap();
         let mut program = analysis.program;
         let strings_only = program.data.len();
@@ -118,25 +146,8 @@ fn raw_images_type_data_from_instruction_references() {
         .program;
     assert_eq!(program.regions.len(), 2);
 
-    // The end state of background decoding, which grows a raw image from its entry.
-    let background = kirin_app::analysis::decode::background::BackgroundAnalysis::default();
-    let mut shared = std::sync::Arc::new(program);
-    while !background.idle() {
-        if let Some(view) = background
-            .run_batch(
-                &input,
-                &shared,
-                &[],
-                &Default::default(),
-                &Default::default(),
-            )
-            .unwrap()
-            .view
-        {
-            shared = view.program;
-        }
-    }
-    let mut program = std::sync::Arc::unwrap_or_clone(shared);
+    // Background decoding grows a raw image from its entry.
+    let mut program = decoded(&input, program);
 
     // As raw open does: Kuna has no string inventory without object metadata.
     program.evidence.strings = kirin_analysis::data::scan_strings(&program);
@@ -225,15 +236,13 @@ int main(int argc, char **argv) {
 
     let engine = kirin_analysis::Engine::discover();
     let cancel = Default::default();
-    let program = engine.analyze(&binary, &cancel).unwrap().program;
+    let program = engine
+        .analyze_with(&binary, None, &Default::default(), &cancel)
+        .unwrap()
+        .program;
 
-    // As background decoding does, which reads the references of each instruction.
-    let (program, _) = engine
-        .decode_function(&binary, &program, address("main"), &cancel)
-        .unwrap();
-    let (mut program, _) = engine
-        .decode_function(&binary, &program, address("pick"), &cancel)
-        .unwrap();
+    // Background decoding reads the references of each instruction.
+    let mut program = decoded(&binary, program);
     kirin_analysis::data::infer(&mut program);
     let kind = |address| {
         program

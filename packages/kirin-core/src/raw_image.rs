@@ -283,15 +283,6 @@ impl RawImage {
         sources
     }
 
-    /// Checks an image that reads no other file against the `length` of the imported file.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same messages as `validate_with`.
-    pub fn validate(&self, length: u64) -> Result<(), &'static str> {
-        self.validate_with(length, &|_| None)
-    }
-
     /// Checks the image against the `length` of the imported file and of other files.
     ///
     /// `lengths` gives the length of each other file, or `None` when that file is
@@ -427,7 +418,7 @@ mod tests {
         });
         assert_eq!(raw.other_sources(), ["sha256:rom"]);
         assert_eq!(
-            raw.validate(0x10),
+            raw.validate_with(0x10, &|_| None),
             Err("A region reads a file that is unavailable")
         );
         let lengths = |length| move |id: &str| (id == "sha256:rom").then_some(length);
@@ -441,7 +432,7 @@ mod tests {
         raw.regions[1].source = Some("sha256:own".into());
         assert!(raw.other_sources().is_empty());
         assert_eq!(
-            raw.validate(0x10),
+            raw.validate_with(0x10, &|_| None),
             Err("Region bytes must lie within the file")
         );
     }
@@ -453,16 +444,16 @@ mod tests {
             executable: false,
             ..RawRegion::file("rodata", 0x20, 0x20, 0x8020)
         });
-        assert!(raw.validate(0x40).is_ok());
+        assert!(raw.validate_with(0x40, &|_| None).is_ok());
 
         // Parts of the file may stay unmapped.
-        assert!(raw.validate(0x41).is_ok());
+        assert!(raw.validate_with(0x41, &|_| None).is_ok());
         assert!(
-            raw.validate(0x3f).is_err(),
+            raw.validate_with(0x3f, &|_| None).is_err(),
             "bytes past the end of the file"
         );
         raw.regions[1].name = " ".into();
-        assert!(raw.validate(0x40).is_err());
+        assert!(raw.validate_with(0x40, &|_| None).is_err());
 
         // RAM elsewhere, and the same bytes mapped at a second address.
         raw.regions[1] = RawRegion {
@@ -475,30 +466,36 @@ mod tests {
             executable: false,
             ..RawRegion::file("mirror", 0, 0x20, 0x1_0000)
         });
-        assert!(raw.validate(0x40).is_ok());
+        assert!(raw.validate_with(0x40, &|_| None).is_ok());
         raw.regions[2].address = 0x8010;
-        assert_eq!(raw.validate(0x40), Err("Memory regions must not overlap"));
+        assert_eq!(
+            raw.validate_with(0x40, &|_| None),
+            Err("Memory regions must not overlap")
+        );
         raw.regions[2].address = 0x1_0000;
         raw.regions[1].initialized = Some(0x1001);
-        assert!(raw.validate(0x40).is_err());
+        assert!(raw.validate_with(0x40, &|_| None).is_err());
         raw.regions[1].initialized = Some(0);
 
         // MMIO registers: zero-filled memory can be volatile, file bytes cannot.
         raw.regions[1].volatile = true;
-        assert!(raw.validate(0x40).is_ok());
+        assert!(raw.validate_with(0x40, &|_| None).is_ok());
         raw.regions[1].initialized = Some(4);
         assert_eq!(
-            raw.validate(0x40),
+            raw.validate_with(0x40, &|_| None),
             Err("Only zero-filled memory regions can be volatile")
         );
         raw.regions[1].initialized = Some(0);
         raw.regions[0].executable = false;
         assert_eq!(
-            raw.validate(0x40),
+            raw.validate_with(0x40, &|_| None),
             Err("Mark at least one memory region as executable")
         );
         raw.regions.clear();
-        assert_eq!(raw.validate(0x40), Err("Add a memory region"));
+        assert_eq!(
+            raw.validate_with(0x40, &|_| None),
+            Err("Add a memory region")
+        );
     }
 
     #[test]
@@ -521,10 +518,10 @@ mod tests {
     #[test]
     fn validates_address_width_extent_and_instruction_alignment() {
         let mut raw = RawImage::whole_file("x86:LE:32:default:gcc", "", 0xfffffff0, 16);
-        assert!(raw.validate(16).is_ok());
+        assert!(raw.validate_with(16, &|_| None).is_ok());
         raw.regions[0].length = 17;
-        assert!(raw.validate(17).is_err());
-        assert!(raw.validate(0).is_err());
+        assert!(raw.validate_with(17, &|_| None).is_err());
+        assert!(raw.validate_with(0, &|_| None).is_err());
         raw.regions[0] = RawRegion::file("image", 0, 16, 0x4000);
         raw.target = "ARM:LE:32:v8:default".into();
         raw.isa = Some("thumb".into());
@@ -533,7 +530,7 @@ mod tests {
         raw.target = "x86:LE:64:default:gcc".into();
         raw.isa = None;
         raw.regions[0] = RawRegion::file("image", 0, 1, u64::MAX);
-        assert!(raw.validate(1).is_err());
+        assert!(raw.validate_with(1, &|_| None).is_err());
     }
 
     // Returns a catalog of real engine targets, out of catalog order.
@@ -617,13 +614,13 @@ mod tests {
     #[test]
     fn small_address_spaces_bound_the_regions() {
         let mut raw = RawImage::whole_file("6502:LE:16:default:default", "", 0xff00, 0x100);
-        assert!(raw.validate(0x100).is_ok());
+        assert!(raw.validate_with(0x100, &|_| None).is_ok());
         raw.regions[0].length = 0x101;
-        assert!(raw.validate(0x101).is_err());
+        assert!(raw.validate_with(0x101, &|_| None).is_err());
         raw.target = "6502".into();
         raw.regions[0].length = 0x100;
         assert_eq!(
-            raw.validate(0x100),
+            raw.validate_with(0x100, &|_| None),
             Err("Unsupported raw-image architecture")
         );
     }

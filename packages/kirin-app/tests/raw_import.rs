@@ -129,6 +129,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         )
         .unwrap();
     assert_eq!(reopened.program.image, opened.program.image);
+    assert_eq!(reopened.program.raw_image.as_ref(), Some(&raw));
     assert_eq!(
         reopened.program.memory[0].bytes.as_ref(),
         [0xb8, 42, 0, 0, 0, 0xc3]
@@ -147,8 +148,6 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     );
 
     project::discard(saved);
-    let restored = open::restore_from(&opened.program.image, &source).unwrap();
-    assert_eq!(restored.program.raw_image.as_ref(), Some(&raw));
     let mut second = raw.clone();
     second.regions[0].address = 0x8000;
     let other = OpenRequest::default()

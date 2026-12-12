@@ -19,9 +19,6 @@ use zgui::prelude::*;
 
 use super::model;
 
-/// Image of the built-in sample program, which `--sample` restores without a project.
-const SAMPLE: &str = "kirin.sample.v1";
-
 /// Returns the state of program view `id` for the session.
 ///
 /// Views of untitled projects are left out, since a later session could not reopen them.
@@ -36,10 +33,7 @@ pub fn save(id: PanelId) -> Option<Value> {
     let project = app
         .hub
         .projects
-        .with(|p| p.get(&image).and_then(|project| project.file.clone()));
-    if project.is_none() && image != SAMPLE {
-        return None;
-    }
+        .with(|p| p.get(&image).and_then(|project| project.file.clone()))?;
     Some(json!({
         "version": 2,
         "id": id,
@@ -91,7 +85,7 @@ type Prepared = (
 fn prepare(value: &Value) -> Result<Prepared, String> {
     let app = App::get();
     let (program, notes, source, pending) = match value["image"].as_str() {
-        Some(image) if image != SAMPLE => {
+        Some(image) => {
             let file = value["project"]
                 .as_str()
                 .filter(|file| !file.is_empty())
@@ -153,10 +147,7 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                 }
             }
         }
-        Some(SAMPLE) if std::env::args().any(|arg| arg == "--sample") => {
-            (kirin_core::program::sample(), Vec::new(), None, None)
-        }
-        _ => return Err("Import a binary to create a program view.".into()),
+        None => return Err("Import a binary to create a program view.".into()),
     };
     let mut view = ProgramView::new(program).map_err(str::to_owned)?;
     if let Ok(navigation) = serde_json::from_value::<Navigation>(value["navigation"].clone())

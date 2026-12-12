@@ -194,7 +194,7 @@ mod tests {
             ),
         ] {
             let program = kirin_core::program::sample();
-            let mut result = super::super::fixture(json, &program);
+            let mut result = super::super::fixtures::fixture(json, &program);
             assert_eq!(
                 &result.code[super::super::labels::declaration_name(&result).unwrap()],
                 expected

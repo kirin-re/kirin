@@ -473,7 +473,7 @@ mod tests {
     };
 
     fn result(code: &str, variables: Vec<(&str, &str, Option<u64>)>) -> DecompilerOutput {
-        crate::decompile::c_tokens(DecompilerOutput {
+        crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             function: Location {
                 image: "test".into(),

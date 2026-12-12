@@ -129,7 +129,7 @@ fn image_identity(program: &Program, source: Option<&Path>) -> ImageIdentity {
 /// Creates an untitled project for a program just imported from `source`.
 ///
 /// The project embeds the source bytes and the other files the program needs. Without a
-/// source, as for the built-in sample, the project embeds nothing.
+/// source, the project embeds nothing.
 ///
 /// # Errors
 ///
@@ -518,7 +518,7 @@ pub struct ProjectProgram {
     /// Path that holds the source bytes for the engine.
     ///
     /// This is the original file if it is unchanged, or otherwise an unpacked copy. It is
-    /// `None` only for the built-in sample program, which has no file.
+    /// `None` for a program without a file.
     pub source: Option<PathBuf>,
 
     /// Import settings for a source without an executable header.

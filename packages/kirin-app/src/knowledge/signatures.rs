@@ -455,7 +455,7 @@ pub fn named_types(ty: &TypeExpr) -> Vec<kirin_core::types::TypeId> {
 }
 
 #[cfg(test)]
-mod declaration_tests {
+mod tests {
     use super::*;
 
     #[test]

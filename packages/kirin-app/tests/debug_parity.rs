@@ -212,10 +212,29 @@ struct Tally {
 
 fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
     let cancel = Cancellation::default();
-    let mut analysis = Engine::discover().analyze(binary, &cancel).unwrap();
-    analysis.program.debug =
-        std::sync::Arc::new(kirin_app::types::debug::layer(&analysis.program, binary).unwrap());
-    let program = analysis.program;
+    let opened = Engine::discover()
+        .analyze_with(binary, None, &Default::default(), &cancel)
+        .unwrap();
+    // Functions are decompiled once background decoding has decoded them, as in the app.
+    let background = kirin_app::analysis::decode::background::BackgroundAnalysis::default();
+    let mut shared = std::sync::Arc::new(opened.program);
+    while !background.idle() {
+        let batch = background
+            .run_batch(
+                binary,
+                &shared,
+                &[],
+                &Default::default(),
+                &Default::default(),
+            )
+            .unwrap();
+        if let Some(view) = batch.view {
+            shared = view.program;
+        }
+    }
+    let mut program = std::sync::Arc::unwrap_or_clone(shared);
+    program.debug = std::sync::Arc::new(kirin_app::types::debug::layer(&program, binary).unwrap());
+    let program = program;
     assert!(
         program.debug.from_kirin(),
         "{name}: expected C debug info, got {:?}",
@@ -398,7 +417,9 @@ fn other_languages_debug_info_is_the_engines() {
     let cancel = Cancellation::default();
 
     for (language, binary) in &inputs {
-        let mut analysis = Engine::discover().analyze(binary, &cancel).unwrap();
+        let mut analysis = Engine::discover()
+            .analyze_with(binary, None, &Default::default(), &cancel)
+            .unwrap();
         let debug = kirin_app::types::debug::layer(&analysis.program, binary).unwrap();
         assert_eq!(
             debug.engine_language.as_deref(),
@@ -465,7 +486,9 @@ fn a_pdb_travels_with_its_project() {
         panic!("clang-cl and rust-lld could not build a PE with a PDB");
     };
     let cancel = Cancellation::default();
-    let mut analysis = Engine::discover().analyze(&binary, &cancel).unwrap();
+    let mut analysis = Engine::discover()
+        .analyze_with(&binary, None, &Default::default(), &cancel)
+        .unwrap();
     let debug = layer(&analysis.program, &binary).unwrap();
     assert!(debug.from_kirin(), "no PDB was read");
     assert_eq!(debug.files.len(), 1, "the PDB is the debug info's file");
@@ -535,7 +558,7 @@ fn a_chosen_pdb_must_match_its_program() {
     let (binary, other) = (exe("clang-cl-x86_64-O1"), exe("clang-cl-i686-O1"));
     let cancel = Cancellation::default();
     let program = Engine::discover()
-        .analyze(&binary, &cancel)
+        .analyze_with(&binary, None, &Default::default(), &cancel)
         .unwrap()
         .program;
     let pdb = binary.with_extension("pdb");
@@ -590,7 +613,10 @@ fn a_chosen_pdb_must_match_its_program() {
 
     // An ELF with DWARF offers DWARF and no PDB; stripped, nothing.
     let elf = exe("gcc-x86_64-O0");
-    let program = Engine::discover().analyze(&elf, &cancel).unwrap().program;
+    let program = Engine::discover()
+        .analyze_with(&elf, None, &Default::default(), &cancel)
+        .unwrap()
+        .program;
 
     assert_eq!(
         available(&program, &elf),

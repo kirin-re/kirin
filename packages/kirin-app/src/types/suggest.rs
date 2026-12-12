@@ -350,7 +350,7 @@ mod tests {
     use kirin_core::{Location, decompiler::EngineType};
 
     fn result(types: Vec<EngineType>, variables: Vec<Variable>) -> DecompilerOutput {
-        crate::decompile::c_tokens(DecompilerOutput {
+        crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             function: Location {
                 image: "test".into(),

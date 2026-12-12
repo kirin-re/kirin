@@ -10,7 +10,7 @@ fn automatic_queue_finishes_without_navigation_preserves_override_and_detects_mu
     let path = std::env::temp_dir().join(format!("kirin-background-live-{}", std::process::id()));
     std::fs::copy("/usr/bin/ls", &path).unwrap();
     let opened = kirin_analysis::Engine::discover()
-        .analyze_initial(&path, &Default::default())
+        .analyze_with(&path, None, &Default::default(), &Default::default())
         .unwrap();
     let excluded = opened.program.functions.last().unwrap().clone();
     let ranges = vec![ClassifiedRange {

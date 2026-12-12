@@ -19,7 +19,7 @@ pub fn source_identity(path: &Path) -> Result<String, String> {
 /// A member of a static library, as listed by the engine.
 pub use kirin_analysis::archive::Member;
 
-// Error for a project program with no file, which only the built-in sample is.
+// Error for a project program with no file.
 const NO_SOURCE: &str = "This program has no file to open";
 
 /// Kuna build of the engine this build of Kirin uses, such as `kirin-v1.1016.1`.
@@ -381,7 +381,7 @@ impl OpenRequest {
         target: Target,
         options: &kirin_core::analysis::AnalysisOptions,
     ) -> Result<Option<OpenedProgram>, String> {
-        let Ok(cached) = restore_at(image, Some(target.path())) else {
+        let Ok(cached) = restore(image, target.path()) else {
             return Ok(None);
         };
         let raw = match target {
@@ -505,43 +505,20 @@ fn cache_path(image: &str) -> Result<PathBuf, String> {
         .join(format!("{hash}.{CACHE_EXTENSION}")))
 }
 
-/// Restores the cached analysis of `image`, reading mapped bytes from its original input.
-///
-/// # Errors
-///
-/// Returns an error if no cache for `image` exists for this analysis and engine version.
-pub fn restore(image: &str) -> Result<OpenedProgram, String> {
-    restore_at(image, None)
-}
-
 /// Restores the cached analysis of `image`, reading mapped bytes from `source`.
 ///
 /// # Errors
 ///
 /// Returns an error if the cache is missing or incompatible, or if `source` no longer
 /// provides the mapped bytes.
-pub fn restore_from(image: &str, source: &Path) -> Result<OpenedProgram, String> {
-    restore_at(image, Some(source))
-}
-
-fn restore_at(image: &str, source: Option<&Path>) -> Result<OpenedProgram, String> {
+fn restore(image: &str, source: &Path) -> Result<OpenedProgram, String> {
     let mut opened = read_cache(&cache_path(image)?, image)?;
-    if let Some(source) = source {
-        opened.source = source.canonicalize().map_err(|e| e.to_string())?;
-    }
-
+    opened.source = source.canonicalize().map_err(|e| e.to_string())?;
     let memory = match &opened.program.raw_image {
         Some(raw) => kirin_analysis::Engine::raw_memory(&opened.source, raw),
         None => kirin_analysis::Engine::loaded_memory(&opened.source, &opened.program),
     };
-    match memory {
-        Ok(memory) => opened.program.memory = memory,
-        Err(_) if source.is_some() => return Err("Input changed while restoring analysis".into()),
-        Err(_) => opened.notes.push(
-            "Original input unavailable or changed; mapped byte backing could not be restored"
-                .into(),
-        ),
-    }
+    opened.program.memory = memory.map_err(|_| "Input changed while restoring analysis")?;
     Ok(opened)
 }
 

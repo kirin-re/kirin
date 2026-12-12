@@ -150,7 +150,7 @@ mod tests {
         let code =
             "/* helper */\nint *helper(int value) {\n  /* α note */\n  return helper(value);\n}";
         let start = code.find("α note").unwrap();
-        crate::decompile::c_tokens(DecompilerOutput {
+        crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

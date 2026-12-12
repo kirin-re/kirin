@@ -48,7 +48,7 @@ fn a_forced_union_field_is_read_until_automatic_or_undo() {
     );
 
     let program = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let function = program

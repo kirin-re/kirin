@@ -8,7 +8,7 @@ use crate::{
     Cancellation, Engine, Error, Result,
     decode::{self, flow},
     engine::input,
-    load::{Object, container, fixups, raw_image, unwind},
+    load::{Object, fixups, raw_image, unwind},
     source,
 };
 use kirin_core::{
@@ -16,7 +16,7 @@ use kirin_core::{
     linkage::SymbolKind,
     program::{Function, Program},
 };
-use kirin_engine_protocol::{Discovery, Input, LoadFacts, PointerCoverage, Query, Reply};
+use kirin_engine_protocol::{Discovery, Input, LoadFacts, PointerCoverage};
 use std::path::{Path, PathBuf};
 
 /// Program opened by one of the `Engine` analysis entry points.
@@ -31,14 +31,6 @@ pub struct Analysis {
 }
 
 impl Engine {
-    /// Analyzes the program at `input` with default options and a full startup listing.
-    ///
-    /// Every executable region has its first 64 KiB decoded and the string inventory is
-    /// read.
-    pub fn analyze(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, false, None, None, Some(&Default::default()))
-    }
-
     /// Loads the program at `input` as its loader reads it, without function discovery.
     ///
     /// `member` selects a member when `input` is an archive. The result holds the bytes,
@@ -50,7 +42,7 @@ impl Engine {
         member: Option<&str>,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, true, None, member, None)
+        self.analyze_impl(input, cancel, None, member, None)
     }
 
     /// Analyzes the program at `input` with `options` and returns its first useful listing.
@@ -63,33 +55,7 @@ impl Engine {
         options: &kirin_core::analysis::AnalysisOptions,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, true, None, member, Some(options))
-    }
-
-    /// Analyzes one member of the static library `archive` and returns its first listing.
-    ///
-    /// `selector` names the member as `name` or `name#K`.
-    pub fn analyze_member(
-        &self,
-        archive: &Path,
-        selector: &str,
-        cancel: &Cancellation,
-    ) -> Result<Analysis> {
-        self.analyze_impl(
-            archive,
-            cancel,
-            true,
-            None,
-            Some(selector),
-            Some(&Default::default()),
-        )
-    }
-
-    /// Analyzes the program at `input` and decodes only the flow of its entry function.
-    ///
-    /// The application schedules the remaining known functions in the background.
-    pub fn analyze_initial(&self, input: &Path, cancel: &Cancellation) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, true, None, None, Some(&Default::default()))
+        self.analyze_impl(input, cancel, None, member, Some(options))
     }
 
     /// Loads a raw image and prepares it for analysis.
@@ -120,14 +86,13 @@ impl Engine {
         raw: &kirin_core::raw_image::RawImage,
         cancel: &Cancellation,
     ) -> Result<Analysis> {
-        self.analyze_impl(input, cancel, true, Some(raw), None, None)
+        self.analyze_impl(input, cancel, Some(raw), None, None)
     }
 
     fn analyze_impl(
         &self,
         input: &Path,
         cancel: &Cancellation,
-        initial: bool,
         raw: Option<&kirin_core::raw_image::RawImage>,
         member: Option<&str>,
         options: Option<&kirin_core::analysis::AnalysisOptions>,
@@ -336,34 +301,19 @@ impl Engine {
         );
         let entry = program.entry;
         for region in program.regions.iter().filter(|r| r.executable && !unknown) {
-            // Startup decoding has a fixed budget. Remaining bytes stay mapped and undecoded.
-            let start = if initial {
-                if region.contains(entry) {
-                    entry
-                } else {
-                    continue;
-                }
-            } else {
-                region.start
-            };
-            let count = if initial {
-                program
-                    .functions
-                    .iter()
-                    .find(|f| f.start <= entry && entry < f.end)
-                    .map_or(256, |f| f.end - entry)
-                    .min(4096)
-                    .min(region.end().unwrap() - start)
-            } else {
-                region.length.min(64 * 1024)
-            };
-
-            if !initial && count < region.length {
-                notes.push(format!(
-                    "Startup decoding is limited to the first 64 KiB of {}; additional known functions decode in the background",
-                    region.name
-                ));
+            // Startup decoding covers only the entry function, up to a fixed budget. The rest
+            // decodes in the background.
+            if !region.contains(entry) {
+                continue;
             }
+            let start = entry;
+            let count = program
+                .functions
+                .iter()
+                .find(|f| f.start <= entry && entry < f.end)
+                .map_or(256, |f| f.end - entry)
+                .min(4096)
+                .min(region.end().unwrap() - start);
             let window = start..start + count;
             let listing = decode::lift(&decoder, std::slice::from_ref(&window), cancel, false)?
                 .pop()
@@ -396,16 +346,6 @@ impl Engine {
                 program.instructions.push(instruction);
             }
         }
-        if !initial && raw.is_none() {
-            let engine = input::container(&input, member);
-            match self.query(&Query::Strings { input: engine }, cancel, false) {
-                Ok(Reply::Strings(strings)) => container::add_strings(&mut program, strings)?,
-                Ok(_) => return Err(crate::engine::unexpected()),
-                Err(Error::Cancelled) => return Err(Error::Cancelled),
-                Err(error) => notes.push(format!("Strings unavailable: {error}")),
-            }
-        }
-
         program.instructions.sort_by_key(|i| i.address);
         program.functions.sort_by_key(|f| f.start);
         let blocks: Vec<_> = program

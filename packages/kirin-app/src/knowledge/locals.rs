@@ -311,7 +311,7 @@ mod tests {
             line_numbers: vec![3],
             addresses: vec![0x1000 + index],
         };
-        let baseline = crate::decompile::c_tokens(DecompilerOutput {
+        let baseline = crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -442,7 +442,7 @@ mod tests {
             line_numbers: vec![3],
             addresses: vec![0x1001],
         };
-        let baseline = crate::decompile::c_tokens(DecompilerOutput {
+        let baseline = crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

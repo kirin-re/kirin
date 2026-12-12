@@ -507,6 +507,7 @@ fn declaration(result: &DecompilerOutput, index: usize) -> Option<Range<usize>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decompile::draft::{Draft, FieldKind};
     use kirin_core::{decompiler::Variable, program::sample};
     #[test]
     fn new_comments_require_a_caret_at_a_mapped_line_end() {
@@ -644,7 +645,7 @@ mod tests {
     }
 
     fn code(text: &str) -> DecompilerOutput {
-        super::super::c_tokens(DecompilerOutput {
+        super::super::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -777,11 +778,11 @@ mod tests {
         baseline.variables[1].kind = "arg".into();
         baseline.variables[1].arg_index = Some(1);
         baseline.variables[1].name = "param_2".into();
-        let baseline = super::super::c_tokens(baseline);
+        let baseline = super::super::fixtures::c_tokens(baseline);
         let mut display = baseline.clone();
         display.code = "long test(long a1, long a1) { return a1 + a1; }".into();
         display.variables[0].name = "a1".into();
-        let display = super::super::c_tokens(display);
+        let display = super::super::fixtures::c_tokens(display);
         let fields = local_fields(&display).unwrap();
         assert_eq!(fields.len(), 2);
         assert_eq!(
@@ -806,13 +807,13 @@ mod tests {
         second.name = "v2".into();
         second.addresses = vec![0x1002];
         baseline.variables.push(second);
-        let baseline = super::super::c_tokens(baseline);
+        let baseline = super::super::fixtures::c_tokens(baseline);
         let mut display = baseline.clone();
         display.code = "long test(long a0) { long v2; long v3; return v2 + v3; }".into();
         display.variables[1].name = "v2".into();
         display.variables[2].name = "v3".into();
         display.variables[2].line_numbers = vec![20];
-        let mut display = super::super::c_tokens(display);
+        let mut display = super::super::fixtures::c_tokens(display);
         let fields = local_fields(&display).unwrap();
         let renamed = fields.iter().find(|field| field.selector == "v2").unwrap();
         let renumbered = fields.iter().find(|field| field.selector == "v3").unwrap();
@@ -829,12 +830,6 @@ mod tests {
         display.variables.push(display.variables[2].clone());
         assert!(original_local(&baseline, &display, renumbered).is_err());
     }
-}
-
-#[cfg(test)]
-mod comment_delimiter_tests {
-    use super::*;
-    use crate::decompile::draft::{Draft, FieldKind};
 
     #[test]
     fn deleting_delimiters_and_whole_comments_preserves_comment_body() {

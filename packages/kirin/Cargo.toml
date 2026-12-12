@@ -52,3 +52,6 @@ winresource = "0.1"
 # a missing portal as a cancel. Same version rfd uses through ashpd.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[dev-dependencies]
+kirin-core = { workspace = true, features = ["sample"] }

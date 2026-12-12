@@ -41,7 +41,7 @@ fn project_annotations_reapply_with_fresh_mappings_and_explain_rejections() {
     );
 
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
     let function = program
@@ -441,7 +441,7 @@ fn local_comments_survive_engine_renames_and_reopen() {
     );
 
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
     let function = program
@@ -563,7 +563,7 @@ fn call_and_global_edits_keep_caller_context_and_reapply_labels() {
     );
 
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
     let caller = program
@@ -681,7 +681,7 @@ fn compiler_suffixes_resolve_in_original_output_and_remain_editable() {
     );
 
     let program = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let caller = program

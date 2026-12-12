@@ -21,8 +21,6 @@ pub struct Arguments {
     pub import: Option<PathBuf>,
     /// `--import-raw`: import it through the raw-import wizard.
     pub raw: bool,
-    /// `--sample`: open the built-in sample program in the first window.
-    pub sample: bool,
 }
 
 impl Arguments {
@@ -31,8 +29,6 @@ impl Arguments {
         for argument in arguments {
             if argument == "--import-raw" {
                 parsed.raw = true;
-            } else if argument == "--sample" {
-                parsed.sample = true;
             } else if !argument.to_string_lossy().starts_with('-') && parsed.import.is_none() {
                 parsed.import = Some(PathBuf::from(argument));
             }
@@ -68,9 +64,6 @@ pub fn start(arguments: Arguments) {
     }
     for problem in app.startup_problems.get_value() {
         first.warn("keys", "Shortcuts not loaded", problem);
-    }
-    if arguments.sample && !first.has_views() {
-        crate::workspace::views::open_sample(first);
     }
     if let Some(path) = arguments.import {
         crate::workspace::import::begin(first, path, arguments.raw);

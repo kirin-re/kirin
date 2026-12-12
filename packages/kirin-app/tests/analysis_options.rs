@@ -251,7 +251,6 @@ fn programs_load_then_analyze_with_their_options() {
     assert!(fresh.program.analysis.is_none());
     assert_eq!(pending.as_ref(), Some(&signed));
     project::discard(&reopened.knowledge);
-    assert!(open::restore(&identified.program.image).is_err());
 
     // C++ names come back demangled, name-only, as the engine prints the
     // program's own symbols.

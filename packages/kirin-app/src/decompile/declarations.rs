@@ -355,7 +355,7 @@ mod tests {
     }
 
     fn result() -> DecompilerOutput {
-        crate::decompile::c_tokens(DecompilerOutput {
+        crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

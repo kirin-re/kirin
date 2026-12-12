@@ -79,7 +79,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
     );
 
     let program = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let function = program

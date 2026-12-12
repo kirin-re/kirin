@@ -343,7 +343,7 @@ mod tests {
         words: &[(&str, TokenKind, Option<Declaration>)],
     ) -> DecompilerOutput {
         for (word, kind, declaration) in words {
-            let mut tokens = super::super::word_tokens(&result.code, word, *kind);
+            let mut tokens = super::super::fixtures::word_tokens(&result.code, word, *kind);
             tokens[0].declaration = *declaration;
             result.tokens.extend(tokens);
         }

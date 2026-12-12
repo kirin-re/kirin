@@ -50,7 +50,7 @@ fn typed_globals_decompile_with_their_field_names() {
     );
 
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let baseline = &analysis.program;
     let check = baseline
@@ -159,7 +159,7 @@ fn local_types_and_signatures_name_fields() {
     );
 
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let baseline_program = &analysis.program;
     let walk = baseline_program
@@ -313,7 +313,7 @@ fn recovered_records_adopt_and_rename_fields() {
     );
 
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
     let score = program
@@ -437,7 +437,7 @@ fn installed_binary_records_share_adopted_names() {
     );
     std::fs::create_dir(&fixture.0).unwrap();
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
     let mut knowledge =
@@ -576,7 +576,7 @@ fn structures_from_uses_and_auto_fill() {
     );
 
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
     let start = |name: &str| {
@@ -697,7 +697,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
     );
 
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let baseline_program = &analysis.program;
     let walk = baseline_program
@@ -862,7 +862,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     );
 
     let mut analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
 
     // What opening the program does: the debug info becomes a type layer.
@@ -995,7 +995,7 @@ fn debug_info_bit_fields_resolve_without_an_engine_owner() {
     );
 
     let mut analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     analysis.program.debug =
         std::sync::Arc::new(kirin_app::types::debug::layer(&analysis.program, &binary).unwrap());
@@ -1062,7 +1062,7 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
     );
 
     let mut analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     analysis.program.debug =
         std::sync::Arc::new(kirin_app::types::debug::layer(&analysis.program, &binary).unwrap());
@@ -1128,7 +1128,7 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
     );
 
     let mut analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     analysis.program.debug =
         std::sync::Arc::new(kirin_app::types::debug::layer(&analysis.program, &binary).unwrap());
@@ -1231,7 +1231,7 @@ fn callee_signatures_type_their_callers() {
     );
 
     let analysis = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap();
     let program = &analysis.program;
     let start = |name: &str| {

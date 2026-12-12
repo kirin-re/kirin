@@ -342,46 +342,8 @@ impl Instruction {
     }
 }
 
-/// Builders of lifted instructions for tests.
-#[cfg(test)]
-pub(crate) mod build {
-    use super::*;
-
-    /// Returns a varnode in `space`.
-    pub fn v(space: &str, offset: u64, size: u64) -> Varnode {
-        Varnode {
-            space: Space::named(space),
-            offset,
-            size,
-        }
-    }
-
-    /// Returns an op with the SLEIGH opcode `opcode`, such as `INT_ADD`.
-    pub fn op(opcode: &str, output: Option<Varnode>, inputs: Vec<Varnode>) -> Op {
-        Op {
-            opcode: Opcode::from_name(opcode).expect("a p-code opcode"),
-            output,
-            inputs: inputs.into(),
-        }
-    }
-
-    /// Returns an instruction of `size` bytes at `address` that lifts to `ops`.
-    pub fn insn(address: u64, size: u64, ops: Vec<Op>) -> Instruction {
-        Instruction {
-            address,
-            size,
-            bytes: vec![0; size as usize],
-            mnemonic: String::new(),
-            operands: String::new(),
-            ops,
-            context_commits: 0,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::build::{insn, op, v};
     use super::*;
     use crate::decode::flow::Flow;
 
@@ -590,5 +552,36 @@ mod tests {
             ]
         );
         assert!(Listing::of(lifted(2)).is_err());
+    }
+
+    // Returns a varnode in `space`.
+    fn v(space: &str, offset: u64, size: u64) -> Varnode {
+        Varnode {
+            space: Space::named(space),
+            offset,
+            size,
+        }
+    }
+
+    // Returns an op with the SLEIGH opcode `opcode`, such as `INT_ADD`.
+    fn op(opcode: &str, output: Option<Varnode>, inputs: Vec<Varnode>) -> Op {
+        Op {
+            opcode: Opcode::from_name(opcode).expect("a p-code opcode"),
+            output,
+            inputs: inputs.into(),
+        }
+    }
+
+    // Returns an instruction of `size` bytes at `address` that lifts to `ops`.
+    fn insn(address: u64, size: u64, ops: Vec<Op>) -> Instruction {
+        Instruction {
+            address,
+            size,
+            bytes: vec![0; size as usize],
+            mnemonic: String::new(),
+            operands: String::new(),
+            ops,
+            context_commits: 0,
+        }
     }
 }

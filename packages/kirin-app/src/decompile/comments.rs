@@ -186,7 +186,7 @@ mod tests {
             crate::scratch::unique()
         ));
         let knowledge = crate::knowledge::Knowledge::load_at(&program, None, path.clone()).unwrap();
-        let baseline = crate::decompile::c_tokens(DecompilerOutput {
+        let baseline = crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),
@@ -248,7 +248,7 @@ mod tests {
                 .replace("v1", "count")
                 .replace("/* rax */", storage);
             result.variables[0].name = "count".into();
-            let mut result = crate::decompile::c_tokens(result);
+            let mut result = crate::decompile::fixtures::c_tokens(result);
             apply_locals(&mut result, &baseline, &knowledge).unwrap();
             assert!(result.code.contains(storage));
             assert_eq!(result.comments.len(), 1);
@@ -283,7 +283,7 @@ mod tests {
         let mut renumbered = baseline.clone();
         renumbered.code = renumbered.code.replace("v1", "v3");
         renumbered.variables[0].name = "v3".into();
-        let mut renumbered = crate::decompile::c_tokens(renumbered);
+        let mut renumbered = crate::decompile::fixtures::c_tokens(renumbered);
         apply_locals(&mut renumbered, &baseline, &knowledge).unwrap();
         assert_eq!(shown(&renumbered, 0), "Total\nλ");
 
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn header_comments_translate_all_display_locations_and_keep_anchors_distinct() {
-        let mut result = crate::decompile::c_tokens(DecompilerOutput {
+        let mut result = crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             rejected: Vec::new(),
             types: Vec::new(),

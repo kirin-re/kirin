@@ -26,4 +26,6 @@ smallvec = "1"
 libc = "0.2"
 
 [dev-dependencies]
+kirin-engine-protocol = { workspace = true, features = ["opcode-names"] }
+kirin-core = { workspace = true, features = ["sample"] }
 tempfile = "3"

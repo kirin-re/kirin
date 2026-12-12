@@ -218,7 +218,7 @@ pub fn has_header(path: &Path) -> Result<bool> {
 }
 
 #[cfg(test)]
-mod header_tests {
+mod tests {
     #[test]
     fn headers_are_recognized_and_headerless_bytes_are_not() {
         let dir = tempfile::tempdir().unwrap();

@@ -52,7 +52,7 @@ fn constants_display_as_formats_and_enumerations() {
     );
 
     let program = Engine::discover()
-        .analyze(&binary, &Cancellation::default())
+        .analyze_with(&binary, None, &Default::default(), &Cancellation::default())
         .unwrap()
         .program;
     let start = |name: &str| {

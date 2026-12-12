@@ -185,7 +185,7 @@ mod tests {
         }
     }
 
-    use super::super::word_tokens as tokens;
+    use super::super::fixtures::word_tokens as tokens;
 
     // Returns the program with instruction 0x1009 reading `address`.
     fn reading(address: u64) -> Program {
@@ -320,7 +320,7 @@ mod tests {
                 addresses: vec![0x1009],
             },
         ];
-        let mut result = super::super::c_tokens(result);
+        let mut result = super::super::fixtures::c_tokens(result);
 
         let references = resolve(&result, &program);
         assert_eq!(references.len(), 2);
@@ -335,7 +335,7 @@ mod tests {
 
         // Two variables of the same name stay unlinked.
         result.variables.push(result.variables[1].clone());
-        let result = super::super::c_tokens(result);
+        let result = super::super::fixtures::c_tokens(result);
         assert_eq!(linked(&result, &program).len(), 1);
     }
 

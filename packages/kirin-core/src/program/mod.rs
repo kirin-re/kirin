@@ -805,8 +805,7 @@ impl Program {
 }
 
 /// Creates a small hand-written program for unit tests and examples.
-///
-/// The application never shows it because its views hold only programs loaded from files.
+#[cfg(any(test, feature = "sample"))]
 pub fn sample() -> Program {
     let instruction = |address, bytes: &[u8], mnemonic: &str, operands: &str, target| Instruction {
         address,
