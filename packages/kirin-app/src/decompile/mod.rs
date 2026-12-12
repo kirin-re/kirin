@@ -39,6 +39,10 @@ use kirin_core::{
 use selection::unclassified_warning;
 use std::path::Path;
 
+//
+// MARK: Outputs and inputs
+//
+
 /// Returns the prototype of a decompilation as a single line.
 ///
 /// The prototype is the text before the opening brace of the body. Comments, `__attribute__((…))`
@@ -251,6 +255,10 @@ pub fn preview(
 pub fn rebase(result: &mut DecompilerOutput, revision: u64) {
     result.revision = revision;
 }
+
+//
+// MARK: Requests
+//
 
 /// Cancellable decompile request that can force an output language.
 ///
@@ -531,6 +539,10 @@ fn function_comment(
         comments::prepend_function(result, text);
     }
 }
+
+//
+// MARK: Engine messages
+//
 
 // Rewrites a Kuna failure in words that a user can act on. The detail is the last non-empty line of
 // the failure.

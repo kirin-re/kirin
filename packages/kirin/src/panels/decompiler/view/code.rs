@@ -26,6 +26,10 @@ use crate::panels::decompiler::type_completion::Completion;
 use crate::panels::decompiler::view::completion::CompletionPopupProps;
 use crate::panels::decompiler::view::theme_colors::ThemeColorsProps;
 
+//
+// MARK: Editor events
+//
+
 /// Places `range` as the only selection of the editor. If `reversed` is true, the head is at its
 /// start.
 pub(crate) fn place_selection(
@@ -320,6 +324,10 @@ impl Decompiler {
     }
 }
 
+//
+// MARK: Code view
+//
+
 #[component]
 pub(crate) fn Code(model: Decompiler) -> impl IntoView {
     let writing = model.writing.get_value();
@@ -556,6 +564,10 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
         }
     }
 }
+
+//
+// MARK: Marks
+//
 
 impl Decompiler {
     /// Returns the background marks for the selection.

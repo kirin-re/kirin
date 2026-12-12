@@ -12,6 +12,10 @@ use kirin_app::program_view::linear::{Fold, Listing, Row};
 use kirin_app::references::Index as References;
 use kirin_core::program::Program;
 
+//
+// MARK: Row data
+//
+
 /// Number of bytes that the byte column of a code or data row previews.
 pub const BYTE_PREVIEW: u64 = 6;
 /// Width of the byte column in CSS pixels at 100 % zoom.
@@ -189,6 +193,10 @@ impl RowData {
         selection.contains(self.address)
     }
 }
+
+//
+// MARK: Row text
+//
 
 /// Splits `line` into spans wherever a token or a link starts or ends.
 fn spans(line: &Line, links: &[(Range<usize>, u64)], imported: &[Range<usize>]) -> Vec<Span> {
@@ -391,6 +399,10 @@ fn body(source: &Source, row: &Row) -> Option<Body> {
         .collect();
     Some((line, links, imported))
 }
+
+//
+// MARK: Building rows
+//
 
 /// Returns row `index` of the listing, or a blank row past its end.
 pub fn build(source: &Source, index: u64) -> RowData {

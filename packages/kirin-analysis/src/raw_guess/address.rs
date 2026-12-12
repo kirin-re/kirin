@@ -12,6 +12,10 @@
 
 use std::{collections::HashMap, io::Read, path::Path};
 
+//
+// MARK: Guesses
+//
+
 /// Kind of evidence that a load-address guess is based on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evidence {
@@ -118,6 +122,10 @@ fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     }
 }
 
+//
+// MARK: Calls
+//
+
 // Encodings of the call and return instructions of a processor that `by_calls` searches for.
 struct Calls {
     opcode: &'static [u8],
@@ -207,6 +215,10 @@ fn by_calls(bytes: &[u8], calls: &Calls) -> Option<LoadAddressGuess> {
         evidence: Evidence::Calls,
     })
 }
+
+//
+// MARK: Strings
+//
 
 // Guesses the base from pointer-sized words that point at NUL-terminated ASCII strings.
 // `pointer` tests whether a word value can be a pointer.
@@ -300,6 +312,10 @@ fn by_strings(
         evidence: Evidence::Strings,
     })
 }
+
+//
+// MARK: Vector table
+//
 
 // A Cortex-M image starts with its vector table. The table contains the initial stack pointer, then
 // the reset handler and other exception and interrupt handlers. Each handler is a Thumb address
@@ -410,6 +426,10 @@ fn by_vector_table(bytes: &[u8], little: bool) -> Option<LoadAddressGuess> {
         },
     })
 }
+
+//
+// MARK: Ranking
+//
 
 // Returns the offsets where strings of at least four printable ASCII characters ending in
 // NUL start.

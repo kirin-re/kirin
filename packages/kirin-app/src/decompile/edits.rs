@@ -18,6 +18,10 @@ use kirin_core::{
 };
 use std::path::Path;
 
+//
+// MARK: Edit kinds
+//
+
 /// Declaration edited as text in the decompiler (see [`declarations`]).
 pub struct DeclarationEdit<'a> {
     /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
@@ -140,6 +144,10 @@ pub struct CommentEdit<'a> {
     /// New comment. Blank text removes the comment.
     pub text: &'a str,
 }
+
+//
+// MARK: Saving edits
+//
 
 impl DecompileRequest {
     /// Saves a comment on a local variable and renders the function with it.

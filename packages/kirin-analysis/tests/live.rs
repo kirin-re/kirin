@@ -13,6 +13,10 @@ use std::{
     process::Command,
 };
 
+//
+// MARK: Decoding and decompiling
+//
+
 // Decodes the function that starts at `address` the way background decoding does. The code
 // comes from a complete reference walk of the program.
 fn decode_function(
@@ -479,6 +483,10 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
     );
 }
 
+//
+// MARK: Raw images
+//
+
 /// The engine offers only the byte-addressed languages of its specs as raw targets.
 #[test]
 #[ignore = "requires kirin-engine"]
@@ -634,6 +642,7 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
 //
 // MARK: User types
 //
+
 /// The engine accepts user types as declarations.
 ///
 /// A prototype or a retype then makes the decompiler read fields by name.
@@ -863,6 +872,7 @@ fn user_types_are_accepted_and_name_fields() {
 //
 // MARK: Archives
 //
+
 /// Builds a static library whose two members are both named `util.o`.
 ///
 /// Returns the fixture with the files and the library path.
@@ -1020,6 +1030,10 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
             .is_err()
     );
 }
+
+//
+// MARK: Function boundaries
+//
 
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
@@ -1415,6 +1429,10 @@ int main(int argc, char **argv) { return work(argc, argc - 1, argc - 2); }
     );
 }
 
+//
+// MARK: Relocations
+//
+
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn an_object_without_functions_still_has_its_relocations_applied() {
@@ -1613,6 +1631,10 @@ fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
         target
     );
 }
+
+//
+// MARK: Symbols
+//
 
 /// Hand-written assembly has only untyped labels. The engine therefore discovers no functions.
 ///

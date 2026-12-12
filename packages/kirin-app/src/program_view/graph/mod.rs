@@ -13,6 +13,9 @@ mod spatial;
 use kirin_core::program::{Function, Program};
 use std::collections::BTreeMap;
 
+//
+// MARK: Graph model
+//
 /// Height of the heading of a block in layout coordinates.
 pub const BLOCK_HEADER_HEIGHT: f32 = 36.;
 
@@ -383,6 +386,9 @@ impl Graph {
         }
     }
 
+    //
+    // MARK: Geometry queries
+    //
     /// Returns the indices of the nodes that intersect the rectangle from `low` to `high`.
     pub fn visible_nodes(&self, low: [f32; 2], high: [f32; 2]) -> Vec<usize> {
         self.node_index.intersecting(spatial::Rect(low, high))

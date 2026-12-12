@@ -37,6 +37,10 @@ use zgui::prelude::*;
 use crate::state::App;
 use crate::state::tasks;
 
+//
+// MARK: Service state
+//
+
 /// Background decoding state of one image.
 #[derive(Default)]
 struct ImageState {
@@ -227,6 +231,10 @@ impl Decode {
 fn decode() -> Decode {
     App::get().decode
 }
+
+//
+// MARK: Service interface
+//
 
 /// Publishes `view` as the first baseline of its image and records the file that the engine reads
 /// for it.
@@ -515,6 +523,10 @@ pub fn shutdown() -> impl Future<Output = ()> {
     }
 }
 
+//
+// MARK: Driver
+//
+
 /// Runs one driver step for an image that a view shows.
 ///
 /// Prepares inputs, reconciles them with the session, and starts its loop or a rebuild. `priority`
@@ -595,6 +607,10 @@ fn interactive(hub: Hub) -> bool {
             .any(|s| s.contains("Decompil") || s.contains("Saving"))
     })
 }
+
+//
+// MARK: Batch loop
+//
 
 fn start(image: String, source: PathBuf) {
     let app = App::get();

@@ -8,6 +8,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+//
+// MARK: Opened programs
+//
+
 /// Returns the content hash of the file at `path`. The hash is the source identity of a raw image.
 ///
 /// # Errors
@@ -113,6 +117,10 @@ pub fn raw_targets() -> Result<kirin_core::raw_image::Targets, String> {
         .map_err(|e| e.to_string())
 }
 
+//
+// MARK: Targets
+//
+
 /// Program to open. It is a file, a member of a static library, or a raw image.
 #[derive(Clone, Copy)]
 pub enum Target<'a> {
@@ -203,6 +211,10 @@ impl<'a> Target<'a> {
         }
     }
 }
+
+//
+// MARK: Requests
+//
 
 /// Opens, loads, or analyzes programs for one request that the caller can cancel.
 ///
@@ -694,6 +706,10 @@ fn prune_cache(root: &Path, keep: &Path, budget: u64) {
         }
     }
 }
+
+//
+// MARK: Signature matching
+//
 
 /// Names placeholder functions of `program` from the signature files in its analysis options.
 ///

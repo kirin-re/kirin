@@ -329,6 +329,10 @@ pub struct ArchiveMember {
     pub selector: String,
 }
 
+//
+// MARK: Program snapshot
+//
+
 /// Immutable snapshot of a loaded and analyzed program.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Program {
@@ -874,6 +878,10 @@ impl Program {
         Ok(())
     }
 }
+
+//
+// MARK: Sample program
+//
 
 /// Creates a small hand-written program for unit tests and examples.
 #[cfg(any(test, feature = "sample"))]

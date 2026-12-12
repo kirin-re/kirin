@@ -11,6 +11,10 @@ use crate::Location;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
+//
+// MARK: Decompiler output
+//
+
 /// Result of decompiling one function.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DecompilerOutput {

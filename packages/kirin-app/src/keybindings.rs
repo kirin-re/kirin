@@ -19,6 +19,10 @@ use crate::commands::{self, Command};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
+//
+// MARK: Defaults
+//
+
 /// Focus area in which a binding applies.
 ///
 /// Hosts translate each scope into their own focus contexts.
@@ -108,6 +112,10 @@ pub static DEFAULTS: &[(&Command, &str, Scope)] = &[
     (&commands::SHOW_DECOMPILER, "f5", Scope::Program),
     (&commands::TOGGLE_GRAPH, "space", Scope::Program),
 ];
+
+//
+// MARK: Overrides
+//
 
 /// Key that runs a command after the user overrides are applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -327,6 +335,10 @@ pub fn scope(command: &str, key: &str) -> Scope {
         _ => base,
     }
 }
+
+//
+// MARK: Parsing and display
+//
 
 const MODIFIERS: [&str; 5] = ["ctrl", "alt", "shift", "super", "fn"];
 

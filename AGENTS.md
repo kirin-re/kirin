@@ -186,13 +186,17 @@ After writing or rewriting the docs of a file, read its comments in a row with `
 - **Type and field docs say what the item is for:** Do not describe a struct, constant, or field by listing its parts, as in *"X, and its Y"* or *"State of X: whether A, and B"*. The field docs already list the parts, and the listing needs back-references such as *its* and *that* to hold together. Say what the whole represents or why it exists, in words that fit that item. A tuple field, which has no field names of its own, can name its elements.
 - **`///` (API docs):** Required on `pub` items in library crates (`kirin-core`, `kirin-project`, `kirin-analysis`, `kirin-app`). Describe the caller-facing contract, invariants, and edge cases. If the item exists because a simpler alternative would fail, such as a session that hashes its file once where a per-call hash would be too slow, say so. That is often the most important sentence in the doc. Do not put `///` on routine private helpers unless a structured doc comment genuinely helps maintainers; prefer normal `//` comments internally.
 - **`//` (inline comments):** Explain *why*, not *what*. Document non-obvious invariants, allocator/performance constraints, platform differences, zgui layout and focus quirks, or Kuna engine behavior. Put a short comment beside the step it explains, rather than a long block above a function that walks through its algorithm.
-- **Section markers (`// MARK:`):** In large files with genuinely distinct sections, group code using the three-line header format below so sections show up in editor outlines and minimaps:
+- **Section markers (`// MARK:`):** Divide a file of more than roughly 600 lines into sections with the three-line header below. Editors show these headers in their outlines and minimaps, which is how a reader finds their way around a long file:
   ```rust
   //
   // MARK: <section_name>
   //
   ```
-  Keep `<section_name>` short (a few words at most) because editors allocate limited width to section labels. Use markers sparingly—only for major logical divisions in substantial files, never around individual functions or in small files.
+  - Keep `<section_name>` short (a few words at most) because editors allocate limited width to section labels. Use Kirin's terms, as in `Type table` or `Raw imports`.
+  - Mark every major part of the file, starting with the first one after the imports, so that the outline covers the whole file. A single marker in a long file does not help navigation.
+  - A section is a run of related items, usually a hundred lines or more. Never mark individual functions, and do not mark the `#[cfg(test)] mod tests` block.
+  - Markers may go inside a large `impl` block, indented with it.
+  - When you add code to a marked file, put it in the section where it belongs. If a file has no natural sections, it probably holds several responsibilities, and splitting it is the better fix.
 
 ### 5. Avoid Guesses, Tautologies, Stale History, and Misattached Docs
 

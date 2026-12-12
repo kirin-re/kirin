@@ -37,6 +37,10 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
+//
+// MARK: Annotations
+//
+
 /// Kind of free-text annotation stored at an address.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Property {
@@ -81,6 +85,10 @@ pub fn annotation_preview(value: &str) -> String {
     }
     preview
 }
+
+//
+// MARK: Snapshots
+//
 
 /// Snapshot of the user knowledge in a project file.
 ///
@@ -320,6 +328,10 @@ impl Knowledge {
     pub fn undo_label(&self) -> Option<&str> {
         self.project.undo_label()
     }
+
+    //
+    // MARK: Editing
+    //
 
     /// Sets the annotation of kind `property` at `location`, or clears it if `value` is blank.
     ///

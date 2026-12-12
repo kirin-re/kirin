@@ -30,6 +30,10 @@ use std::{
     sync::Mutex,
 };
 
+//
+// MARK: Locating PDBs
+//
+
 /// CodeView record of a PE file. It contains the GUID, age, and path of the PDB that the PE was
 /// linked with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,6 +178,10 @@ pub fn locate(object: &[u8], source: &Path) -> Option<(PathBuf, Vec<u8>)> {
         (fingerprint(&bytes)? == (record.guid, record.age)).then_some((path, bytes))
     })
 }
+
+//
+// MARK: Declarations
+//
 
 /// Translates the PDB `pdb` of the PE `object` into C declarations.
 ///
@@ -331,6 +339,7 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
 //
 // MARK: Symbols
 //
+
 const S_FRAMEPROC: u16 = 0x1012;
 const S_DEFRANGE_FRAMEPOINTER_REL: u16 = 0x1142;
 const S_DEFRANGE_FRAMEPOINTER_REL_FULL_SCOPE: u16 = 0x1144;
@@ -407,6 +416,7 @@ struct Procedure {
 //
 // MARK: Types
 //
+
 // Entry graph under construction for the DWARF writer.
 //
 // Entries for type records are keyed by type index, which is below `SYNTHETIC`.

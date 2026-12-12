@@ -5,6 +5,10 @@
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::program::{Program, ReferenceKind};
 
+//
+// MARK: Names
+//
+
 /// Returns the name that the user gave `address`, unless it is empty.
 pub fn user_name<'a>(
     program: &Program,
@@ -112,6 +116,10 @@ pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> 
         })
         .unwrap_or_else(|| format!("0x{address:x}"))
 }
+
+//
+// MARK: Operands
+//
 
 /// Returns the operand text of the instruction at `address` with names substituted.
 ///
@@ -275,6 +283,10 @@ fn literal(text: &str) -> Option<(std::ops::Range<usize>, u64)> {
 
     None
 }
+
+//
+// MARK: Clickable ranges
+//
 
 /// Returns the clickable ranges of a data row that show the pointer `target`.
 ///

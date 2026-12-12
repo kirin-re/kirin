@@ -21,6 +21,10 @@ use kirin_project::{ImageIdentity, SourceFile, Store};
 use std::path::{Path, PathBuf};
 use working::{new_working_path, record_owner, release, remove_working_files};
 
+//
+// MARK: Project files
+//
+
 /// File extension of project files.
 pub const EXTENSION: &str = "kirin";
 
@@ -112,6 +116,10 @@ pub fn distinct_names(paths: &[&Path]) -> Vec<String> {
         }
     }
 }
+
+//
+// MARK: Creating
+//
 
 fn image_identity(program: &Program, source: Option<&Path>) -> ImageIdentity {
     let primary = program.source_identity();
@@ -233,6 +241,7 @@ pub fn create_in(
 //
 // MARK: Raw imports
 //
+
 /// Project extension that contains the raw import settings of each image.
 ///
 /// The value has the shape `{"images": {image: settings}}`.
@@ -296,6 +305,7 @@ fn other_files(
 //
 // MARK: Members
 //
+
 /// Project extension that contains the static-library member selector of each image.
 ///
 /// The value has the shape `{"members": {image: selector}}`.
@@ -323,6 +333,7 @@ fn members_of(
 //
 // MARK: Analyses
 //
+
 /// Project extension that contains the analysis options of each image.
 ///
 /// The value has the shape `{"images": {image: options}, "manual": [image]}`.
@@ -437,6 +448,10 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
     Knowledge::open_working(knowledge.project_path())
 }
 
+//
+// MARK: Adding programs
+//
+
 /// Adds a program just imported from `source` to an open project.
 ///
 /// The program may be another member of a static library or any other file. Its source and any
@@ -508,6 +523,10 @@ pub fn add_program(
     Knowledge::open_working(knowledge.project_path())
 }
 
+//
+// MARK: Opening
+//
+
 /// Program in an opened project, with the settings used to import and analyze it.
 #[derive(Clone, Debug)]
 pub struct ProjectProgram {
@@ -565,10 +584,6 @@ pub struct Opened {
     /// Programs of the project in the order in which they were added.
     pub programs: Vec<ProjectProgram>,
 }
-
-//
-// MARK: Opening
-//
 /// Returns the image identities in a project file without opening a working copy.
 ///
 /// # Errors
@@ -781,6 +796,10 @@ fn find(
     Ok(unpacked)
 }
 
+//
+// MARK: Region files
+//
+
 /// Returns the identity, name, and size of a file that memory regions may read.
 ///
 /// The import forms call this before a project contains the file. The file is registered so that
@@ -848,6 +867,10 @@ pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, Sour
 
     Ok((Knowledge::open_working(knowledge.project_path())?, source))
 }
+
+//
+// MARK: Saving
+//
 
 /// Writes the project to `file`, replacing it atomically.
 ///

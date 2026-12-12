@@ -25,6 +25,10 @@ use crate::widgets::type_input::TypeCompletion;
 use crate::windows::types::NewKind;
 use crate::windows::types::project;
 
+//
+// MARK: Window state
+//
+
 /// View that the body shows for the selected type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum View {
@@ -125,6 +129,10 @@ pub(crate) struct Model {
 }
 
 impl Model {
+    //
+    // MARK: Loading
+    //
+
     pub fn new(context: ProgramContext) -> Self {
         let layout = context.program.layout;
         let image = context.program.image.clone();
@@ -316,6 +324,10 @@ impl Model {
     pub fn fail(self, message: impl Into<String>) {
         self.error.set(Some(message.into()));
     }
+
+    //
+    // MARK: Saving
+    //
 
     /// Saves `edits` and then selects `select` once the save finishes.
     ///
@@ -510,6 +522,10 @@ impl Model {
         }
     }
 
+    //
+    // MARK: Type edits
+    //
+
     /// Returns the indices of the selected fields or members.
     ///
     /// The selection is the marked rows, or the row of the cursor when no row is marked.
@@ -654,6 +670,10 @@ impl Model {
         );
     }
 
+    //
+    // MARK: Views and focus
+    //
+
     /// Applies the C view. Each type that the text defines replaces the type of the same name.
     pub fn apply_c(self) {
         let text = self.code.with_value(Document::text);
@@ -732,6 +752,10 @@ impl Model {
         }
     }
 }
+
+//
+// MARK: Definitions
+//
 
 /// Returns the texts shown for `entry`.
 ///

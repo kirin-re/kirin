@@ -1593,6 +1593,10 @@ impl TypeTable {
     }
 }
 
+//
+// MARK: Listing lines
+//
+
 /// One line of the listing of a composite item. A line shows a field, an array element, or a gap.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldLine {

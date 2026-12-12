@@ -16,6 +16,9 @@ use kirin_core::{Selection, program::Program};
 use linear::{FoldKind, Listing, has_label_row};
 use std::sync::Arc;
 
+//
+// MARK: Program view
+//
 /// Kind of navigation jump. [`ProgramView::destination`] resolves it from the selected address.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Jump {
@@ -138,6 +141,9 @@ impl ProgramView {
         })
     }
 
+    //
+    // MARK: Listing changes
+    //
     /// Expands or collapses the array or user-typed item that contains `address`.
     ///
     /// Returns `true` if the listing changed.
@@ -224,6 +230,9 @@ impl ProgramView {
         }
     }
 
+    //
+    // MARK: Selection
+    //
     /// Installs `navigation` from an earlier view. Visits that are no longer valid are dropped.
     ///
     /// If the current visit is invalid, the selection moves to the first region. A graph
@@ -364,6 +373,9 @@ impl ProgramView {
         self.navigation.current.selection.contains(address)
     }
 
+    //
+    // MARK: Navigation
+    //
     /// Navigates to `address` and adds a history visit.
     ///
     /// If `address` has control flow, the current presentation is kept. Otherwise, the listing is

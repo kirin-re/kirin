@@ -13,6 +13,10 @@ use kirin_app::{
 use kirin_core::{data::DataType, types::Provenance};
 use std::{path::PathBuf, process::Command};
 
+//
+// MARK: Globals and locals
+//
+
 struct Fixture(PathBuf);
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -279,6 +283,10 @@ fn local_types_and_signatures_name_fields() {
         signed.warnings
     );
 }
+
+//
+// MARK: Recovered records
+//
 
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
@@ -674,6 +682,10 @@ fn structures_from_uses_and_auto_fill() {
     assert!(code.contains("->field_0x18"), "{code}");
 }
 
+//
+// MARK: Prototype drafts
+//
+
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn prototype_drafts_save_and_undo_as_one_change() {
@@ -835,6 +847,10 @@ fn prototype_drafts_save_and_undo_as_one_change() {
         .display;
     assert_eq!(after.code, before.display.code);
 }
+
+//
+// MARK: Debug info
+//
 
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
@@ -1205,6 +1221,10 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
         "{code}"
     );
 }
+
+//
+// MARK: Callee signatures
+//
 
 /// Checks that the saved signature of a callee sets the types of arguments that its callers pass
 /// and of results that they receive.

@@ -23,6 +23,10 @@ use crate::forms::field::Part;
 use crate::panels::program::model::ProgramModel;
 use kirin_app::types::FieldTarget;
 
+//
+// MARK: Address facts
+//
+
 /// Facts about one address, collected when its menu opens.
 ///
 /// The menu reads them to decide what it offers.
@@ -238,6 +242,10 @@ fn classification_ranges(
         }
     }
 }
+
+//
+// MARK: Listing menu
+//
 
 /// Creates a menu item that runs command `id` on the window of the view and shows its key.
 #[component]
@@ -527,6 +535,10 @@ pub fn ListingMenu(
     }
     items.boxed()
 }
+
+//
+// MARK: Submenus
+//
 
 /// Returns the items of the Define data submenu, which apply a data type to the selection.
 fn defines(model: ProgramModel, ready: bool, here: Option<WindowHandle>) -> Vec<AnyView> {

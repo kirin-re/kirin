@@ -273,6 +273,9 @@ impl Row {
     }
 }
 
+//
+// MARK: Spans
+//
 /// Consecutive instructions of the program, read from its instruction list.
 ///
 /// The run shares that list instead of copying it so that building a listing allocates nothing per
@@ -387,6 +390,9 @@ pub enum FoldKind {
     Item,
 }
 
+//
+// MARK: Array elements
+//
 /// Element rows of an expanded scalar array.
 ///
 /// Each line contains `per_row` elements and starts at a multiple of `per_row`. A run of one
@@ -496,6 +502,9 @@ impl ElementRows {
     }
 }
 
+//
+// MARK: Span building
+//
 // Returns the summary of a record or array, which lists its first member values (e.g. `{ 1,
 // 0x2, … }`).
 //
@@ -635,6 +644,9 @@ pub(super) fn undefined_rows(start: u64, length: u64) -> u64 {
     }
 }
 
+//
+// MARK: Span rows
+//
 impl Span {
     pub(super) fn address(&self) -> u64 {
         match self {

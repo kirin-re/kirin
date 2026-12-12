@@ -23,6 +23,10 @@ use crate::workspace::frame::{Banner, Frame, Workspace};
 use crate::workspace::prompt::{Decision, Prompt};
 use crate::workspace::workspaces::Workspaces;
 
+//
+// MARK: Opening
+//
+
 /// Returns `true` if an unsaved decompiler edit blocks closing views.
 ///
 /// In that case, a warning toast appears in `frame`.
@@ -167,6 +171,10 @@ async fn open_in(workspace: Workspace, load: Load) -> bool {
     }
 }
 
+//
+// MARK: Saving and closing
+//
+
 /// Returns the save path from `KIRIN_DEBUG_SAVE_AS`, which skips the file picker in debug builds.
 ///
 /// Release builds always return `None`. The file picker of the desktop cannot be driven in a test
@@ -258,6 +266,10 @@ fn remove_project(image: &str) {
         remove_panel(view);
     }
 }
+
+//
+// MARK: Panels
+//
 
 thread_local! {
     /// Panels removed from their dock whose models are not disposed of yet.
@@ -504,6 +516,10 @@ pub fn views_closed(window: WindowKey) {
         }
     }
 }
+
+//
+// MARK: Windows and quitting
+//
 
 /// Closes the window of `workspace` and its project, and asks about unsaved changes first.
 ///

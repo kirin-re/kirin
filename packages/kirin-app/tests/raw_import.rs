@@ -9,6 +9,10 @@ use kirin_app::{
 };
 use kirin_core::raw_image::RawImage;
 
+//
+// MARK: Provenance
+//
+
 #[test]
 #[ignore = "requires kirin-engine"]
 fn raw_import_survives_cache_loss_and_memory_edits() {
@@ -243,6 +247,10 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     assert_eq!(block.bytes.as_ref(), [0xb8, 7, 0, 0, 0, 0xc3]);
     project::discard(&again.knowledge);
 }
+
+//
+// MARK: Decoding
+//
 
 /// Checks that a raw image without an entry is analyzed only from its seeds.
 ///
@@ -550,6 +558,10 @@ fn raw_arm_code_calls_into_thumb_functions() {
         );
     }
 }
+
+//
+// MARK: Peripherals
+//
 
 /// Checks that the engine keeps every read of a register in a volatile MMIO region.
 ///

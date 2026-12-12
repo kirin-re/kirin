@@ -14,6 +14,9 @@ use std::{
     collections::{BTreeMap, HashMap},
 };
 
+//
+// MARK: Parser
+//
 pub(super) struct Parser<'a> {
     tokens: Vec<Token>,
     comments: Vec<Comment>,
@@ -1159,6 +1162,9 @@ impl<'a> Parser<'a> {
     }
 }
 
+//
+// MARK: Record layout
+//
 enum Suffix {
     Array(u32),
     Function(Signature),

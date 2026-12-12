@@ -6,6 +6,10 @@
 
 use std::borrow::Cow;
 
+//
+// MARK: Command model
+//
+
 /// Command that menus, the command palette, keybindings, and other hosts can run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
@@ -124,6 +128,7 @@ const fn builtin(
 //
 // MARK: Builtins
 //
+
 // Shortcuts are defined only in `keybindings::DEFAULTS`.
 /// Command that shows the tab after the current one in the focused group.
 pub static NEXT_TAB: Command = builtin(
@@ -771,6 +776,7 @@ pub static BUILTINS: &[&Command] = &[
 //
 // MARK: Menus
 //
+
 /// Titled group of commands and submenus that a desktop host shows as a menu.
 ///
 /// The application decides how menus are organized, and each desktop host draws them with its own

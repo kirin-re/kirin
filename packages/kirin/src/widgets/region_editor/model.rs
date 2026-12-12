@@ -13,6 +13,10 @@ use zgui::prelude::*;
 
 use super::form::{BackingKind, Field, Form, Page};
 
+//
+// MARK: Editor state
+//
+
 /// Changes that a host lets users make in the region editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
@@ -91,6 +95,10 @@ fn containing(layout: &Layout, space: &str, address: u64) -> Option<usize> {
 }
 
 impl RegionEditor {
+    //
+    // MARK: Host interface
+    //
+
     pub fn new(layout: Layout, primary: String, selected: Option<usize>, options: Options) -> Self {
         let first = (!layout.blocks.is_empty()).then_some(0);
         let layout = RwSignal::new_local(Shared::new(Arc::new(layout)));
@@ -373,6 +381,10 @@ impl RegionEditor {
         }
     }
 
+    //
+    // MARK: Page actions
+    //
+
     pub(super) fn select(self, index: usize) {
         if self.busy.get_untracked() || self.editing_untracked() {
             return;
@@ -516,6 +528,10 @@ impl RegionEditor {
         self.propose(layout, Some((removed.space, removed.start)));
     }
 }
+
+//
+// MARK: Layout edits
+//
 
 /// Returns region `index` merged with the next region, or `None` if they cannot be merged.
 fn merged(layout: &Layout, index: usize) -> Option<Block> {

@@ -17,6 +17,10 @@ use std::{
     ops::Range,
 };
 
+//
+// MARK: Inference
+//
+
 /// Largest symbol extent in bytes that is typed as a byte array when there is no evidence inside
 /// it.
 const MAX_SYMBOL_ARRAY: u64 = 1 << 20;
@@ -215,6 +219,10 @@ impl<'a> Inference<'a> {
         }
     }
 
+    //
+    // MARK: Placement
+    //
+
     /// Returns `true` if data may be placed over `range`.
     ///
     /// The range must meet all of these conditions:
@@ -387,6 +395,10 @@ impl<'a> Inference<'a> {
         words.dedup();
         words.into()
     }
+
+    //
+    // MARK: Passes
+    //
 
     /// Places a pointer at the slot of each import.
     ///
@@ -942,6 +954,10 @@ fn wide_text(bytes: &[u8], encoding: Encoding, big_endian: bool) -> Scan {
         (_, Some(_)) => Some(None),
     }
 }
+
+//
+// MARK: String scans
+//
 
 /// Minimum length in characters of a string that `scan_strings` or `scan_utf32` reports.
 ///

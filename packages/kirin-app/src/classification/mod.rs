@@ -15,6 +15,9 @@ use kirin_core::{
 };
 use std::{ops::Range, path::Path};
 
+//
+// MARK: Form checks
+//
 /// Checks that the engine can decode `range` in `program`.
 ///
 /// The decoding runs on a copy of `program`. The forms call this before they save a range as code,
@@ -265,6 +268,9 @@ fn compose(
     Ok((program, notes))
 }
 
+//
+// MARK: Data items
+//
 /// Tiles `bytes` with items of one type.
 ///
 /// A trailing partial item stays undefined.

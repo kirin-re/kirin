@@ -11,6 +11,10 @@ use std::{
 
 pub use kirin_core::decompiler::identifiers::LocalField;
 
+//
+// MARK: Baseline locals
+//
+
 /// Returns the baseline variable and engine selector of a field of `display`.
 ///
 /// Kirin matches the variable by its evidence (`knowledge::locals::evidence`) without the name,
@@ -72,6 +76,10 @@ pub fn original_local(
     }
     Ok((baseline.variables[index].clone(), original.selector.clone()))
 }
+
+//
+// MARK: Comment places
+//
 
 /// Returns the range of a comment, widened to include the delimiters around its body.
 ///
@@ -437,6 +445,7 @@ pub fn new_comment_text(value: &str) -> &str {
 //
 // MARK: Local fields
 //
+
 fn unique(mut indices: impl Iterator<Item = usize>) -> Option<usize> {
     let first = indices.next()?;
     indices.next().is_none().then_some(first)

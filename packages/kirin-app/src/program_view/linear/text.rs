@@ -7,6 +7,9 @@ use crate::knowledge::{Knowledge, Property, annotation_preview};
 use crate::program_view::linear::{Listing, ListingKind};
 use kirin_core::program::Program;
 
+//
+// MARK: Width estimates
+//
 /// Estimated layout extents of a listing.
 #[derive(Clone, Copy, Default)]
 pub struct WidthHint {
@@ -186,6 +189,9 @@ fn array_row_columns(
     6 + per_row * (value + 2)
 }
 
+//
+// MARK: Row text
+//
 /// Returns the text of a data row.
 ///
 /// A pointer into mapped memory is followed by an arrow and its destination.
@@ -394,6 +400,9 @@ pub fn padding_text(start: u64, end: u64, fill: &crate::program_view::linear::Fi
     }
 }
 
+//
+// MARK: Selectable text
+//
 /// Returns the selectable text parts of `row` in document order. The parts are its label, body, and
 /// comment.
 ///

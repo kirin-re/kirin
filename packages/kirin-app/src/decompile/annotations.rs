@@ -8,6 +8,10 @@ use super::fields;
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 use kirin_engine_protocol::EngineTypes;
 
+//
+// MARK: Knowledge directives
+//
+
 // Builds the engine directives for the saved knowledge about the function of `baseline`. Returns
 // the directives and warnings for knowledge that could not be applied.
 pub(super) fn prepare_annotations(
@@ -77,6 +81,10 @@ pub(super) fn prepare_annotations(
     }
     Ok((annotations, warnings))
 }
+
+//
+// MARK: Type directives
+//
 
 // Builds type directives for the function of `baseline`:
 //
@@ -447,6 +455,7 @@ fn callee_name(program: &Program, knowledge: &crate::knowledge::Knowledge, addre
 //
 // MARK: Debug layer
 //
+
 // Builds debug-info directives for decompiling `function` without user knowledge. The directives
 // give the signatures of the function and its callees and the types of globals that it uses.
 // Returns nothing unless Kirin supplies the debug info to the decompiler (C).

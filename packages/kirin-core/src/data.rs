@@ -7,6 +7,10 @@ use crate::types::TypeTable;
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
+//
+// MARK: Data model
+//
+
 /// Target properties supplied by the loader for reading multi-byte values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataLayout {
@@ -233,6 +237,10 @@ impl Scalar {
         }
     }
 }
+
+//
+// MARK: Data types
+//
 
 impl DataType {
     /// Returns the size in bytes of the whole item. For an array, this is the size of all of its

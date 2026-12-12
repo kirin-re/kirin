@@ -383,6 +383,9 @@ impl Listing {
         None
     }
 
+    //
+    // MARK: Folds
+    //
     /// Returns the byte range of the padding run that contains `address` and whether the run is
     /// expanded.
     pub fn padding_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
@@ -593,6 +596,9 @@ impl Listing {
         false
     }
 
+    //
+    // MARK: Building
+    //
     fn push(&mut self, span: Span) {
         let count = span.rows();
         self.spans.push((self.rows, span));

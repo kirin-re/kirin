@@ -10,6 +10,10 @@ mod walk;
 
 use kirin_core::program::Program;
 
+//
+// MARK: Coverage
+//
+
 /// Returns the start of the function that contains `address` if the function is not fully decoded.
 pub fn undecoded_function(program: &Program, address: u64) -> Option<u64> {
     let function = program.function_at(address)?;
@@ -81,6 +85,10 @@ pub(crate) fn code_span(program: &Program, address: u64) -> bool {
     });
     start <= address && address < end
 }
+
+//
+// MARK: Function discovery
+//
 
 /// Returns the code addresses found from pointers in data, outside every known function.
 ///
@@ -375,6 +383,7 @@ fn add_functions(
 //
 // MARK: Seeds
 //
+
 /// Returns the job to queue for the user seed at `start`.
 ///
 /// - If a function extent contains the seed, the job is that function, which decodes the seed as

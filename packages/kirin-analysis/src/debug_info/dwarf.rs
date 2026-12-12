@@ -19,6 +19,10 @@ use std::{
     fmt::Write as _,
 };
 
+//
+// MARK: Declarations
+//
+
 /// C declarations that [`declarations`] read from the debug info of one object.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Declarations {
@@ -203,6 +207,7 @@ pub fn declarations(object: &[u8]) -> Result<Declarations, String> {
 //
 // MARK: Sections
 //
+
 // Decompressed DWARF sections and their relocations keyed by section name.
 type Sections<'a> = HashMap<&'static str, (Cow<'a, [u8]>, Relocations)>;
 
@@ -356,6 +361,7 @@ pub fn declarations_with(object: &[u8], sup: Option<&[u8]>) -> Result<Declaratio
 //
 // MARK: Entries
 //
+
 #[derive(Default)]
 struct Dies {
     // Entries keyed by `.debug_info` offset. The `SUP` bit is set in the keys of supplementary
@@ -660,6 +666,7 @@ const BUILTIN: &[&str] = &[
 //
 // MARK: Writer
 //
+
 struct Writer<'a> {
     dies: &'a HashMap<usize, Die>,
     pointer: u64,

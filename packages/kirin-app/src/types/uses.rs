@@ -20,6 +20,9 @@ use kirin_core::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+//
+// MARK: Accesses
+//
 /// Read or write at a constant offset from the measured pointer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
@@ -157,6 +160,9 @@ pub fn measure(
     Ok(found)
 }
 
+//
+// MARK: Structure layouts
+//
 /// Creates a structure named `name` with a layout built from `accesses`.
 ///
 /// - The widest access at an offset is used.
@@ -329,6 +335,9 @@ fn merge(
     (fields, conflicts)
 }
 
+//
+// MARK: Access parsing
+//
 // Splits a simple assignment line `target = value;` into its target and value.
 fn assignment(line: &str) -> Option<(&str, &str)> {
     let line = line.trim().strip_suffix(';')?;

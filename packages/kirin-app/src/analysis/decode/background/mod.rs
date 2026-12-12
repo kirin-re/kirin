@@ -17,6 +17,10 @@ use std::{
 pub mod allowance;
 mod jobs;
 
+//
+// MARK: Job queue
+//
+
 /// Job queue of a background session. It is shared through the mutex in `BackgroundAnalysis`.
 #[derive(Default)]
 struct Queue {
@@ -121,6 +125,10 @@ impl InitialQueue {
         }
     }
 }
+
+//
+// MARK: Sessions
+//
 
 /// Handle to a background decoding session.
 ///
@@ -396,6 +404,10 @@ impl BackgroundAnalysis {
         q.in_flight.insert(next);
         Some((next, priority.is_some()))
     }
+
+    //
+    // MARK: Batches
+    //
 
     /// Decodes the next batch of jobs on top of `baseline` and returns the result.
     ///

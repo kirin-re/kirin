@@ -18,6 +18,10 @@ use std::{
     process::Command,
 };
 
+//
+// MARK: Builds
+//
+
 const LINK: &str = "ENTRY(_start)
 SECTIONS {
   . = 0x10000;
@@ -201,6 +205,10 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+//
+// MARK: Comparison
+//
+
 #[derive(Default, Debug)]
 struct Tally {
     functions: usize,
@@ -306,6 +314,10 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
 
     tally
 }
+
+//
+// MARK: Parity
+//
 
 #[test]
 #[ignore = "requires kirin-engine, gcc and clang; decompiles every fixture function twice"]
@@ -475,6 +487,10 @@ fn other_languages_debug_info_is_the_engines() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+//
+// MARK: PDBs
+//
 
 /// The PDB of a PE is stored in its project. The project finds the PDB again after the program
 /// moves without it.

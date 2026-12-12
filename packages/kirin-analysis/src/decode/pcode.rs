@@ -10,6 +10,10 @@
 use kirin_engine_protocol::{Lifted, Opcode};
 use smallvec::SmallVec;
 
+//
+// MARK: Listings
+//
+
 /// Lifted instruction with its raw p-code.
 #[derive(Clone, Debug)]
 pub(crate) struct Instruction {
@@ -158,6 +162,10 @@ impl Listing {
         })
     }
 }
+
+//
+// MARK: References and flow
+//
 
 impl Instruction {
     /// Returns the memory references of the instruction.

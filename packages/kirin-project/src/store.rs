@@ -10,6 +10,10 @@ use std::{fmt, path::Path, time::Duration};
 // The ASCII bytes of "KIRN".
 const APPLICATION_ID: i64 = 0x4b49524e;
 
+//
+// MARK: Errors
+//
+
 /// Errors that [`Store`] operations return.
 #[derive(Debug)]
 pub enum Error {
@@ -50,6 +54,10 @@ impl From<std::io::Error> for Error {
 
 /// Result type that every [`Store`] operation returns.
 pub type Result<T> = std::result::Result<T, Error>;
+
+//
+// MARK: Store
+//
 
 /// Reads and writes one `.kirin` project database through an open SQLite connection.
 pub struct Store {
@@ -127,6 +135,10 @@ impl Store {
         configure(&connection)?;
         Ok(Self { connection })
     }
+
+    //
+    // MARK: Transactions
+    //
 
     /// Returns the current revision of the project.
     pub fn revision(&self) -> Result<u64> {
@@ -277,6 +289,10 @@ impl Store {
 
         Ok(next)
     }
+
+    //
+    // MARK: Project contents
+    //
 
     /// Returns a [`Project`] with the whole contents of the store at the current revision.
     ///
@@ -498,6 +514,10 @@ impl Store {
         Ok(next)
     }
 }
+
+//
+// MARK: Database access
+//
 
 // The bytes go to SQLite in 1 MiB chunks through blob I/O, so SQLite does not buffer the whole
 // file.

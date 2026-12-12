@@ -6,6 +6,10 @@
 
 use serde::{Deserialize, Serialize};
 
+//
+// MARK: Raw images
+//
+
 /// Settings for loading a binary without headers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawImage {
@@ -115,6 +119,10 @@ impl RawImage {
         }
     }
 }
+
+//
+// MARK: Target catalog
+//
 
 /// Language that the engine supports for importing a raw image.
 ///
@@ -277,6 +285,10 @@ impl Targets {
         found.into_iter().map(|(index, ..)| index).collect()
     }
 }
+
+//
+// MARK: Validation
+//
 
 impl RawImage {
     /// Returns the address width in bits from the language ID of the target.

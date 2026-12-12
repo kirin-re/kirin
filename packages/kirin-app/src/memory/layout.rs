@@ -7,6 +7,9 @@ use kirin_core::program::{MemoryBlock, MemoryOverlay, Program, Region};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::Range, path::Path};
 
+//
+// MARK: Blocks
+//
 /// Source of the bytes that a memory block maps.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Backing {
@@ -200,6 +203,9 @@ impl Block {
     }
 }
 
+//
+// MARK: Layout
+//
 /// Complete memory layout of a program in all address spaces.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layout {
