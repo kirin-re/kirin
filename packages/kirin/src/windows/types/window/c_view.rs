@@ -5,6 +5,7 @@
 
 use kirin_app::keybindings::COMMAND_KEY;
 use zgui::prelude::*;
+use zgui::vocab::{Key, NamedKey};
 use zgui_editor::{EditorEvent, EditorProps, KeyFilter};
 use zgui_ui::prelude::*;
 
@@ -21,13 +22,13 @@ pub(crate) fn CView(model: Model) -> impl IntoView {
             model.code_revision.update(|r| *r += 1);
         }
     });
-    // Ctrl+S (Cmd+S) applies the text. The filter consumes the key even when nothing can be
-    // applied, because otherwise the editor would insert an `s`.
+    // Ctrl+Enter (Cmd+Enter on macOS) applies the text. The filter consumes the key even when
+    // nothing can be applied, because otherwise the editor would insert a new line.
     let on_key: KeyFilter = Box::new(move |event, modifiers, _| {
         let apply = modifiers.primary()
             && !modifiers.alt()
             && !modifiers.shift()
-            && event.key_without_modifiers.as_str() == Some("s");
+            && matches!(event.key, Key::Named(NamedKey::Enter));
         if apply && !event.repeat && ready.get_untracked() && changed.get_untracked() {
             model.apply_c();
         }
@@ -60,7 +61,7 @@ pub(crate) fn CView(model: Model) -> impl IntoView {
                             on:click = move |_| model.apply_c()
                         ) {{tr!("apply")}}
                     }
-                    TooltipContent {{tr!("label-with-shortcut", label = tr!("apply"), shortcut = format!("{COMMAND_KEY}S"))}}
+                    TooltipContent {{tr!("label-with-shortcut", label = tr!("apply"), shortcut = format!("{COMMAND_KEY}Enter"))}}
                 }
             }
         }
