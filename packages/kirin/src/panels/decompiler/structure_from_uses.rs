@@ -55,7 +55,7 @@ impl Decompiler {
         if generation != self.generation.get_untracked() {
             return;
         }
-        let (Some((variable, selector)), Some(context), Some(baseline), Some(source)) = (
+        let (Some(local), Some(context), Some(baseline), Some(source)) = (
             self.local_at(offset),
             self.context.get_untracked(),
             self.baseline.get_untracked(),
@@ -63,6 +63,11 @@ impl Decompiler {
         ) else {
             return;
         };
+        let crate::panels::decompiler::actions::Local {
+            variable,
+            selector,
+            name: shown,
+        } = local;
         let image = context.program.image.clone();
         let Some(document) = knowledge::document(&image) else {
             return;
@@ -71,9 +76,9 @@ impl Decompiler {
         let table = document.types(&program);
         let id = table.next_id();
         let stem = if kirin_core::types::identifier(&baseline.name) {
-            format!("{}_{selector}", baseline.name)
+            format!("{}_{shown}", baseline.name)
         } else {
-            format!("rec_{:x}_{selector}", baseline.function.virtual_address)
+            format!("rec_{:x}_{shown}", baseline.function.virtual_address)
         };
         let name = table.unused_name(&stem);
         let here = self.here();
@@ -111,7 +116,7 @@ impl Decompiler {
         if generation != self.generation.get_untracked() {
             return;
         }
-        let (Some((variable, selector)), Some(context), Some(baseline), Some(source)) = (
+        let (Some(local), Some(context), Some(baseline), Some(source)) = (
             self.local_at(offset),
             self.context.get_untracked(),
             self.baseline.get_untracked(),
@@ -119,6 +124,9 @@ impl Decompiler {
         ) else {
             return;
         };
+        let crate::panels::decompiler::actions::Local {
+            variable, selector, ..
+        } = local;
         let Some((id, name)) = self.pointed_structure(&variable) else {
             return;
         };

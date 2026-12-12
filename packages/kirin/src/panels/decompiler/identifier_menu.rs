@@ -36,17 +36,16 @@ impl Decompiler {
         let local = self.local_at(offset);
         let target = local
             .as_ref()
-            .and_then(|(variable, _)| self.pointed_structure(variable));
-        let selector = local.as_ref().map(|(_, selector)| selector.clone());
+            .and_then(|local| self.pointed_structure(&local.variable));
         let mut entries = Vec::new();
         if identifier.is_some() {
             entries.push(Entry::item(label, move || {
                 self.rename_identifier(generation, offset)
             }));
         }
-        if let Some(selector) = &selector {
+        if let Some(local) = &local {
             entries.push(Entry::item(
-                tr!("decompiler-change-type-of", variable = selector.as_str()),
+                tr!("decompiler-change-type-of", variable = local.name.as_str()),
                 move || self.retype_identifier(generation, offset),
             ));
             entries.push(match target {
@@ -54,12 +53,15 @@ impl Decompiler {
                     tr!(
                         "decompiler-fill-structure",
                         structure = name,
-                        variable = selector.as_str(),
+                        variable = local.name.as_str(),
                     ),
                     move || self.auto_fill(generation, offset),
                 ),
                 None => Entry::item(
-                    tr!("decompiler-create-structure", variable = selector.as_str()),
+                    tr!(
+                        "decompiler-create-structure",
+                        variable = local.name.as_str()
+                    ),
                     move || self.create_structure(generation, offset),
                 ),
             });

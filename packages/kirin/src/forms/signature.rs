@@ -61,12 +61,16 @@ impl Target {
     }
 }
 
-/// Opens the form that retypes the local that the decompiler printed as `selector`.
+/// Opens the form that retypes a local of `baseline`.
+///
+/// `selector` is the name of the local in `baseline`, and `name` is the name that the code shows,
+/// which differs after a rename.
 pub fn retype(
     context: ProgramContext,
     baseline: DecompilerOutput,
     variable: Variable,
     selector: String,
+    name: String,
 ) {
     let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
         return;
@@ -85,7 +89,7 @@ pub fn retype(
         selector: selector.clone(),
     };
     let form = Form {
-        title: tr!("form-signature-type-title", local = selector.as_str()),
+        title: tr!("form-signature-type-title", local = name),
         target,
         initial,
         placeholder: tr!("form-signature-type-placeholder"),

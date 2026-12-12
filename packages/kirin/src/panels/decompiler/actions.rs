@@ -25,9 +25,18 @@ use zgui::prelude::*;
 use crate::panels::decompiler::model::Decompiler;
 use crate::project::knowledge;
 
+/// Local variable under the pointer in the decompiled code.
+pub(crate) struct Local {
+    pub variable: Variable,
+    /// Name of the local in the baseline output, which knowledge edits use as its key.
+    pub selector: String,
+    /// Name of the local as the code shows it, which is the user's name after a rename.
+    pub name: String,
+}
+
 impl Decompiler {
-    /// Returns the local that the baseline output prints at `offset` and its selector.
-    pub(crate) fn local_at(self, offset: usize) -> Option<(Variable, String)> {
+    /// Returns the local that the baseline output prints at `offset`.
+    pub(crate) fn local_at(self, offset: usize) -> Option<Local> {
         if !self.editable_untracked()
             || self.saving.get_untracked()
             || self.edit.with_untracked(Option::is_some)
@@ -37,12 +46,16 @@ impl Decompiler {
         }
         let fields = self.fields.get_untracked();
         let field = fields.iter().find(|field| field.range.contains(&offset))?;
-        decompile::fields::original_local(
-            &*self.baseline.get_untracked()?,
-            &*self.result.get_untracked()?,
-            field,
-        )
-        .ok()
+        let result = self.result.get_untracked()?;
+        let (variable, selector) =
+            decompile::fields::original_local(&*self.baseline.get_untracked()?, &result, field)
+                .ok()?;
+        let name = result.code.get(field.range.clone())?.to_owned();
+        Some(Local {
+            variable,
+            selector,
+            name,
+        })
     }
 
     /// Returns `true` if the shown result can take a knowledge edit now.
@@ -255,14 +268,20 @@ impl Decompiler {
         if generation != self.generation.get_untracked() {
             return;
         }
-        let (Some((variable, selector)), Some(context), Some(baseline)) = (
+        let (Some(local), Some(context), Some(baseline)) = (
             self.local_at(offset),
             self.context.get_untracked(),
             self.baseline.get_untracked(),
         ) else {
             return;
         };
-        crate::forms::signature::retype(context, (*baseline).clone(), variable, selector);
+        crate::forms::signature::retype(
+            context,
+            (*baseline).clone(),
+            local.variable,
+            local.selector,
+            local.name,
+        );
     }
 
     /// Opens Edit function… for the shown function, or for `function` (a callee) chosen at
