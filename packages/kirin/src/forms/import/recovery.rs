@@ -83,7 +83,7 @@ struct Startup {
 impl Startup {
     fn new(crashes: Vec<CrashReport>, orphans: Vec<Orphan>) -> Self {
         for report in &crashes {
-            diagnostics::mark_seen(report);
+            report.mark_seen();
         }
         let more = crashes.len().saturating_sub(1);
         let states = vec![State::Waiting; orphans.len()];

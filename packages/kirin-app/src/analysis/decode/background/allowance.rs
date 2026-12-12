@@ -44,42 +44,44 @@ pub fn automatic_allowance() -> Option<u64> {
         .map(|total| total / 10 * 6)
 }
 
-/// Returns `true` if analysis holding `memory` is past `allowance`.
-///
-/// After the user resumes past the allowance (`resumed`), analysis continues for one more
-/// step beyond the memory use at that time.
-/// A step is a twentieth of the machine memory, at least 1 GiB.
-fn over_allowance(
-    allowance: Allowance,
-    memory: kirin_analysis::Memory,
-    resumed: Option<kirin_analysis::Memory>,
-) -> bool {
-    const GIB: u64 = 1 << 30;
-    let total = memory.total.unwrap_or(0);
-    let step = (total / 20).max(GIB);
-    let (cap, reserve) = match allowance {
-        Allowance::Unlimited => return false,
-        Allowance::Automatic => (total / 10 * 6, (total / 10).max(GIB)),
-        Allowance::Limit(bytes) => (bytes, (total / 10).max(GIB)),
-    };
-    let (cap, reserve) = match resumed {
-        Some(resumed) => (
-            cap.max(resumed.resident.unwrap_or(0)).saturating_add(step),
-            reserve
-                .min(resumed.available.unwrap_or(u64::MAX))
-                .saturating_sub(step)
-                .max(GIB / 2),
-        ),
-        None => (cap, reserve),
-    };
+impl Allowance {
+    /// Returns `true` if analysis holding `memory` is past this allowance.
+    ///
+    /// After the user resumes past the allowance (`resumed`), analysis continues for one more
+    /// step beyond the memory use at that time.
+    /// A step is a twentieth of the machine memory, at least 1 GiB.
+    fn exceeded(
+        self,
+        memory: kirin_analysis::Memory,
+        resumed: Option<kirin_analysis::Memory>,
+    ) -> bool {
+        const GIB: u64 = 1 << 30;
+        let total = memory.total.unwrap_or(0);
+        let step = (total / 20).max(GIB);
+        let (cap, reserve) = match self {
+            Allowance::Unlimited => return false,
+            Allowance::Automatic => (total / 10 * 6, (total / 10).max(GIB)),
+            Allowance::Limit(bytes) => (bytes, (total / 10).max(GIB)),
+        };
+        let (cap, reserve) = match resumed {
+            Some(resumed) => (
+                cap.max(resumed.resident.unwrap_or(0)).saturating_add(step),
+                reserve
+                    .min(resumed.available.unwrap_or(u64::MAX))
+                    .saturating_sub(step)
+                    .max(GIB / 2),
+            ),
+            None => (cap, reserve),
+        };
 
-    // A platform that reports no memory figures never pauses analysis.
-    memory
-        .resident
-        .is_some_and(|resident| cap > 0 && resident > cap)
-        || memory
-            .available
-            .is_some_and(|available| available < reserve)
+        // A platform that reports no memory figures never pauses analysis.
+        memory
+            .resident
+            .is_some_and(|resident| cap > 0 && resident > cap)
+            || memory
+                .available
+                .is_some_and(|available| available < reserve)
+    }
 }
 
 impl BackgroundAnalysis {
@@ -87,7 +89,7 @@ impl BackgroundAnalysis {
     pub(super) fn pause_over_allowance(&self, notes: &mut Vec<String>) {
         let memory = kirin_analysis::memory_now();
         let mut q = self.queue.lock().unwrap();
-        if !q.pending.is_empty() && !q.paused && over_allowance(allowance(), memory, q.resumed) {
+        if !q.pending.is_empty() && !q.paused && allowance().exceeded(memory, q.resumed) {
             q.paused = true;
             q.budget_pause = true;
             let gib = |bytes: Option<u64>| {
@@ -120,25 +122,21 @@ mod tests {
         };
 
         // Automatic: Kirin up to 60% (19.2 GiB), 3.2 GiB kept available.
-        assert!(!over_allowance(Allowance::Automatic, at(8, 16), None));
-        assert!(over_allowance(Allowance::Automatic, at(20, 10), None));
-        assert!(over_allowance(Allowance::Automatic, at(4, 3), None));
-        assert!(over_allowance(Allowance::Limit(4 * GIB), at(5, 16), None));
-        assert!(!over_allowance(Allowance::Unlimited, at(31, 0), None));
+        assert!(!Allowance::Automatic.exceeded(at(8, 16), None));
+        assert!(Allowance::Automatic.exceeded(at(20, 10), None));
+        assert!(Allowance::Automatic.exceeded(at(4, 3), None));
+        assert!(Allowance::Limit(4 * GIB).exceeded(at(5, 16), None));
+        assert!(!Allowance::Unlimited.exceeded(at(31, 0), None));
 
         // Resuming goes on by a step (1.6 GiB here) from where it stood.
         let resumed = Some(at(20, 10));
-        assert!(!over_allowance(Allowance::Automatic, at(21, 9), resumed));
-        assert!(over_allowance(Allowance::Automatic, at(22, 8), resumed));
+        assert!(!Allowance::Automatic.exceeded(at(21, 9), resumed));
+        assert!(Allowance::Automatic.exceeded(at(22, 8), resumed));
         let resumed = Some(at(4, 3));
-        assert!(!over_allowance(Allowance::Automatic, at(5, 2), resumed));
-        assert!(over_allowance(Allowance::Automatic, at(5, 1), resumed));
+        assert!(!Allowance::Automatic.exceeded(at(5, 2), resumed));
+        assert!(Allowance::Automatic.exceeded(at(5, 1), resumed));
 
         // Nothing reported, nothing paused.
-        assert!(!over_allowance(
-            Allowance::Automatic,
-            kirin_analysis::Memory::default(),
-            None
-        ));
+        assert!(!Allowance::Automatic.exceeded(kirin_analysis::Memory::default(), None));
     }
 }

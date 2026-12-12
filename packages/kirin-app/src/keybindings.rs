@@ -259,6 +259,34 @@ impl Keybindings {
             })
             .collect()
     }
+
+    /// Loads the saved overrides, or returns no overrides if the file does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if the file cannot be read or parsed.
+    pub fn load() -> Result<Self, String> {
+        match std::fs::read(path()) {
+            Ok(bytes) => serde_json::from_slice::<Keybindings>(&bytes)
+                .map_err(|error| format!("Could not read {}: {error}", path().display())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(format!("Could not read {}: {error}", path().display())),
+        }
+    }
+
+    /// Writes the overrides atomically to the overrides file.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the folder cannot be created or the file cannot be written.
+    pub fn save(&self) -> Result<(), String> {
+        let path = path();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        crate::session::atomic_write(&path, &bytes).map_err(|e| e.to_string())
+    }
 }
 
 // Returns the normalized built-in keys of `command`, with `secondary` replaced by the
@@ -464,34 +492,6 @@ pub fn takes_modifier(key: &str) -> bool {
 /// Returns the path of the keybinding overrides file.
 pub fn path() -> PathBuf {
     crate::preferences::path().with_file_name("keybindings.json")
-}
-
-/// Loads the saved overrides, or returns no overrides if the file does not exist.
-///
-/// # Errors
-///
-/// Returns a message for the user if the file cannot be read or parsed.
-pub fn load() -> Result<Keybindings, String> {
-    match std::fs::read(path()) {
-        Ok(bytes) => serde_json::from_slice::<Keybindings>(&bytes)
-            .map_err(|error| format!("Could not read {}: {error}", path().display())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Keybindings::default()),
-        Err(error) => Err(format!("Could not read {}: {error}", path().display())),
-    }
-}
-
-/// Writes `bindings` atomically to the overrides file.
-///
-/// # Errors
-///
-/// Returns a message if the folder cannot be created or the file cannot be written.
-pub fn save(bindings: &Keybindings) -> Result<(), String> {
-    let path = path();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let bytes = serde_json::to_vec_pretty(bindings).map_err(|e| e.to_string())?;
-    crate::session::atomic_write(&path, &bytes).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

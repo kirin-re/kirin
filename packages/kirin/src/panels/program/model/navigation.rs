@@ -33,7 +33,7 @@ impl ProgramModel {
     /// History and the session save this snapshot.
     pub fn snapshot(self) -> Navigation {
         let mut navigation = self.view.with_untracked(|v| v.navigation.clone());
-        crate::panels::program::graph::host::write_camera(self, &mut navigation);
+        self.write_camera(&mut navigation);
         if navigation.current.presentation == Presentation::Linear {
             if !self.left_pending.get_untracked() {
                 navigation.current.viewport.linear_left = self.left.get_untracked().max(0.0);
@@ -157,8 +157,8 @@ impl ProgramModel {
         if changed {
             let camera = self
                 .view
-                .with_untracked(|v| crate::panels::program::graph::host::camera_of(&v.navigation));
-            crate::panels::program::graph::host::set_camera(self, camera);
+                .with_untracked(|v| crate::panels::program::graph::Camera::of(&v.navigation));
+            self.set_camera(camera);
             self.restore_scroll();
             self.publish(true);
         }

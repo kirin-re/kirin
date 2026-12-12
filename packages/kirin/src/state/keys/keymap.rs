@@ -37,7 +37,7 @@ impl Keymap {
     ///
     /// A file that cannot be read leaves the defaults, and the second value says why.
     pub fn load() -> (Self, Option<String>) {
-        let (overrides, problem) = match keybindings::load() {
+        let (overrides, problem) = match Keybindings::load() {
             Ok(overrides) => (overrides, None),
             Err(error) => (Keybindings::default(), Some(error)),
         };
@@ -81,6 +81,6 @@ impl Keymap {
     /// Changes the overrides and saves them.
     pub fn edit(self, change: impl FnOnce(&mut Keybindings)) -> Result<(), String> {
         self.overrides.update(change);
-        self.overrides.with_untracked(keybindings::save)
+        self.overrides.with_untracked(Keybindings::save)
     }
 }

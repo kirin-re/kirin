@@ -122,6 +122,79 @@ impl Decode {
             .try_update_value(|s| s.get_mut(image).map(f))
             .flatten()
     }
+
+    /// Publishes the result of a batch if it belongs to the current session and current inputs.
+    ///
+    /// Returns true if the baseline changed.
+    fn accept(
+        self,
+        image: &str,
+        analysis: &BackgroundAnalysis,
+        prepared: &Arc<kirin_app::analysis::decode::inputs::Prepared>,
+        result: Result<Batch, String>,
+    ) -> bool {
+        let hub = self.hub;
+        let same = self
+            .with_state(image, |state| state.analysis.same_session(analysis))
+            .unwrap_or(false);
+        // A batch's snapshot is as large as the program's, so every one not kept is freed off the UI
+        // thread: dropped here, they stalled scrolling for up to a quarter of a second on dockerd.
+        if same {
+            set_decoding(hub, image, false);
+        }
+        if !same || analysis.is_cancelled() {
+            if let Ok(Batch {
+                view: Some(view), ..
+            }) = result
+            {
+                crate::state::retire::retire(crate::state::retire::parts(view));
+            }
+            return false;
+        }
+        match result {
+            Ok(batch) => {
+                let current = self.current_inputs(image);
+                if current
+                    .as_ref()
+                    .is_none_or(|current| !Arc::ptr_eq(current, prepared))
+                {
+                    analysis.reject(&batch);
+                    if let Some(view) = batch.view {
+                        crate::state::retire::retire(crate::state::retire::parts(view));
+                    }
+                    return false;
+                }
+                let changed = batch.view.is_some();
+                let mut unused = None;
+                hub.baselines.update(|b| {
+                    let Some(entry) = b.get_mut(image) else {
+                        unused = batch.view;
+                        return;
+                    };
+                    for note in batch.notes {
+                        if entry.notes.len() < 100 && !entry.notes.contains(&note) {
+                            Arc::make_mut(&mut entry.notes).push(note);
+                        }
+                    }
+                    // The snapshot replaced is freed off the UI thread.
+                    unused = batch
+                        .view
+                        .map(|view| std::mem::replace(&mut entry.view, view));
+                });
+                if let Some(view) = unused {
+                    crate::state::retire::retire(crate::state::retire::parts(view));
+                }
+                changed
+            }
+            Err(error) => {
+                if !analysis.progress().budget_paused {
+                    analysis.stop();
+                }
+                add_note(hub, image, error);
+                false
+            }
+        }
+    }
 }
 
 fn decode() -> Decode {
@@ -251,7 +324,9 @@ pub fn retry_decode_target(program: &Program, address: u64) -> Result<u64, &'sta
     }
     // The driver prepares these on a worker and rejects stale program or annotation snapshots;
     // menus must not parse them again.
-    let prepared = inputs::current(decode, image).ok_or("Analysis state is being prepared")?;
+    let prepared = decode
+        .current_inputs(image)
+        .ok_or("Analysis state is being prepared")?;
     let input = prepared
         .result
         .as_ref()
@@ -452,7 +527,7 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
     let Some(source) = source else {
         return;
     };
-    let Some(prepared) = inputs::request(decode, image) else {
+    let Some(prepared) = decode.request_inputs(image) else {
         return;
     };
     let Ok(input) = &prepared.result else {
@@ -521,7 +596,7 @@ fn start(image: String, source: PathBuf) {
                 if interactive(hub) {
                     return None;
                 }
-                let prepared = inputs::current(decode, &image)?;
+                let prepared = decode.current_inputs(&image)?;
                 let input = prepared.result.as_ref().ok()?;
                 (!input.reset).then_some(prepared)
             })();
@@ -546,7 +621,7 @@ fn start(image: String, source: PathBuf) {
                 )
             })
             .await;
-            let accepted = accept(decode, &image, &analysis, &prepared, result);
+            let accepted = decode.accept(&image, &analysis, &prepared, result);
             decode.wake();
             dirty |= accepted;
             if dirty
@@ -591,79 +666,6 @@ fn start(image: String, source: PathBuf) {
         }
         decode.wake();
     });
-}
-
-/// Publishes the result of a batch if it belongs to the current session and current inputs.
-///
-/// Returns true if the baseline changed.
-fn accept(
-    decode: Decode,
-    image: &str,
-    analysis: &BackgroundAnalysis,
-    prepared: &Arc<kirin_app::analysis::decode::inputs::Prepared>,
-    result: Result<Batch, String>,
-) -> bool {
-    let hub = decode.hub;
-    let same = decode
-        .with_state(image, |state| state.analysis.same_session(analysis))
-        .unwrap_or(false);
-    // A batch's snapshot is as large as the program's, so every one not kept is freed off the UI
-    // thread: dropped here, they stalled scrolling for up to a quarter of a second on dockerd.
-    if same {
-        set_decoding(hub, image, false);
-    }
-    if !same || analysis.is_cancelled() {
-        if let Ok(Batch {
-            view: Some(view), ..
-        }) = result
-        {
-            crate::state::retire::retire(crate::state::retire::parts(view));
-        }
-        return false;
-    }
-    match result {
-        Ok(batch) => {
-            let current = inputs::current(decode, image);
-            if current
-                .as_ref()
-                .is_none_or(|current| !Arc::ptr_eq(current, prepared))
-            {
-                analysis.reject(&batch);
-                if let Some(view) = batch.view {
-                    crate::state::retire::retire(crate::state::retire::parts(view));
-                }
-                return false;
-            }
-            let changed = batch.view.is_some();
-            let mut unused = None;
-            hub.baselines.update(|b| {
-                let Some(entry) = b.get_mut(image) else {
-                    unused = batch.view;
-                    return;
-                };
-                for note in batch.notes {
-                    if entry.notes.len() < 100 && !entry.notes.contains(&note) {
-                        Arc::make_mut(&mut entry.notes).push(note);
-                    }
-                }
-                // The snapshot replaced is freed off the UI thread.
-                unused = batch
-                    .view
-                    .map(|view| std::mem::replace(&mut entry.view, view));
-            });
-            if let Some(view) = unused {
-                crate::state::retire::retire(crate::state::retire::parts(view));
-            }
-            changed
-        }
-        Err(error) => {
-            if !analysis.progress().budget_paused {
-                analysis.stop();
-            }
-            add_note(hub, image, error);
-            false
-        }
-    }
 }
 
 /// Marks `image` as decoding or not, writing only on a change.

@@ -17,32 +17,24 @@ use crate::panels::program::linear::hover;
 use crate::panels::program::menu::ListingMenuProps;
 use crate::panels::program::model::ProgramModel;
 
-/// Returns the camera a navigation entry holds.
-pub fn camera_of(navigation: &Navigation) -> Camera {
-    let viewport = &navigation.current.viewport;
-    Camera {
-        center: viewport.graph_center,
-        scale: viewport.graph_scale,
-        function: viewport.graph_function,
+impl ProgramModel {
+    /// Writes the graph camera into `navigation`, for history and the session.
+    pub fn write_camera(self, navigation: &mut Navigation) {
+        let camera = self.camera.get_untracked();
+        let viewport = &mut navigation.current.viewport;
+        viewport.graph_center = camera.center;
+        viewport.graph_scale = camera.scale;
+        viewport.graph_function = camera.function;
     }
-}
 
-/// Writes the graph's camera into `navigation`, for history and the session.
-pub fn write_camera(model: ProgramModel, navigation: &mut Navigation) {
-    let camera = model.camera.get_untracked();
-    let viewport = &mut navigation.current.viewport;
-    viewport.graph_center = camera.center;
-    viewport.graph_scale = camera.scale;
-    viewport.graph_function = camera.function;
-}
-
-/// Moves the graph's camera to `camera`, for example when going back in history or restoring the
-/// session.
-pub fn set_camera(model: ProgramModel, camera: Camera) {
-    if model.camera.get_untracked() != camera {
-        model.camera.set(camera);
+    /// Moves the graph camera to `camera`, for example when going back in history or restoring the
+    /// session.
+    pub fn set_camera(self, camera: Camera) {
+        if self.camera.get_untracked() != camera {
+            self.camera.set(camera);
+        }
+        self.graph.set_camera(camera);
     }
-    model.graph.set_camera(camera);
 }
 
 /// Shows the graph presentation of the cursor's function.

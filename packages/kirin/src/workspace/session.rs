@@ -143,9 +143,9 @@ pub fn read() -> Startup {
         Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
             Ok(value) if value["version"] == VERSION => {
                 match serde_json::from_value::<SessionFile>(value) {
-                    Ok(session) => match reserve(&session) {
+                    Ok(session) => match session.reserve() {
                         Ok(()) => {
-                            startup.sources = sources(&session);
+                            startup.sources = session.sources();
                             startup.windows = session.windows;
                         }
                         Err(error) => {
@@ -178,26 +178,45 @@ pub fn read() -> Startup {
     startup
 }
 
-fn records(session: &SessionFile) -> impl Iterator<Item = &PanelRecord> {
-    session.windows.iter().flat_map(|w| {
-        w.layout
-            .panels
-            .iter()
-            .chain(w.detached.iter().flat_map(|d| d.layout.panels.iter()))
-    })
-}
-
-/// Reserves every panel id in the saved session so that new panels never reuse one.
-///
-/// # Errors
-///
-/// Fails if the session names the same panel twice.
-fn reserve(session: &SessionFile) -> Result<(), &'static str> {
-    let ids = ids(records(session).map(|r| r.id))?;
-    for id in ids {
-        kirin_app::identity::reserve(id);
+impl SessionFile {
+    fn records(&self) -> impl Iterator<Item = &PanelRecord> {
+        self.windows.iter().flat_map(|w| {
+            w.layout
+                .panels
+                .iter()
+                .chain(w.detached.iter().flat_map(|d| d.layout.panels.iter()))
+        })
     }
-    Ok(())
+
+    /// Reserves every panel id in the saved session so that new panels never reuse one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the session names the same panel twice.
+    fn reserve(&self) -> Result<(), &'static str> {
+        let ids = ids(self.records().map(|r| r.id))?;
+        for id in ids {
+            kirin_app::identity::reserve(id);
+        }
+        Ok(())
+    }
+
+    /// Returns the project files program views had open, in first-seen order, without repeats.
+    fn sources(&self) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        for record in self.records() {
+            if record.kind == crate::workspace::panel_kinds::PROGRAM
+                && let Some(project) = record.state["project"].as_str()
+                && !project.is_empty()
+            {
+                let path = PathBuf::from(project);
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+        }
+        paths
+    }
 }
 
 fn ids(saved: impl Iterator<Item = u64>) -> Result<BTreeSet<u64>, &'static str> {
@@ -211,23 +230,6 @@ fn ids(saved: impl Iterator<Item = u64>) -> Result<BTreeSet<u64>, &'static str> 
         }
     }
     Ok(ids)
-}
-
-/// Returns the project files program views had open, in first-seen order, without repeats.
-fn sources(session: &SessionFile) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    for record in records(session) {
-        if record.kind == crate::workspace::panel_kinds::PROGRAM
-            && let Some(project) = record.state["project"].as_str()
-            && !project.is_empty()
-        {
-            let path = PathBuf::from(project);
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
-        }
-    }
-    paths
 }
 
 /// Writes the session shortly after it changes.
@@ -343,7 +345,7 @@ mod tests {
             ),
             program(4, serde_json::Value::Null),
         ]);
-        assert_eq!(sources(&file), [PathBuf::from("/binary/one")]);
+        assert_eq!(file.sources(), [PathBuf::from("/binary/one")]);
     }
 
     #[test]

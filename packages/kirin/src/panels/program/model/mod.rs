@@ -209,10 +209,9 @@ impl ProgramModel {
             graph: crate::panels::program::graph::GraphState::new(),
             camera: RwSignal::new_local(crate::panels::program::graph::Camera::default()),
         };
-        crate::panels::program::graph::host::set_camera(
-            model,
-            crate::panels::program::graph::host::camera_of(&model.view.get_untracked().navigation),
-        );
+        model.set_camera(crate::panels::program::graph::Camera::of(
+            &model.view.get_untracked().navigation,
+        ));
         model.restore_scroll();
         publish::start(model);
         signatures::start(model);

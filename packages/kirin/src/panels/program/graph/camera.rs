@@ -4,6 +4,7 @@
 //! also works out what follows from them: snapping to device pixels, fitting the graph to the view,
 //! and where the overview goes.
 
+use kirin_app::navigation::Navigation;
 use kirin_app::program_view::graph::{Graph, overview};
 
 /// The zoom limits.
@@ -50,6 +51,16 @@ impl Default for Camera {
 }
 
 impl Camera {
+    /// Returns the camera that a navigation entry holds.
+    pub fn of(navigation: &Navigation) -> Self {
+        let viewport = &navigation.current.viewport;
+        Self {
+            center: viewport.graph_center,
+            scale: viewport.graph_scale,
+            function: viewport.graph_function,
+        }
+    }
+
     /// Returns the zoom, held within its limits, since a saved session may hold any value.
     pub fn zoom(&self) -> f32 {
         if self.scale.is_finite() {

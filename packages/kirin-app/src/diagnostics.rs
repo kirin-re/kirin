@@ -254,6 +254,11 @@ impl CrashReport {
     pub fn text(&self) -> String {
         std::fs::read_to_string(&self.path).unwrap_or_default()
     }
+
+    /// Marks the report as shown, so later launches do not show it again.
+    pub fn mark_seen(&self) {
+        let _ = std::fs::write(seen_marker(&self.path), b"");
+    }
 }
 
 fn seen_marker(report: &Path) -> PathBuf {
@@ -308,11 +313,6 @@ pub fn unseen_crashes() -> Vec<CrashReport> {
         .collect();
     reports.sort_by_key(|report| std::cmp::Reverse(report.time));
     reports
-}
-
-/// Marks `report` as shown, so later launches do not show it again.
-pub fn mark_seen(report: &CrashReport) {
-    let _ = std::fs::write(seen_marker(&report.path), b"");
 }
 
 // Returns the latest log lines of this process. Other Kirin processes write to the same
@@ -390,7 +390,7 @@ mod tests {
         let found = reports_in(&dir);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].message, "index out of bounds");
-        mark_seen(&found[0]);
+        found[0].mark_seen();
         assert!(seen_marker(&report).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
