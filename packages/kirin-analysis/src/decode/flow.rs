@@ -24,7 +24,7 @@ pub enum Flow {
     /// Predicated return that either returns or continues to the next instruction.
     ConditionalReturn,
 
-    /// Computed jump with unknown successors (for example, an unresolved switch dispatch).
+    /// Computed jump with unknown successors (e.g. an unresolved switch dispatch).
     Indirect,
 
     /// Computed jump through a table whose targets are known.

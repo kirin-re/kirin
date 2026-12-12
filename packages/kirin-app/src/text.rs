@@ -69,7 +69,7 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Returns how long ago `time` was (for example, "2 hours ago").
+/// Returns how long ago `time` was (e.g. "2 hours ago").
 ///
 /// A time less than a minute ago, or a time in the future, is shown as "just now".
 pub fn ago(time: SystemTime) -> String {

@@ -415,7 +415,7 @@ impl BackgroundAnalysis {
     /// - Analysis is cancelled.
     /// - An engine runs out of memory. This also pauses analysis.
     /// - Signature matching fails.
-    /// - The snapshot cannot be built (for example, when the program has no mapped content).
+    /// - The snapshot cannot be built (e.g. when the program has no mapped content).
     pub fn run_batch(
         &self,
         source: &Path,

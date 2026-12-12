@@ -8,19 +8,19 @@ use std::ops::Range;
 /// Syntax category of an assembly token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Instruction mnemonic (for example, `mov`).
+    /// Instruction mnemonic (e.g. `mov`).
     Mnemonic,
     /// Register name of an x86 or ARM architecture.
     Register,
-    /// Number (for example, `16`, `0x10`, or `10h`).
+    /// Number (e.g. `16`, `0x10`, or `10h`).
     Number,
     /// Quoted string literal. The quotes are part of the token.
     String,
-    /// Identifier (for example, a label or a symbol name).
+    /// Identifier (e.g. a label or a symbol name).
     Symbol,
-    /// Any other character (for example, a comma or a bracket).
+    /// Any other character (e.g. a comma or a bracket).
     Punctuation,
-    /// Size or pointer keyword (for example, `ptr` or `qword`).
+    /// Size or pointer keyword (e.g. `ptr` or `qword`).
     Keyword,
     /// Comment that runs to the end of the line.
     Comment,
@@ -31,7 +31,7 @@ pub enum Kind {
     /// Type of a data item or field.
     Type,
 
-    /// Element index of an array line (for example, `[4]`).
+    /// Element index of an array line (e.g. `[4]`).
     Index,
 
     /// Guides that show the nesting depth of a field.
@@ -226,7 +226,7 @@ fn number(word: &str) -> bool {
     }
 }
 
-// Recognizes a `prefix` followed by a number of at most `maximum` (for example, `x12`).
+// Recognizes a `prefix` followed by a number of at most `maximum` (e.g. `x12`).
 fn numbered(word: &str, prefix: &str, maximum: u32) -> bool {
     word.strip_prefix(prefix).is_some_and(|tail| {
         !tail.is_empty()

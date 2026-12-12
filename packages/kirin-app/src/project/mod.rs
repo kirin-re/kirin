@@ -72,7 +72,7 @@ impl Directories {
 
 /// Returns a short display name for each path that still distinguishes files with equal names.
 ///
-/// Each name is the file name with as many parent folders as needed to distinguish it (for example,
+/// Each name is the file name with as many parent folders as needed to distinguish it (e.g.
 /// `a.o` and `sub/a.o`). VS Code names editor tabs the same way.
 pub fn distinct_names(paths: &[&Path]) -> Vec<String> {
     let parts: Vec<Vec<String>> = paths

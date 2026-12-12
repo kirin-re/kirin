@@ -37,7 +37,7 @@ pub enum Origin {
 }
 
 impl Reference {
-    /// Returns the display label of the reference kind (for example, `Read` or `Call`).
+    /// Returns the display label of the reference kind (e.g. `Read` or `Call`).
     ///
     /// A reference of unknown kind from an instruction is labeled with its mnemonic.
     pub fn label(&self, program: &Program) -> String {

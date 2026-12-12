@@ -30,7 +30,7 @@ pub struct FieldTarget {
     /// Position of the field among the members of `owner`.
     pub index: usize,
 
-    /// Listing path of the field (for example, `header.flags`).
+    /// Listing path of the field (e.g. `header.flags`).
     pub path: String,
 }
 

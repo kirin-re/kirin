@@ -105,7 +105,7 @@ pub fn parse_numbered(
     Ok(parser.finish())
 }
 
-/// Parses a single type use (for example, `struct Node *`, `u32[4]`, or `int (*)(void *)`).
+/// Parses a single type use (e.g. `struct Node *`, `u32[4]`, or `int (*)(void *)`).
 ///
 /// The type columns of the editor call this. Kirin's short names such as `u32` are accepted too.
 ///

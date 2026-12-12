@@ -114,7 +114,7 @@ pub enum Row {
         /// Name of the item.
         label: String,
 
-        /// Type of the item (for example, `u32[16]` or `struct sensor[3]`).
+        /// Type of the item (e.g. `u32[16]` or `struct sensor[3]`).
         title: String,
 
         /// If true, only this heading is shown, and the elements and fields are hidden.
@@ -163,7 +163,7 @@ pub enum Row {
         /// Nesting level. It is 0 for the fields of the item and for its element rows.
         depth: u8,
 
-        /// Field path (for example, `header.flags` or `[2].next`). It is empty for a gap.
+        /// Field path (e.g. `header.flags` or `[2].next`). It is empty for a gap.
         path: String,
         /// Type of the field as text.
         type_text: String,
@@ -350,7 +350,7 @@ pub(super) enum Span {
         kind: ItemKind,
         /// Title such as `struct Entry` or `struct Entry[12]`.
         title: String,
-        /// Title of the element rows (for example, `struct Entry`).
+        /// Title of the element rows (e.g. `struct Entry`).
         element_title: String,
         count: u64,
         element: u64,
@@ -497,7 +497,7 @@ impl ElementRows {
     }
 }
 
-// Returns the summary of a record or array, which lists its first member values (for example, `{ 1,
+// Returns the summary of a record or array, which lists its first member values (e.g. `{ 1,
 // 0x2, … }`).
 //
 // `members` starts with the first member line and may run past the last one. The members are the

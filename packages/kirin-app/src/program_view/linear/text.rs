@@ -262,7 +262,7 @@ pub fn field_line(
 
 /// Returns the line of an array row. The element index and the values are in aligned columns.
 ///
-/// A repeated run shows its index range and its value times its count (for example, `[16]–[47]` and
+/// A repeated run shows its index range and its value times its count (e.g. `[16]–[47]` and
 /// `0x00 × 32`). A pointer value is followed by its destination.
 ///
 /// # Panics
@@ -318,7 +318,7 @@ pub fn label_name(
     }
 }
 
-/// Returns the sources of the references to `address` as text (for example, `from 4010ab, 4010b5,
+/// Returns the sources of the references to `address` as text (e.g. `from 4010ab, 4010b5,
 /// +3`).
 ///
 /// At most three sources are listed. The rest are counted as `+N`.
@@ -344,7 +344,7 @@ pub fn label_sources(references: &crate::references::Index, address: u64) -> Opt
     Some(format!("from {text}"))
 }
 
-/// Returns the tag that an item heading shows in the byte column (for example, `ARRAY`).
+/// Returns the tag that an item heading shows in the byte column (e.g. `ARRAY`).
 pub fn item_tag(kind: crate::program_view::linear::ItemKind) -> &'static str {
     use crate::program_view::linear::ItemKind;
 
@@ -355,7 +355,7 @@ pub fn item_tag(kind: crate::program_view::linear::ItemKind) -> &'static str {
     }
 }
 
-/// Returns the type and size shown on an item heading (for example, `u32[16] · 64 bytes`).
+/// Returns the type and size shown on an item heading (e.g. `u32[16] · 64 bytes`).
 pub fn item_facts(title: &str, length: u64) -> String {
     format!("{title} · {}", crate::text::byte_size(length))
 }

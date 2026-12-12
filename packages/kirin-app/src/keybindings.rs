@@ -114,7 +114,7 @@ pub static DEFAULTS: &[(&Command, &str, Scope)] = &[
 pub struct Binding {
     /// ID of the command that the key runs.
     pub command: String,
-    /// Normalized key (for example, `ctrl-shift-p`).
+    /// Normalized key (e.g. `ctrl-shift-p`).
     pub key: String,
     /// Focus area in which the key runs the command.
     pub scope: Scope,
@@ -403,7 +403,7 @@ pub fn normalize(key: &str) -> Option<String> {
     Some(out)
 }
 
-/// Formats `key` for display (for example, `Ctrl+Shift+P`, or `⌃⇧P` on macOS).
+/// Formats `key` for display (e.g. `Ctrl+Shift+P`, or `⌃⇧P` on macOS).
 pub fn display(key: &str) -> String {
     display_for(key, cfg!(target_os = "macos"))
 }
@@ -463,7 +463,7 @@ fn display_for(key: &str, mac: bool) -> String {
     parts.join("+")
 }
 
-// Formats a key without modifiers for display (for example, `PageUp`, `P`, or `F5`).
+// Formats a key without modifiers for display (e.g. `PageUp`, `P`, or `F5`).
 fn named(key: &str) -> String {
     match key {
         "pageup" => "PageUp".to_owned(),

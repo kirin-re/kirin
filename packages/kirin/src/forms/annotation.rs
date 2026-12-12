@@ -67,7 +67,7 @@ pub fn edit(context: ProgramContext, property: Property) {
     });
 }
 
-/// Returns the form title (for example, "Edit name: main").
+/// Returns the form title (e.g. "Edit name: main").
 ///
 /// The item is shown by its symbol, or by its address when it has none.
 fn title(context: &ProgramContext, document: &Knowledge, property: Property) -> String {

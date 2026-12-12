@@ -57,7 +57,7 @@ impl Property {
         }
     }
 
-    /// Returns the lowercase display name of the property (for example, `function comment`).
+    /// Returns the lowercase display name of the property (e.g. `function comment`).
     pub fn label(self) -> &'static str {
         match self {
             Self::Name => "name",

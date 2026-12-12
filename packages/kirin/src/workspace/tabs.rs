@@ -49,7 +49,7 @@ pub fn modified(id: PanelId) -> bool {
         .with(|projects| projects.get(&image).is_some_and(|p| p.modified()))
 }
 
-/// Returns the title of the main window of `workspace` (for example, "libfoo › util.o • — Kirin").
+/// Returns the title of the main window of `workspace` (e.g. "libfoo › util.o • — Kirin").
 ///
 /// The title shows the project of the active program. In a multi-file project, the title also shows
 /// the program. Without an active program, the title is just "Kirin".

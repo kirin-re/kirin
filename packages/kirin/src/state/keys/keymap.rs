@@ -80,7 +80,7 @@ impl Keymap {
         })
     }
 
-    /// Returns the first key bound to `command` as display text (for example, `Ctrl+Shift+P`).
+    /// Returns the first key bound to `command` as display text (e.g. `Ctrl+Shift+P`).
     pub fn label(self, command: &str) -> Option<String> {
         self.first(command).map(|key| keybindings::display(&key))
     }

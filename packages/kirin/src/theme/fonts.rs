@@ -186,7 +186,7 @@ fn kde_font(text: &str, key: &str) -> Option<String> {
     None
 }
 
-/// Returns the family of a Pango font description that GSettings prints (for example, `'Adwaita
+/// Returns the family of a Pango font description that GSettings prints (e.g. `'Adwaita
 /// Sans 11'`).
 ///
 /// The size at the end is removed. A family whose name ends in a number is written with a comma

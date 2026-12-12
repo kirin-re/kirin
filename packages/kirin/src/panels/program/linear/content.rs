@@ -95,7 +95,7 @@ pub struct RowData {
     pub byte_count: u64,
     pub shape: Shape,
     /// Text of the byte column. It is a hex preview of the bytes of the row, the tag of a heading
-    /// (for example, `FUNCTION` or `ARRAY`), or the text of a run.
+    /// (e.g. `FUNCTION` or `ARRAY`), or the text of a run.
     pub bytes: String,
     /// Label at this address from the loader or the user. Only the first row at an address draws
     /// it.

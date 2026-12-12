@@ -125,14 +125,14 @@ pub struct Target {
     /// Language id including the compiler, in the form `processor:endian:size:variant:compiler`.
     pub id: String,
 
-    /// Name of the processor as the engine describes it (for example, `ARM Cortex 32 little
+    /// Name of the processor as the engine describes it (e.g. `ARM Cortex 32 little
     /// endian`).
     pub description: String,
 
     /// If true, the language definition is deprecated in favor of another one.
     pub deprecated: bool,
 
-    /// Instruction sets that code for this target can switch between (for example, `arm` and
+    /// Instruction sets that code for this target can switch between (e.g. `arm` and
     /// `thumb`).
     ///
     /// A raw import of such a target must choose one of them.

@@ -415,7 +415,7 @@ pub struct Variable {
     /// Instruction addresses that use the variable.
     pub addresses: Vec<u64>,
 
-    /// Engine type of the variable in C syntax (for example, `struct_2 *`).
+    /// Engine type of the variable in C syntax (e.g. `struct_2 *`).
     #[serde(default, rename = "type")]
     pub ty: Option<String>,
 }

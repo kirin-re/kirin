@@ -50,7 +50,7 @@ fn specification() -> LogSpecification {
         .build()
 }
 
-// Formats a line for the log file (for example, `2026-11-29 17:42:01.123Z WARN  [4242]
+// Formats a line for the log file (e.g. `2026-11-29 17:42:01.123Z WARN  [4242]
 // kirin::engine: message`).
 fn line(
     out: &mut dyn std::io::Write,
@@ -342,7 +342,7 @@ fn utc(time: chrono::DateTime<chrono::Utc>) -> String {
     time.format("%Y-%m-%d %H:%M:%S%.3fZ").to_string()
 }
 
-/// Formats `time` in UTC (for example, `2026-11-29 17:42:01.123Z`).
+/// Formats `time` in UTC (e.g. `2026-11-29 17:42:01.123Z`).
 pub fn timestamp(time: SystemTime) -> String {
     utc(time.into())
 }

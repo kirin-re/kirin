@@ -145,7 +145,7 @@ fn short(identity: &str) -> &str {
 
 /// Reads `path` without hashing it. A large file is memory-mapped.
 ///
-/// Use this for files that are checked another way (for example, a debug file matched by its build
+/// Use this for files that are checked another way (e.g. a debug file matched by its build
 /// ID).
 pub fn read(path: &Path) -> Result<Bytes> {
     load(path).map(|(bytes, _)| bytes)

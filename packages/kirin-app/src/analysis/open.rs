@@ -21,7 +21,7 @@ pub use kirin_analysis::archive::Member;
 
 const NO_SOURCE: &str = "This program has no file to open";
 
-/// Kuna build of the engine that this build of Kirin uses (for example, `kirin-v1.1016.1`).
+/// Kuna build of the engine that this build of Kirin uses (e.g. `kirin-v1.1016.1`).
 pub const SUPPORTED_ENGINE_VERSION: &str = kirin_analysis::ENGINE;
 
 /// Version of Kirin's analysis code. The analysis cache folder is named after it.
@@ -121,14 +121,14 @@ pub enum Target<'a> {
     ArchiveMember {
         /// Static library that contains the member.
         archive: &'a Path,
-        /// Engine selector of the member (for example, `name` or `name#K`).
+        /// Engine selector of the member (e.g. `name` or `name#K`).
         selector: &'a str,
     },
     /// Raw image `raw`, read from `file`.
     Raw {
         /// File that contains the bytes of the image.
         file: &'a Path,
-        /// Import settings of the image (for example, its processor and memory map).
+        /// Import settings of the image (e.g. its processor and memory map).
         raw: &'a kirin_core::raw_image::RawImage,
     },
 }

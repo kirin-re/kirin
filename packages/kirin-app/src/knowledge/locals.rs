@@ -16,7 +16,7 @@ pub struct LocalName {
     version: u32,
     engine: String,
 
-    /// Name of the variable in the baseline (for example, `a0`). The record key is built from it.
+    /// Name of the variable in the baseline (e.g. `a0`). The record key is built from it.
     pub selector: String,
 
     /// Name that the user gave the variable.

@@ -37,10 +37,10 @@ pub struct Declarations {
     /// An example declaration is `long sum(struct node *list)`.
     pub functions: Vec<Entity>,
 
-    /// C declarations of the variables at fixed addresses (for example, `struct cfg config`).
+    /// C declarations of the variables at fixed addresses (e.g. `struct cfg config`).
     pub globals: Vec<Entity>,
 
-    /// Distinct source languages of the compilation units (for example, `DW_LANG_C99`).
+    /// Distinct source languages of the compilation units (e.g. `DW_LANG_C99`).
     pub languages: Vec<String>,
 
     /// If true, the object is relocatable.

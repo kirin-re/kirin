@@ -70,7 +70,7 @@ pub struct Row {
     /// Longer description. It is shown as a tooltip and matched by the filter.
     pub detail: String,
 
-    /// Text shown in place of the address (for example, the library of an import).
+    /// Text shown in place of the address (e.g. the library of an import).
     pub aside: Option<String>,
 
     /// If true, `address` starts a function.

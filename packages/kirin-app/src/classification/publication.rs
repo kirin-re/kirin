@@ -69,7 +69,7 @@ pub struct Prepared {
     /// View to publish. The knowledge is composed over the baseline.
     pub view: ProgramView,
 
-    /// Messages about the composition (for example, saved items that were suspended).
+    /// Messages about the composition (e.g. saved items that were suspended).
     pub notes: Vec<String>,
     baseline: Arc<Program>,
     inputs: Inputs,

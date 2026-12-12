@@ -27,7 +27,7 @@ impl ProgramModel {
         viewport.graph_function = camera.function;
     }
 
-    /// Moves the graph camera to `camera` (for example, when going back in history or restoring the
+    /// Moves the graph camera to `camera` (e.g. when going back in history or restoring the
     /// session).
     pub fn set_camera(self, camera: Camera) {
         if self.camera.get_untracked() != camera {

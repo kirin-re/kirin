@@ -2,7 +2,7 @@
 //! the same way.
 //!
 //! - [`Loading`] and [`EmptyState`] replace the content of a panel while it has nothing to show.
-//! - [`Notice`] is a slim strip above content that is still shown (for example, text that is stale
+//! - [`Notice`] is a slim strip above content that is still shown (e.g. text that is stale
 //!   or being refreshed).
 
 use crate::widgets::alerts::{AlertStripProps, Density};
@@ -69,7 +69,7 @@ pub fn EmptyState(
     }
 }
 
-/// Shows a strip above content that is still displayed (for example, text that is refreshing or
+/// Shows a strip above content that is still displayed (e.g. text that is refreshing or
 /// stale).
 ///
 /// While `busy` is true, the strip uses the progress tone, which shows a spinner.

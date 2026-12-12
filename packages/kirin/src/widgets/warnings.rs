@@ -21,7 +21,7 @@ const LIST_HEIGHT: f32 = 320.0;
 /// of the popover copies every line.
 #[component]
 pub fn WarningsButton(
-    /// Popover title and tooltip (for example, "Analysis notes").
+    /// Popover title and tooltip (e.g. "Analysis notes").
     title: &'static str,
     /// Muted line under the title.
     #[prop(optional)]

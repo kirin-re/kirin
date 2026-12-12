@@ -85,7 +85,7 @@ impl Code<'_> {
     ///
     /// # Errors
     ///
-    /// Returns the reason why the function cannot be hashed (for example, `too_short`).
+    /// Returns the reason why the function cannot be hashed (e.g. `too_short`).
     pub fn fingerprint(
         &self,
         listing: &Listing,

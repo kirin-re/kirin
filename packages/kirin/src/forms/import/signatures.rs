@@ -115,7 +115,7 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
     });
 }
 
-/// Returns the summary of an export (for example, "Exported 212 functions to libfoo.sig · 9 too
+/// Returns the summary of an export (e.g. "Exported 212 functions to libfoo.sig · 9 too
 /// short").
 ///
 /// When the file is in the signatures folder, the summary also says that later analyses use it.

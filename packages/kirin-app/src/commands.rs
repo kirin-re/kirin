@@ -9,7 +9,7 @@ use std::borrow::Cow;
 /// Command that menus, the command palette, keybindings, and other hosts can run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
-    /// Stable namespaced ID (for example, `kirin.save`). Keybinding overrides are keyed by it.
+    /// Stable namespaced ID (e.g. `kirin.save`). Keybinding overrides are keyed by it.
     pub id: Cow<'static, str>,
 
     /// Text that menus, the command palette, and the shortcut editor show and search.

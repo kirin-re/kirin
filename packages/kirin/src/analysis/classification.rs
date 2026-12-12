@@ -54,7 +54,7 @@ impl State {
 
 /// Failed classification of an image.
 ///
-/// The views of the image show the error as a note (for example, "Decoding at 0x0 failed: …").
+/// The views of the image show the error as a note (e.g. "Decoding at 0x0 failed: …").
 #[derive(Clone, Debug)]
 pub struct Failed {
     pub image: String,

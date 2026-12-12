@@ -92,7 +92,7 @@ const DATA_BUILT_INS: &[(&str, u64, &str)] = &[
 /// Grammar of the text being completed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Vocabulary {
-    /// C type or declaration (for example, `struct Node *` or `long walk(u32 n)`).
+    /// C type or declaration (e.g. `struct Node *` or `long walk(u32 n)`).
     #[default]
     C,
 
@@ -100,7 +100,7 @@ pub enum Vocabulary {
     Data,
 }
 
-// C qualifiers that can precede a type name (for example, `const` in `const Node`).
+// C qualifiers that can precede a type name (e.g. `const` in `const Node`).
 const QUALIFIERS: &[&str] = &["const", "volatile", "unsigned", "signed"];
 
 /// Returns C type-name candidates for the word at byte offset `cursor` in `text`.

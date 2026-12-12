@@ -124,8 +124,8 @@ impl Workspaces {
 
     /// Returns a new owner above every window. The caller decides when to unmount it.
     ///
-    /// Use an owner for reactive state that must outlive the window in which it was created (for
-    /// example, a watch that reports when that window closes).
+    /// Use an owner for reactive state that must outlive the window in which it was created (e.g.
+    /// a watch that reports when that window closes).
     pub fn mount(self) -> Mounted {
         self.scope.with_value(|s| s.mount())
     }

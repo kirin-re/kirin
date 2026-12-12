@@ -15,7 +15,7 @@ use kirin_core::{
 /// Record that the engine recovered, offered as a project type.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Suggestion {
-    /// Engine name of the record in this result (for example, `struct_0`).
+    /// Engine name of the record in this result (e.g. `struct_0`).
     pub engine_name: String,
 
     /// Record as a project type under a proposed name, or the existing type that it matches.

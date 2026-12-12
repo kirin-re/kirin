@@ -15,7 +15,7 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// Describes the failure as a sentence about `what` (for example, "signature folder") at
+    /// Describes the failure as a sentence about `what` (e.g. "signature folder") at
     /// `folder`.
     pub fn describe(&self, what: &str, folder: &Path) -> String {
         let (verb, cause) = match self {
@@ -26,7 +26,7 @@ impl Failure {
     }
 }
 
-/// Opens `path` in the application that the desktop chooses for it (for example, a folder in the
+/// Opens `path` in the application that the desktop chooses for it (e.g. a folder in the
 /// file manager).
 ///
 /// Logs a failure to start the application.

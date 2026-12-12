@@ -20,7 +20,7 @@
 //! - `move X Y`, `click X Y`, `rclick X Y`, `dclick X Y`, and `drag X Y X2 Y2` move and press the
 //!   pointer.
 //! - `scroll X Y LINES` scrolls the wheel at `X Y`. Positive `LINES` scroll down.
-//! - `key CHORD` presses a key or chord (for example, `ctrl+shift+p`, `enter`, `f5`, or `a`).
+//! - `key CHORD` presses a key or chord (e.g. `ctrl+shift+p`, `enter`, `f5`, or `a`).
 //! - `type TEXT` types the rest of the line.
 
 use std::collections::HashMap;

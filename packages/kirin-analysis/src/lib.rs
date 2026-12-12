@@ -42,7 +42,7 @@ pub use kirin_engine_protocol::ENGINE;
 /// Error returned by engine runs, loaders and decoders in this crate.
 #[derive(Debug)]
 pub enum Error {
-    /// I/O error (for example, an input file that cannot be read).
+    /// I/O error (e.g. an input file that cannot be read).
     Io(std::io::Error),
 
     /// Engine output or decoded data was malformed.

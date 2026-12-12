@@ -154,7 +154,7 @@ pub enum TypeKind {
     /// Named function type that a `typedef` declares.
     Function(Signature),
 
-    /// Type whose name is known but whose body is not (for example, `FILE`).
+    /// Type whose name is known but whose body is not (e.g. `FILE`).
     Opaque {
         /// Size in bytes. It is `None` if the size is unknown.
         size: Option<u64>,
@@ -173,7 +173,7 @@ pub enum Provenance {
     /// Adopted from an engine suggestion. The string is the type's original name.
     Adopted(String),
 
-    /// Imported from a source. The string is the name of that source (for example, a header file,
+    /// Imported from a source. The string is the name of that source (e.g. a header file,
     /// `pasted C`, or `debug info`).
     Imported(String),
 }
@@ -1352,7 +1352,7 @@ impl TypeTable {
 
     /// Returns the structure or union that declares the field at a listing `path`.
     ///
-    /// `path` is relative to an item of type `ty` (for example, `header.flags`, `[2].next`, or
+    /// `path` is relative to an item of type `ty` (e.g. `header.flags`, `[2].next`, or
     /// `entries[3].len`). Returns the declaring type and the index of the field in its declaration.
     pub fn field_owner(&self, ty: &TypeExpr, path: &str) -> Option<(TypeId, usize)> {
         let mut ty = ty;
@@ -1597,11 +1597,11 @@ pub struct FieldLine {
     /// Nesting level. The fields of the item itself are at level 0.
     pub depth: u8,
 
-    /// Field path (for example, `name`, `header.flags`, or `entries[3].next`). It is empty for a
+    /// Field path (e.g. `name`, `header.flags`, or `entries[3].next`). It is empty for a
     /// gap.
     pub path: String,
 
-    /// Type in short spelling (for example, `u32`, `struct Node *`, or `char[16]`).
+    /// Type in short spelling (e.g. `u32`, `struct Node *`, or `char[16]`).
     pub type_text: String,
     /// Interpretation of the bytes of the line.
     pub value: Value,

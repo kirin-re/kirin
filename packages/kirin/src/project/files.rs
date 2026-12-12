@@ -461,7 +461,7 @@ pub fn finish_quit(exit: impl FnOnce() + 'static) {
     });
 }
 
-/// Joins project names into a phrase (for example, "a", "a and b", or "a, b and 2 others").
+/// Joins project names into a phrase (e.g. "a", "a and b", or "a, b and 2 others").
 pub fn names(list: &[String]) -> String {
     match list {
         [] => String::new(),

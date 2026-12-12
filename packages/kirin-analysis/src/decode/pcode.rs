@@ -19,7 +19,7 @@ pub(crate) struct Instruction {
     pub operands: String,
     pub ops: Vec<Op>,
 
-    /// Number of decoding context writes that the instruction committed (for example, by a Thumb
+    /// Number of decoding context writes that the instruction committed (e.g. by a Thumb
     /// `it`).
     pub context_commits: u32,
 }
@@ -55,7 +55,7 @@ pub(crate) enum Space {
     /// The `ram` space, where code and data have their addresses.
     Ram,
 
-    /// Any other space (for example, the separate code or I/O space of some processors).
+    /// Any other space (e.g. the separate code or I/O space of some processors).
     Other,
 }
 
@@ -222,7 +222,7 @@ impl Instruction {
     /// Returns the constant inputs that may be absolute addresses. The result is sorted and has no
     /// duplicates.
     ///
-    /// In code that is not position independent, constants can be addresses (for example, a string
+    /// In code that is not position independent, constants can be addresses (e.g. a string
     /// address loaded as an immediate, or the base of a table). Branch and call targets are
     /// excluded. The address of the next instruction is excluded too, because a call pushes it as
     /// its return address.
@@ -246,7 +246,7 @@ impl Instruction {
         constants
     }
 
-    /// Returns loads and stores at a constant plus a computed offset (for example, `[table +
+    /// Returns loads and stores at a constant plus a computed offset (e.g. `[table +
     /// i*4]`).
     ///
     /// Each entry is `(constant, is_write, access_size)`. A field access off a base register has
@@ -575,7 +575,7 @@ mod tests {
         }
     }
 
-    // Returns an op with the SLEIGH opcode `opcode` (for example, `INT_ADD`).
+    // Returns an op with the SLEIGH opcode `opcode` (e.g. `INT_ADD`).
     fn op(opcode: &str, output: Option<Varnode>, inputs: Vec<Varnode>) -> Op {
         Op {
             opcode: Opcode::from_name(opcode).expect("a p-code opcode"),

@@ -26,7 +26,7 @@ use std::ops::Range;
 /// Memory region of the loaded image.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Region {
-    /// Name of the region. For a section, this is the section name (for example, `.text`).
+    /// Name of the region. For a section, this is the section name (e.g. `.text`).
     pub name: String,
     /// Address of the first byte.
     pub start: u64,
@@ -451,7 +451,7 @@ pub struct Program {
 
     /// Loader symbol names keyed by address.
     ///
-    /// Besides the names of functions and data, the map contains plain labels (for example, the
+    /// Besides the names of functions and data, the map contains plain labels (e.g. the
     /// untyped labels of an assembly file).
     #[serde(default)]
     pub labels: std::collections::BTreeMap<u64, String>,

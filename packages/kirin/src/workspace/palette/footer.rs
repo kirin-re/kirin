@@ -3,7 +3,7 @@
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// Returns the count and its noun (for example, "12 commands" or "3 results").
+/// Returns the count and its noun (e.g. "12 commands" or "3 results").
 ///
 /// A count of 1 uses the singular noun.
 pub fn count_text(find: bool, count: usize) -> String {

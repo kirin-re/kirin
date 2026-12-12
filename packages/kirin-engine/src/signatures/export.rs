@@ -125,7 +125,7 @@ impl Patterns<'_> {
                 continue;
             };
             let next = insn.addr + u64::from(insn.len);
-            // A memory operand (for example, `[rdi]`) resolves to an address object too. Only a
+            // A memory operand (e.g. `[rdi]`) resolves to an address object too. Only a
             // branch or call that leaves the function encodes a real address that way. A data
             // address is decoded as a scalar instead.
             let transfer = insn.flow.is_call || insn.flow.is_jump;

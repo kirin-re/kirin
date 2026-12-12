@@ -33,7 +33,7 @@ pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
 
 /// Applies `edits` as one transaction on the project of `program`. The undo label is `label`.
 ///
-/// The edit finishes even if the caller stops awaiting (for example, when its window closes).
+/// The edit finishes even if the caller stops awaiting (e.g. when its window closes).
 ///
 /// # Errors
 ///

@@ -60,7 +60,7 @@ pub fn cycled_integer(program: &Program, address: u64, forward: bool) -> DataTyp
     DataType::Scalar(Scalar::Unsigned(SIZES[next]))
 }
 
-/// Returns the array type that Define array suggests at `address` (for example, `u64[4]`).
+/// Returns the array type that Define array suggests at `address` (e.g. `u64[4]`).
 ///
 /// The element is the scalar of the item at `address` or the element of an array there. When there
 /// is no such item, the element is u8. The count is `length` divided by the element size, with a
@@ -102,7 +102,7 @@ pub fn suggested_array(program: &Program, address: u64, length: Option<u64>) -> 
 ///
 /// # Errors
 ///
-/// Returns the engine's message when the walk fails (for example, when `start` is not mapped or no
+/// Returns the engine's message when the walk fails (e.g. when `start` is not mapped or no
 /// instruction decodes there).
 pub fn reachable_code(
     source: &Path,
