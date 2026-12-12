@@ -270,20 +270,29 @@ fn define(program: &mut Program, start: u64, bytes: &[u8], kind: DataType) {
         {
             continue;
         }
+        // A user's type keeps the symbol's name, as the engine prints it.
+        let label =
+            symbol_name(program, address).map_or_else(|| kind.label(address), str::to_owned);
+        let display = kind.display(bytes, layout, &program.types);
         std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
             address,
             bytes: bytes.to_vec(),
-            // A user's type keeps the symbol's name, as the engine prints it.
-            label: program
-                .evidence
-                .symbols
-                .iter()
-                .find(|symbol| symbol.address == address && !symbol.name.is_empty())
-                .map_or_else(|| kind.label(address), |symbol| symbol.name.clone()),
-            display: kind.display(bytes, layout, &program.types),
+            label,
+            display,
             kind,
         });
     }
+}
+
+// Returns the first loader symbol name at `address`, searching the symbols by address.
+fn symbol_name(program: &Program, address: u64) -> Option<&str> {
+    let symbols = &program.evidence.symbols;
+    let first = symbols.partition_point(|symbol| symbol.address < address);
+    symbols[first..]
+        .iter()
+        .take_while(|symbol| symbol.address == address)
+        .find(|symbol| !symbol.name.is_empty())
+        .map(|symbol| symbol.name.as_str())
 }
 
 /// Returns the range that a new item of this type would occupy at `address`.

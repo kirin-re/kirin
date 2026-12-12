@@ -303,25 +303,37 @@ fn add_to_project(workspace: Workspace, project: String, prepared: Vec<PreparedP
             )
         })
         .collect();
-    spawn_local(async move {
+    // Runs to the end even if the window closes, so the project is never left busy and the
+    // knowledge it builds is installed or discarded.
+    crate::state::tasks::run(async move {
         let (result, prepared) = blocking(move || {
             let result = crate::forms::import::target::add_programs(&document, &prepared);
             (result, prepared)
         })
         .await;
         let _zone = zgui::reactive::enter_non_reactive_zone();
-        match result {
+        let result = match result {
             Ok(knowledge) => {
                 crate::project::knowledge::add_programs(&project, programs, knowledge);
-                show(workspace, prepared, file);
+                Ok(())
             }
             Err(error) => {
                 crate::project::knowledge::set_busy(&project, false);
-                workspace.frame.toast(
-                    Tone::Error,
-                    format!("The file could not be added to the project: {error}"),
-                );
+                Err(error)
             }
+        };
+        let open = crate::workspace::workspaces::Workspaces::get()
+            .workspace_untracked(workspace.key)
+            .is_some();
+        if !open {
+            return;
+        }
+        match result {
+            Ok(()) => show(workspace, prepared, file),
+            Err(error) => workspace.frame.toast(
+                Tone::Error,
+                format!("The file could not be added to the project: {error}"),
+            ),
         }
     });
 }

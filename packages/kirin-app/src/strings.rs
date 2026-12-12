@@ -74,7 +74,7 @@ pub fn rows(program: &Program, references: &Index, knowledge: Option<&Knowledge>
                 address: data.address,
                 length: data.bytes.len() as u64,
                 encoding,
-                text: unquote(&data.display).to_owned(),
+                text: encoding.text(&data.bytes, program.layout),
                 label: crate::symbols::label(program, knowledge, data.address)
                     .unwrap_or(&data.label)
                     .to_owned(),
@@ -83,17 +83,6 @@ pub fn rows(program: &Program, references: &Index, knowledge: Option<&Knowledge>
             })
         })
         .collect()
-}
-
-// Strips the quotes and any `u8`, `u` or `U` prefix from a displayed string literal.
-fn unquote(display: &str) -> &str {
-    let inner = display
-        .strip_prefix("u8\"")
-        .or_else(|| display.strip_prefix("u\""))
-        .or_else(|| display.strip_prefix("U\""))
-        .or_else(|| display.strip_prefix('"'))
-        .unwrap_or(display);
-    inner.strip_suffix('"').unwrap_or(inner)
 }
 
 #[cfg(test)]
@@ -137,9 +126,28 @@ mod tests {
     }
 
     #[test]
-    fn quotes_are_removed_from_both_encodings() {
-        assert_eq!(unquote("\"abc\""), "abc");
-        assert_eq!(unquote("u\"abc\""), "abc");
-        assert_eq!(unquote("\"a…\""), "a…");
+    fn long_strings_are_listed_and_found_in_full() {
+        let mut program = kirin_core::program::sample();
+        let region = program.regions[0].clone();
+        let text = format!("{}needle", "a".repeat(400));
+        let mut bytes = text.clone().into_bytes();
+        bytes.push(0);
+        let kind = DataType::String(Encoding::Ascii);
+        let display = kind.display(&bytes, program.layout, &TypeTable::default());
+        assert!(!display.contains("needle"));
+
+        std::sync::Arc::make_mut(&mut program.data).push(DefinedData {
+            address: region.start,
+            bytes,
+            label: String::new(),
+            display,
+            kind,
+        });
+        std::sync::Arc::make_mut(&mut program.data).sort_by_key(|data| data.address);
+        let index = Index::new(&program);
+        let rows = rows(&program, &index, None);
+        let row = rows.iter().find(|row| row.address == region.start).unwrap();
+        assert_eq!(row.text, text);
+        assert!(row.search_text().contains("needle"));
     }
 }

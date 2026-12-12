@@ -295,14 +295,29 @@ impl Encoding {
             .map(|index| ((index + 1) * unit) as u64)
     }
 
+    /// Returns the text of the string in `bytes` up to its terminator, with C escapes.
+    ///
+    /// Unlike the displayed literal, the text has no quotes and is never shortened.
+    pub fn text(self, bytes: &[u8], layout: DataLayout) -> String {
+        self.escaped(bytes, layout, usize::MAX).0
+    }
+
+    // Returns the string as a quoted C literal, shortened to `STRING_PREVIEW_CHARS`.
     fn display(self, bytes: &[u8], layout: DataLayout) -> String {
-        let mut text = String::from(match self {
+        let prefix = match self {
             Self::Ascii => "\"",
             Self::Utf16 => "u\"",
             Self::Utf8 => "u8\"",
             Self::Utf32 => "U\"",
-        });
+        };
+        let (text, complete) = self.escaped(bytes, layout, STRING_PREVIEW_CHARS);
+        format!("{prefix}{text}{}", if complete { "\"" } else { "…\"" })
+    }
 
+    // Returns the first `limit` characters of the string with C escapes, and whether that is
+    // all of it.
+    fn escaped(self, bytes: &[u8], layout: DataLayout, limit: usize) -> (String, bool) {
+        let mut text = String::new();
         let content = match self.terminated_len(bytes) {
             Some(length) => &bytes[..length as usize - self.unit() as usize],
             None => bytes,
@@ -320,7 +335,7 @@ impl Encoding {
                 _ => text.push_str(&format!("\\u{raw:04x}")),
             }
             shown += 1;
-            shown < STRING_PREVIEW_CHARS
+            shown < limit
         };
         let mut complete = true;
 
@@ -390,9 +405,7 @@ impl Encoding {
                 }
             }
         }
-        text.push_str(if complete { "\"" } else { "…\"" });
-
-        text
+        (text, complete)
     }
 }
 
