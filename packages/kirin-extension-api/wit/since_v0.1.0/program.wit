@@ -1,0 +1,49 @@
+package kirin:extension@0.1.0;
+
+/// Facts about the loaded program, its mapped regions and bytes, and displayed names.
+interface program {
+    use common.{address, address-range, error};
+
+    /// Facts about the loaded program.
+    record program-info {
+        /// File name of the program.
+        name: string,
+        /// Processor architecture, such as `x86-64` or `aarch64`.
+        architecture: string,
+        /// SLEIGH language ID that the program was decoded with, if known.
+        language: option<string>,
+        /// Size of a pointer in bytes.
+        pointer-size: u8,
+        /// If true, multi-byte values are stored most significant byte first.
+        big-endian: bool,
+        /// Address at which the program view starts: the entry point of the container, or the
+        /// start of the first executable region of an image without one.
+        entry: address,
+    }
+
+    /// Mapped region of memory.
+    record region {
+        name: string,
+        range: address-range,
+        readable: bool,
+        writable: bool,
+        executable: bool,
+    }
+
+    /// Returns facts about the program.
+    info: func() -> program-info;
+
+    /// Returns the mapped regions in order of address.
+    regions: func() -> list<region>;
+
+    /// Returns the bytes of `range`.
+    ///
+    /// Fails with `invalid` if any part of the range is unmapped or the range is longer than
+    /// 16 MiB.
+    read-bytes: func(range: address-range) -> result<list<u8>, error>;
+
+    /// Returns the name shown for `address`.
+    ///
+    /// The user's name is preferred, then a function, symbol, or data label.
+    name: func(address: address) -> option<string>;
+}

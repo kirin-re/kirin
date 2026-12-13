@@ -1,13 +1,18 @@
 //! Messages that Kirin exchanges with its extension host process, `kirin-extension-host`.
 //!
-//! The host runs one [`Request`] per process. Kirin writes the request to the host's standard
-//! input, and the host answers on its standard output:
+//! Each active extension runs in a lazy-resident host process:
 //!
-//! 1. The host writes a [`Hello`], so Kirin can reject a host built from other message
-//!    definitions.
-//! 2. While the extension runs, the host writes [`Message`]s. For each [`Message::Call`], Kirin
-//!    writes one [`Return`] to the host's standard input before the host continues.
-//! 3. The host writes [`Message::Done`] and exits.
+//! 1. Immediately on startup, the host writes a [`Hello`] so Kirin can reject a host built from
+//!    other message definitions.
+//! 2. Kirin writes a [`Load`] specifying the `.wasm` component, compiled cache directory, and
+//!    linear memory limit. The host loads and instantiates the component once.
+//! 3. Kirin writes [`Envelope`]s carrying [`Request`]s, one at a time. While a request runs, the
+//!    host writes [`Envelope`]s carrying [`Message`]s tagged with the same request ID. For each
+//!    [`Message::Call`], Kirin writes one [`Envelope`] carrying a [`Return`].
+//! 4. When the request finishes, the host writes [`Message::Done`] and waits for the next request
+//!    (unless a Wasmtime trap poisoned the instance, in which case the host exits after sending
+//!    [`Message::Done`]).
+//! 5. Closing standard input or sending [`Request::Shutdown`] stops the host cleanly.
 //!
 //! The messages use the frames of `kirin_engine_protocol::frame`.
 //!
@@ -15,16 +20,33 @@
 //! calls of extensions built against older API versions into them, so Kirin handles only one
 //! version.
 
-use kirin_core::program::ReferenceKind;
+pub mod annotations;
+pub mod commands;
+pub mod common;
+pub mod functions;
+pub mod instructions;
+pub mod program;
+pub mod references;
+
+pub use annotations::AnnotationKind;
+pub use commands::{
+    AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Subject,
+};
+pub use common::{CallError, Permission};
+pub use functions::Function;
+pub use instructions::Instruction;
+pub use program::{ProgramInfo, Region};
+pub use references::Reference;
+
 use serde::{Deserialize, Serialize};
-use std::{ops::Range, path::PathBuf};
+use std::path::PathBuf;
 
 /// Version of the message definitions in this crate.
 ///
 /// Postcard is not self-describing, so Kirin and the host must be built from the same message
 /// definitions. Raise this version whenever the encoded form of a message changes, including a
 /// change to a `kirin-core` type that a message carries.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// First frame the host writes. Its encoding does not change across protocol versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,28 +62,7 @@ impl Hello {
     }
 }
 
-//
-// MARK: Requests
-//
-
-/// Work that one host process does.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum Request {
-    /// Loads the component and returns its manifest as [`Outcome::Manifest`].
-    Manifest(Load),
-    /// Loads the component and runs one of its commands.
-    ///
-    /// The outcome is [`Outcome::Ran`] with the message for the user, if the command returned
-    /// one.
-    Run {
-        load: Load,
-        /// ID of the command within the extension.
-        command: String,
-        invocation: Invocation,
-    },
-}
-
-/// Component that a request loads.
+/// Component that a host process loads on startup.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Load {
     /// Path of the `.wasm` component.
@@ -75,13 +76,34 @@ pub struct Load {
     pub memory: u64,
 }
 
-/// Place in the program where the user ran a command.
+/// Request-tagged frame exchanged between Kirin and a resident host process.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Invocation {
-    /// Address of the cursor.
-    pub address: u64,
-    /// Selected ranges in order of address. It is empty when the user selected no range.
-    pub selection: Vec<Range<u64>>,
+pub struct Envelope<T> {
+    /// Request identifier assigned by Kirin.
+    pub id: u64,
+    pub payload: T,
+}
+
+//
+// MARK: Requests
+//
+
+/// Work that a host process handles within one [`Envelope`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Request {
+    /// Returns the extension's manifest as [`Outcome::Manifest`].
+    Manifest,
+    /// Runs one of the extension's commands.
+    ///
+    /// The outcome is [`Outcome::Ran`] with the message for the user, if the command returned
+    /// one.
+    Run {
+        /// ID of the command within the extension.
+        command: String,
+        invocation: Invocation,
+    },
+    /// Asks the resident host process to exit cleanly.
+    Shutdown,
 }
 
 //
@@ -104,25 +126,6 @@ pub struct Manifest {
     pub commands: Vec<Command>,
 }
 
-/// Capability that an extension declares in its manifest and the user grants.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Permission {
-    /// Changing names, comments, and other knowledge of the project.
-    EditProject,
-}
-
-/// Action that an extension offers to the user.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Command {
-    /// Identifier that is unique within the extension.
-    pub id: String,
-    /// Text of the menu item.
-    pub label: String,
-    /// One-line summary that the command palette shows.
-    pub description: String,
-}
-
 //
 // MARK: Messages
 //
@@ -140,7 +143,7 @@ pub enum Message {
         total: u64,
         message: String,
     },
-    /// Result of the request. It is the last frame the host writes.
+    /// Result of the request. It is the last frame the host writes for this request ID.
     Done(Result<Outcome, Failure>),
 }
 
@@ -181,111 +184,22 @@ pub enum Failure {
 // MARK: Calls
 //
 
-/// Call from the extension to Kirin. Each variant is one function of the WIT `program` or
-/// `project` interfaces.
+/// Call from the extension to Kirin, grouped by API section.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
-    Info,
-    Regions,
-    Functions {
-        start: u64,
-        limit: u32,
-    },
-    FunctionAt(u64),
-    Instructions {
-        start: u64,
-        limit: u32,
-    },
-    ReadBytes(Range<u64>),
-    Name(u64),
-    Annotation(u64, AnnotationKind),
-    ReferencesTo {
-        target: u64,
-        limit: u32,
-    },
-    ReferencesFrom(u64),
-    SetAnnotation {
-        address: u64,
-        kind: AnnotationKind,
-        value: String,
-    },
+    Program(program::Call),
+    Functions(functions::Call),
+    Instructions(instructions::Call),
+    References(references::Call),
+    Annotations(annotations::Call),
 }
 
-/// Answer to a [`Call`]. Each call has one variant of answer.
+/// Answer to a [`Call`], grouped by API section.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Return {
-    Info(ProgramInfo),
-    Regions(Vec<Region>),
-    Functions(Vec<Function>),
-    Function(Option<Function>),
-    Instructions(Vec<Instruction>),
-    Bytes(Result<Vec<u8>, CallError>),
-    Text(Option<String>),
-    References(Vec<Reference>),
-    Edited(Result<(), CallError>),
-}
-
-/// Reason a host call failed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CallError {
-    /// The call needs a permission that the user has not granted.
-    Denied(Permission),
-    /// An argument is out of range or malformed. The text explains which.
-    Invalid(String),
-}
-
-/// Kind of free-text annotation at an address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AnnotationKind {
-    Name,
-    Comment,
-    FunctionComment,
-}
-
-/// Facts about the loaded program.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProgramInfo {
-    pub name: String,
-    pub architecture: String,
-    pub language: Option<String>,
-    pub pointer_size: u8,
-    pub big_endian: bool,
-    pub entry: u64,
-}
-
-/// Mapped region of memory.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Region {
-    pub name: String,
-    pub range: Range<u64>,
-    pub readable: bool,
-    pub writable: bool,
-    pub executable: bool,
-}
-
-/// Function as extensions see it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Function {
-    pub entry: u64,
-    /// Name shown in the listing, including the user's rename.
-    pub name: String,
-    pub extent: Range<u64>,
-    pub noreturn: bool,
-}
-
-/// Decoded machine instruction.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Instruction {
-    pub address: u64,
-    pub bytes: Vec<u8>,
-    pub mnemonic: String,
-    pub operands: String,
-}
-
-/// Reference from an instruction or data item to an address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Reference {
-    pub source: u64,
-    pub target: u64,
-    pub kind: ReferenceKind,
+    Program(program::Return),
+    Functions(functions::Return),
+    Instructions(instructions::Return),
+    References(references::Return),
+    Annotations(annotations::Return),
 }

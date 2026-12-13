@@ -1,37 +1,53 @@
 //! Extensions: WebAssembly components that add commands to Kirin.
 //!
 //! The user installs an extension by putting its `.wasm` file in the extensions folder
-//! (`kirin_analysis::extension::folder`). [`discover`] reads the manifest of each one through the
-//! extension host. [`run`] runs a command on a program and commits what the command changed as
-//! one undo step.
+//! (`kirin_analysis::extension::folder`). [`discover`] reads the manifest of each one in parallel
+//! through the extension host (reusing cached manifests for unchanged components). [`run`] runs a
+//! command on a program and commits what the command changed as one undo step.
 //!
-//! The extension runs in the host process. While it runs, a [`Session`] on the calling thread
-//! answers its calls from the snapshots that the command started with. Reading the program needs no
-//! permission. Every other call checks the permissions that the user granted, which the caller
-//! passes in.
+//! The extension runs in its lazy-resident host process. While it runs, a [`Session`] on the
+//! calling thread answers its calls from the snapshots that the command started with. Reading the
+//! program needs no permission. Every other call checks the intersection of the manifest's
+//! declared permissions and the permissions that the user granted.
 //!
 //! `agents/docs/extensions.md` describes the whole design and the API.
 
+mod annotations;
+mod functions;
+mod instructions;
+mod program;
+mod references;
 mod session;
 
 pub use kirin_analysis::{
     Cancellation,
-    extension::{Host, Report, folder},
+    extension::{Host, Report, folder, sha256_hex},
 };
-pub use kirin_extension_protocol::{Invocation, Level, Manifest, Permission};
+pub use kirin_extension_protocol::{
+    AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Level,
+    Manifest, Permission, Subject,
+};
 pub use session::Session;
 
 use crate::{knowledge::Knowledge, knowledge::action::Action, references::Index};
 use kirin_analysis::extension::Error;
 use kirin_core::program::Program;
-use kirin_extension_protocol::{Command, Failure};
-use std::path::{Path, PathBuf};
+use kirin_extension_protocol::Failure;
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
-/// Extension that loaded, with its manifest.
+/// Maximum number of concurrent manifest-discovery workers at startup.
+const DISCOVERY_WORKERS: usize = 4;
+
+/// Extension that loaded, with its manifest and component SHA-256 hash.
 #[derive(Clone, Debug)]
 pub struct Extension {
     /// Path of the component.
     pub path: PathBuf,
+    /// Lowercase hex SHA-256 hash of the `.wasm` component when it was loaded.
+    pub sha256: String,
     pub manifest: Manifest,
 }
 
@@ -43,7 +59,7 @@ pub struct Broken {
     pub reason: String,
 }
 
-/// Reads the manifest of every `.wasm` file in `folder`.
+/// Reads the manifest of every `.wasm` file in `folder` using a bounded worker pool.
 ///
 /// The extensions are returned in order of path. An extension whose ID repeats that of an earlier
 /// one is broken, because commands and grants are keyed by the ID. A missing folder contains no
@@ -72,17 +88,55 @@ pub fn discover(
         }
     };
     paths.sort();
+
+    let count = paths.len();
+    if count == 0 {
+        return (Vec::new(), Vec::new());
+    }
+
+    let workers = count.min(DISCOVERY_WORKERS);
+    let next = AtomicUsize::new(0);
+    let slots: Vec<std::sync::Mutex<Option<Result<(Manifest, String), Error>>>> =
+        (0..count).map(|_| std::sync::Mutex::new(None)).collect();
+
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    if index >= count {
+                        break;
+                    }
+                    let path = &paths[index];
+                    let outcome = host.manifest(path, cancel).map(|manifest| {
+                        let sha256 = sha256_hex(path).unwrap_or_default();
+                        (manifest, sha256)
+                    });
+                    *slots[index].lock().expect("discovery slot lock") = Some(outcome);
+                }
+            });
+        }
+    });
+
     let mut extensions: Vec<Extension> = Vec::new();
     let mut broken = Vec::new();
-    for path in paths {
-        match host.manifest(&path, cancel) {
-            Ok(manifest) if extensions.iter().any(|e| e.manifest.id == manifest.id) => {
+    for (path, slot) in paths.into_iter().zip(slots) {
+        let outcome = slot
+            .into_inner()
+            .expect("discovery slot lock")
+            .expect("discovery slot filled");
+        match outcome {
+            Ok((manifest, _)) if extensions.iter().any(|e| e.manifest.id == manifest.id) => {
                 broken.push(Broken {
                     reason: tr!("extension-duplicate-id", id = manifest.id.as_str()),
                     path,
-                })
+                });
             }
-            Ok(manifest) => extensions.push(Extension { path, manifest }),
+            Ok((manifest, sha256)) => extensions.push(Extension {
+                path,
+                sha256,
+                manifest,
+            }),
             Err(error) => broken.push(Broken {
                 reason: error_text(&error),
                 path,
@@ -146,7 +200,14 @@ pub fn run(
         granted,
     } = run;
     let manifest = &extension.manifest;
-    let mut session = Session::new(program, references, knowledge, &manifest.id, granted);
+    let mut session = Session::new(
+        program,
+        references,
+        knowledge,
+        &manifest.id,
+        &manifest.permissions,
+        granted,
+    );
     let message = host
         .run(
             &extension.path,

@@ -5,9 +5,9 @@
 //! command palette with the name of their extension. `kirin_app::extensions` runs them.
 //!
 //! Running a command first asks the user for the permissions that the extension declares and that
-//! were not granted yet. The command then runs on a worker while its project is busy, so the
-//! knowledge it reads is still current when its changes are committed. One extension command runs
-//! at a time, and Cancel extension command stops it.
+//! were not granted yet (or re-asks if a different `.wasm` file name claims an already-granted
+//! ID). The command then runs on a worker in the extension's lazy-resident host process. One
+//! extension command runs at a time, and Cancel extension command stops it.
 
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
@@ -15,9 +15,10 @@ use std::time::Duration;
 
 use kirin_app::commands::{self, Command, ProvidedText, Requirement, Target};
 use kirin_app::extensions::{
-    self, Cancellation, Extension, Host, Invocation, Level, Permission, Ran, Report, Run, RunError,
-    folder,
+    self, AppliesTo, Cancellation, Extension, Host, Invocation, InvocationSource, Level,
+    Permission, Ran, Report, Run, RunError, Subject, folder,
 };
+use kirin_app::preferences::ExtensionGrant;
 use kirin_core::Selection;
 use zgui::prelude::*;
 
@@ -35,6 +36,7 @@ const ACTIVITY: u64 = u64::MAX - 2;
 /// Registers Cancel extension command and starts loading the installed extensions.
 pub fn register() {
     let app = App::get();
+    let host = Host::discover();
     let running: RwSignal<Option<Cancellation>, LocalStorage> = RwSignal::new_local(None);
     app.commands.register_with_state(
         &commands::CANCEL_EXTENSION,
@@ -48,9 +50,10 @@ pub fn register() {
             false => CommandState::disabled(tr!("extension-none-running")),
         },
     );
+    let discovery_host = host.clone();
     tasks::run(async move {
-        let (found, broken) = zgui::reactive::blocking(|| {
-            extensions::discover(&Host::discover(), &folder(), &Cancellation::default())
+        let (found, broken) = zgui::reactive::blocking(move || {
+            extensions::discover(&discovery_host, &folder(), &Cancellation::default())
         })
         .await;
         for broken in broken {
@@ -71,14 +74,24 @@ pub fn register() {
             );
             let extension = Arc::new(extension);
             for index in 0..extension.manifest.commands.len() {
-                register_command(Arc::clone(&extension), index, running);
+                register_command(host.clone(), Arc::clone(&extension), index, running);
             }
         }
     });
 }
 
+fn requirements_for(applies_to: AppliesTo) -> &'static [Requirement] {
+    match applies_to {
+        AppliesTo::Always => &[],
+        AppliesTo::Program => &[Requirement::Program, Requirement::Knowledge],
+        AppliesTo::Function => &[Requirement::InFunction, Requirement::Knowledge],
+        AppliesTo::Selection => &[Requirement::Selection, Requirement::Knowledge],
+    }
+}
+
 // Registers command `index` of `extension` as `extension.<extension ID>.<command ID>`.
 fn register_command(
+    host: Host,
     extension: Arc<Extension>,
     index: usize,
     running: RwSignal<Option<Cancellation>, LocalStorage>,
@@ -87,7 +100,7 @@ fn register_command(
     let offered = &manifest.commands[index];
     let command = Command {
         id: Cow::Owned(format!("extension.{}.{}", manifest.id, offered.id)),
-        requires: &[Requirement::Program, Requirement::Knowledge],
+        requires: requirements_for(offered.applies_to),
         target: Target::MainWindow,
         discards_edits: false,
         provided: Some(Arc::new(ProvidedText {
@@ -103,7 +116,7 @@ fn register_command(
         &command,
         move |invocation| {
             if let Some(workspace) = Workspaces::get().workspace_untracked(invocation.window) {
-                ask_then_run(workspace, Arc::clone(&extension), index, running);
+                ask_then_run(host.clone(), workspace, Arc::clone(&extension), index, running);
             }
         },
         move |_| match running.with(Option::is_some) {
@@ -113,10 +126,19 @@ fn register_command(
     );
 }
 
+fn component_file_name(extension: &Extension) -> String {
+    extension
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 // Asks for the permissions that the extension declares and that the user has not granted, then
-// runs the command. A permission that the user declines stays ungranted, and the extension's calls
-// that need it fail.
+// runs the command. A different `.wasm` file name claiming an already-granted ID is treated as
+// unconfirmed so one file cannot silently impersonate another.
 fn ask_then_run(
+    host: Host,
     workspace: Workspace,
     extension: Arc<Extension>,
     index: usize,
@@ -124,12 +146,16 @@ fn ask_then_run(
 ) {
     let prefs = App::get().prefs;
     let manifest = &extension.manifest;
+    let file_name = component_file_name(&extension);
     let granted: Vec<Permission> = prefs.values.with_untracked(|values| {
-        values
-            .extension_grants
-            .get(&manifest.id)
-            .cloned()
-            .unwrap_or_default()
+        match values.extension_grants.get(&manifest.id) {
+            Some(record)
+                if record.file_name.is_empty() || record.file_name == file_name =>
+            {
+                record.permissions.clone()
+            }
+            _ => Vec::new(),
+        }
     });
     let missing: Vec<Permission> = manifest
         .permissions
@@ -138,7 +164,7 @@ fn ask_then_run(
         .filter(|permission| !granted.contains(permission))
         .collect();
     if missing.is_empty() {
-        start(workspace, &extension, index, granted, running);
+        start(host, workspace, &extension, index, granted, running);
         return;
     }
     let list = missing
@@ -147,9 +173,11 @@ fn ask_then_run(
         .collect::<Vec<_>>()
         .join(", ");
     let choice = |label: String, emphasis: Emphasis, allow: bool| {
+        let host = host.clone();
         let extension = Arc::clone(&extension);
         let granted = granted.clone();
         let missing = missing.clone();
+        let file_name = file_name.clone();
         Choice {
             label,
             emphasis,
@@ -157,13 +185,19 @@ fn ask_then_run(
                 let mut granted = granted.clone();
                 if allow {
                     granted.extend(missing.iter().copied());
+                    granted.sort();
+                    granted.dedup();
                     let id = extension.manifest.id.clone();
-                    let saved = granted.clone();
+                    let record = ExtensionGrant {
+                        permissions: granted.clone(),
+                        file_name: file_name.clone(),
+                        sha256: extension.sha256.clone(),
+                    };
                     prefs.edit(move |values| {
-                        values.extension_grants.insert(id, saved);
+                        values.extension_grants.insert(id, record);
                     });
                 }
-                start(workspace, &extension, index, granted, running);
+                start(host.clone(), workspace, &extension, index, granted, running);
             }),
         }
     };
@@ -193,6 +227,7 @@ fn permission_text(permission: Permission) -> String {
 
 // Runs command `index` on the active program of `workspace` with the permissions in `granted`.
 fn start(
+    host: Host,
     workspace: Workspace,
     extension: &Arc<Extension>,
     index: usize,
@@ -229,7 +264,7 @@ fn start(
     let edit = crate::project::knowledge::edit(&image, move || {
         let command = &extension.manifest.commands[index];
         let result = extensions::run(
-            &Host::discover(),
+            &host,
             Run {
                 extension: &extension,
                 command,
@@ -288,11 +323,15 @@ fn start(
     });
 }
 
-// Returns where the user ran a command: the cursor, and the selected ranges if there are any.
+// Returns what the user targeted: the selected ranges if any, otherwise the cursor address.
 fn invocation(selection: &Selection) -> Invocation {
+    let subject = match selection.byte_ranges() {
+        Some(ranges) if !ranges.is_empty() => Subject::Selection(ranges),
+        _ => Subject::Address(selection.location().virtual_address),
+    };
     Invocation {
-        address: selection.location().virtual_address,
-        selection: selection.byte_ranges().unwrap_or_default(),
+        subject,
+        source: InvocationSource::Palette,
     }
 }
 

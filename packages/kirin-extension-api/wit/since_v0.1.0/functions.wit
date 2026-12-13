@@ -1,0 +1,30 @@
+package kirin:extension@0.1.0;
+
+/// Reading functions and their basic-block address ranges.
+interface functions {
+    use common.{address, address-range};
+
+    /// Function found by analysis or created by the user.
+    record function {
+        /// Address of the first instruction.
+        entry: address,
+        /// Name shown in the listing, including the user's rename.
+        name: string,
+        /// Bounding extent of the function's body. It can overlap other functions in
+        /// non-contiguous binaries; use `function-blocks` for exact ranges.
+        extent: address-range,
+        /// If true, the function never returns to its caller.
+        noreturn: bool,
+    }
+
+    /// Returns functions in order of entry, starting with the first whose entry is at or
+    /// after `start`.
+    functions: func(start: address, limit: u32) -> list<function>;
+
+    /// Returns the innermost function that contains `address`.
+    function-at: func(address: address) -> option<function>;
+
+    /// Returns the disjoint address ranges of the function starting at `entry`, in ascending
+    /// address order. Returns an empty list if no function starts at `entry`.
+    function-blocks: func(entry: address) -> list<address-range>;
+}

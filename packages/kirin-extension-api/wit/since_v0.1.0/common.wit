@@ -1,0 +1,31 @@
+package kirin:extension@0.1.0;
+
+/// Types shared by the other interfaces.
+interface common {
+    /// Virtual address in the program's address space.
+    type address = u64;
+
+    /// Half-open range of addresses: `start` is included and `end` is not.
+    record address-range {
+        start: address,
+        end: address,
+    }
+
+    /// Capability that an extension declares in its manifest and the user grants.
+    ///
+    /// Reading the program needs no permission. A call that needs a permission the user has
+    /// not granted fails with `error.denied`.
+    enum permission {
+        /// Changing the project: names, comments, and other knowledge. Every change of one
+        /// run is a single step that the user can undo.
+        edit-project,
+    }
+
+    /// Reason a host call failed.
+    variant error {
+        /// The call needs a permission that the user has not granted.
+        denied(permission),
+        /// An argument is out of range or malformed. The text explains which.
+        invalid(string),
+    }
+}

@@ -1,0 +1,37 @@
+package kirin:extension@0.1.0;
+
+/// Reading references between addresses.
+interface references {
+    use common.{address};
+
+    /// Kind of a reference between two addresses.
+    enum reference-kind {
+        call,
+        branch,
+        conditional-branch,
+        read,
+        write,
+        /// An instruction forms the target address as a constant.
+        address,
+        /// Data holds a pointer to the target.
+        pointer,
+        unknown,
+    }
+
+    /// Reference from an instruction or data item to an address.
+    record reference {
+        /// Address of the referring instruction or pointer.
+        source: address,
+        target: address,
+        kind: reference-kind,
+    }
+
+    /// Returns references to `target` in ascending `source` order, starting with the first whose
+    /// source is at or after `start`.
+    ///
+    /// The list is complete only after background analysis has walked the whole program.
+    references-to: func(target: address, start: address, limit: u32) -> list<reference>;
+
+    /// Returns the references from the instruction or data item that contains `source`.
+    references-from: func(source: address) -> list<reference>;
+}

@@ -4,11 +4,14 @@
 //! The component is `target/wasm32-wasip2/debug/examples/callers.wasm`.
 
 use kirin_extension_api::{
-    Command, Extension, Invocation, Manifest, export,
-    host::{self, Level},
-    program::{self, AnnotationKind, ReferenceKind},
-    project,
-    types::Permission,
+    AppliesTo, Command, Extension, Invocation, Manifest, Subject,
+    annotations::{self, AnnotationKind},
+    commands,
+    common::Permission,
+    export, functions,
+    log::{self, Level},
+    program,
+    references::{self, ReferenceKind},
 };
 
 struct Callers;
@@ -26,6 +29,7 @@ impl Extension for Callers {
                     id: "summary".into(),
                     label: "Summarize program".into(),
                     description: "Counts the functions and mapped regions of the program.".into(),
+                    applies_to: AppliesTo::Program,
                 },
                 Command {
                     id: "comment-callers".into(),
@@ -33,15 +37,27 @@ impl Extension for Callers {
                     description: "Records the callers of the function at the cursor in its \
                                   function comment."
                         .into(),
+                    applies_to: AppliesTo::Function,
                 },
             ],
         }
     }
 
-    fn run(command: String, invocation: Invocation) -> Result<Option<String>, String> {
+    fn run_command(command: String, invocation: Invocation) -> Result<Option<String>, String> {
         match command.as_str() {
             "summary" => Ok(Some(summary())),
-            "comment-callers" => comment_callers(invocation.address).map(Some),
+            "comment-callers" => {
+                let address = match invocation.subject {
+                    Subject::Address(address) => address,
+                    Subject::Selection(ranges) => ranges
+                        .first()
+                        .map(|range| range.start)
+                        .ok_or_else(|| "No address selected".to_owned())?,
+                    Subject::DecompilerToken(token) => token.address.unwrap_or(token.function),
+                    Subject::None => return Err("No open program".to_owned()),
+                };
+                comment_callers(address).map(Some)
+            }
             _ => Err(format!("Unknown command {command}")),
         }
     }
@@ -50,36 +66,50 @@ impl Extension for Callers {
 // Pages through every function, as an extension that visits the whole program does.
 fn summary() -> String {
     let info = program::info();
-    let mut functions = 0;
+    let mut count = 0;
     let mut start = 0;
     loop {
-        let page = program::functions(start, 1024);
+        let page = functions::functions(start, 1024);
         let Some(last) = page.last() else { break };
-        functions += page.len();
-        start = last.entry + 1;
-        host::progress(functions as u64, 0, "Counting functions");
+        count += page.len();
+        let Some(next) = last.entry.checked_add(1) else {
+            break;
+        };
+        start = next;
+        commands::progress(count as u64, 0, "Counting functions");
     }
     let regions = program::regions().len();
     format!(
-        "{} ({}) has {functions} functions in {regions} regions.",
+        "{} ({}) has {count} functions in {regions} regions.",
         info.name, info.architecture
     )
 }
 
 fn comment_callers(address: u64) -> Result<String, String> {
-    let function = program::function_at(address)
+    let function = functions::function_at(address)
         .ok_or_else(|| format!("No function contains {address:#x}"))?;
-    let mut callers: Vec<String> = program::references_to(function.entry, 4096)
-        .into_iter()
-        .filter(|reference| reference.kind == ReferenceKind::Call)
-        .map(|reference| match program::function_at(reference.source) {
-            Some(caller) => caller.name,
-            None => format!("{:#x}", reference.source),
-        })
-        .collect();
+    let mut callers: Vec<String> = Vec::new();
+    let mut start = 0;
+    loop {
+        let page = references::references_to(function.entry, start, 4096);
+        let Some(last) = page.last() else { break };
+        for reference in &page {
+            if reference.kind == ReferenceKind::Call {
+                let caller = match functions::function_at(reference.source) {
+                    Some(caller) => caller.name,
+                    None => format!("{:#x}", reference.source),
+                };
+                callers.push(caller);
+            }
+        }
+        let Some(next) = last.source.checked_add(1) else {
+            break;
+        };
+        start = next;
+    }
     callers.sort();
     callers.dedup();
-    host::log(
+    log::log(
         Level::Info,
         &format!("{} has {} callers", function.name, callers.len()),
     );
@@ -88,7 +118,7 @@ fn comment_callers(address: u64) -> Result<String, String> {
     } else {
         format!("Called from {}.", callers.join(", "))
     };
-    project::set_annotation(function.entry, AnnotationKind::FunctionComment, &comment)
+    annotations::set_annotation(function.entry, AnnotationKind::FunctionComment, &comment)
         .map_err(|error| format!("{error:?}"))?;
     Ok(format!("{}: {comment}", function.name))
 }

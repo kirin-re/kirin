@@ -111,6 +111,7 @@ fn unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
         | Requirement::Undo
         | Requirement::Redo
         | Requirement::InFunction
+        | Requirement::Selection
         | Requirement::ArmRawImage => return program_unmet(workspace, requirement),
         _ => return None,
     };
@@ -127,6 +128,9 @@ fn program_unmet(workspace: Workspace, requirement: Requirement) -> Option<Strin
         Requirement::Knowledge => return crate::project::knowledge::edit_blocker(image),
         Requirement::InFunction if context.program.function_at(context.address()).is_none() => {
             tr!("not-in-function")
+        }
+        Requirement::Selection if context.selection.byte_ranges().is_none_or(|r| r.is_empty()) => {
+            tr!("select-bytes-first")
         }
         Requirement::ArmRawImage
             if !context

@@ -1,233 +1,23 @@
 /// The interface between Kirin and its extensions.
 ///
 /// An extension is a WebAssembly component that targets the world `kirin`. It exports
-/// `extension` and imports the interfaces below. Kirin runs it in a separate process with
-/// no access to the file system or the network. Everything it learns about the program
-/// comes through `program`, and everything it changes goes through `project`.
+/// `extension` and imports the section interfaces. Kirin runs it in a separate process with
+/// no access to the file system or the network.
 ///
 /// This directory is frozen once the version is released. A later API version gets a
 /// directory of its own, and Kirin keeps running extensions built against this one.
 package kirin:extension@0.1.0;
 
-/// Types shared by the other interfaces.
-interface types {
-    /// Virtual address in the program's address space.
-    type address = u64;
-
-    /// Half-open range of addresses: `start` is included and `end` is not.
-    record address-range {
-        start: address,
-        end: address,
-    }
-
-    /// Capability that an extension declares in its manifest and the user grants.
-    ///
-    /// Reading the program needs no permission. A call that needs a permission the user has
-    /// not granted fails with `error.denied`.
-    enum permission {
-        /// Changing the project: names, comments, and other knowledge. Every change of one
-        /// run is a single step that the user can undo.
-        edit-project,
-    }
-
-    /// Reason a host call failed.
-    variant error {
-        /// The call needs a permission that the user has not granted.
-        denied(permission),
-        /// An argument is out of range or malformed. The text explains which.
-        invalid(string),
-    }
-}
-
-/// Services of the host: logging and progress.
-///
-/// A run has no cancellation call. Kirin cancels a run by stopping the process it runs in.
-interface host {
-
-    /// Importance of a log message.
-    enum level {
-        debug,
-        info,
-        warning,
-        error,
-    }
-
-    /// Writes `message` to Kirin's log under the extension's ID.
-    log: func(level: level, message: string);
-
-    /// Reports how far the run has come. Kirin shows it on the run's activity.
-    ///
-    /// `total` is zero when the amount of work is not known.
-    progress: func(done: u64, total: u64, message: string);
-}
-
-/// Read access to the program the command runs on.
-///
-/// The program is a snapshot taken when the command started. Edits made by the running
-/// command are visible in `name` and `annotation` immediately.
-///
-/// Lists are returned in pages. A call returns at most `limit` items, and Kirin may return
-/// fewer, so continue from the last item until a page comes back empty.
-interface program {
-    use types.{address, address-range, error};
-
-    /// Facts about the loaded program.
-    record program-info {
-        /// File name of the program.
-        name: string,
-        /// Processor architecture, such as `x86-64` or `aarch64`.
-        architecture: string,
-        /// SLEIGH language ID that the program was decoded with, if known.
-        language: option<string>,
-        /// Size of a pointer in bytes.
-        pointer-size: u8,
-        /// If true, multi-byte values are stored most significant byte first.
-        big-endian: bool,
-        /// Address at which the program view starts: the entry point of the container, or the
-        /// start of the first executable region of an image without one.
-        entry: address,
-    }
-
-    /// Mapped region of memory.
-    record region {
-        name: string,
-        range: address-range,
-        readable: bool,
-        writable: bool,
-        executable: bool,
-    }
-
-    /// Function found by analysis or created by the user.
-    record function {
-        /// Address of the first instruction.
-        entry: address,
-        /// Name shown in the listing, including the user's rename.
-        name: string,
-        /// Extent of the function's body. It can include addresses of other functions.
-        extent: address-range,
-        /// If true, the function never returns to its caller.
-        noreturn: bool,
-    }
-
-    /// Decoded machine instruction.
-    record instruction {
-        address: address,
-        /// Encoded bytes of the instruction.
-        bytes: list<u8>,
-        mnemonic: string,
-        /// Operand text without symbol substitution.
-        operands: string,
-    }
-
-    /// Kind of a reference between two addresses.
-    enum reference-kind {
-        call,
-        branch,
-        conditional-branch,
-        read,
-        write,
-        /// An instruction forms the target address as a constant.
-        address,
-        /// Data holds a pointer to the target.
-        pointer,
-        unknown,
-    }
-
-    /// Reference from an instruction or data item to an address.
-    record reference {
-        /// Address of the referring instruction or pointer.
-        source: address,
-        target: address,
-        kind: reference-kind,
-    }
-
-    /// Kind of free-text annotation the user can attach to an address.
-    enum annotation-kind {
-        /// Name of the address.
-        name,
-        /// Comment on the address.
-        comment,
-        /// Comment on the function that starts at the address.
-        function-comment,
-    }
-
-    /// Returns facts about the program.
-    info: func() -> program-info;
-
-    /// Returns the mapped regions in order of address.
-    regions: func() -> list<region>;
-
-    /// Returns functions in order of entry, starting with the first whose entry is at or
-    /// after `start`.
-    functions: func(start: address, limit: u32) -> list<function>;
-
-    /// Returns the innermost function that contains `address`.
-    function-at: func(address: address) -> option<function>;
-
-    /// Returns decoded instructions in order of address, starting with the first at or after
-    /// `start`.
-    instructions: func(start: address, limit: u32) -> list<instruction>;
-
-    /// Returns the bytes of `range`.
-    ///
-    /// Fails with `invalid` if any part of the range is unmapped or the range is longer than
-    /// 16 MiB.
-    read-bytes: func(range: address-range) -> result<list<u8>, error>;
-
-    /// Returns the name shown for `address`.
-    ///
-    /// The user's name is preferred, then a function, symbol, or data label.
-    name: func(address: address) -> option<string>;
-
-    /// Returns the annotation of `kind` that the user attached to `address`.
-    annotation: func(address: address, kind: annotation-kind) -> option<string>;
-
-    /// Returns the references to `target`, sorted by source.
-    ///
-    /// The list is complete only after background analysis has walked the whole program.
-    references-to: func(target: address, limit: u32) -> list<reference>;
-
-    /// Returns the references from the instruction or data item that contains `source`.
-    references-from: func(source: address) -> list<reference>;
-}
-
-/// Changes to the project.
-///
-/// Changes are staged while a command runs and committed together when it returns
-/// successfully, as one step that the user can undo. A command that fails or is cancelled
-/// changes nothing.
-interface project {
-    use types.{address, error};
-    use program.{annotation-kind};
-
-    /// Sets the annotation of `kind` at `address`, or removes it if `value` is empty.
-    ///
-    /// Needs `permission.edit-project`. Fails with `invalid` if the address is unmapped or
-    /// the value is too long: 128 characters for a name and 64 KiB otherwise. A name must not
-    /// contain control characters.
-    set-annotation: func(address: address, kind: annotation-kind, value: string) -> result<_, error>;
-}
-
 /// What an extension provides. Every extension exports it.
 interface extension {
-    use types.{address, address-range, permission};
-
-    /// Action the user can run from the command palette.
-    record command {
-        /// Identifier that is unique within the extension, such as `rename-thunks`. It may
-        /// contain lowercase letters, digits, and `-`.
-        id: string,
-        /// Text of the menu item, such as `Rename thunks`.
-        label: string,
-        /// One-line summary that the command palette shows.
-        description: string,
-    }
+    use common.{permission};
+    use commands.{command, invocation};
 
     /// Description of the extension that Kirin reads when it loads the component.
     record extension-manifest {
-        /// Identifier of the extension, such as `example.rename-thunks`. It may contain
-        /// lowercase letters, digits, `-`, and `.`, and it must be stable across versions
-        /// because Kirin keys the user's grants by it.
+        /// Identifier of the extension, such as `example.rename-thunks`. It is 1 to 64 ASCII
+        /// lowercase letters, digits, `-`, and `.`, starting and ending with a letter or digit,
+        /// without `..`, and never `kirin` or starting with `kirin.`.
         id: string,
         /// Name shown to the user.
         name: string,
@@ -236,37 +26,33 @@ interface extension {
         /// One-paragraph summary of what the extension does.
         description: string,
         /// Permissions the extension may ask for. A call that needs a permission missing from
-        /// this list is denied even if the user would grant it.
+        /// this list is denied even if the user previously granted it.
         permissions: list<permission>,
         commands: list<command>,
     }
 
-    /// Place in the program where the user ran a command.
-    record invocation {
-        /// Address of the cursor.
-        address: address,
-        /// Selected ranges in order of address. It is empty when the user selected no range.
-        selection: list<address-range>,
-    }
-
     /// Returns the manifest.
     ///
-    /// Kirin calls this without a program. A call to `program` or `project` traps, which
-    /// fails the load of the extension.
+    /// Kirin calls this without a program. Only `log` is available; calling any other section
+    /// traps and fails the load of the extension.
     manifest: func() -> extension-manifest;
 
     /// Runs the command whose ID is `command`.
     ///
     /// On success, Kirin commits the staged project changes and shows the returned message,
     /// if any, to the user. On failure, Kirin discards the changes and shows the error.
-    run: func(command: string, invocation: invocation) -> result<option<string>, string>;
+    run-command: func(command: string, invocation: invocation) -> result<option<string>, string>;
 }
 
 /// World that every extension targets.
 world kirin {
-    import host;
+    import log;
+    import commands;
     import program;
-    import project;
+    import functions;
+    import instructions;
+    import references;
+    import annotations;
 
     export extension;
 }

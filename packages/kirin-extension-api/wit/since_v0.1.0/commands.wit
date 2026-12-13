@@ -1,0 +1,85 @@
+package kirin:extension@0.1.0;
+
+/// Command declarations, invocation context, and progress reporting.
+interface commands {
+    use common.{address, address-range};
+
+    /// Condition that must hold for a command to run.
+    enum applies-to {
+        /// Runs even when no program is open.
+        always,
+        /// Any open program.
+        program,
+        /// An address inside a function.
+        function,
+        /// A selected byte range.
+        selection,
+    }
+
+    /// Action the user can run from the command palette, a menu, or a shortcut.
+    record command {
+        /// Unique within the extension, such as `rename-thunks`.
+        id: string,
+        /// Text of the item, such as `Rename thunks`.
+        label: string,
+        /// One-line summary that the palette shows.
+        description: string,
+        /// What the command needs to run.
+        applies-to: applies-to,
+    }
+
+    /// Kind of token right-clicked in the decompiler.
+    enum decompiler-token-kind {
+        function,
+        global,
+        local,
+        parameter,
+        field,
+        type-name,
+        other,
+    }
+
+    /// Token right-clicked in the decompiler.
+    record decompiler-token {
+        /// Enclosing function entry address.
+        function: address,
+        /// Referenced address, if the token points to a function, global, or instruction.
+        address: option<address>,
+        /// Identifier text of the token (such as a local variable, field, or type name).
+        text: string,
+        kind: decompiler-token-kind,
+    }
+
+    /// What a command acts on.
+    variant subject {
+        /// No open program (only for commands with `applies-to: always`).
+        none,
+        /// Cursor address or right-clicked address.
+        address(address),
+        /// Selected byte ranges in ascending address order, starting at the cursor.
+        selection(list<address-range>),
+        /// Token right-clicked in the decompiler.
+        decompiler-token(decompiler-token),
+    }
+
+    /// Place from which the user ran a command.
+    enum invocation-source {
+        palette,
+        shortcut,
+        main-menu,
+        context-menu,
+    }
+
+    /// Context passed when the user runs a command.
+    record invocation {
+        /// What the command acts on.
+        subject: subject,
+        /// Place from which the user ran the command.
+        source: invocation-source,
+    }
+
+    /// Reports how far the run has come. Kirin shows it on the run's activity.
+    ///
+    /// `total` is zero when the amount of work is not known.
+    progress: func(done: u64, total: u64, message: string);
+}

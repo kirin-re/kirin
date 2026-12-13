@@ -1,19 +1,21 @@
-//! Kirin's extension host: runs one request on a WebAssembly extension and exits.
+//! Kirin's extension host: runs a WebAssembly extension in a lazy-resident process.
 //!
-//! Kirin starts this process for every request (see `kirin_extension_protocol`), so an extension
-//! that crashes, loops, or is cancelled takes down only this process. Extensions run in Wasmtime
-//! with no file system, network, or environment access. They reach the program only through the
-//! calls that this process forwards to Kirin.
+//! Kirin starts one host process per active extension (see `kirin_extension_protocol`), so an
+//! extension that crashes, loops, or is cancelled takes down only its own process. Extensions run
+//! in Wasmtime with no file system, network, or environment access. They reach the program only
+//! through the calls that this process forwards to Kirin.
 //!
 //! - `component` compiles components, caches the compiled code, and finds their API version.
-//! - `connection` carries frames to and from Kirin over the standard streams.
-//! - `since_v0_1_0` binds API version 0.1.0 and converts its types to the protocol's.
+//! - `connection` carries framed envelopes to and from Kirin over the standard streams.
+//! - `worlds` binds each supported API version and runs its request loop.
+//! - `sections` implements per-section host adapters shared across worlds.
 
 mod component;
 mod connection;
-mod since_v0_1_0;
+mod sections;
+mod worlds;
 
-use kirin_extension_protocol::{Failure, Hello, Message, Outcome, Request};
+use kirin_extension_protocol::{Call, Failure, Message, Request, Return};
 use wasmtime::{
     StoreLimits, StoreLimitsBuilder,
     component::{Linker, ResourceTable},
@@ -21,41 +23,61 @@ use wasmtime::{
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 fn main() {
-    let request = match connection::read_request() {
-        Ok(request) => request,
+    // Write `Hello` immediately on startup before reading anything from stdin so Kirin can detect
+    // a protocol version mismatch cleanly without risking a deserialization failure.
+    connection::send_hello();
+
+    let load = match connection::read_load() {
+        Ok(Some(load)) => load,
+        Ok(None) => return,
         Err(error) => {
-            eprintln!("kirin-extension-host: cannot read the request: {error}");
+            eprintln!("kirin-extension-host: cannot read load frame: {error}");
             std::process::exit(2);
         }
     };
-    connection::send(&Hello::current());
-    connection::send(&Message::Done(serve(request)));
-}
 
-fn serve(request: Request) -> Result<Outcome, Failure> {
-    let load = match &request {
-        Request::Manifest(load) | Request::Run { load, .. } => load.clone(),
-    };
     let engine = component::engine();
-    let component = component::load(&engine, &load)?;
+    let loaded = component::load(&engine, &load)
+        .and_then(|component| Ok((component::api_version(&engine, &component)?, component)));
+
+    let (version, component) = match loaded {
+        Ok(pair) => pair,
+        Err(failure) => {
+            fail_first_request(failure);
+            return;
+        }
+    };
+
     let state = State::new(load.memory);
-    match component::api_version(&engine, &component)?.as_str() {
-        "0.1.0" => since_v0_1_0::serve(&engine, &component, state, request),
-        version => Err(Failure::Unsupported(format!(
-            "API version {version} is not one that this Kirin runs"
+    match version.as_str() {
+        "0.1.0" => worlds::v0_1_0::serve(&engine, &component, state),
+        other => fail_first_request(Failure::Unsupported(format!(
+            "API version {other} is not one that this Kirin runs"
         ))),
     }
 }
 
+// Answers the first pending request with `failure` and exits.
+fn fail_first_request(failure: Failure) {
+    if let Ok(Some(envelope)) = connection::read_request() {
+        if !matches!(envelope.payload, Request::Shutdown) {
+            connection::send_message(envelope.id, Message::Done(Err(failure)));
+        }
+    }
+}
+
 /// Data of the store in which one extension instance runs.
-struct State {
+pub(crate) struct State {
     wasi: WasiCtx,
     table: ResourceTable,
     limits: StoreLimits,
 
-    /// If true, the extension is running a command, and calls into the program reach Kirin.
-    /// While Kirin only reads the manifest, there is no program, and such calls trap.
-    running: bool,
+    /// Identifier of the request currently executing in this store.
+    pub(crate) request_id: u64,
+
+    /// If true, the extension is running a command and calls into the program reach Kirin.
+    /// While Kirin only reads the manifest, only `log` is available and other calls trap.
+    pub(crate) running: bool,
 }
 
 impl State {
@@ -74,14 +96,25 @@ impl State {
             limits: StoreLimitsBuilder::new()
                 .memory_size(usize::try_from(memory).unwrap_or(usize::MAX))
                 .build(),
+            request_id: 0,
             running: false,
         }
     }
 
     // Adds WASI 0.2 to `linker`. Rust and other toolchains import parts of it even in an
     // extension that never touches a file, so the interfaces are linked with nothing granted.
-    fn add_wasi(linker: &mut Linker<Self>) -> Result<(), Failure> {
+    pub(crate) fn add_wasi(linker: &mut Linker<Self>) -> Result<(), Failure> {
         wasmtime_wasi::p2::add_to_linker_sync(linker).map_err(|e| Failure::Load(format!("{e:#}")))
+    }
+
+    /// Forwards `call` to Kirin. Kirin has no program while it reads a manifest, so calls other
+    /// than `log` trap then.
+    pub(crate) fn call(&mut self, call: Call) -> wasmtime::Result<Return> {
+        if !self.running {
+            wasmtime::bail!("{call:?} is not available while Kirin reads the manifest");
+        }
+        connection::call(self.request_id, call)
+            .map_err(|e| wasmtime::format_err!("Kirin stopped answering: {e}"))
     }
 }
 

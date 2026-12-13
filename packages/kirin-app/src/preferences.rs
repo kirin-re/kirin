@@ -46,9 +46,22 @@ pub struct Preferences {
 
     /// Permissions that the user granted each extension, keyed by the extension's ID.
     ///
-    /// Kirin asks again when an extension declares a permission that is not granted here.
-    pub extension_grants:
-        std::collections::BTreeMap<String, Vec<kirin_extension_protocol::Permission>>,
+    /// Records the file name and SHA-256 hash of the component when the grant was made (RFC 0005).
+    /// Kirin asks again if a different file name claims an already-granted ID or if the extension
+    /// declares a permission that is not granted here.
+    pub extension_grants: std::collections::BTreeMap<String, ExtensionGrant>,
+}
+
+/// Permissions granted to an extension together with the component identity at grant time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExtensionGrant {
+    /// Permissions granted by the user.
+    pub permissions: Vec<kirin_extension_protocol::Permission>,
+    /// File name of the `.wasm` component when the grant was made.
+    pub file_name: String,
+    /// Lowercase hex SHA-256 hash of the `.wasm` component when the grant was made.
+    pub sha256: String,
 }
 
 /// Font choice for a text style.

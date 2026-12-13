@@ -1,0 +1,24 @@
+package kirin:extension@0.1.0;
+
+/// Reading decoded machine instructions.
+interface instructions {
+    use common.{address};
+
+    /// Decoded machine instruction.
+    record instruction {
+        address: address,
+        /// Encoded bytes of the instruction.
+        bytes: list<u8>,
+        mnemonic: string,
+        /// Operand text without symbol substitution.
+        operands: string,
+    }
+
+    /// Returns decoded instructions in order of address, starting with the first at or after
+    /// `start`.
+    instructions: func(start: address, limit: u32) -> list<instruction>;
+
+    /// Returns decoded instructions belonging to the function starting at `entry`, in ascending
+    /// address order, starting with the first at or after `start`.
+    function-instructions: func(entry: address, start: address, limit: u32) -> list<instruction>;
+}

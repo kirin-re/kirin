@@ -172,4 +172,5 @@ program-unavailable = Program unavailable
 try-different-filter = Try a different filter.
 finish-decompiler-edit = Save or cancel the decompiler edit first
 not-in-function = The cursor is not in a function
+select-bytes-first = Select bytes first
 automatic = Automatic

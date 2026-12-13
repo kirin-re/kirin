@@ -75,6 +75,9 @@ pub enum Requirement {
     /// The cursor is inside a known function.
     InFunction,
 
+    /// One or more byte ranges are selected in the active program view.
+    Selection,
+
     /// The active program is a raw image with per-function instruction sets.
     ///
     /// Unlike the other conditions, this one hides a command instead of disabling it when the

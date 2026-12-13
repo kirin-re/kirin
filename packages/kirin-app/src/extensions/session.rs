@@ -3,6 +3,8 @@
 //! A [`Session`] answers from the program snapshot and the knowledge snapshot of the moment the
 //! command started. Edits go into a [`Batch`], and the session reads its own batch first, so the
 //! extension sees its edits before they are committed.
+//!
+//! Each API section implements its own `impl Session` block in a sibling module.
 
 use crate::{
     knowledge::{Batch, Knowledge, Property},
@@ -10,43 +12,52 @@ use crate::{
     symbols,
 };
 use kirin_core::program::Program;
-use kirin_extension_protocol::{
-    AnnotationKind, Call, CallError, Function, Instruction, Permission, ProgramInfo, Reference,
-    Region, Return,
-};
+use kirin_extension_protocol::{Call, Function, Permission, Return};
 use kirin_project::Origin;
 
 /// Most items one call returns. A page can be shorter than the limit the extension asks for.
-const PAGE: u32 = 4096;
+pub(crate) const PAGE: u32 = 4096;
 
-/// Longest range that one `ReadBytes` call reads.
-const MOST_BYTES: u64 = 16 << 20;
-
-/// State of one extension run: the snapshots it reads and the edits it has made.
+/// State of one extension run: the snapshots it reads, its effective permissions, and the edits
+/// it has staged.
 pub struct Session<'a> {
-    program: &'a Program,
-    references: &'a Index,
-    knowledge: &'a Knowledge,
-    granted: &'a [Permission],
-    batch: Batch,
+    pub(crate) program: &'a Program,
+    pub(crate) references: &'a Index,
+    pub(crate) knowledge: &'a Knowledge,
+    effective_permissions: Vec<Permission>,
+    pub(crate) batch: Batch,
 }
 
 impl<'a> Session<'a> {
-    /// Creates a session of the extension `extension` (its ID) with the permissions in `granted`.
+    /// Creates a session of the extension `extension` (its ID).
+    ///
+    /// Effective permissions are the intersection of `declared` (from the manifest) and `granted`
+    /// (from the user's preferences), so a permission missing from the manifest is always denied.
     pub fn new(
         program: &'a Program,
         references: &'a Index,
         knowledge: &'a Knowledge,
         extension: &str,
-        granted: &'a [Permission],
+        declared: &[Permission],
+        granted: &[Permission],
     ) -> Self {
+        let effective_permissions = declared
+            .iter()
+            .copied()
+            .filter(|permission| granted.contains(permission))
+            .collect();
         Self {
             program,
             references,
             knowledge,
-            granted,
+            effective_permissions,
             batch: Batch::new(Origin::Extension(extension.to_owned())),
         }
+    }
+
+    /// Returns `true` if `permission` was both declared by the manifest and granted by the user.
+    pub(crate) fn has_permission(&self, permission: Permission) -> bool {
+        self.effective_permissions.contains(&permission)
     }
 
     /// Returns the edits that the run has made.
@@ -54,122 +65,19 @@ impl<'a> Session<'a> {
         self.batch
     }
 
-    /// Answers `call`.
+    /// Answers `call` by dispatching to the corresponding section service.
     pub fn answer(&mut self, call: Call) -> Return {
-        let program = self.program;
         match call {
-            Call::Info => Return::Info(ProgramInfo {
-                name: program.name.clone(),
-                architecture: program.architecture.clone(),
-                language: program.language.clone(),
-                pointer_size: program.layout.pointer_bytes,
-                big_endian: program.layout.big_endian,
-                entry: program.entry,
-            }),
-            Call::Regions => Return::Regions(
-                program
-                    .regions
-                    .iter()
-                    .map(|region| Region {
-                        name: region.name.clone(),
-                        range: region.start..region.start.saturating_add(region.length),
-                        readable: region.readable,
-                        writable: region.writable,
-                        executable: region.executable,
-                    })
-                    .collect(),
-            ),
-            Call::Functions { start, limit } => {
-                let functions = &program.functions;
-                let mut entry = functions
-                    .starting_at(start)
-                    .map(|function| function.start)
-                    .or_else(|| functions.next_start(start));
-                let mut page = Vec::new();
-                while let Some(address) = entry
-                    && page.len() < limit.min(PAGE) as usize
-                {
-                    let function = functions.starting_at(address).expect("a function start");
-                    page.push(self.function(function));
-                    entry = functions.next_start(address);
-                }
-                Return::Functions(page)
-            }
-            Call::FunctionAt(address) => {
-                Return::Function(program.function_at(address).map(|f| self.function(f)))
-            }
-            Call::Instructions { start, limit } => {
-                let instructions = &program.instructions;
-                let first = instructions.partition_point(|i| i.address < start);
-                Return::Instructions(
-                    instructions[first..]
-                        .iter()
-                        .take(limit.min(PAGE) as usize)
-                        .map(|instruction| Instruction {
-                            address: instruction.address,
-                            bytes: instruction.bytes.as_slice().to_vec(),
-                            mnemonic: instruction.mnemonic.to_string(),
-                            operands: instruction.operands.to_string(),
-                        })
-                        .collect(),
-                )
-            }
-            Call::ReadBytes(range) => Return::Bytes(if range.end < range.start {
-                Err(CallError::Invalid(tr!("extension-range-reversed")))
-            } else if range.end - range.start > MOST_BYTES {
-                Err(CallError::Invalid(tr!("extension-range-too-long")))
-            } else {
-                program
-                    .read(range)
-                    .ok_or_else(|| CallError::Invalid(tr!("address-not-mapped-here")))
-            }),
-            Call::Name(address) => Return::Text(self.name(address)),
-            Call::Annotation(address, kind) => {
-                let location = program.location(address);
-                let property = property(kind);
-                let value = match self.batch.value(&location, property) {
-                    Some(staged) => staged,
-                    None => self.knowledge.value(&location, property),
-                };
-                Return::Text(value.map(str::to_owned))
-            }
-            Call::ReferencesTo { target, limit } => Return::References(
-                self.references
-                    .incoming(target)
-                    .iter()
-                    .take(limit.min(PAGE) as usize)
-                    .map(reference)
-                    .collect(),
-            ),
-            Call::ReferencesFrom(source) => Return::References(
-                self.references
-                    .containing(source)
-                    .iter()
-                    .map(reference)
-                    .collect(),
-            ),
-            Call::SetAnnotation {
-                address,
-                kind,
-                value,
-            } => Return::Edited(if self.granted.contains(&Permission::EditProject) {
-                self.knowledge
-                    .batch_annotation(
-                        &mut self.batch,
-                        program,
-                        program.location(address),
-                        property(kind),
-                        value,
-                    )
-                    .map_err(CallError::Invalid)
-            } else {
-                Err(CallError::Denied(Permission::EditProject))
-            }),
+            Call::Program(call) => Return::Program(self.answer_program(call)),
+            Call::Functions(call) => Return::Functions(self.answer_functions(call)),
+            Call::Instructions(call) => Return::Instructions(self.answer_instructions(call)),
+            Call::References(call) => Return::References(self.answer_references(call)),
+            Call::Annotations(call) => Return::Annotations(self.answer_annotations(call)),
         }
     }
 
     // Returns the name of `address`, with the names of this run applied.
-    fn name(&self, address: u64) -> Option<String> {
+    pub(crate) fn name(&self, address: u64) -> Option<String> {
         let location = self.program.location(address);
         match self.batch.value(&location, Property::Name) {
             Some(Some(name)) => Some(name.to_owned()),
@@ -179,7 +87,7 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn function(&self, function: &kirin_core::program::Function) -> Function {
+    pub(crate) fn function(&self, function: &kirin_core::program::Function) -> Function {
         Function {
             entry: function.start,
             name: self
@@ -188,21 +96,5 @@ impl<'a> Session<'a> {
             extent: function.start..function.end,
             noreturn: function.noreturn,
         }
-    }
-}
-
-fn property(kind: AnnotationKind) -> Property {
-    match kind {
-        AnnotationKind::Name => Property::Name,
-        AnnotationKind::Comment => Property::Comment,
-        AnnotationKind::FunctionComment => Property::FunctionComment,
-    }
-}
-
-fn reference(reference: &crate::references::Reference) -> Reference {
-    Reference {
-        source: reference.source,
-        target: reference.target,
-        kind: reference.kind,
     }
 }
