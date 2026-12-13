@@ -116,18 +116,13 @@ pub fn detach(frame: Frame, id: PanelId) {
     }
 }
 
-/// Opens panel `id`, which has no place yet, in a new detached window of main window `main`.
-pub fn open_panel(main: WindowKey, id: PanelId) {
+/// Opens panel `id`, which has no place yet, in a new detached window of main window `main` with
+/// the size `size`.
+pub fn open_panel(main: WindowKey, id: PanelId, size: (f32, f32)) {
     let Some(main) = Workspaces::get().workspace_untracked(main) else {
         return;
     };
-    if open(
-        main,
-        DockState::new().with(id, Place::Focused),
-        DEFAULT_SIZE,
-    )
-    .is_some()
-    {
+    if open(main, DockState::new().with(id, Place::Focused), size).is_some() {
         crate::workspace::shell::placed(id, main.key);
     }
 }

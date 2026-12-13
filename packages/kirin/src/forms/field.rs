@@ -126,7 +126,7 @@ fn change(
             let length = table
                 .size_of(&field.ty, layout)
                 .map_err(|error| size_error_text(&error))?;
-            // The record grows to fit a wider field, as it does in the Types window.
+            // The record grows to fit a wider field, as it does in the Types panel.
             *size = (*size).max(field.offset.saturating_add(length));
             Action::RetypeField {
                 name: field.name.clone(),
@@ -176,10 +176,10 @@ fn FieldForm(
                 return;
             }
         };
-        let program = crate::windows::types::program_untracked(&context.program);
+        let program = crate::panels::types::program_untracked(&context.program);
         let window = window.clone();
         submission.run(
-            crate::windows::types::commit(program, action, vec![edit]),
+            crate::panels::types::commit(program, action, vec![edit]),
             move || window.close(),
         );
     };

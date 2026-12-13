@@ -2,7 +2,7 @@
 //!
 //! The program database is translated into the same entry graph that the DWARF reader builds
 //! ([`super::dwarf`]). The shared writer spells both as C. The debug-info layer, the decompiler
-//! directives, and the Types window all use the result.
+//! directives, and the Types panel all use the result.
 //!
 //! The engine reads only names and procedure extents from a PDB, never its types. The decompiler
 //! therefore uses the types read here for every source language.

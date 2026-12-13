@@ -1,4 +1,4 @@
-//! Strings that a program defines, as the Strings window lists them.
+//! Strings that a program defines, as the Strings panel lists them.
 //!
 //! A string can come from the engine, from data inference, or from a user classification.
 
@@ -8,7 +8,7 @@ use kirin_core::{
     program::Program,
 };
 
-/// Row of the Strings window for one string that the program defines.
+/// Row of the Strings panel for one string that the program defines.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     /// Address of the first byte of the string.

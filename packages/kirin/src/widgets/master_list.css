@@ -1,0 +1,45 @@
+/* List of the items of a panel beside the selected item. Colours are theme tokens only. */
+
+.kirin-master-list {
+    width: 30%;
+    min-width: 180px;
+    max-width: 280px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--kirin-sidebar, var(--zui-color-background));
+    border-right: 1px solid var(--zui-color-border);
+}
+
+.kirin-master-list__head {
+    flex-shrink: 0;
+    height: 36px;
+    align-items: center;
+    gap: var(--zui-space-xs);
+    padding: 0 4px 0 12px;
+    border-bottom: 1px solid var(--zui-color-border);
+}
+
+.kirin-master-list__summary {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-master-list__body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.kirin-master-list__rows {
+    flex: 1;
+    min-height: 0;
+    padding: 3px 0;
+}
+
+.kirin-master-list__row:disabled {
+    opacity: 0.5;
+}

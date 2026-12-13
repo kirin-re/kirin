@@ -357,7 +357,7 @@ impl ProgramModel {
 
     /// Follows the reference at `address`.
     ///
-    /// A single target is navigated to. Several targets open the Follow target window.
+    /// A single target is navigated to. Several targets are listed in the Follow target panel.
     pub fn follow_at(self, address: u64) {
         let targets = self
             .view
@@ -365,14 +365,14 @@ impl ProgramModel {
         if targets.len() == 1 {
             self.navigate(targets[0].target);
         } else if !targets.is_empty() {
-            crate::windows::targets::open(self.context_at(address));
+            crate::panels::targets::show(self.context_at(address));
         }
     }
 
     /// Shows the references to `address`.
     pub fn show_references(self, address: u64) {
         self.context_at(address);
-        crate::panels::sidebar::register::show_references(self.id, address);
+        crate::panels::references::show(self.id, address);
     }
 
     /// Returns the context of `address` and selects it unless the selection already contains it.

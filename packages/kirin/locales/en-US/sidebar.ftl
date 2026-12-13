@@ -1,4 +1,4 @@
-# The sidebar panels: Inventory, Context, and References.
+# The bound panels: Inventory, Context, and References.
 
 panels-no-program-open = No program open
 panels-no-program-open-detail = Import a binary to explore its contents.

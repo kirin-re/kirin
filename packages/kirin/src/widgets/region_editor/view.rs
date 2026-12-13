@@ -12,8 +12,12 @@ use super::model::RegionEditor;
 use super::page::RegionPageProps;
 use crate::widgets::controls::ErrorLineProps;
 
+/// Shows the region editor. The children are actions at the end of the header of the region list.
 #[component]
-pub fn RegionEditorView(editor: RegionEditor) -> impl IntoView {
+pub fn RegionEditorView(
+    editor: RegionEditor,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
     crate::widgets::controls::install();
     install_stylesheet("kirin-region-editor", include_str!("region_editor.css"));
     let content = move || {
@@ -36,7 +40,9 @@ pub fn RegionEditorView(editor: RegionEditor) -> impl IntoView {
         column(class = "ki-regions") {
             MemoryMap(editor)
             row(class = "ki-regions__body") {
-                RegionList(editor)
+                RegionList(editor) {
+                    {children.map(|children| children.into_view_once())}
+                }
                 scroll(class = "ki-regions__detail") {
                     column(class = "ki-regions__content") {
                         {content}

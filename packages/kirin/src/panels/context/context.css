@@ -1,0 +1,94 @@
+/* Context panel. Colours are theme tokens only. */
+
+.kirin-bound[data-kind="context"] { --kirin-sidebar-inset: 8px; padding: 8px 0; }
+
+.kirin-context__page {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0 var(--kirin-sidebar-inset);
+}
+.kirin-details {
+    display: flex;
+    flex-direction: column;
+    gap: var(--zui-space-xs);
+}
+/* The address and the selection, with the panel's follow toggle at the end. */
+.kirin-details__head {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--zui-space-xs);
+}
+.kirin-details__location {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    padding-bottom: 3px;
+}
+.kirin-details__address {
+    font-size: var(--zui-type-size-lg);
+    color: var(--kirin-syntax-number);
+}
+.kirin-details__selection { font-size: var(--zui-type-size-xs); color: var(--zui-color-muted-foreground); }
+.kirin-details__section {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--zui-space-xs);
+    min-height: 22px;
+    margin-top: 3px;
+    padding-top: 6px;
+    border-top: 1px solid var(--zui-color-border);
+    font-size: var(--zui-type-size-xs);
+    font-weight: var(--zui-type-weight-semibold);
+    color: var(--zui-color-muted-foreground);
+}
+.kirin-details__section > text { flex: 1; }
+/* The actions overhang the label's line, so they neither push the label down nor make the header
+   taller than a header without them. */
+.kirin-details__section .zui-button { margin: -4px 0; }
+.kirin-details__row {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--zui-space-sm);
+    min-height: 20px;
+    min-width: 0;
+}
+.kirin-details__label {
+    flex: none;
+    width: 92px;
+    padding-top: 2px;
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+}
+.kirin-details__value {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+.kirin-details__value text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+.kirin-details__link { cursor: pointer; }
+.kirin-details__link:hover { text-decoration-line: underline; }
+.kirin-details__wrap text { white-space: normal; }
+.kirin-details__comment {
+    max-height: 240px;
+    overflow-y: auto;
+    padding-right: 6px;
+    white-space: pre-wrap;
+    color: var(--kirin-syntax-comment);
+}
+.kirin-details__value-text { max-height: 54px; overflow: hidden; }
+.kirin-details__note { font-size: var(--zui-type-size-xs); color: var(--zui-color-muted-foreground); }

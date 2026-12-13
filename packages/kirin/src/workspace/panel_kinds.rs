@@ -24,9 +24,6 @@ pub const PROGRAM: &str = crate::panels::program::KIND;
 pub const WELCOME: &str = "kirin.welcome";
 pub const WORKING: &str = "kirin.working-panel";
 pub const DECOMPILER: &str = crate::panels::decompiler::KIND;
-pub const INVENTORY: &str = crate::panels::sidebar::INVENTORY;
-pub const CONTEXT: &str = crate::panels::sidebar::CONTEXT;
-pub const REFERENCES: &str = crate::panels::sidebar::REFERENCES;
 
 /// Panel that replaces one that could not be restored.
 #[derive(Clone)]
@@ -53,6 +50,7 @@ pub fn register() {
                 App::get().panels.insert(id, WELCOME, || ());
                 Ok(())
             }),
+            placement: crate::state::panels::Placement::Docked,
             placed: None,
         },
     );
@@ -98,6 +96,7 @@ pub fn register() {
                 });
                 Ok(())
             }),
+            placement: crate::state::panels::Placement::Docked,
             placed: None,
         },
     );

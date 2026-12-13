@@ -1,0 +1,18 @@
+/* Memory regions panel */
+
+.kirin-memory {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--kirin-panel);
+}
+
+.kirin-memory__foot {
+  flex-shrink: 0;
+  padding: 6px 8px;
+  gap: 8px;
+  align-items: center;
+  border-top: 1px solid var(--zui-color-border);
+}

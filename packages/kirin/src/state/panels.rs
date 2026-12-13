@@ -38,6 +38,17 @@ pub struct KindSpec {
     pub restore: Rc<dyn Fn(PanelId, serde_json::Value) -> Result<(), String>>,
     /// Callback called when the panel is added to a window or moved to another one.
     pub placed: Option<Rc<dyn Fn(PanelId, crate::state::hub::WindowKey)>>,
+    /// Place where `crate::workspace::shell::show_or_open` opens a new panel of this kind.
+    pub placement: Placement,
+}
+
+/// Place where a new panel opens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Placement {
+    /// In the dock of the main window, beside the panels of the same kind.
+    Docked,
+    /// In a new detached window of the main window, with the given width and height.
+    Detached(f32, f32),
 }
 
 struct Entry {

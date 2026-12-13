@@ -1,4 +1,4 @@
-//! Flat row list of the Inventory panel in the sidebar.
+//! Flat row list of the Inventory panel.
 //!
 //! The rows show imports, exports, code, data, types, annotations, and regions. Each group starts
 //! with a title row. The list is flat so that the panel can virtualize it.

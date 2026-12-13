@@ -115,39 +115,6 @@
   background-color: color-mix(in oklab, var(--zui-color-muted-foreground) 50%, transparent);
 }
 
-.ki-region-list {
-  width: 34%;
-  min-width: 180px;
-  flex-shrink: 0;
-  border-right: 1px solid var(--zui-color-border);
-}
-
-.ki-region-list__head {
-  height: 36px;
-  flex-shrink: 0;
-  padding: 0 6px 0 12px;
-  gap: 8px;
-  align-items: center;
-}
-
-.ki-region-list__count {
-  flex: 1;
-  font-size: var(--zui-type-size-sm);
-  color: var(--zui-color-muted-foreground);
-}
-
-.ki-region-list__menu-area {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-.ki-region-list__rows {
-  flex: 1;
-  min-height: 0;
-}
-
 .ki-region-row {
   display: flex;
   height: 40px;
@@ -157,10 +124,6 @@
   flex-direction: column;
   justify-content: center;
   border-radius: var(--zui-radius-sm);
-}
-
-.ki-region-row:disabled {
-  opacity: 0.5;
 }
 
 .ki-region-row__top {

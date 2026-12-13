@@ -60,6 +60,7 @@ pub fn register() {
                     .insert(id, KIND, || Decompiler::restore(id, &value));
                 Ok(())
             }),
+            placement: crate::state::panels::Placement::Docked,
             placed: Some(Rc::new(move |id, window| {
                 if let Some(model) = app.panels.get::<Decompiler>(id) {
                     model.place(window);

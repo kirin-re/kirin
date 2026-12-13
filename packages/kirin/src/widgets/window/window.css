@@ -62,14 +62,6 @@
     font-weight: var(--zui-type-weight-medium);
 }
 
-.kirin-window__actions {
-    display: flex;
-    flex-direction: row;
-    flex: none;
-    align-items: center;
-    gap: 2px;
-}
-
 /* Window buttons. Each button's target fills the bar's height and the outer ones reach the window
    edge, so a press in the corner of a maximized window still lands on a button. Only the disc
    inside it is drawn, and only under the pointer. */

@@ -1,6 +1,6 @@
 //! Editor for a memory layout and its memory map.
 //!
-//! The Memory regions window uses the editor to edit the project. The raw-import wizard uses it
+//! The Memory regions panel uses the editor to edit the project. The raw-import wizard uses it
 //! to edit a local draft. The host saves the layout that [`RegionEditor::on_commit`] passes to it
 //! and then reports the outcome with [`RegionEditor::finished`].
 

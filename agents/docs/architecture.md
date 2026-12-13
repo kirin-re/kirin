@@ -1222,12 +1222,12 @@ The user can type directly in the decompiled code. A **draft** is an inline edit
 | App | `state::App` | The handle to all shared state and services. Code reaches it through `App::get()`. |
 | Hub | `state::Hub` | Shared signals for program views, projects, baselines, decoding progress, and activity. |
 | Signal | zgui `RwSignal` | A reactive value. A view that reads a signal updates when the signal changes. Reads outside views use the `_untracked` forms. |
-| Panel | `panels/` | A dock panel: `program`, `decompiler`, or a sidebar panel (Inventory, Context, References). |
+| Panel | `panels/` | A dock panel: `program`, `decompiler`, or a panel bound to a program view (Inventory, Context, References, Strings, Follow target, Memory regions, Types). |
 | Panel model | `state::panels` | The state of a panel. It outlives the panel's view, which the dock mounts again whenever the panel moves. |
 | Panel kind | e.g. `"program"`, `"decompiler"` | The registered name by which Kirin saves and restores panels in the session. |
 | Main window | `workspace/` | A window with a title bar, a menubar, a dock, and a status bar. Each main window opens at most one project. |
 | Detached window | `workspace/detached.rs` | A window with its own dock, for panels that the user moved out of a main window. |
-| Dialog window | `state::dialog_windows` | A window that exists at most once, such as Types, Strings, or Preferences. |
+| Dialog window | `state::dialog_windows` | A window that exists at most once, such as Preferences. |
 | Form | `forms/` | A popover or window that edits one thing (e.g. a rename). Forms save through a `Submission`. |
 | Baseline | `state::hub::Baseline` | The latest program view of an image from background decoding, with its notes. |
 
@@ -1273,7 +1273,7 @@ flowchart LR
     PV --> DC
 ```
 
-The program view is the center of a window. The decompiler and each sidebar panel have a binding, and Kirin uses it to decide which program view the panel follows. With `FollowActive`, the panel follows the active program view of the window. With `Pinned`, the panel keeps showing one selection (the UI calls this "unlinked").
+The program view is the center of a window. The decompiler and each bound panel have a binding, and Kirin uses it to decide which program view the panel follows. With `FollowActive`, the panel follows the active program view of the window. With `Pinned`, the panel keeps showing one selection (the UI calls this "unlinked").
 
 ### Flow of an edit
 

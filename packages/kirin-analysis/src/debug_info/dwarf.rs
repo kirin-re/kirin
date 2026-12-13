@@ -1,6 +1,6 @@
 //! DWARF debug info as C declarations.
 //!
-//! The text is used in the debug-info layer and on the import page of the Types window. The import
+//! The text is used in the debug-info layer and on the import page of the Types panel. The import
 //! uses the same parser, preview, and undo step as a pasted header, so the result matches what the
 //! user saw.
 //!
