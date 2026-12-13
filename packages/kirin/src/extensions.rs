@@ -610,6 +610,7 @@ fn start(
         }
     });
 
+    let source_path = crate::panels::program::source(context.source);
     tasks::run(async move {
         let staged = zgui::reactive::blocking(move || {
             let command = &extension.manifest.commands[index];
@@ -628,6 +629,7 @@ fn start(
                     preferences: stored_prefs.as_ref(),
                     storage_folder: None,
                     dialogs: Some(&mut answer_dialog),
+                    source: source_path.as_deref(),
                 },
                 &cancel_worker,
                 |report| record(&extension.manifest.id, report, &reported),

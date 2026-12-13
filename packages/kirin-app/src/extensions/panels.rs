@@ -39,6 +39,7 @@ pub struct PanelContext<'a> {
     pub preferences: Option<&'a BTreeMap<String, serde_json::Value>>,
     pub storage_folder: Option<&'a Path>,
     pub dialogs: Option<DialogAnswerer<'a>>,
+    pub source: Option<&'a Path>,
 }
 
 /// Output of `open-panel` or `panel-event` on a snapshot, ready to commit any staged edits.
@@ -64,7 +65,9 @@ fn make_session<'a>(
         ctx.granted,
         resolved_prefs,
         storage_root,
-    );
+    )
+    .with_source(ctx.source)
+    .with_cancel(cancel.clone());
     if let Some(answerer) = ctx.dialogs {
         session = session.with_dialogs(manifest.name.clone(), cancel.clone(), answerer);
     }

@@ -48,8 +48,8 @@ pub use kirin::extension::preferences::{
     PreferenceKind, PreferenceValue,
 };
 pub use kirin::extension::{
-    annotations, data, types, commands, common, dialogs, functions, instructions, log, preferences,
-    program, references, storage, ui,
+    annotations, commands, common, data, decompiler, dialogs, functions, instructions, log, preferences,
+    program, references, storage, types, ui,
 };
 
 /// Internal adapter used by [`export!`] so command-only extensions do not have to implement

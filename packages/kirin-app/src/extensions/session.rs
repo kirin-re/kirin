@@ -24,10 +24,17 @@ pub(crate) const PAGE: u32 = 4096;
 
 /// State of one extension run: the snapshots it reads, its effective permissions, resolved
 /// preferences, staged storage, and staged knowledge edits.
+#[cfg(test)]
+pub(crate) type TestDecompiler<'a> = &'a dyn Fn(
+    u64,
+    Option<kirin_core::decompiler::OutputLanguage>,
+) -> Result<crate::decompile::Decompilation, String>;
+
 pub struct Session<'a> {
     pub(crate) program: &'a Program,
     pub(crate) references: &'a Index,
     pub(crate) knowledge: &'a Knowledge,
+    pub(crate) source: Option<&'a Path>,
     effective_permissions: Vec<Permission>,
     pub(crate) preferences: BTreeMap<String, PreferenceValue>,
     pub(crate) storage: StagedStorage,
@@ -35,6 +42,10 @@ pub struct Session<'a> {
     pub(crate) extension_name: String,
     pub(crate) cancel: Cancellation,
     pub(crate) dialogs: Option<DialogAnswerer<'a>>,
+    pub(crate) decompile_cache: BTreeMap<(u64, u8), crate::decompile::Decompilation>,
+    pub(crate) decompile_count: usize,
+    #[cfg(test)]
+    pub(crate) test_decompiler: Option<TestDecompiler<'a>>,
 }
 
 impl<'a> Session<'a> {
@@ -68,6 +79,7 @@ impl<'a> Session<'a> {
             program,
             references,
             knowledge,
+            source: None,
             effective_permissions,
             preferences,
             storage,
@@ -75,7 +87,23 @@ impl<'a> Session<'a> {
             extension_name: extension.to_owned(),
             cancel: Cancellation::default(),
             dialogs: None,
+            decompile_cache: BTreeMap::new(),
+            decompile_count: 0,
+            #[cfg(test)]
+            test_decompiler: None,
         }
+    }
+
+    /// Attaches the binary source path used by on-demand decompilation (RFC 0014).
+    pub fn with_source(mut self, source: Option<&'a Path>) -> Self {
+        self.source = source;
+        self
+    }
+
+    /// Attaches the cancellation handle shared with the extension run.
+    pub fn with_cancel(mut self, cancel: Cancellation) -> Self {
+        self.cancel = cancel;
+        self
     }
 
     /// Attaches a dialog answerer, extension display name, and cancellation handle for RFC 0009.
@@ -88,6 +116,12 @@ impl<'a> Session<'a> {
         self.extension_name = extension_name.into();
         self.cancel = cancel;
         self.dialogs = Some(dialogs);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_decompiler(mut self, provider: TestDecompiler<'a>) -> Self {
+        self.test_decompiler = Some(provider);
         self
     }
 
@@ -114,6 +148,7 @@ impl<'a> Session<'a> {
             Call::Dialogs(call) => Return::Dialogs(self.answer_dialogs(call)),
             Call::Types(call) => Return::Types(self.answer_types(call)),
             Call::Data(call) => Return::Data(self.answer_data(call)),
+            Call::Decompiler(call) => Return::Decompiler(self.answer_decompiler(call)),
         }
     }
 

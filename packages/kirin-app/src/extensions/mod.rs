@@ -14,6 +14,7 @@
 
 mod annotations;
 mod data;
+mod decompiler;
 pub mod dialogs;
 mod functions;
 mod instructions;
@@ -246,6 +247,8 @@ pub struct Run<'a> {
     /// Optional answerer for RFC 0009 modal dialogs and file pickers. When `None`, dialogs
     /// immediately return dismissed (`None` / `false`).
     pub dialogs: Option<DialogAnswerer<'a>>,
+    /// Path of the binary on disk, used for on-demand decompilation (RFC 0014).
+    pub source: Option<&'a Path>,
 }
 
 /// Output of a command that finished on a snapshot, before committing to the project.
@@ -307,6 +310,7 @@ pub fn run_on_snapshot(
         preferences: stored_prefs,
         storage_folder,
         dialogs,
+        source,
     } = run;
     let manifest = &extension.manifest;
     let resolved_prefs = preferences::resolve(manifest, stored_prefs);
@@ -327,7 +331,9 @@ pub fn run_on_snapshot(
         granted,
         resolved_prefs,
         storage_root,
-    );
+    )
+    .with_source(source)
+    .with_cancel(cancel.clone());
     if let Some(answerer) = dialogs {
         session = session.with_dialogs(manifest.name.clone(), cancel.clone(), answerer);
     }

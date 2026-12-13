@@ -95,4 +95,49 @@ impl Knowledge {
             vec![Change { key, before, after }],
         )
     }
+
+    /// Stages a call-site prototype override into `batch` (RFC 0014).
+    pub fn batch_call_signature(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        function: u64,
+        address: u64,
+        signature: Option<&Signature>,
+    ) -> Result<(), String> {
+        let edits = self.function_edits_with_batch(program, batch)?;
+        let exists = match edits.get(&function) {
+            Some(edit) => !edit.deleted,
+            None => program.functions.starting_at(function).is_some(),
+        };
+        if !exists {
+            return Err(tr!("decompiled-function-changed"));
+        }
+        let key = AssertionKey {
+            location: program.location(function),
+            property: format!("{PREFIX}{address:x}"),
+        };
+        let before = self.project.assertion(&key).cloned();
+        let after = signature
+            .map(|signature| {
+                serde_json::to_string(&Record {
+                    version: 1,
+                    signature: signature.clone(),
+                })
+                .map(|value| Assertion {
+                    value,
+                    origin: Origin::User,
+                })
+            })
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        batch.apply_changes(self, vec![Change { key, before, after }])?;
+        if let Some(sig) = signature {
+            let expr = kirin_core::types::TypeExpr::Function(Box::new(sig.clone()));
+            for id in super::signatures::named_types(&expr) {
+                batch.record_referenced_type(self, program, id);
+            }
+        }
+        Ok(())
+    }
 }

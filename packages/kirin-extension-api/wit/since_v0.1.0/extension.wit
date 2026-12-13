@@ -86,6 +86,7 @@ world kirin {
     import annotations;
     import types;
     import data;
+    import decompiler;
     import preferences;
     import storage;
     import dialogs;

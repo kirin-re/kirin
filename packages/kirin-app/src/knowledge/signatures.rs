@@ -405,6 +405,63 @@ impl Knowledge {
         )
     }
 
+    /// Stages a local variable type edit into `batch` (RFC 0014), validating type names
+    /// against the snapshot plus any types already staged in `batch`.
+    pub fn batch_local_type(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        baseline: &DecompilerOutput,
+        variable: &Variable,
+        selector: &str,
+        ty: Option<&TypeExpr>,
+    ) -> Result<(), String> {
+        if baseline.function.image != program.image
+            || baseline.function.address_space != program.address_space
+            || !program
+                .functions
+                .iter()
+                .any(|f| f.start == baseline.function.virtual_address)
+        {
+            return Err(tr!("decompiled-function-changed"));
+        }
+        if !kirin_core::types::identifier(selector) {
+            return Err("Invalid local selector".into());
+        }
+        let table = self.types_with_batch(program, batch);
+        if let Some(ty) = ty
+            && let Some(missing) = missing_type(&table, ty)
+        {
+            return Err(missing);
+        }
+        let mut changes = self.local_type_change(baseline, variable, selector, ty)?;
+        if changes.is_empty() {
+            let evidence = evidence(variable);
+            let actual_selector = self
+                .local_types(&baseline.function)
+                .into_iter()
+                .find(|record| record.evidence == evidence)
+                .map_or_else(|| selector.to_owned(), |record| record.selector);
+            let key = AssertionKey {
+                location: baseline.function.clone(),
+                property: format!("{LOCAL_PREFIX}{actual_selector}"),
+            };
+            let before = self.project.assertion(&key).cloned();
+            changes.push(Change {
+                key,
+                before: before.clone(),
+                after: before,
+            });
+        }
+        batch.apply_changes(self, changes)?;
+        if let Some(ty) = ty {
+            for id in named_types(ty) {
+                batch.record_referenced_type(self, program, id);
+            }
+        }
+        Ok(())
+    }
+
     // Returns the change that sets or clears the type of a local variable.
     fn local_type_change(
         &self,

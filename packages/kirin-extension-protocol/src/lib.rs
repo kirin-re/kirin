@@ -24,6 +24,7 @@ pub mod annotations;
 pub mod commands;
 pub mod common;
 pub mod data;
+pub mod decompiler;
 pub mod dialogs;
 pub mod functions;
 pub mod instructions;
@@ -68,7 +69,7 @@ use std::path::PathBuf;
 /// Postcard is not self-describing, so Kirin and the host must be built from the same message
 /// definitions. Raise this version whenever the encoded form of a message changes, including a
 /// change to a `kirin-core` type that a message carries.
-pub const PROTOCOL: u32 = 7;
+pub const PROTOCOL: u32 = 8;
 
 /// First frame the host writes. Its encoding does not change across protocol versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +285,7 @@ pub enum Call {
     Dialogs(dialogs::Call),
     Types(types::Call),
     Data(data::Call),
+    Decompiler(decompiler::Call),
 }
 
 /// Answer to a [`Call`], grouped by API section.
@@ -299,4 +301,5 @@ pub enum Return {
     Dialogs(dialogs::Return),
     Types(types::Return),
     Data(data::Return),
+    Decompiler(decompiler::Return),
 }

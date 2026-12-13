@@ -4,6 +4,7 @@ pub mod annotations_v0_1_0;
 pub mod commands_v0_1_0;
 pub mod common_v0_1_0;
 pub mod data_v0_1_0;
+mod decompiler_v0_1_0;
 pub mod dialogs_v0_1_0;
 pub mod functions_v0_1_0;
 pub mod instructions_v0_1_0;

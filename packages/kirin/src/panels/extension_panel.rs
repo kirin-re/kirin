@@ -193,6 +193,7 @@ impl ExtensionPanelModel {
         let stored_prefs = stored_prefs_for(&extension.manifest.id);
         let cancel = self.cancel.with_value(Cancellation::clone);
         let window_id = self.workspace().and_then(|ws| ws.frame.window_id());
+        let source_path = crate::panels::program::source(context.source);
 
         tasks::run(async move {
             let (dialog_sender, dialog_runner) = crate::extension_dialogs::bridge();
@@ -214,6 +215,7 @@ impl ExtensionPanelModel {
                         preferences: stored_prefs.as_ref(),
                         storage_folder: None,
                         dialogs: Some(&mut answer_dialog),
+                        source: source_path.as_deref(),
                     },
                     saved,
                     &cancel_worker,
@@ -279,6 +281,7 @@ impl ExtensionPanelModel {
         let stored_prefs = stored_prefs_for(&extension.manifest.id);
         let cancel = self.cancel.with_value(Cancellation::clone);
         let window_id = self.workspace().and_then(|ws| ws.frame.window_id());
+        let source_path = crate::panels::program::source(context.source);
 
         tasks::run(async move {
             match work {
@@ -302,6 +305,7 @@ impl ExtensionPanelModel {
                                 preferences: stored_prefs.as_ref(),
                                 storage_folder: None,
                                 dialogs: None,
+                                source: source_path.as_deref(),
                             },
                             &key_worker,
                             start,
@@ -355,6 +359,7 @@ impl ExtensionPanelModel {
                                 preferences: stored_prefs.as_ref(),
                                 storage_folder: None,
                                 dialogs: Some(&mut answer_dialog),
+                                source: source_path.as_deref(),
                             },
                             event,
                             &cancel_worker,
