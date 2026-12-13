@@ -1,22 +1,23 @@
-//! Extension commands in the desktop.
+//! Extension management, command/menu registration, and execution in the desktop (RFC 0006–0012).
 //!
-//! At startup, Kirin reads the manifests of the extensions in the extensions folder on a worker and
-//! registers a command for every command that an extension offers. The commands are listed in the
-//! command palette with the name of their extension. `kirin_app::extensions` runs them.
+//! At startup, Kirin reads the manifests of the extensions in the extensions folder on a worker
+//! (reusing cached manifests for unchanged components) and registers every enabled extension's
+//! commands and menu items under [`Owner::Extension`].
 //!
-//! Running a command first asks the user for the permissions that the extension declares and that
-//! were not granted yet (or re-asks if a different `.wasm` file name claims an already-granted
-//! ID). The command runs on a worker against a snapshot without blocking the project, and commits
-//! its staged edits onto the latest knowledge with conflict checking (RFC 0007).
+//! Extensions can be enabled, disabled, reloaded (bypassing the manifest cache and restarting any
+//! resident host), or removed without restarting Kirin. Running a command executes on a worker
+//! against a snapshot without blocking the project, and commits staged edits onto the latest
+//! knowledge with conflict checking (RFC 0007).
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kirin_app::commands::{self, Command, ProvidedText, Requirement, Target};
 use kirin_app::extensions::{
-    self, AppliesTo, Cancellation, Extension, Host, Invocation, InvocationSource, Level,
+    self, AppliesTo, Broken, Cancellation, Extension, Host, Invocation, Level,
     Permission, Ran, Report, Run, RunError, Subject, folder,
 };
 use kirin_app::preferences::ExtensionGrant;
@@ -24,7 +25,9 @@ use kirin_core::Selection;
 use zgui::prelude::*;
 
 use crate::state::App;
-use crate::state::commands::CommandState;
+use crate::state::commands::{CommandState, Invocation as CommandInvocation};
+use crate::state::menus::MenuContribution;
+use crate::state::owner::Owner;
 use crate::state::tasks;
 use crate::widgets::alerts::Tone;
 use crate::workspace::frame::Workspace;
@@ -34,30 +37,236 @@ use crate::workspace::workspaces::Workspaces;
 /// Activity owner of the running extension command in the status bar.
 const ACTIVITY: u64 = u64::MAX - 2;
 
-/// Registers Cancel extension command and starts loading the installed extensions.
+/// Snapshot of discovered extensions shown in the Extensions management window (RFC 0010).
+#[derive(Clone, Default)]
+pub struct ExtensionCatalog {
+    pub loaded: Vec<Arc<Extension>>,
+    pub broken: Vec<Broken>,
+}
+
+/// Shared handles for extension discovery, reloading, and running.
+#[derive(Copy, Clone)]
+pub struct ExtensionManager {
+    host: StoredValue<Host, LocalStorage>,
+    pub catalog: RwSignal<ExtensionCatalog, LocalStorage>,
+    pub running: RwSignal<Option<Cancellation>, LocalStorage>,
+    pub reloading: RwSignal<bool, LocalStorage>,
+}
+
+thread_local! {
+    static MANAGER: std::cell::Cell<Option<ExtensionManager>> = const { std::cell::Cell::new(None) };
+}
+
+/// Returns the extension manager once [`register`] has run.
+pub fn manager() -> Option<ExtensionManager> {
+    MANAGER.with(std::cell::Cell::get)
+}
+
+/// Registers built-in extension commands and starts loading installed extensions.
 pub fn register() {
     let app = App::get();
-    let host = Host::discover();
-    let running: RwSignal<Option<Cancellation>, LocalStorage> = RwSignal::new_local(None);
+    let mgr = ExtensionManager {
+        host: StoredValue::new_local(Host::discover()),
+        catalog: RwSignal::new_local(ExtensionCatalog::default()),
+        running: RwSignal::new_local(None),
+        reloading: RwSignal::new_local(false),
+    };
+    MANAGER.with(|slot| slot.set(Some(mgr)));
+
     app.commands.register_with_state(
         &commands::CANCEL_EXTENSION,
         move |_| {
-            if let Some(cancel) = running.get_untracked() {
+            if let Some(cancel) = mgr.running.get_untracked() {
                 cancel.cancel();
             }
         },
-        move |_| match running.with(Option::is_some) {
+        move |_| match mgr.running.with(Option::is_some) {
             true => CommandState::READY,
             false => CommandState::disabled(tr!("extension-none-running")),
         },
     );
-    let discovery_host = host.clone();
+
+    app.commands.register_with_state(
+        &commands::RELOAD_EXTENSIONS,
+        move |_| reload_all(),
+        move |_| match mgr.reloading.get() {
+            true => CommandState::disabled(tr!("extension-reloading")),
+            false => CommandState::READY,
+        },
+    );
+
+    app.commands
+        .register(&commands::MANAGE_EXTENSIONS, move |_| {
+            crate::windows::extensions::open();
+        });
+
+    discover_and_install(mgr, false);
+}
+
+/// Reloads every installed extension from disk, bypassing the manifest cache and restarting
+/// resident hosts (RFC 0010).
+pub fn reload_all() {
+    let Some(mgr) = manager() else { return };
+    if mgr.reloading.get_untracked() {
+        return;
+    }
+    discover_and_install(mgr, true);
+}
+
+/// Reloads a single extension file from disk, bypassing the manifest cache and replacing its
+/// commands and menu items in place (RFC 0010).
+pub fn reload_one(path: PathBuf) {
+    let Some(mgr) = manager() else { return };
+    let host = mgr.host.with_value(Host::clone);
     tasks::run(async move {
-        let (found, broken) = zgui::reactive::blocking(move || {
-            extensions::discover(&discovery_host, &folder(), &Cancellation::default())
+        let result = zgui::reactive::blocking(move || {
+            host.stop(&path);
+            extensions::discover_one(&host, &path, &Cancellation::default(), false)
         })
         .await;
-        for broken in broken {
+
+        let mut old_ids: Vec<String> = Vec::new();
+        mgr.catalog.update(|cat| {
+            let match_path = match &result {
+                Ok(ext) => ext.path.as_path(),
+                Err(broken) => broken.path.as_path(),
+            };
+            cat.loaded.retain(|ext| {
+                if ext.path == match_path {
+                    old_ids.push(ext.manifest.id.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            cat.broken.retain(|b| b.path != match_path);
+            match &result {
+                Ok(ext) => cat.loaded.push(Arc::new(ext.clone())),
+                Err(broken) => cat.broken.push(broken.clone()),
+            }
+        });
+
+        for id in old_ids {
+            unregister_owner(&id);
+        }
+        if let Ok(ext) = result {
+            let ext = Arc::new(ext);
+            let disabled = App::get()
+                .prefs
+                .values
+                .with_untracked(|v| v.disabled_extensions.contains(&ext.manifest.id));
+            if !disabled {
+                register_extension(mgr, ext);
+            }
+        }
+    });
+}
+
+/// Enables or disables the extension with `id` immediately, updating preferences and registries.
+pub fn set_enabled(id: &str, enabled: bool) {
+    let Some(mgr) = manager() else { return };
+    let owned_id = id.to_owned();
+    App::get().prefs.edit(move |values| {
+        if enabled {
+            values.disabled_extensions.remove(&owned_id);
+        } else {
+            values.disabled_extensions.insert(owned_id);
+        }
+    });
+
+    let extension = mgr
+        .catalog
+        .with_untracked(|cat| cat.loaded.iter().find(|e| e.manifest.id == id).cloned());
+    if enabled {
+        if let Some(ext) = extension {
+            unregister_owner(id);
+            register_extension(mgr, ext);
+        }
+    } else {
+        unregister_owner(id);
+        if let Some(ext) = extension {
+            let host = mgr.host.with_value(Host::clone);
+            let path = ext.path.clone();
+            tasks::run(async move {
+                zgui::reactive::blocking(move || host.stop(&path)).await;
+            });
+        }
+    }
+}
+
+/// Grants or revokes `permission` for the extension `extension`.
+pub fn set_permission(extension: &Extension, permission: Permission, granted: bool) {
+    let id = extension.manifest.id.clone();
+    let file_name = component_file_name(extension);
+    let sha256 = extension.sha256.clone();
+    App::get().prefs.edit(move |values| {
+        let entry = values.extension_grants.entry(id).or_default();
+        if granted {
+            if !entry.permissions.contains(&permission) {
+                entry.permissions.push(permission);
+                entry.permissions.sort();
+            }
+            entry.file_name = file_name;
+            entry.sha256 = sha256;
+        } else {
+            entry.permissions.retain(|p| *p != permission);
+        }
+    });
+}
+
+/// Clears the user-scoped storage of extension `id` (RFC 0010, RFC 0012).
+pub fn clear_storage(id: &str) -> Result<(), String> {
+    extensions::clear_user_storage(&folder(), id).map_err(|e| e.to_string())
+}
+
+/// Removes an installed extension `.wasm` file from disk and unregisters all its contributions.
+pub fn remove_extension(path: PathBuf, id: Option<String>) -> Result<(), String> {
+    if let Some(ref id) = id {
+        unregister_owner(id);
+    }
+    if let Some(mgr) = manager() {
+        let host = mgr.host.with_value(Host::clone);
+        let stop_path = path.clone();
+        tasks::run(async move {
+            zgui::reactive::blocking(move || host.stop(&stop_path)).await;
+        });
+        mgr.catalog.update(|cat| {
+            cat.loaded.retain(|e| e.path != path);
+            cat.broken.retain(|b| b.path != path);
+        });
+    }
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+fn discover_and_install(mgr: ExtensionManager, fresh: bool) {
+    mgr.reloading.set(true);
+    let host = mgr.host.with_value(Host::clone);
+    tasks::run(async move {
+        let (found, broken) = zgui::reactive::blocking(move || {
+            if fresh {
+                host.stop_all();
+                extensions::discover_fresh(&host, &folder(), &Cancellation::default())
+            } else {
+                extensions::discover(&host, &folder(), &Cancellation::default())
+            }
+        })
+        .await;
+
+        let previous_ids: Vec<String> = mgr.catalog.with_untracked(|cat| {
+            cat.loaded
+                .iter()
+                .map(|ext| ext.manifest.id.clone())
+                .collect()
+        });
+        for id in previous_ids {
+            unregister_owner(&id);
+        }
+
+        for broken in &broken {
             log::warn!(
                 target: "kirin::extension",
                 "{} did not load: {}",
@@ -65,20 +274,79 @@ pub fn register() {
                 broken.reason
             );
         }
-        for extension in found {
+
+        let disabled = App::get()
+            .prefs
+            .values
+            .with_untracked(|values| values.disabled_extensions.clone());
+
+        let loaded: Vec<Arc<Extension>> = found.into_iter().map(Arc::new).collect();
+        for ext in &loaded {
             log::info!(
                 target: "kirin::extension",
                 "Loaded {} {} from {}",
-                extension.manifest.id,
-                extension.manifest.version,
-                extension.path.display()
+                ext.manifest.id,
+                ext.manifest.version,
+                ext.path.display()
             );
-            let extension = Arc::new(extension);
-            for index in 0..extension.manifest.commands.len() {
-                register_command(host.clone(), Arc::clone(&extension), index, running);
+            if !disabled.contains(&ext.manifest.id) {
+                register_extension(mgr, Arc::clone(ext));
             }
         }
+
+        let count = loaded.len();
+        mgr.catalog.set(ExtensionCatalog { loaded, broken });
+        mgr.reloading.set(false);
+
+        if fresh && let Some(workspace) = Workspaces::get().frontmost() {
+            workspace
+                .frame
+                .toast(Tone::Info, tr!("extension-reloaded", count = count));
+        }
     });
+}
+
+fn unregister_owner(id: &str) {
+    let app = App::get();
+    let owner = Owner::Extension(id.to_owned());
+    app.commands.remove_owner(&owner);
+    app.menus.remove_owner(&owner);
+    app.panels.remove_owner(&owner);
+}
+
+fn register_extension(mgr: ExtensionManager, extension: Arc<Extension>) {
+    let app = App::get();
+    let host = mgr.host.with_value(Host::clone);
+    let manifest = &extension.manifest;
+    let owner = Owner::Extension(manifest.id.clone());
+
+    for index in 0..manifest.commands.len() {
+        register_command(
+            owner.clone(),
+            host.clone(),
+            Arc::clone(&extension),
+            index,
+            mgr.running,
+        );
+    }
+
+    let menu_contributions: Vec<MenuContribution> = manifest
+        .menu_items
+        .iter()
+        .filter_map(|item| {
+            let offered = manifest.commands.iter().find(|c| c.id == item.command)?;
+            Some(MenuContribution {
+                owner: owner.clone(),
+                extension_name: manifest.name.clone(),
+                command_id: format!("extension.{}.{}", manifest.id, offered.id),
+                label: offered.label.clone(),
+                place: item.place,
+            })
+        })
+        .collect();
+    if !menu_contributions.is_empty() {
+        app.menus.extend(menu_contributions);
+    }
 }
 
 fn requirements_for(applies_to: AppliesTo) -> &'static [Requirement] {
@@ -92,6 +360,7 @@ fn requirements_for(applies_to: AppliesTo) -> &'static [Requirement] {
 
 // Registers command `index` of `extension` as `extension.<extension ID>.<command ID>`.
 fn register_command(
+    owner: Owner,
     host: Host,
     extension: Arc<Extension>,
     index: usize,
@@ -113,11 +382,19 @@ fn register_command(
             description: offered.description.clone(),
         })),
     };
-    App::get().commands.register_with_state(
+    App::get().commands.register_owned(
+        owner,
         &command,
         move |invocation| {
             if let Some(workspace) = Workspaces::get().workspace_untracked(invocation.window) {
-                ask_then_run(host.clone(), workspace, Arc::clone(&extension), index, running);
+                ask_then_run(
+                    host.clone(),
+                    workspace,
+                    Arc::clone(&extension),
+                    index,
+                    invocation.clone(),
+                    running,
+                );
             }
         },
         move |_| match running.with(Option::is_some) {
@@ -143,6 +420,7 @@ fn ask_then_run(
     workspace: Workspace,
     extension: Arc<Extension>,
     index: usize,
+    command_invocation: CommandInvocation,
     running: RwSignal<Option<Cancellation>, LocalStorage>,
 ) {
     let prefs = App::get().prefs;
@@ -163,7 +441,15 @@ fn ask_then_run(
         .filter(|permission| !granted.contains(permission))
         .collect();
     if missing.is_empty() {
-        start(host, workspace, &extension, index, granted, running);
+        start(
+            host,
+            workspace,
+            &extension,
+            index,
+            command_invocation,
+            granted,
+            running,
+        );
         return;
     }
     let list = missing
@@ -177,6 +463,7 @@ fn ask_then_run(
         let granted = granted.clone();
         let missing = missing.clone();
         let file_name = file_name.clone();
+        let command_invocation = command_invocation.clone();
         Choice {
             label,
             emphasis,
@@ -196,7 +483,15 @@ fn ask_then_run(
                         values.extension_grants.insert(id, record);
                     });
                 }
-                start(host.clone(), workspace, &extension, index, granted, running);
+                start(
+                    host.clone(),
+                    workspace,
+                    &extension,
+                    index,
+                    command_invocation.clone(),
+                    granted,
+                    running,
+                );
             }),
         }
     };
@@ -218,7 +513,7 @@ fn ask_then_run(
     });
 }
 
-fn permission_text(permission: Permission) -> String {
+pub(crate) fn permission_text(permission: Permission) -> String {
     match permission {
         Permission::EditProject => tr!("extension-permission-edit-project"),
     }
@@ -231,6 +526,7 @@ fn start(
     workspace: Workspace,
     extension: &Arc<Extension>,
     index: usize,
+    command_invocation: CommandInvocation,
     granted: Vec<Permission>,
     running: RwSignal<Option<Cancellation>, LocalStorage>,
 ) {
@@ -263,7 +559,7 @@ fn start(
 
     // The worker writes the latest progress here, and the UI copies it into the status bar.
     let progress: Arc<Mutex<Option<String>>> = Arc::default();
-    let invocation = invocation(&context.selection);
+    let invocation = build_invocation(&command_invocation, &context.selection);
     let extension = Arc::clone(extension);
     let reported = Arc::clone(&progress);
     let cancel_worker = cancel.clone();
@@ -336,12 +632,11 @@ fn start(
             }
             Ok(staged) => {
                 // Only user storage (or no edits) — commit user storage without touching project.
-                let committed = zgui::reactive::blocking(move || {
+                zgui::reactive::blocking(move || {
                     staged.storage.commit_user().map_err(RunError::Failed)?;
                     Ok(staged.message)
                 })
-                .await;
-                committed
+                .await
             }
             Err(error) => Err(error),
         };
@@ -362,15 +657,17 @@ fn start(
     });
 }
 
-// Returns what the user targeted: the selected ranges if any, otherwise the cursor address.
-fn invocation(selection: &Selection) -> Invocation {
-    let subject = match selection.byte_ranges() {
-        Some(ranges) if !ranges.is_empty() => Subject::Selection(ranges),
-        _ => Subject::Address(selection.location().virtual_address),
-    };
+// Resolves the extension `Invocation` from the desktop `CommandInvocation` and active selection.
+fn build_invocation(command: &CommandInvocation, selection: &Selection) -> Invocation {
+    let subject = command.subject.clone().unwrap_or_else(|| {
+        match selection.byte_ranges() {
+            Some(ranges) if !ranges.is_empty() => Subject::Selection(ranges),
+            _ => Subject::Address(selection.location().virtual_address),
+        }
+    });
     Invocation {
         subject,
-        source: InvocationSource::Palette,
+        source: command.source,
     }
 }
 

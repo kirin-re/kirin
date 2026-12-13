@@ -331,6 +331,35 @@ fn manifest_of(manifest: extension::ExtensionManifest) -> Result<protocol::Manif
             kind,
         });
     }
+    let mut menu_items: Vec<protocol::MenuItem> = Vec::with_capacity(manifest.menu_items.len());
+    for item in manifest.menu_items {
+        if !commands.iter().any(|c| c.id == item.command) {
+            return Err(Failure::Manifest(format!(
+                "Menu item references unknown command {:?}",
+                item.command
+            )));
+        }
+        let place = match item.place {
+            extension::MenuPlace::Extensions => protocol::MenuPlace::Extensions,
+            extension::MenuPlace::Address => protocol::MenuPlace::Address,
+            extension::MenuPlace::Function => protocol::MenuPlace::Function,
+            extension::MenuPlace::Selection => protocol::MenuPlace::Selection,
+            extension::MenuPlace::Decompiler => protocol::MenuPlace::Decompiler,
+        };
+        if menu_items
+            .iter()
+            .any(|existing| existing.command == item.command && existing.place == place)
+        {
+            return Err(Failure::Manifest(format!(
+                "Duplicate menu item for command {:?} in {place:?}",
+                item.command
+            )));
+        }
+        menu_items.push(protocol::MenuItem {
+            command: item.command,
+            place,
+        });
+    }
     Ok(protocol::Manifest {
         api: "0.1.0".into(),
         id: manifest.id,
@@ -339,6 +368,7 @@ fn manifest_of(manifest: extension::ExtensionManifest) -> Result<protocol::Manif
         description: manifest.description,
         permissions,
         commands,
+        menu_items,
         preferences: prefs,
     })
 }

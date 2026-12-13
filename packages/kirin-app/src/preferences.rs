@@ -54,6 +54,9 @@ pub struct Preferences {
     /// User-chosen values for extension preferences, keyed by extension ID then preference key.
     pub extension_preferences:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
+
+    /// Extension IDs disabled by the user (RFC 0010).
+    pub disabled_extensions: std::collections::BTreeSet<String>,
 }
 
 /// Permissions granted to an extension together with the component identity at grant time.
@@ -181,6 +184,7 @@ impl Default for Preferences {
             analysis: Default::default(),
             extension_grants: Default::default(),
             extension_preferences: Default::default(),
+            disabled_extensions: Default::default(),
         }
     }
 }

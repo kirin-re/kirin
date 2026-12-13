@@ -27,7 +27,8 @@ pub use kirin_analysis::{
 };
 pub use kirin_extension_protocol::{
     AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Level,
-    Manifest, Permission, Preference, PreferenceKind, PreferenceValue, Scope, Subject,
+    Manifest, MenuItem, MenuPlace, Permission, Preference, PreferenceKind, PreferenceValue, Scope,
+    Subject,
 };
 pub use session::Session;
 pub use storage::{StagedStorage, clear_user_storage, user_storage_bytes};
@@ -76,6 +77,60 @@ pub fn discover(
     folder: &Path,
     cancel: &Cancellation,
 ) -> (Vec<Extension>, Vec<Broken>) {
+    discover_with_cache(host, folder, cancel, true)
+}
+
+/// Reads the manifest of every `.wasm` file in `folder`, bypassing the manifest cache.
+///
+/// Used when reloading extensions (RFC 0010).
+pub fn discover_fresh(
+    host: &Host,
+    folder: &Path,
+    cancel: &Cancellation,
+) -> (Vec<Extension>, Vec<Broken>) {
+    discover_with_cache(host, folder, cancel, false)
+}
+
+/// Reads the manifest of a single `.wasm` component at `path`.
+///
+/// When `use_cache` is `false`, the on-disk manifest cache is bypassed and refreshed.
+///
+/// # Errors
+///
+/// Returns [`Broken`] if the component cannot be loaded or its manifest is invalid.
+pub fn discover_one(
+    host: &Host,
+    path: &Path,
+    cancel: &Cancellation,
+    use_cache: bool,
+) -> Result<Extension, Broken> {
+    let outcome = if use_cache {
+        host.manifest(path, cancel)
+    } else {
+        host.manifest_uncached(path, cancel)
+    };
+    match outcome {
+        Ok(manifest) => {
+            let sha256 = sha256_hex(path).unwrap_or_default();
+            Ok(Extension {
+                path: path.to_path_buf(),
+                sha256,
+                manifest,
+            })
+        }
+        Err(error) => Err(Broken {
+            path: path.to_path_buf(),
+            reason: error_text(&error),
+        }),
+    }
+}
+
+fn discover_with_cache(
+    host: &Host,
+    folder: &Path,
+    cancel: &Cancellation,
+    use_cache: bool,
+) -> (Vec<Extension>, Vec<Broken>) {
     let mut paths: Vec<PathBuf> = match std::fs::read_dir(folder) {
         Ok(entries) => entries
             .filter_map(|entry| Some(entry.ok()?.path()))
@@ -115,7 +170,12 @@ pub fn discover(
                         break;
                     }
                     let path = &paths[index];
-                    let outcome = host.manifest(path, cancel).map(|manifest| {
+                    let outcome = if use_cache {
+                        host.manifest(path, cancel)
+                    } else {
+                        host.manifest_uncached(path, cancel)
+                    }
+                    .map(|manifest| {
                         let sha256 = sha256_hex(path).unwrap_or_default();
                         (manifest, sha256)
                     });

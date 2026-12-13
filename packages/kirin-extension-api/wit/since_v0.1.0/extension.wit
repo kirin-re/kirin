@@ -14,6 +14,28 @@ interface extension {
     use commands.{command, invocation};
     use preferences.{preference};
 
+    /// Named spot in a menu where an extension can place a command (RFC 0008).
+    enum menu-place {
+        /// The Extensions menu in the menu bar.
+        extensions,
+        /// Context menu of an address in the listing, graph, or sidebar rows.
+        address,
+        /// Context menu of a function.
+        function,
+        /// Context menu of a selected range in the listing.
+        selection,
+        /// Context menu of a token in the decompiler.
+        decompiler,
+    }
+
+    /// Placement of one command in a menu place.
+    record menu-item {
+        /// ID of a command declared by this extension.
+        command: string,
+        /// Place where the item appears.
+        place: menu-place,
+    }
+
     /// Description of the extension that Kirin reads when it loads the component.
     record extension-manifest {
         /// Identifier of the extension, such as `example.rename-thunks`. It is 1 to 64 ASCII
@@ -30,6 +52,8 @@ interface extension {
         /// this list is denied even if the user previously granted it.
         permissions: list<permission>,
         commands: list<command>,
+        /// Menu placements for this extension's commands.
+        menu-items: list<menu-item>,
         /// Preferences that Kirin shows on the extension's page in Preferences.
         preferences: list<preference>,
     }

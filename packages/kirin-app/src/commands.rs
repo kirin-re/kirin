@@ -290,6 +290,10 @@ pub static IMPORT_RAW: Command = builtin("kirin.import-raw", &[]).for_applicatio
 /// Command that stops the analysis of the current program or the pending import.
 pub static CANCEL_ANALYSIS: Command =
     builtin("kirin.cancel-analysis", &[Requirement::ImportOrAnalysis]);
+/// Command that opens the Extensions management window.
+pub static MANAGE_EXTENSIONS: Command = builtin("kirin.manage-extensions", &[]).for_application();
+/// Command that reloads every installed extension without restarting Kirin.
+pub static RELOAD_EXTENSIONS: Command = builtin("kirin.reload-extensions", &[]).for_application();
 /// Command that stops the extension command that is running.
 pub static CANCEL_EXTENSION: Command = builtin("kirin.cancel-extension", &[]).for_application();
 /// Command that chooses how to analyze the active program and runs the analysis.
@@ -415,6 +419,8 @@ pub static BUILTINS: &[&Command] = &[
     &CLOSE_PROJECT,
     &IMPORT_RAW,
     &CANCEL_ANALYSIS,
+    &MANAGE_EXTENSIONS,
+    &RELOAD_EXTENSIONS,
     &CANCEL_EXTENSION,
     &ANALYZE,
     &MOVE_PANEL,
@@ -584,7 +590,6 @@ pub static MENUS: &[Menu] = &[
         entries: &[
             Entry::Command(&ANALYZE),
             Entry::Command(&CANCEL_ANALYSIS),
-            Entry::Command(&CANCEL_EXTENSION),
             Entry::Separator,
             Entry::Command(&DISASSEMBLE),
             Entry::Command(&DISASSEMBLE_ARM),
@@ -600,6 +605,14 @@ pub static MENUS: &[Menu] = &[
             Entry::Command(&EDIT_FUNCTION),
             Entry::Command(&EDIT_FUNCTION_COMMENT),
             Entry::Command(&DELETE_FUNCTION),
+        ],
+    },
+    Menu {
+        title: "menu-extensions",
+        entries: &[
+            Entry::Command(&MANAGE_EXTENSIONS),
+            Entry::Command(&RELOAD_EXTENSIONS),
+            Entry::Command(&CANCEL_EXTENSION),
         ],
     },
     Menu {

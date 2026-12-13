@@ -32,7 +32,7 @@ wit_bindgen::generate!({
 // `extension-manifest` in WIT only because a WIT interface cannot have a function and a type of
 // the same name.
 pub use exports::kirin::extension::extension::{
-    ExtensionManifest as Manifest, Guest as Extension,
+    ExtensionManifest as Manifest, Guest as Extension, MenuItem, MenuPlace,
 };
 pub use kirin::extension::commands::{
     AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Subject,

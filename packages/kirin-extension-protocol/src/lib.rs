@@ -53,7 +53,7 @@ use std::path::PathBuf;
 /// Postcard is not self-describing, so Kirin and the host must be built from the same message
 /// definitions. Raise this version whenever the encoded form of a message changes, including a
 /// change to a `kirin-core` type that a message carries.
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 /// First frame the host writes. Its encoding does not change across protocol versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +117,25 @@ pub enum Request {
 // MARK: Manifests
 //
 
+/// Named spot in a menu where an extension can place a command (RFC 0008).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MenuPlace {
+    Extensions,
+    Address,
+    Function,
+    Selection,
+    Decompiler,
+}
+
+/// Placement of one command in a [`MenuPlace`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MenuItem {
+    /// Local command ID within the extension.
+    pub command: String,
+    pub place: MenuPlace,
+}
+
 /// Description of an extension that it returns from `manifest`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -131,6 +150,9 @@ pub struct Manifest {
     /// Permissions the extension may ask for.
     pub permissions: Vec<Permission>,
     pub commands: Vec<Command>,
+    /// Menu items declared by the extension.
+    #[serde(default)]
+    pub menu_items: Vec<MenuItem>,
     /// Preferences declared by the extension.
     #[serde(default)]
     pub preferences: Vec<Preference>,

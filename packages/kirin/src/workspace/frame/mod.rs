@@ -316,9 +316,25 @@ impl Workspace {
     ///
     /// The command runs from `here` if it is given, and otherwise from the window itself.
     pub fn invocation(self, here: Option<WindowHandle>) -> crate::state::commands::Invocation {
+        self.invocation_with(
+            here,
+            None,
+            kirin_app::extensions::InvocationSource::MainMenu,
+        )
+    }
+
+    /// Returns the invocation of a command for this window with an explicit subject and source.
+    pub fn invocation_with(
+        self,
+        here: Option<WindowHandle>,
+        subject: Option<kirin_app::extensions::Subject>,
+        source: kirin_app::extensions::InvocationSource,
+    ) -> crate::state::commands::Invocation {
         crate::state::commands::Invocation {
             window: self.key,
             here: here.or_else(|| self.frame.handle()),
+            subject,
+            source,
         }
     }
 }

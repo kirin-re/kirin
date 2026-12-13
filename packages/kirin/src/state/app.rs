@@ -14,6 +14,7 @@ use crate::state::commands::Commands;
 use crate::state::dialog_windows::DialogWindows;
 use crate::state::hub::Hub;
 use crate::state::keys::Keymap;
+use crate::state::menus::Menus;
 use crate::state::panels::Panels;
 use crate::state::prefs::Prefs;
 use crate::theme::{Fonts, Themes};
@@ -32,6 +33,7 @@ pub struct App {
     pub hub: Hub,
     pub panels: Panels,
     pub commands: Commands,
+    pub menus: Menus,
     pub keymap: Keymap,
     pub prefs: Prefs,
     pub themes: Themes,
@@ -61,6 +63,7 @@ impl App {
             hub,
             panels: Panels::new(),
             commands: Commands::new(),
+            menus: Menus::new(),
             keymap,
             prefs,
             themes: Themes::load(fonts),

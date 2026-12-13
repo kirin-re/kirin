@@ -268,7 +268,12 @@ pub fn run(model: ProgramModel, id: &str, here: Option<WindowHandle>) {
         return;
     };
     model.publish(true);
-    let invocation = Invocation { window, here };
+    let invocation = Invocation {
+        window,
+        here,
+        subject: None,
+        source: kirin_app::extensions::InvocationSource::ContextMenu,
+    };
     if let Some(frame) = crate::workspace::workspaces::Workspaces::get().asked_in(&invocation) {
         crate::workspace::dispatch::run(frame, id);
     }
@@ -517,6 +522,30 @@ pub fn ListingMenu(
             }
             .boxed(),
         );
+    }
+    if let Some(workspace) = crate::workspace::workspaces::Workspaces::get().frontmost() {
+        let mut places = vec![(
+            kirin_app::extensions::MenuPlace::Address,
+            kirin_app::extensions::Subject::Address(address),
+        )];
+        if let Some(entry) = facts.function_start {
+            places.push((
+                kirin_app::extensions::MenuPlace::Function,
+                kirin_app::extensions::Subject::Address(entry),
+            ));
+        }
+        if facts.range
+            && let Some(ranges) = model.context_at(address).selection.byte_ranges()
+            && !ranges.is_empty()
+        {
+            places.push((
+                kirin_app::extensions::MenuPlace::Selection,
+                kirin_app::extensions::Subject::Selection(ranges),
+            ));
+        }
+        items.extend(crate::workspace::menus::extension_context_items(
+            workspace, &places,
+        ));
     }
     items.boxed()
 }

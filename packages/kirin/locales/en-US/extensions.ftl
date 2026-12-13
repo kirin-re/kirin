@@ -27,3 +27,22 @@ extension-permission-deny = Run without
 extension-permission-allow = Allow
 # Completes "{ $extension } asks to …".
 extension-permission-edit-project = change names and comments in the project
+
+## Extensions management window and reloading (RFC 0010).
+
+extension-reloading = Reloading extensions…
+extension-reloaded = Reloaded { $count } extension(s)
+extensions-window-title = Extensions
+extensions-reload-all = Reload all
+extensions-open-folder = Open folder
+extensions-empty = No extensions installed in { $folder }. Place .wasm files there and click Reload all.
+extensions-status-loaded = Loaded
+extensions-status-disabled = Disabled
+extensions-status-failed = Failed
+extensions-contributions = { $commands } command(s), { $menus } menu item(s), { $preferences } preference(s) · Storage: { $storage }
+extensions-sha-changed = Component hash changed since permissions were granted
+extensions-enable = Enable
+extensions-disable = Disable
+extensions-reload = Reload
+extensions-clear-storage = Clear storage
+extensions-remove = Remove

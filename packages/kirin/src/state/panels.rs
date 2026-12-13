@@ -13,6 +13,8 @@ use kirin_app::navigation::PanelId;
 use zgui::prelude::*;
 use zgui::reactive::{Mounted, Scope};
 
+use crate::state::owner::Owner;
+
 /// Name of a panel kind used by the dock and session files.
 pub type PanelKind = &'static str;
 
@@ -66,7 +68,8 @@ pub struct Panels {
     entries: StoredValue<HashMap<PanelId, Entry>, LocalStorage>,
     /// Every open panel and its kind.
     open: RwSignal<Vec<(PanelId, PanelKind)>, LocalStorage>,
-    kinds: StoredValue<HashMap<PanelKind, KindSpec>, LocalStorage>,
+    kinds: StoredValue<HashMap<PanelKind, (Owner, KindSpec)>, LocalStorage>,
+    kinds_version: RwSignal<u64, LocalStorage>,
 }
 
 impl Panels {
@@ -79,19 +82,45 @@ impl Panels {
             entries: StoredValue::new_local(HashMap::new()),
             open: RwSignal::new_local(Vec::new()),
             kinds: StoredValue::new_local(HashMap::new()),
+            kinds_version: RwSignal::new_local(0),
         }
     }
 
-    /// Registers how panels of `kind` are shown and saved, and replaces any earlier specification.
+    /// Registers how Kirin built-in panels of `kind` are shown and saved.
     pub fn register_kind(self, kind: PanelKind, spec: KindSpec) {
+        self.register_kind_owned(Owner::Kirin, kind, spec);
+    }
+
+    /// Registers how panels of `kind` owned by `owner` are shown and saved, replacing any earlier
+    /// specification.
+    pub fn register_kind_owned(self, owner: Owner, kind: PanelKind, spec: KindSpec) {
         self.kinds.update_value(|k| {
-            k.insert(kind, spec);
+            k.insert(kind, (owner, spec));
         });
+        self.kinds_version.update(|v| *v = v.wrapping_add(1));
+    }
+
+    /// Removes every panel kind registered under `owner` (RFC 0002, RFC 0010).
+    ///
+    /// Open panels whose kind is removed stay in the dock as placeholders keeping their state.
+    pub fn remove_owner(self, owner: &Owner) -> usize {
+        let mut removed = 0;
+        self.kinds.update_value(|k| {
+            let before = k.len();
+            k.retain(|_, (entry_owner, _)| entry_owner != owner);
+            removed = before - k.len();
+        });
+        if removed > 0 {
+            self.kinds_version.update(|v| *v = v.wrapping_add(1));
+        }
+        removed
     }
 
     /// Returns the specification of panels of `kind`.
     pub fn spec(self, kind: PanelKind) -> Option<KindSpec> {
-        self.kinds.with_value(|k| k.get(kind).cloned())
+        let _ = self.kinds_version.get();
+        self.kinds
+            .with_value(|k| k.get(kind).map(|(_, spec)| spec.clone()))
     }
 
     /// Returns the specification for panel `id`'s kind.

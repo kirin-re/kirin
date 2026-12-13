@@ -4,7 +4,8 @@
 //! The component is `target/wasm32-wasip2/debug/examples/callers.wasm`.
 
 use kirin_extension_api::{
-    AppliesTo, Command, Extension, Invocation, Manifest, Preference, PreferenceKind,
+    AppliesTo, Command, Extension, Invocation, Manifest, MenuItem, MenuPlace, Preference,
+    PreferenceKind,
     PreferenceValue, Subject,
     annotations::{self, AnnotationKind},
     commands,
@@ -40,6 +41,20 @@ impl Extension for Callers {
                                   function comment."
                         .into(),
                     applies_to: AppliesTo::Function,
+                },
+            ],
+            menu_items: vec![
+                MenuItem {
+                    command: "summary".into(),
+                    place: MenuPlace::Extensions,
+                },
+                MenuItem {
+                    command: "comment-callers".into(),
+                    place: MenuPlace::Function,
+                },
+                MenuItem {
+                    command: "comment-callers".into(),
+                    place: MenuPlace::Address,
                 },
             ],
             preferences: vec![Preference {

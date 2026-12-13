@@ -298,6 +298,18 @@ fn lazy_resident_host_and_sections_on_sample_program() {
     assert_eq!(extension.sha256.len(), 64);
     assert_eq!(extension.manifest.preferences.len(), 1);
     assert_eq!(extension.manifest.preferences[0].key, "comment-prefix");
+    assert_eq!(extension.manifest.menu_items.len(), 3);
+    assert_eq!(
+        extension.manifest.menu_items[0].place,
+        kirin_extension_protocol::MenuPlace::Extensions
+    );
+
+    // Fresh discovery bypasses the manifest cache cleanly (RFC 0010).
+    let (fresh, fresh_broken) =
+        extensions::discover_fresh(&host, &folder, &Cancellation::default());
+    assert_eq!(fresh_broken.len(), 1);
+    assert_eq!(fresh.len(), 1);
+    assert_eq!(fresh[0].manifest, extension.manifest);
 
     let (cached, _) = extensions::discover(&host, &folder, &Cancellation::default());
     assert_eq!(cached.len(), 1);
