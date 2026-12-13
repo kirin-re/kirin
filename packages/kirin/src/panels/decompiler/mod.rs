@@ -1,4 +1,4 @@
-//! Panel that decompiles the function at the cursor of a program view.
+//! Panel that decompiles the function at a program view's cursor.
 //!
 //! Names, comments, declarations, and types can be edited there in place.
 //!
@@ -78,11 +78,11 @@ pub fn register() {
         });
 }
 
-/// Adds a decompiler that follows the program view that was last active in the window.
+/// Adds a decompiler following the window's most recently active program view.
 ///
-/// If the window has no such view, the decompiler follows the active program view. It joins the tab
-/// group of the most recently active decompiler, or the focused group if there is none. Move panel…
-/// places it elsewhere.
+/// Falls back to following the active program view if the window has none. Joins the most
+/// recently active decompiler's tab group, or the focused group if none exists. Use Move panel…
+/// to place it elsewhere.
 pub fn add(invocation: &Invocation) -> PanelId {
     let app = App::get();
     let window = invocation.window;
@@ -100,7 +100,7 @@ pub fn add(invocation: &Invocation) -> PanelId {
     id
 }
 
-/// Shows and focuses a decompiler of the window, and adds one if there is none.
+/// Shows and focuses a decompiler in the window, adding one if none exists.
 ///
 /// A decompiler that follows the program view shows the function at the cursor.
 pub fn show(invocation: &Invocation) {

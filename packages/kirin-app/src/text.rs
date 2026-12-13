@@ -1,5 +1,4 @@
 //! Formatting of numbers, sizes, paths, and times, and parsing of typed hex numbers.
-//!
 
 use std::path::Path;
 use std::time::SystemTime;

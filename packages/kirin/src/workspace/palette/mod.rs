@@ -36,7 +36,7 @@ thread_local! {
     static SERIAL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Opens the palette in the window of `frame`, or the finder if `find` is true.
+/// Opens the palette in `frame`'s window, or the finder if `find` is true.
 pub fn open(frame: Frame, find: bool) {
     let source = Workspaces::get()
         .workspace_untracked(frame.main)
@@ -52,7 +52,7 @@ pub fn open(frame: Frame, find: bool) {
     }));
 }
 
-/// Shows the palette dialog of the window of `frame` while it is open.
+/// Shows the palette dialog in `frame`'s window while it is open.
 #[component]
 pub fn Palette(frame: Frame) -> impl IntoView {
     let serial = Memo::new(move |_| frame.palette.with(|p| p.as_ref().map(|p| p.serial)));

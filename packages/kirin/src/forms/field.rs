@@ -126,7 +126,7 @@ fn change(
             let length = table
                 .size_of(&field.ty, layout)
                 .map_err(|error| size_error_text(&error))?;
-            // The record grows to fit a wider field, as it does in the Types panel.
+            // Expand the record size to fit a wider field.
             *size = (*size).max(field.offset.saturating_add(length));
             Action::RetypeField {
                 name: field.name.clone(),

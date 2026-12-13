@@ -1,4 +1,4 @@
-//! Choice of the output language of the shown function.
+//! Output language choice for the shown function.
 //!
 //! The engine picks one language for a whole image, so C++ with some Rust linked in is printed as
 //! Rust. A choice made here is stored as an assertion in the project, and undo reverts it like any
@@ -12,7 +12,7 @@ use crate::panels::decompiler::menu::Entry;
 use crate::panels::decompiler::model::Decompiler;
 use crate::project::knowledge;
 
-/// Label, tooltip, and enabled state of the language button.
+/// Label, tooltip, and enabled state for the language button.
 pub(crate) struct LanguageState {
     pub label: String,
     pub tooltip: String,
@@ -42,7 +42,7 @@ impl Decompiler {
             .decompiler_language(&context.program.location(function))
     }
 
-    /// Returns the state of the language button.
+    /// Returns the language button's state.
     pub(crate) fn language_state(self) -> LanguageState {
         let chosen = self.chosen_language();
         let current = self.is_current();
@@ -74,7 +74,7 @@ impl Decompiler {
         }
     }
 
-    /// Returns the entries of the language menu. The chosen language has a check.
+    /// Returns the language menu entries, with the chosen language checked.
     pub(crate) fn language_menu(self) -> Vec<Entry> {
         let chosen = self.chosen_language_untracked();
         let target = self.context.get_untracked().zip(self.key.get_untracked());

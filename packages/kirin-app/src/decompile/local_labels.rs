@@ -10,7 +10,7 @@ use kirin_core::{decompiler::DecompilerOutput, program::Program};
 /// Applies the saved local names to the locals printed in `result`.
 ///
 /// A saved name applies to the local that it matches in `baseline`. Stack locals without a saved
-/// name get their debug-info names. The `proposed` rename applies to the local with its selector in
+/// name use their debug-info names. The `proposed` rename applies to the local with its selector in
 /// `baseline`, even when a saved name exists.
 ///
 /// # Errors

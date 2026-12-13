@@ -1,4 +1,4 @@
-//! Model of a Types panel, which keeps its state and makes its edits.
+//! State model and edit actions for a Types panel.
 //!
 //! Each edit is one project transaction, so project undo reverts it. Data typed with the edited
 //! type uses the new definition.
@@ -64,7 +64,7 @@ pub(crate) struct Grid {
     pub cursor: RwSignal<Option<Cursor>, LocalStorage>,
     pub editing: RwSignal<Option<Cursor>, LocalStorage>,
     pub cell: RwSignal<String, LocalStorage>,
-    /// Column in which a row was started before Tab moved along it.
+    /// Starting column for a row before Tab moved across it.
     pub tab_origin: StoredValue<Option<Column>, LocalStorage>,
     pub marks: RwSignal<Marks, LocalStorage>,
     pub queued: StoredValue<Vec<(Cursor, String, Move)>, LocalStorage>,
@@ -77,7 +77,7 @@ pub(crate) struct Grid {
     pub viewport: NodeRef,
 }
 
-/// State of the Types panel for one program. Its sidebar, body, and dialogs use it.
+/// State for one program's Types panel, shared by its sidebar, body, and dialogs.
 #[derive(Clone, Copy)]
 pub(crate) struct Model {
     pub context: StoredValue<ProgramContext, LocalStorage>,
@@ -97,8 +97,7 @@ pub(crate) struct Model {
     /// Counter increased on every change to `code`. Readers track it so that they run again when
     /// the text changes.
     pub code_revision: RwSignal<u64, LocalStorage>,
-    /// Text with which the C view was last loaded or applied. The view compares it with `code` to
-    /// see whether the user has edited the text.
+    /// Last loaded or applied C text, compared against `code` to detect unsaved edits.
     pub code_shown: StoredValue<String, LocalStorage>,
     pub grid: Grid,
     /// Field under the pointer on the layout bar.
@@ -106,9 +105,9 @@ pub(crate) struct Model {
     /// State of the Import C page, or `None` while the page is closed.
     pub import: RwSignal<Option<Import>, LocalStorage>,
     pub import_code: StoredValue<Document, LocalStorage>,
-    /// Type definition from which the inputs were last loaded.
+    /// Type definition used to populate the inputs on the last load.
     pub loaded: StoredValue<Option<(TypeId, TypeDef)>, LocalStorage>,
-    /// Knowledge revision at which the inputs were last loaded.
+    /// Knowledge revision when the inputs were last loaded.
     pub revision: StoredValue<u64, LocalStorage>,
     /// If true, an edit is being saved.
     pub busy: RwSignal<bool, LocalStorage>,
@@ -202,12 +201,12 @@ impl Model {
         self.image.get_value()
     }
 
-    /// Returns the program from which the model was built.
+    /// Returns the program the model was built from.
     pub fn opened(self) -> Arc<Program> {
         self.context.with_value(|c| Arc::clone(&c.program))
     }
 
-    /// Returns the program over which edits are applied without tracking.
+    /// Returns the program that edits apply to without tracking.
     pub fn program(self) -> Arc<Program> {
         project::program_untracked(&self.opened())
     }
@@ -364,7 +363,7 @@ impl Model {
         let edit = project::commit(self.program(), action, edits);
         zgui::reactive::spawn_detached(async move {
             let error = edit.await.err();
-            // If the model was disposed while the edit ran, its signals are disposed, and `busy` cannot
+            // If the model was disposed while the edit ran, its signals are gone and `busy` cannot
             // be set.
             if self.busy.try_set(false).is_some() {
                 return;
@@ -532,7 +531,7 @@ impl Model {
 
     /// Returns the indices of the selected fields or members.
     ///
-    /// The selection is the marked rows, or the row of the cursor when no row is marked.
+    /// Uses the marked rows, or the cursor row when no rows are marked.
     pub fn selection(self) -> BTreeSet<usize> {
         let cursor = self.grid.cursor.get_untracked();
         self.grid.marks.with_untracked(|m| m.selection(cursor))
@@ -573,7 +572,7 @@ impl Model {
             names => noun(names.len()),
         };
         self.grid.marks.update(Marks::clear);
-        // The cursor stays on the row that moves up into the place of the first removed row.
+        // Keep the cursor on the row that shifts up into the first removed row's position.
         let rows = grid::rows(&self.table_untracked(), &def, self.layout);
         self.grid.cursor.update(|cursor| {
             if let Some(cursor) = cursor {
@@ -683,7 +682,7 @@ impl Model {
     // MARK: Views and focus
     //
 
-    /// Applies the C view. Each type that the text defines replaces the type of the same name.
+    /// Applies the C view, replacing any existing type with the same name.
     pub fn apply_c(self) {
         let text = self.code.with_value(Document::text);
         let table = self.table_untracked();
@@ -736,7 +735,7 @@ impl Model {
         }
     }
 
-    /// Handles Escape by undoing the nearest thing first, and returns `true` if it undid one.
+    /// Handles Escape by undoing the nearest thing first and returns `true` if it undid one.
     ///
     /// A multiple selection is cleared first, and then the Import page is closed.
     pub fn escape(self) -> bool {
@@ -766,8 +765,8 @@ impl Model {
 
 /// Returns the texts shown for `entry`.
 ///
-/// The texts are the name, size, comment, typedef target, and C text, in that order. An absent
-/// entry produces empty texts.
+/// Returns the name, size, comment, typedef target, and C text in order. An absent entry produces
+/// empty texts.
 fn values(table: &TypeTable, layout: DataLayout, entry: Option<&(TypeId, TypeDef)>) -> [String; 5] {
     let Some((id, def)) = entry else {
         return Default::default();
@@ -789,13 +788,13 @@ fn values(table: &TypeTable, layout: DataLayout, entry: Option<&(TypeId, TypeDef
     ]
 }
 
-/// Applies the `name`, `comment`, and `size` texts from the header to `def`.
+/// Applies the header's `name`, `comment`, and `size` text to `def`.
 ///
-/// Returns the parts that changed, among `"rename"`, `"comment"`, and `"resize"`.
+/// Returns the names of changed parts (`"rename"`, `"comment"`, `"resize"`).
 ///
 /// # Errors
 ///
-/// Returns the message to show if `size` is not a size for the kind of `def`.
+/// Returns a user-facing error if `size` is invalid for `def`'s kind.
 fn header_changes(
     def: &mut TypeDef,
     name: String,

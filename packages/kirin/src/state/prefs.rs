@@ -20,10 +20,10 @@ pub struct Prefs {
 }
 
 impl Prefs {
-    /// Creates the preferences from the result of reading `preferences.json` and applies the
-    /// settings that act outside the interface (e.g. engine memory limits).
+    /// Creates the preferences from the result of reading `preferences.json`.
     ///
-    /// If the file could not be read, the defaults apply and `error` contains the reason.
+    /// Also applies settings that act outside the interface (e.g. engine memory limits). If the
+    /// file could not be read, the defaults apply and `error` contains the reason.
     pub fn new(loaded: Result<Preferences, String>) -> Self {
         let (values, error) = match loaded {
             Ok(values) => (values, None),

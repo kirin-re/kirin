@@ -77,10 +77,10 @@ impl Entry {
         }
     }
 
-    /// Returns the same item, showing `key` (a key in the form of the key bindings, e.g.
-    /// `secondary-c`) as its shortcut.
+    /// Attaches a shortcut label for `key` to this item.
     ///
-    /// Other entries are returned unchanged.
+    /// `key` uses the key-binding format (e.g. `secondary-c`). Other entries are returned
+    /// unchanged.
     pub fn with_shortcut(mut self, key: &str) -> Self {
         if let Self::Item { shortcut, .. } = &mut self {
             *shortcut = Some(kirin_app::keybindings::display(key));

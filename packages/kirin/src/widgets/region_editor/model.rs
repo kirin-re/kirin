@@ -294,7 +294,7 @@ impl RegionEditor {
 
     /// Replaces the regions shown.
     ///
-    /// Selects the region that the last commit chose, or else the current selection. If no region
+    /// Selects the region chosen by the last commit, or keeps the current selection. If no region
     /// matches, the first region is selected.
     pub fn set_layout(self, layout: Layout) {
         let keep = self

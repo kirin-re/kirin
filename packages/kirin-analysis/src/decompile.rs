@@ -223,11 +223,10 @@ impl Engine {
         )
     }
 
-    /// Returns the server key for decompiling `program` functions of instruction set
-    /// `isa` with `types`.
+    /// Returns the server key for decompiling `program` functions in ISA mode `isa` with `types`.
     ///
-    /// Other requests about the program, such as signature matching, use the same key.
-    /// The program is therefore loaded once.
+    /// Other requests about the program, such as signature matching, share the same key so that
+    /// the program is loaded once.
     pub(crate) fn server_key(
         &self,
         input: &Path,
@@ -241,7 +240,7 @@ impl Engine {
         // Kirin shows.
         engine.options.push(("structdefs".into(), "on".into()));
 
-        // Kirin sends the debug info that it supplies as Kirin's types, so the engine's DWARF
+        // Kirin supplies its own debug info as Kirin types, so the engine's DWARF
         // reader is turned off. Decompile servers install Kirin's types before the load-time passes
         // so that debug info can adopt them. The reader is also off when DWARF is off in the
         // analysis options.
@@ -250,7 +249,7 @@ impl Engine {
         }
         engine.isa = isa.map(str::to_owned);
 
-        // The engine declares each register of the SVD file as a volatile global. A `data`
+        // The engine declares each register in the SVD file as a volatile global. A `data`
         // directive at the same address overrides that declaration.
         let svd = program
             .analysis

@@ -28,7 +28,7 @@ pub struct DecompilerOutput {
     /// Decompiled source text. The byte ranges of tokens and comments are offsets into this text.
     pub code: String,
 
-    /// ID of the output language in the form that `OutputLanguage::id` returns.
+    /// Output language ID matching [`OutputLanguage::id`].
     #[serde(default = "default_language")]
     pub language: String,
     /// Lines of `code` with the addresses of the instructions that each line was decompiled from.
@@ -39,7 +39,7 @@ pub struct DecompilerOutput {
     /// A body can have several ranges. Code between them is not part of the body.
     #[serde(default)]
     pub body: Vec<Range<u64>>,
-    /// Variables of this result that the engine reported. They include locals and parameters.
+    /// Variables reported by the engine, including locals and parameters.
     #[serde(default)]
     pub variables: Vec<Variable>,
     /// Project comments printed in `code`.
@@ -116,7 +116,7 @@ pub struct Token {
     #[serde(default)]
     pub address: Option<u64>,
 
-    /// Entry address of the called function. It is set on the token of the function's name.
+    /// Entry address of the called function, set on the function-name token.
     #[serde(default)]
     pub callee: Option<u64>,
 
@@ -137,7 +137,7 @@ pub struct Token {
     #[serde(default)]
     pub field: Option<i64>,
 
-    /// Address of the global data object that a variable token refers to.
+    /// Address of the global data object represented by this variable token.
     #[serde(default)]
     pub global: Option<u64>,
 
@@ -147,8 +147,7 @@ pub struct Token {
     #[serde(default)]
     pub split: Option<Split>,
 
-    /// Union access edge on a field token of a union. The user can force a different field at the
-    /// edge.
+    /// Union access edge for a union field token, where the user can force a different field.
     #[serde(default)]
     pub union_edge: Option<UnionEdge>,
 
@@ -241,7 +240,7 @@ impl DisplayAs {
     }
 }
 
-/// Display format of a constant in the form that is sent to the engine.
+/// Constant display format sent to the engine.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Display {
     /// Prints the value in hexadecimal.
@@ -415,7 +414,7 @@ pub struct Variable {
     pub stack_offset: Option<i64>,
     /// Size of the variable in bytes.
     pub size: u64,
-    /// One-based numbers of the lines of `code` where the variable appears.
+    /// One-based line numbers in `code` where the variable appears.
     pub line_numbers: Vec<usize>,
     /// Instruction addresses that use the variable.
     pub addresses: Vec<u64>,
@@ -448,8 +447,8 @@ pub enum Annotation {
 
     /// Type of a local. The local is selected by its name in the printed output.
     ///
-    /// An advisory retype is one that comes from debug info. If an earlier retype has merged away
-    /// the local of an advisory retype, Kirin drops the advisory retype without reporting it.
+    /// Advisory retypes come from debug info. If an earlier retype merges away the target local,
+    /// Kirin drops the advisory retype silently.
     Retype {
         /// Name of the local in the printed output.
         selector: String,

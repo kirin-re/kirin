@@ -1,7 +1,7 @@
 //! Memory limits of engine processes.
 //!
-//! The user's memory policy sets the cap of each run. Kirin also samples the resident memory of a
-//! process for the watchdog and estimates how many background engines fit at once.
+//! The user's memory policy sets each run's cap. Kirin also samples a process's resident memory
+//! for the watchdog and estimates how many background engines fit at once.
 
 use std::time::{Duration, Instant};
 
@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 ///   every platform.
 /// - On Unix, a data limit 50% above the cap also stops allocation bursts that sampling would catch
 ///   too late.
-/// - Two foreground engines may run at once. The automatic cap is therefore 40% of the memory
-///   available when each engine starts.
+/// - Two foreground engines may run at once, so the automatic cap is 40% of the memory available
+///   when each engine starts.
 /// - Background engines running together divide one such cap (`background_parallelism`).
 pub(crate) fn memory_limit() -> Option<u64> {
     match *POLICY.read().unwrap() {
@@ -151,7 +151,7 @@ impl MemoryWatch {
 
     /// Returns the resident memory in bytes now.
     pub(crate) fn sample(&mut self) -> Option<u64> {
-        // On Linux, read the status file of the process directly. `sysinfo` lists every
+        // On Linux, read the process's status file directly. `sysinfo` lists every
         // process in /proc to refresh a single process, and each sample would pay that cost.
         #[cfg(target_os = "linux")]
         if let Some(resident) = std::fs::read_to_string(format!("/proc/{}/status", self.pid))
@@ -182,8 +182,7 @@ impl MemoryWatch {
     }
 }
 
-/// Returns `true` if `stderr` contains the message that Rust prints when an allocation fails and
-/// aborts the process.
+/// Returns `true` if `stderr` contains Rust's out-of-memory abort message.
 pub(crate) fn exhausted_memory(stderr: &[u8]) -> bool {
     String::from_utf8_lossy(stderr).contains("memory allocation of")
 }

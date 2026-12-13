@@ -1,7 +1,7 @@
 //! Tests of incoming references against the engine.
 //!
 //! Incoming references come from the reference walk, which background analysis runs beside
-//! decoding. The calls that the walk finds must match the ones that `kuna xrefs` reports.
+//! decoding. The calls found by the walk must match what `kuna xrefs` reports.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_app::analysis::decode::background::BackgroundAnalysis;
 use kirin_core::program::ReferenceKind;

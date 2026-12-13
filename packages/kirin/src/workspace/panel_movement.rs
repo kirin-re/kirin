@@ -10,7 +10,7 @@ use zgui_ui::prelude::*;
 
 use crate::workspace::frame::Workspace;
 
-/// Opens the Move panel dialog over the window of `workspace`.
+/// Opens the Move panel dialog over `workspace`'s window.
 ///
 /// If no panel is open, shows a toast instead, since there is nothing to move.
 pub fn open(workspace: Workspace) {
@@ -37,7 +37,7 @@ fn placements() -> Vec<String> {
 
 /// Appends an ordinal such as " (2)" to each label that occurs more than once.
 ///
-/// Repeats are numbered in the order in which they appear, so the first repeat gets " (1)".
+/// Repeats are numbered in the order they appear, starting with " (1)".
 fn number(labels: Vec<String>) -> Vec<String> {
     let mut counts = std::collections::BTreeMap::new();
     for label in &labels {
@@ -102,7 +102,7 @@ fn apply(
     Ok(())
 }
 
-/// Shows the Move panel dialog of the window of `workspace` while `workspace.moving` is set.
+/// Shows the Move panel dialog in `workspace`'s window while `workspace.moving` is set.
 #[component]
 pub fn MovePanelDialog(workspace: Workspace) -> impl IntoView {
     let open = Binding::controlled(

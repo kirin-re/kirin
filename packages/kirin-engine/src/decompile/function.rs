@@ -1,4 +1,7 @@
 //! Decompiled functions as protocol types.
+//!
+//! [`convert`] translates Kuna's decompiler output, line mappings, variables, tokens, and placed
+//! comment spans into [`kirin_engine_protocol::DecompiledFunction`].
 
 use super::{Marks, TokenMarks};
 use kirin_core::decompiler::{
@@ -10,13 +13,13 @@ use kuna_console::project::FuncResult;
 use kuna_decomp::kuna_srcmap::CodeToken;
 use kuna_decomp::prettyprint;
 
-/// Converts a decompile result to the protocol type, or returns the error of the engine.
+/// Converts a decompile result to the protocol type, or returns the engine's error.
 ///
 /// `comments` contains the address and text of each comment that the request placed.
 ///
 /// # Errors
 ///
-/// Returns the error of the engine. Also returns an error if a placed comment is not in the code,
+/// Returns the engine's error, or an error if a placed comment is missing from the code,
 /// or if the token map used to locate the comment could not be verified.
 ///
 /// # Panics
@@ -58,7 +61,7 @@ pub fn convert(
             .iter()
             .map(|warning| {
                 let mut text = format!("{}: {}", warning.kind(), warning.message());
-                // A warning on line 0 is one that the printer did not place on a line of the code.
+                // Line 0 means the printer did not attach the warning to a specific source line.
                 if warning.line > 0 {
                     text.push_str(&format!(" · line {}", warning.line));
                 }
@@ -102,7 +105,7 @@ pub fn convert(
     })
 }
 
-// Returns the byte offset at which each line of `code` starts.
+// Returns the starting byte offset of each line in `code`.
 fn line_starts(code: &str) -> Vec<usize> {
     std::iter::once(0)
         .chain(code.match_indices('\n').map(|(i, _)| i + 1))
@@ -166,9 +169,9 @@ fn tokens(
         .collect()
 }
 
-// Returns the span of the text of the comment at `address` in `code`.
+// Returns the text span for the comment at `address` in `code`.
 //
-// The printer gives each line of a comment its own token at the address of the comment. The first
+// The printer emits one token per comment line, all anchored at the comment's address. The first
 // token starts with `/* `, and the last one ends with ` */`.
 fn comment_span(
     code: &str,

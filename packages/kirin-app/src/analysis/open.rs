@@ -49,7 +49,7 @@ pub struct OpenedProgram {
     /// Opened program. Its `analysis` is `None` if the program was only loaded.
     pub program: Program,
 
-    /// Canonical path of the file from which the program was read.
+    /// Canonical path of the file the program was read from.
     pub source: PathBuf,
 
     /// Notes for the user about loading and analysis.
@@ -61,7 +61,7 @@ pub struct PreparedProgram {
     /// View of the program with the entry address selected.
     pub view: crate::program_view::ProgramView,
 
-    /// Canonical path of the file from which the program was read.
+    /// Canonical path of the file the program was read from.
     pub source: PathBuf,
 
     /// Notes for the user about loading and analysis.
@@ -119,7 +119,7 @@ pub fn raw_targets() -> Result<kirin_core::raw_image::Targets, String> {
         .map_err(|e| error_text(&e))
 }
 
-/// Returns the reason that raw image settings cannot be loaded, for the user.
+/// Returns a user-facing message explaining why raw image settings cannot be loaded.
 pub fn raw_image_problem_text(problem: RawImageProblem) -> String {
     match problem {
         RawImageProblem::UnsupportedTarget => tr!("raw-image-unsupported-target"),
@@ -137,7 +137,7 @@ pub fn raw_image_problem_text(problem: RawImageProblem) -> String {
     }
 }
 
-/// Returns the reason that an address cannot be the entry point of a raw image, for the user.
+/// Returns a user-facing message explaining why an address cannot be a raw image entry point.
 pub fn entry_point_problem_text(problem: EntryPointProblem) -> String {
     match problem {
         EntryPointProblem::NotExecutable => tr!("raw-image-entry-not-executable"),
@@ -171,7 +171,7 @@ pub enum Target<'a> {
 }
 
 impl<'a> Target<'a> {
-    /// Returns the target from which `program` was opened. `source` is the file it was read from.
+    /// Returns the target `program` was opened from. `source` is the file it was read from.
     fn of(program: &'a Program, source: &'a Path) -> Self {
         match (&program.raw_image, &program.member) {
             (Some(raw), _) => Self::Raw { file: source, raw },
@@ -229,7 +229,7 @@ impl<'a> Target<'a> {
         .map_err(|e| error_text(&e))
     }
 
-    /// Returns the file of a member of a thin archive, or `None` for other targets.
+    /// Returns the member's file path for a thin archive, or `None` for other targets.
     ///
     /// The engine loads that file like any other, so `load` and `open` use it in place of the
     /// archive.
@@ -327,7 +327,7 @@ impl OpenRequest {
         result
     }
 
-    /// Opens a program of an opened project without waiting for a fresh analysis.
+    /// Opens a project's program without waiting for a fresh analysis.
     ///
     /// - A program that the project never analyzed is only loaded.
     /// - A cached analysis is used if it matches the way the project analyzed the program.
@@ -497,8 +497,7 @@ impl OpenRequest {
         })
     }
 
-    /// Completes an engine analysis with wide strings, data inference, debug information, and
-    /// signature matching.
+    /// Completes an engine analysis with wide strings, data inference, debug info, and signatures.
     fn derived(&self, mut result: kirin_analysis::Analysis) -> Result<OpenedProgram, String> {
         let wide = kirin_analysis::data::scan_utf32(&result.program);
         let strings = &mut result.program.evidence.strings;
@@ -528,10 +527,9 @@ impl OpenRequest {
     }
 }
 
-/// Returns `true` if `path` is a static library. The members of a static library are imported
-/// individually.
+/// Returns `true` if `path` is a static library.
 ///
-/// Returns `false` if the file cannot be read. The check reads the start of the file, so call it on
+/// The members of a static library are imported individually. Returns `false` if the file cannot be read. The check reads the start of the file, so call it on
 /// a worker thread.
 pub fn is_archive(path: &Path) -> bool {
     use std::io::Read;
@@ -680,7 +678,7 @@ fn save_cache_at(
     Ok(())
 }
 
-// Removes the `analysis-*` folders in `root` except the one that contains `keep`. Then removes the
+// Removes all `analysis-*` folders in `root` except the one containing `keep`. Then removes the
 // least recently used caches in that folder until they fit in `budget`. `keep` is never removed.
 fn prune_cache(root: &Path, keep: &Path, budget: u64) {
     let current = keep.parent().expect("a cache file is inside its folder");
@@ -744,7 +742,7 @@ fn prune_cache(root: &Path, keep: &Path, budget: u64) {
 /// - Runs the matching on the decompile server that the baseline decompilations of `program` use.
 /// - `created` contains the starts of user-made functions that the baseline lacks. Their matches
 ///   are kept so that knowledge composition can name them.
-/// - Adds every function start and every `created` start to `Program::identified` and takes a new
+/// - Adds every function start and every `created` start to `Program::identified` and advances the
 ///   revision.
 /// - Adds notes about unused signature files and failed matching to `notes`.
 ///
@@ -796,7 +794,7 @@ pub(crate) fn identify(
 ///
 /// Returns `false` unless the analysis options of `program` list signature files. Otherwise,
 /// returns `true` if placeholder functions of `program` or starts in `created` were never matched.
-/// The starts in `created` are those of user-made functions that the baseline lacks.
+/// `created` contains the start addresses of user-made functions that the baseline lacks.
 ///
 /// Background decoding calls this once its queue drains, because decoding can find more functions
 /// in any program, including raw images.

@@ -13,7 +13,7 @@ const MIN_LENGTH: usize = 5;
 ///
 /// # Errors
 ///
-/// Returns the message of the loader.
+/// Returns the loader's error message.
 pub fn run(input: &Input) -> Result<Vec<FoundString>, String> {
     let query = Query {
         min_len: MIN_LENGTH,

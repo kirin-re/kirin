@@ -1,6 +1,6 @@
 //! Raw-import wizard state.
 //!
-//! The raw-import wizard asks for the processor and memory map.
+//! The raw-import wizard lets the user choose the processor and memory map.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -15,7 +15,7 @@ use zgui::prelude::*;
 use super::settings;
 use crate::widgets::region_editor::{FileChoice, Options, RegionEditor};
 
-/// Steps of the wizard in the order in which the user passes them.
+/// Steps of the wizard in the order the user walks through them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Processor,
@@ -53,14 +53,14 @@ pub struct Wizard {
     /// Load address guessed for a processor, keyed by its catalog index. The guess is `None` when
     /// no address clearly stands out.
     pub guess: RwSignal<Option<(usize, Option<LoadAddressGuess>)>, LocalStorage>,
-    /// Processor for which a guess is being made.
+    /// Catalog index of the processor currently being guessed.
     guessing: StoredValue<Option<usize>, LocalStorage>,
     /// Other files that regions read, with their lengths.
     ///
     /// Each file is identified by its ID. The project that the import creates embeds it.
     others: RwSignal<Vec<(FileChoice, u64)>, LocalStorage>,
     pub error: RwSignal<Option<String>, LocalStorage>,
-    /// Owner of the tasks of the wizard. The tasks outlive the step views that start them.
+    /// Reactive owner for the wizard's tasks, which outlive the step views that start them.
     owner: StoredValue<Owner, LocalStorage>,
     modal: Modal,
     import: StoredValue<Import, LocalStorage>,
@@ -252,8 +252,7 @@ impl Wizard {
         let id = self
             .targets
             .with_untracked(|targets| targets.all()[target].id.clone());
-        // The step change that starts the guess also unmounts the processor step from which it was
-        // started, which would cancel a task spawned under that step.
+        // Switching steps unmounts the processor step, which would cancel any task spawned under it.
         self.spawn(async move {
             let found =
                 zgui::reactive::blocking(move || kirin_app::raw_guess::load_address(&path, &id))
@@ -299,7 +298,7 @@ impl Wizard {
         self.error.set(None);
     }
 
-    /// Asks for another file that regions can read and identifies it on a worker.
+    /// Prompts for another file that regions can read and identifies it on a worker.
     fn add_file(self) {
         spawn_local(async move {
             let picked = pick_file(PickFile {

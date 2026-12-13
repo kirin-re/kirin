@@ -22,12 +22,13 @@ pub enum Row {
     },
     /// One instruction.
     Instruction {
-        /// Address of the first byte of the instruction.
+        /// First byte address of the instruction.
         address: u64,
         /// Number of bytes in the instruction.
         length: u64,
-        /// Mnemonic of the instruction. The `Arc` is shared with the instruction so that the
-        /// listing does not copy the text.
+        /// Mnemonic of the instruction.
+        ///
+        /// The `Arc` is shared with the instruction so that the listing does not copy the text.
         mnemonic: std::sync::Arc<str>,
         /// Operand text. The `Arc` is shared with the instruction in the same way.
         operands: std::sync::Arc<str>,
@@ -36,7 +37,7 @@ pub enum Row {
     },
     /// Data item shown on one line (e.g. a scalar or a pointer).
     Data {
-        /// Address of the first byte of the item.
+        /// First byte address of the item.
         address: u64,
         /// Number of bytes in the item.
         length: u64,
@@ -66,7 +67,7 @@ pub enum Row {
     Region {
         /// First address of the region.
         start: u64,
-        /// Address after the last byte of the region.
+        /// Address after the region's last byte.
         end: u64,
         /// Name that the loader gave the region.
         name: String,
@@ -105,7 +106,7 @@ pub enum Row {
 
     /// Heading of an array or a composite item. The elements or fields follow it.
     Item {
-        /// Address of the first byte of the item.
+        /// First byte address of the item.
         address: u64,
         /// Number of bytes in the item.
         length: u64,
@@ -121,9 +122,9 @@ pub enum Row {
         collapsed: bool,
     },
 
-    /// One line of elements of a scalar array.
+    /// One line of scalar array elements.
     Elements {
-        /// Address of the first byte of the elements on the line.
+        /// First byte address for the elements on this line.
         address: u64,
         /// Number of bytes on the line.
         length: u64,
@@ -155,12 +156,12 @@ pub enum Row {
     /// An array of records also has one field row per element. The `path` of such a row is `[2]`,
     /// and its `value` summarizes the element.
     Field {
-        /// Address of the first byte of the field.
+        /// First byte address of the field.
         address: u64,
         /// Number of bytes in the field.
         length: u64,
 
-        /// Nesting level. It is 0 for the fields of the item and for its element rows.
+        /// Nesting level (0 for top-level fields and element rows).
         depth: u8,
 
         /// Field path (e.g. `header.flags` or `[2].next`). It is empty for a gap.
@@ -172,15 +173,15 @@ pub enum Row {
         /// first members.
         value: String,
 
-        /// Pointer value of the field. It is `None` unless the field is a pointer, and it need not
-        /// be a mapped address.
+        /// Pointer value of the field.
+        ///
+        /// It is `None` unless the field is a pointer, and it need not be a mapped address.
         target: Option<u64>,
 
         /// Field comment from the enclosing type definition.
         comment: String,
 
-        /// Widths in characters of the name and type columns. All rows of the item use the same
-        /// widths.
+        /// Character widths for the name and type columns, shared across all rows of the item.
         ///
         /// The name width counts two characters of indentation per nesting level.
         columns: (u16, u16),
@@ -190,7 +191,7 @@ pub enum Row {
 /// Kind of item that a [`Row::Item`] heading introduces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemKind {
-    /// Array of several elements of one type.
+    /// Array of multiple elements with the same type.
     Array,
     /// Structure. Its fields follow its heading.
     Structure,
@@ -204,8 +205,10 @@ pub enum Fill {
     /// Unclassified lines that consist of this byte.
     Byte(u8),
 
-    /// Decoded filler instructions outside any function. `mnemonic` is the lowercase mnemonics
-    /// joined by `/`, and `count` is the number of instructions.
+    /// Decoded filler instructions outside any function.
+    ///
+    /// `mnemonic` is the lowercase mnemonics joined by `/`, and `count` is the number of
+    /// instructions.
     Code { mnemonic: String, count: u64 },
 }
 
@@ -313,8 +316,10 @@ pub(super) enum Span {
         length: u64,
     },
 
-    /// Filler shown as one `Row::Padding` until it is expanded. When it is expanded, the listing
-    /// shows the unclassified lines, or the instruction rows in `code` if there are any.
+    /// Filler shown as one `Row::Padding` until it is expanded.
+    ///
+    /// When expanded, the listing shows the unclassified lines, or the instruction rows in `code`
+    /// if there are any.
     Padding {
         start: u64,
         end: u64,
@@ -323,11 +328,10 @@ pub(super) enum Span {
         code: Option<std::sync::Arc<[Row]>>,
     },
 
-    /// Scalar array shown as a heading row followed by element lines. `row` builds each element
-    /// line when the line becomes visible.
+    /// Scalar array shown as a heading row followed by element lines.
     ///
-    /// When the array is collapsed, the heading is the whole array. Collapsing is view state, as it
-    /// is for padding.
+    /// `row` builds each element line when the line becomes visible. When the array is collapsed,
+    /// the heading is the whole array. Collapsing is view state, as it is for padding.
     Array {
         collapsed: bool,
         address: u64,
@@ -339,13 +343,14 @@ pub(super) enum Span {
 
         rows: ElementRows,
 
-        /// Width to which every element value is padded. It is the width of the widest value.
+        /// Column width every element value is padded to (matching the widest value).
         width: usize,
     },
 
-    /// Item of a user type shown as a heading row followed by the rows of each of its `count`
-    /// elements. Each element has an element row (when there are several) and one row per field
-    /// line. Field values are read from `bytes` only for the rows that are visible.
+    /// User-typed item shown as a heading row followed by its element and field rows.
+    ///
+    /// Each of the `count` elements has an element row (when there are several) and one row per
+    /// field line. Field values are read from `bytes` only for the rows that are visible.
     Composite {
         collapsed: bool,
         address: u64,
@@ -373,7 +378,7 @@ pub struct Fold {
     /// Kind of fold (padding or an item).
     pub kind: FoldKind,
 
-    /// Address of the first byte of the fold.
+    /// First byte address of the fold.
     pub start: u64,
 
     /// If true, the fold shows its contents.
@@ -386,7 +391,7 @@ pub enum FoldKind {
     /// Run of padding bytes or padding instructions.
     Padding,
 
-    /// Array or item of a user type.
+    /// Array or user-typed item.
     Item,
 }
 
@@ -635,7 +640,7 @@ pub(super) fn data_span(
     }
 }
 
-// Returns the number of rows of an unclassified run. There is one row for each 16-byte-aligned line
+// Returns the row count for an unclassified run. There is one row for each 16-byte-aligned line
 // that the run touches.
 pub(super) fn undefined_rows(start: u64, length: u64) -> u64 {
     match length {
@@ -657,7 +662,7 @@ impl Span {
         }
     }
 
-    // Returns the number of rows per element of an expanded composite, element row included.
+    // Returns the row count per element of an expanded composite, including its element row.
     pub(super) fn per_element(count: u64, lines: usize) -> u64 {
         lines as u64 + u64::from(count > 1)
     }

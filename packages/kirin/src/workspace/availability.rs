@@ -18,7 +18,7 @@ use crate::workspace::frame::Workspace;
 
 /// Returns the name of `id` as it should appear in `workspace` right now.
 ///
-/// Undo and Redo include the name of the edit on which they would act.
+/// Undo and Redo include the name of the edit they would act on.
 pub fn label(workspace: Workspace, id: &str) -> String {
     let undo = id == commands::UNDO_KNOWLEDGE.id;
     if (undo || id == commands::REDO_KNOWLEDGE.id)

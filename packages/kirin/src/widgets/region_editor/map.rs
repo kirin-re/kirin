@@ -1,4 +1,4 @@
-//! Memory map of the address space of the selected region.
+//! Memory map for the selected region's address space.
 //!
 //! The map paints the address space in at most 512 bins, which `kirin_app::memory::overview`
 //! computes. Hit testing uses the real spans of the regions, so a click in a gap selects nothing.
@@ -80,7 +80,7 @@ fn percent(share: f64) -> Option<String> {
     Some(format!("{:.4}%", share * 100.0))
 }
 
-/// Shows the memory map of the address space of the selected region with a legend.
+/// Shows the memory map and legend for the selected region's address space.
 ///
 /// Pressing the primary button on a region selects it.
 #[component]

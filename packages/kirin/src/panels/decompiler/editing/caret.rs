@@ -18,15 +18,15 @@ enum Boundary {
 pub(crate) struct Selection {
     start: Boundary,
     end: Boundary,
-    /// If true, the head of the selection is at its start.
+    /// If true, the selection's head is at its start.
     pub reversed: bool,
 }
 
 impl Selection {
-    /// Returns the position of `selection` within the name `name` at `field`.
+    /// Returns `selection`'s position within `name` at `field`.
     ///
-    /// Returns `None` if the selection is not inside `field`, or if one of its ends is not on a
-    /// character boundary of the name.
+    /// Returns `None` if the selection lies outside `field` or if either end is not on a character
+    /// boundary in `name`.
     pub fn capture(
         name: &str,
         field: Range<usize>,
@@ -54,9 +54,9 @@ impl Selection {
         })
     }
 
-    /// Returns the selection at the same position within the name at `field` of `document`.
+    /// Restores the selection at the same position within `field` in `document`.
     ///
-    /// Returns `None` if `field` is not a range of `document` on character boundaries.
+    /// Returns `None` if `field` is not a valid character-boundary range in `document`.
     pub fn restore(&self, document: &str, field: Range<usize>) -> Option<Range<usize>> {
         let name = document.get(field.clone())?;
         let position = |boundary| {

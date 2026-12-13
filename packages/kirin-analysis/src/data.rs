@@ -25,14 +25,15 @@ use std::{
 /// it.
 const MAX_SYMBOL_ARRAY: u64 = 1 << 20;
 
-/// Address below which absolute accesses are field offsets from a null pointer.
+/// Cutoff for absolute accesses treated as field offsets from a null pointer.
 ///
-/// Such accesses are never objects, even when the headers of a PIE image are mapped at zero.
+/// Accesses below this address are never objects, even when a PIE image's headers are mapped at
+/// zero.
 const NULL_PAGE: u64 = 0x1000;
 
 /// Minimum length in characters of a referenced string.
 ///
-/// Shorter text that code refers to is more often a small integer.
+/// Shorter text referenced by code is more often a small integer.
 const MIN_REFERENCED_STRING: u64 = 4;
 
 /// Largest number of bytes read from a candidate address while looking for the end of its text.
@@ -173,8 +174,8 @@ impl<'a> Inference<'a> {
 
         // Each import slot is a separate pointer. Unless a loader symbol is at the slot, the slot
         // is labeled `__imp_` followed by the import's display name (`__imp_getenv`).
-        // The display name is the engine's demangled spelling when it has one, so a C++ import
-        // gets the label `__imp_std::terminate`.
+        // When the engine provides a demangled display name, the slot is labeled with it
+        // (e.g. `__imp_std::terminate`).
         let pointer_bytes = Scalar::Pointer.size(program.layout);
 
         for import in &program.linkage.imports {
@@ -400,7 +401,7 @@ impl<'a> Inference<'a> {
     // MARK: Passes
     //
 
-    /// Places a pointer at the slot of each import.
+    /// Places a pointer at each import's slot.
     ///
     /// PE import tables are not relocated, so the relocation list does not contain these slots.
     fn import_slots(&mut self) {
@@ -413,8 +414,8 @@ impl<'a> Inference<'a> {
         }
     }
 
-    // Types each mapped peripheral register as an unsigned value of its width. A register
-    // outside mapped memory has no bytes, so it gets no data item.
+    // Types each mapped peripheral register as an unsigned value of its width. Registers
+    // outside mapped memory have no bytes and are skipped.
     fn registers(&mut self) {
         for register in self.program.peripheral_registers.iter() {
             if let Ok(width @ (1 | 2 | 4 | 8)) = u8::try_from(register.size)
@@ -591,13 +592,12 @@ impl<'a> Inference<'a> {
         }
     }
 
-    /// Returns the encoding and length of the string at `address`. The length includes the
-    /// terminator.
+    /// Returns the encoding and length of the string at `address`, including the terminator.
     ///
     /// Returns `None` if no string starts at `address`.
     ///
     /// The window is read once. The scan for each encoding stops at the first byte that ends
-    /// the text. A short string therefore costs only its length.
+    /// the text, so a short string costs only its length.
     ///
     /// `run` is the printable ASCII run that the previous call read, and this call updates it. For
     /// addresses inside one long run (e.g. unterminated Go string data), the scan reuses
@@ -621,9 +621,9 @@ impl<'a> Inference<'a> {
 
     /// Places pointers found by scanning the free memory of a raw image.
     ///
-    /// The scan runs only for raw images whose evidence lists no pointers. A raw image has no
-    /// relocations, so its metadata does not show which words are addresses. The scan therefore
-    /// finds tables that no direct access reaches (e.g. dispatch tables and vtables).
+    /// Runs only for raw images with no pointer evidence. A raw image has no relocations, so its
+    /// metadata does not show which words are addresses. This pass finds tables that no direct
+    /// access reaches (e.g. dispatch tables and vtables).
     ///
     /// - An aligned pointer-sized word in unclaimed bytes that contains a mapped address is typed
     ///   as a pointer.
@@ -774,7 +774,7 @@ struct Run {
     /// Characters in the run.
     chars: usize,
 
-    /// If true, some character in the run takes more than one byte.
+    /// If true, at least one character in the run is wider than one byte.
     multibyte: bool,
 
     /// If true, the run reached the end of `bytes`, either inside a character or after one.
@@ -846,9 +846,9 @@ struct AsciiRun {
 
 /// Returns the same result as `ascii_text` for the window `bytes` at `address`.
 ///
-/// When `address` lies inside `run`, the scan uses the run instead of scanning from `address`
-/// again. The window of a later address in a run ends no earlier than the run does, because both
-/// windows end at the window size or at the same end of mapped memory.
+/// When `address` lies inside `run`, the scan reuses the run instead of scanning from `address`
+/// again. A later address in a run has a window extending at least as far as the run, because both
+/// windows stop at either the window limit or the end of mapped memory.
 fn ascii_text_from(bytes: &[u8], address: u64, run: &mut Option<AsciiRun>) -> Scan {
     let ascii = |byte: u8| byte < 0x80 && printable(byte.into());
     let known = run.filter(|run| run.start <= address && address < run.stop);
@@ -880,7 +880,7 @@ fn ascii_text_from(bytes: &[u8], address: u64, run: &mut Option<AsciiRun>) -> Sc
             (length as u64 >= MIN_REFERENCED_STRING)
                 .then_some((Encoding::Ascii, length as u64 + 1)),
         ),
-        // The byte may start a UTF-8 sequence, so the full scan decides.
+        // The byte may start a UTF-8 sequence, so fall back to the full scan.
         Some(byte) if *byte >= 0x80 => ascii_text(bytes),
         Some(_) => Some(None),
     }
@@ -961,7 +961,7 @@ fn wide_text(bytes: &[u8], encoding: Encoding, big_endian: bool) -> Scan {
 
 /// Minimum length in characters of a string that `scan_strings` or `scan_utf32` reports.
 ///
-/// This is the same as the default minimum length of `kuna strings`.
+/// Matches the default minimum length in `kuna strings`.
 const MIN_SCANNED_STRING: usize = 5;
 
 /// Returns the strings found in mapped memory.

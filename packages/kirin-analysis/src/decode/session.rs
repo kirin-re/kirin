@@ -1,4 +1,8 @@
-//! Decode sessions that run background decoding jobs on one verified source file.
+//! Decode sessions for background jobs on a verified source file.
+//!
+//! [`DecodeSession`] hashes the source file once when opened and checks its file stamp before
+//! each query. Background decoding, string discovery, function discovery, and reference walks
+//! run through a session so that results for modified files are never applied.
 
 use super::{Decoded, Decoding, LARGEST_FUNCTION, free_seeds};
 use crate::{Cancellation, Engine, Error, Result, engine::process, references::WalkedCode};
@@ -17,7 +21,7 @@ pub struct DecodeSession {
     engine: Engine,
     source: std::path::PathBuf,
 
-    /// Stamp of the source file at the time the session was opened.
+    /// Source file stamp when the session opened.
     stamp: crate::source::Stamp,
     image: String,
 }
@@ -27,7 +31,7 @@ impl DecodeSession {
     ///
     /// # Errors
     ///
-    /// Returns an error if `source` no longer has the content hash of `program`.
+    /// Returns an error if `source` no longer matches `program`'s content hash.
     pub fn new(source: &Path, program: &Program, cancel: &Cancellation) -> Result<Self> {
         let stamp = crate::source::verified_stamp(source, program.source_identity(), cancel)?;
         Ok(Self {
@@ -84,7 +88,7 @@ impl DecodeSession {
             .reference_walk(&self.source, program, roots, cancel)
     }
 
-    /// Runs discovery again with `seeds` as declared entries, and adds the functions it finds.
+    /// Runs discovery again with `seeds` as declared entries and adds the functions it finds.
     ///
     /// The seeds are passed to discovery unchanged, so an ARM code pointer keeps its Thumb bit. A
     /// function is added only if it starts in executable memory outside every known function, and
@@ -190,7 +194,7 @@ impl DecodeSession {
         self.unchanged()
     }
 
-    /// Decodes `range` linearly. Function boundaries are not inferred.
+    /// Decodes `range` linearly without inferring function boundaries.
     ///
     /// # Errors
     ///
@@ -222,10 +226,9 @@ impl DecodeSession {
         Ok(notes)
     }
 
-    /// Decodes the adjacent known functions in `range`, or the code of a seed, as a single job. The
-    /// job uses the code that the reference walk decoded there.
+    /// Decodes the adjacent known functions or seed code in `range` as a single job.
     ///
-    /// Leaves `program` unchanged. Pass the result to [`DecodeSession::apply`] to add it, together
+    /// Uses the code that the reference walk decoded in `range` and leaves `program` unchanged. Pass the result to [`DecodeSession::apply`] to add it, together
     /// with the other jobs decoded from the same program.
     ///
     /// On a raw image, the caller adds the walk's entries as functions first. The end of each
@@ -270,13 +273,13 @@ impl DecodeSession {
         )
     }
 
-    /// Adds the code of `decoded` to `program`. The code must have been decoded from `program`.
+    /// Adds the code of `decoded` to `program` and returns its notes.
     ///
-    /// Returns the notes of the decoded code.
+    /// All entries in `decoded` must have been decoded from `program`.
     ///
     /// # Errors
     ///
-    /// Returns an error if `program` is not from the image of this session, or if the source file
+    /// Returns an error if `program` is not from this session's image, or if the source file
     /// changed since the code was decoded. Returns an `OutOfMemory` I/O error if the instructions
     /// do not fit in memory. `program` is unchanged after an error.
     pub fn apply(&self, program: &mut Program, decoded: Vec<Decoded>) -> Result<Vec<Note>> {

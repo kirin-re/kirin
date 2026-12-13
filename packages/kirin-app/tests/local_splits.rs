@@ -181,7 +181,7 @@ fn a_split_variable_keeps_its_name_and_the_new_one_takes_another() {
         output.display.warnings
     );
 
-    // The variable that contains the split value gets a name of its own.
+    // The variable that contains the split value is renamed independently.
     let fields = fields::local_fields(&output.baseline).unwrap();
     let (index, piece) = output
         .baseline

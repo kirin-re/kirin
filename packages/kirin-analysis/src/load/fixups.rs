@@ -1,4 +1,4 @@
-//! Bytes that the loader writes over the file of a linked program.
+//! Bytes the loader writes over a linked program's file.
 //!
 //! Function discovery reports these bytes (`functions --load-facts`), and Kirin applies them to its
 //! memory blocks.

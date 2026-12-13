@@ -33,14 +33,13 @@ pub const PROTOCOL: u32 = 1;
 
 /// Tag of the Kuna fork that the engine pins, read from `kirin-engine/Cargo.toml` at build time.
 ///
-/// Engine output can change with each build, so the results that Kirin stores across sessions
-/// record this tag.
+/// Engine output can change with each build, so Kirin stores this tag alongside cached results.
 pub const ENGINE: &str = include_str!(concat!(env!("OUT_DIR"), "/engine"));
 
 /// First frame the engine writes on every transport.
 ///
-/// The encoding of `Hello` does not change across protocol versions. Kirin can therefore read the
-/// hello of any engine and reject one whose protocol or engine tag differs from this build.
+/// `Hello`'s encoding stays fixed across protocol versions, so Kirin can always decode it and
+/// reject an engine whose protocol version or engine tag differs from this build.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Hello {
     /// [`PROTOCOL`] version that the engine was built with.
@@ -51,7 +50,7 @@ pub struct Hello {
 }
 
 impl Hello {
-    /// Returns the hello of this build.
+    /// Returns the `Hello` message for this build.
     pub fn current() -> Self {
         Hello {
             protocol: PROTOCOL,
@@ -63,8 +62,9 @@ impl Hello {
 /// Server request or answer, tagged with the ID that pairs the two.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Envelope<T> {
-    /// ID shared by a request and its answer. A [`Request::Cancel`] refers to the ID of the
-    /// request it stops.
+    /// ID shared by a request and its answer.
+    ///
+    /// For [`Request::Cancel`], this is the ID of the request to stop.
     pub id: u64,
     /// Request or answer that the envelope carries.
     pub body: T,
@@ -72,7 +72,8 @@ pub struct Envelope<T> {
     /// If true, the server runs the request in its forked copy at [`BACKGROUND_NICENESS`].
     ///
     /// Background work runs at a lower priority than the interface and foreground engines, so
-    /// they stay responsive while several engines decode at once. Answers set this to false.
+    /// they remain responsive while several engines decode at once. The server sets this to
+    /// `false` on answers.
     pub background: bool,
 }
 

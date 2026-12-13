@@ -60,10 +60,10 @@ fn covered(program: &Program, range: std::ops::Range<u64>) -> bool {
     program.instructions.covers(range)
 }
 
-/// Returns `true` if `address` is in an executable region between the first known function start
-/// and the last known function end in that region.
+/// Returns `true` if `address` lies within the known code span of an executable region.
 ///
-/// Data often follows code in one executable region of a raw image. Without this bound, an odd
+/// The span runs from the first known function start to the last known function end in that
+/// region. Data often follows code in one executable region of a raw image. Without this bound, an odd
 /// pointer to a string there would be decoded as a Thumb function.
 pub(crate) fn code_span(program: &Program, address: u64) -> bool {
     let Some(region) = program
@@ -203,10 +203,10 @@ fn walk_entries(
     add_functions(program, entries)
 }
 
-/// Returns the addresses in `addresses` where the walk found a jump table, or where the listing of
-/// `program` lacks the instruction or reads it differently.
+/// Returns the subset of `addresses` that need to be decoded again.
 ///
-/// The listing reads an instruction differently when it decodes the instruction with another length
+/// Includes addresses where the walk found a jump table or where the listing of `program` lacks
+/// the instruction or reads it differently. The listing reads an instruction differently when it decodes the instruction with another length
 /// or lacks a reference that the walk found from it. Code that was decoded before the walk reached
 /// it (e.g. the startup decode) lacks those references.
 fn unlisted(
@@ -443,7 +443,7 @@ fn next_free_seed(program: &Program, address: u64) -> u64 {
         .unwrap_or(u64::MAX)
 }
 
-/// Returns the end of the code of the seed or raw image function that starts at `start`.
+/// Returns the end address for the seed or raw-image function starting at `start`.
 ///
 /// The code stops at the next function start or free seed, or at the end of its executable memory,
 /// whichever comes first. A raw image has no extents of its own. Its code can run past the decoded
@@ -665,7 +665,7 @@ mod tests {
         program.seeds.insert(gap, None);
         assert!(undecoded_seed(&program, gap));
 
-        // A seed outside executable memory gives no job.
+        // A seed outside executable memory produces no job.
         assert_eq!(seed_job(&mut program, 0x10, None), None);
     }
 

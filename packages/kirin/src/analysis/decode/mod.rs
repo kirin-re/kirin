@@ -10,9 +10,9 @@
 //! 2. It brings the session up to date with those inputs and starts one batch loop per image.
 //! 3. It publishes each accepted batch in `hub.baselines` as the new baseline of the image.
 //!
-//! The function at the selection of the active view of each window is decoded first. Views pick up
-//! new baselines from `hub.baselines` after [`crate::analysis::classification`] has combined them
-//! with the edits of the project.
+//! The selected function in each window's active view is decoded first. Views pick up new
+//! baselines from `hub.baselines` after [`crate::analysis::classification`] has combined them
+//! with the project's edits.
 //!
 //! Interactive work takes priority over the next batch. The loop waits while decoding is paused,
 //! while the image is being classified, and while anything is decompiling or saving. Results from
@@ -41,20 +41,20 @@ use crate::state::tasks;
 // MARK: Service state
 //
 
-/// Background decoding state of one image.
+/// Background decoding state for one image.
 #[derive(Default)]
 struct ImageState {
-    /// Session that runs the batches of the image.
+    /// Session that runs decoding batches for the image.
     analysis: BackgroundAnalysis,
     inputs: inputs::Cache,
-    /// If true, the batch loop of the image is running.
+    /// If true, the image's batch loop is running.
     running: bool,
     /// File that the engine reads for the image.
     source: Option<PathBuf>,
     /// If true, a fresh analysis replaces the baseline.
     ///
-    /// The old baseline grew from a seed that the project no longer has (an undone disassembly, for
-    /// example).
+    /// The old baseline was decoded from a seed that the project no longer has (e.g. an undone
+    /// disassembly).
     resetting: bool,
 }
 
@@ -116,7 +116,7 @@ impl Decode {
         }
     }
 
-    /// Asks the driver to look again.
+    /// Wakes the driver to re-evaluate decoding state.
     pub(crate) fn wake(self) {
         self.tick.update(|t| *t += 1);
         self.progress_tick.update(|t| *t += 1);
@@ -127,7 +127,7 @@ impl Decode {
         self.tick.track();
     }
 
-    /// Returns the inputs of the next batch of `image`, or `None` while a batch may not run.
+    /// Returns the inputs for the next batch of `image`, or `None` if a batch cannot run right now.
     ///
     /// A batch waits while decoding is paused, while a classification of the image is prepared,
     /// while interactive work runs, and while its inputs are being prepared or need a rebuild.
@@ -281,7 +281,7 @@ pub fn set_source(image: &str, source: PathBuf) {
 
 /// Returns the file that the engine reads for `image`, or `None` until it is known.
 ///
-/// Prefers the file that a view reported, and otherwise uses the file that the project records.
+/// Prefers the file reported by a view, or falls back to the file stored in the project.
 pub fn source(image: &str) -> Option<PathBuf> {
     let app = App::get();
     app.decode
@@ -294,7 +294,7 @@ pub fn source(image: &str) -> Option<PathBuf> {
         })
 }
 
-/// Returns the progress of background decoding of `image`, or `None` before a decoding session
+/// Returns background decoding progress for `image`, or `None` before a decoding session
 /// exists.
 ///
 /// The read is tracked, so views update after each batch and when decoding is paused or resumed.
@@ -326,18 +326,18 @@ pub fn toggle_pause(image: &str) {
 
 /// Returns the start of the function that Retry function decoding would decode again at `address`.
 ///
-/// `program` is the program of the view, which contains the user's exclusions from analysis.
+/// `program` is the view's program, which includes the user's analysis exclusions.
 ///
 /// # Returns
 ///
 /// Returns `None` in these cases:
 ///
-/// - The binary of the program is not available.
+/// - The program's binary is not available.
 /// - `address` is excluded from analysis because the user edited the memory regions.
 /// - No function contains `address`.
 /// - Decoding never attempted that function.
 /// - [`automatic_target`] rejects the function, for example because it is complete.
-/// - The inputs of the analysis are not prepared yet, or the classifications could not be read.
+/// - Analysis inputs are not prepared yet, or the classifications could not be read.
 pub fn retry_decode_target(program: &Program, address: u64) -> Option<u64> {
     let decode = decode();
     decode.tick.track();
@@ -527,14 +527,14 @@ pub fn shutdown() -> impl Future<Output = ()> {
 /// Runs one driver step for an image that a view shows.
 ///
 /// Prepares inputs, reconciles them with the session, and starts its loop or a rebuild. `priority`
-/// is the start of the function that the active view of the image shows, and that function is
+/// is the start of the function shown in the image's active view, and that function is
 /// decoded first.
 pub(crate) fn refresh(image: &str, priority: Option<u64>) {
     let app = App::get();
     let decode = app.decode;
     let missing = decode.states.with_value(|s| !s.contains_key(image));
     if missing {
-        // The project records the file from which each program is read.
+        // The project stores the source file for each program.
         let Some(source) = app
             .hub
             .projects
@@ -695,7 +695,7 @@ fn start(image: String, source: PathBuf) {
                 dirty = false;
                 checkpoint = Instant::now();
             }
-            // Publications are coalesced, and interface and decompiler work get a turn.
+            // Publications are coalesced so that interface and decompiler work can run.
             tasks::sleep(Duration::from_millis(100)).await;
         }
         let same = decode.with_state(&image, |state| {
@@ -741,9 +741,9 @@ fn add_note(hub: Hub, image: &str, note: Note) {
     });
 }
 
-/// Replaces a baseline that grew from a dropped seed with a fresh analysis.
+/// Replaces a baseline built from a dropped seed with a fresh analysis.
 ///
-/// The remaining seeds grow again from the fresh analysis. The fresh analysis has a later revision
+/// Decoding then resumes from the remaining seeds. The fresh analysis has a later revision
 /// than the old baseline, so batches computed from the old baseline are rejected.
 fn rebuild(image: String, source: PathBuf) {
     let app = App::get();

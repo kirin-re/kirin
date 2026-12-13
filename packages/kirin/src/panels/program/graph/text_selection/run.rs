@@ -18,7 +18,7 @@ const CSS: &str = include_str!("run.css");
 /// Callback called with the target of a link under the pointer and its text bounds.
 pub type Hover = Rc<dyn Fn(u64, Rect<CssPx, Css>)>;
 
-/// Links in the text of a run. Each link leads to an address.
+/// Links within a run's text, each targeting an address.
 #[derive(Clone)]
 pub struct Links {
     /// Byte ranges of the text that link to an address, each with its target.
@@ -26,9 +26,9 @@ pub struct Links {
     /// Callback called with the target of a link that the user follows by Ctrl/Cmd+click or
     /// double-click.
     pub follow: Rc<dyn Fn(u64)>,
-    /// Callback called with the target under the pointer and its text bounds for previews.
+    /// Callback invoked with the hovered target and its text bounds for previews.
     ///
-    /// The bounds are in CSS pixels from the corner of the window.
+    /// Bounds are in CSS pixels relative to the window's top-left corner.
     pub hover: Option<Hover>,
 }
 
@@ -61,9 +61,9 @@ struct Hit {
     under: Option<usize>,
 }
 
-/// Returns the part of a run of `chars` characters under the pointer.
+/// Returns the part of a `chars`-character run under the pointer.
 ///
-/// `x` is in CSS pixels. `bounds` is the box of the run in device pixels, and `scale` converts
+/// `x` is in CSS pixels, `bounds` is the run's box in device pixels, and `scale` converts
 /// between the two.
 fn hit(text: &str, chars: usize, x: f32, bounds: Rect<DevicePx, Device>, scale: f32) -> Hit {
     let width = bounds.size.width.0 / scale;
@@ -85,8 +85,7 @@ fn hit(text: &str, chars: usize, x: f32, bounds: Rect<DevicePx, Device>, scale: 
     }
 }
 
-/// Splits a run into pieces by token kind, selection, occurrences of the clicked token, and any
-/// link under the pointer.
+/// Splits a run into uniformly styled segments by token, selection, match, and hovered link.
 ///
 /// Neighbouring pieces that are drawn in the same style are merged.
 fn segments(
@@ -154,16 +153,16 @@ fn segments(
 
 /// Shows a run of selectable monospace text colored by token.
 ///
-/// `order` is the position of `line` in the document of `selection`. A press places a caret and
-/// picks the token under the pointer, and a drag selects across runs. With `links`, Ctrl/Cmd+click
-/// or a double-click follows a link.
+/// `order` is `line`'s position in `selection`'s document. A press places a caret and picks the
+/// token under the pointer, and a drag selects across runs. With `links`, Ctrl/Cmd+click or a
+/// double-click follows a link.
 #[component]
 pub fn SelectableText(
     selection: TextSelection,
     order: u64,
     line: Line,
     #[prop(default = None)] links: Option<Links>,
-    /// Byte ranges of the stub or slot of an import. They are drawn in the import color.
+    /// Byte ranges for an import stub or slot, drawn in the import color.
     #[prop(optional)]
     imported: Vec<Range<usize>>,
 ) -> impl IntoView {
@@ -204,8 +203,7 @@ pub fn SelectableText(
             segments(&text, &base, selected, &found, link, &imported)
         })
     };
-    // Pointer events carry no box, so the box of the run comes from the last completed frame of the
-    // node.
+    // Pointer events carry no box, so read the run's box from the node's last completed frame.
     let node = NodeRef::new();
     let scale = move || node.scale().max(0.1);
     let links = links.map(Rc::new);

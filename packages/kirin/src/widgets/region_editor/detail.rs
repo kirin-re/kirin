@@ -56,8 +56,8 @@ impl Action {
 
     /// Returns `true` if the action can run on the selected region now.
     ///
-    /// Split needs a region of at least two bytes. Merge needs a next region with which the region
-    /// can merge. Remove needs at least two regions.
+    /// Split needs a region of at least two bytes. Merge needs an adjacent next region that can be
+    /// merged. Remove needs at least two regions.
     pub(super) fn enabled(self, editor: RegionEditor) -> bool {
         if !editor.ready.get() || editor.busy.get() || editor.editing() {
             return false;
@@ -136,9 +136,9 @@ pub fn RegionDetail(editor: RegionEditor, block: Block, index: usize) -> impl In
     }
 }
 
-/// Returns the rows that show the source of the bytes of `block`.
+/// Returns the rows showing where `block`'s bytes come from.
 ///
-/// For a file region, the rows also give how many bytes come from the file and how many are
+/// For a file region, the rows also show how many bytes come from the file and how many are
 /// zero-filled. Both counts appear only when the file does not fill the region.
 fn backing_rows(editor: RegionEditor, block: &Block) -> impl IntoView + use<> {
     let rows: Vec<(String, String, bool)> = match &block.backing {

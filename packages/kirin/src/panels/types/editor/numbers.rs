@@ -54,8 +54,9 @@ pub(crate) fn overflowing(
         .collect()
 }
 
-/// Joins `names` with commas. If there are more than five names, lists the first five followed by
-/// the number of the rest.
+/// Joins `names` with commas.
+///
+/// If there are more than five names, lists the first five followed by the count of the rest.
 pub(crate) fn preview_list(names: &[&str]) -> String {
     match names.len() {
         0..=5 => names.join(", "),

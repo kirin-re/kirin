@@ -210,8 +210,7 @@ impl Knowledge {
         self.commit_changes(expected_revision, Action::RenameLocal, changes)
     }
 
-    /// Returns the changes that [`Self::edit_local_name`] commits so that callers can combine them
-    /// with other changes.
+    /// Returns the assertion changes for [`Self::edit_local_name`] so that callers can batch them.
     pub(super) fn local_name_change(
         &self,
         program: &Program,
@@ -250,8 +249,8 @@ impl Knowledge {
             return Err(tr!("knowledge-several-saved-names"));
         }
 
-        // The existing record key is kept when the printer of another output language spells the
-        // selector of the same variable differently.
+        // Keep the existing record key when another output language spells the variable's selector
+        // differently.
         let selector = existing
             .first()
             .map_or(selector, |record| record.selector.as_str());

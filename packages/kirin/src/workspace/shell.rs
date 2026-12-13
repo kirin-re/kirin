@@ -50,7 +50,7 @@ pub fn handle(window: WindowKey) -> Option<WindowHandle> {
 /// Runs application command `id` in the main window that was focused last.
 ///
 /// Dialog windows have no workspace of their own, so their application commands run in the last
-/// focused main window, as any other command does.
+/// focused main window, just like any other command.
 ///
 /// # Returns
 ///
@@ -143,7 +143,7 @@ pub fn place_for(dock: Dock, id: PanelId) -> Place {
         .map_or(Place::Focused, Place::Group)
 }
 
-/// Notifies the kind of panel `id` that the panel is now in main window `window`.
+/// Runs the `placed` hook for panel `id`'s kind after it enters main window `window`.
 pub fn placed(id: PanelId, window: WindowKey) {
     let app = App::get();
     // A program view restored from the session opens its project before the view has a window.

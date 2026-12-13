@@ -1,11 +1,11 @@
 //! Functions joined by unwind extents.
 //!
-//! The engine can split one source function into several functions. Kirin joins them again with the
-//! extents of the program's unwind data.
+//! The engine can split one source function into several functions. Kirin joins them again
+//! using the program's unwind extents.
 //!
 //! The extents come from the unwind tables of the program (`.eh_frame` on ELF and `.pdata` on PE)
 //! or from the Go function table. The engine reads them while loading (`functions --load-facts`).
-//! Each extent is the address range of a single function or of a separately placed fragment.
+//! Each extent is the address range of a single function or a separately placed fragment.
 
 use kirin_core::program::Program;
 use std::collections::{BTreeMap, BTreeSet};

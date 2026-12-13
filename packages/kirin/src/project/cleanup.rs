@@ -6,7 +6,7 @@ use crate::state::App;
 use kirin_app::knowledge::Knowledge;
 use zgui::prelude::*;
 
-/// State of the working-copy discards that are still running and of a quit in progress.
+/// State for in-flight working-copy discards and an active quit sequence.
 #[derive(Copy, Clone)]
 pub struct Cleanup {
     /// Number of discards that have not finished.

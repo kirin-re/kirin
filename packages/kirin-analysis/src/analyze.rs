@@ -20,8 +20,8 @@ use kirin_core::{
 use kirin_engine_protocol::{Discovery, Input, LoadFacts, PointerCoverage};
 use std::path::{Path, PathBuf};
 
-// Start of the discovery error with which Kuna reports a binary without functions. Kuna follows it
-// with the name of the binary and hints. The protocol has no typed field for this case.
+// Prefix of the discovery error Kuna returns for a binary with no functions. Kuna follows it
+// with the binary name and hints. The protocol has no typed field for this case.
 const NO_FUNCTIONS: &str = "no functions discovered";
 
 /// Result of opening a program with one of the `Engine` entry points.
@@ -37,9 +37,9 @@ pub struct Analysis {
 }
 
 impl Engine {
-    /// Loads the program at `input` the way its loader reads it. Its functions are not analyzed.
+    /// Loads the program at `input` the way its loader reads it.
     ///
-    /// `member` selects a member when `input` is an archive.
+    /// Functions are not analyzed. `member` selects a member when `input` is an archive.
     ///
     /// A relocatable object is the one exception. The engine must place its sections before the
     /// object can be read, so discovery runs for it.
@@ -90,7 +90,7 @@ impl Engine {
         Ok(analysis)
     }
 
-    /// Loads the regions and bytes of a raw image. No code is discovered or decoded.
+    /// Loads the regions and bytes of a raw image without discovering or decoding code.
     pub fn load_raw(
         &self,
         input: &Path,
@@ -181,8 +181,8 @@ impl Engine {
             inventory.functions.clear();
         }
 
-        // The engine lists each external of a relocatable object that code calls as a function at
-        // the address where it placed the external. An import of unknown kind at such an address
+        // For a relocatable object, the engine lists each called external as a function at the
+        // address where it placed that external. An import of unknown kind at such an address
         // becomes a function.
         if !program.object_sections.is_empty() {
             let functions: std::collections::HashSet<u64> =
@@ -391,7 +391,7 @@ impl Engine {
         })
     }
 
-    // Runs function discovery for `engine` on the lanes that `lanes` selects.
+    // Runs function discovery for `engine` using `lanes`.
     //
     // Discovery on parallel lanes produces the same inventory as a serial run. Lanes roughly halve
     // discovery time on large Rust binaries. They cost little where the engine reads functions from
@@ -447,7 +447,7 @@ impl Engine {
     }
 }
 
-// Applies the load facts of discovery to `program`.
+// Applies discovery's load facts to `program`.
 //
 // - The loader's fixups replace the file bytes in memory.
 // - The data pointers become pointer evidence. Only the pointers that have pointer width and are

@@ -20,10 +20,10 @@ impl Model {
         Some((def, rows))
     }
 
-    /// Moves the cursor to `key` and updates the selection as a click on that row does.
+    /// Moves the cursor to `key` and updates the selection to match a click on that row.
     ///
-    /// The cursor moves to `column` if one is given, and otherwise stays in its column. An edit in
-    /// progress is committed first. `shift` and `toggle` are the modifiers of the click.
+    /// Moves to `column` if given, or stays in the current column. Commits any edit in progress
+    /// first. `shift` and `toggle` are the click's modifier keys.
     pub(crate) fn select_cell(self, key: Key, column: Option<Column>, shift: bool, toggle: bool) {
         if self.grid.editing.get_untracked().is_some() {
             self.commit_edit(Move::Stay);
@@ -47,7 +47,7 @@ impl Model {
         self.grid.focus.focus();
     }
 
-    /// Scrolls the table so that the row of the cursor is visible.
+    /// Scrolls the table so that the cursor row is visible.
     fn reveal(self, rows: &[Row]) {
         if let Some(cursor) = self.grid.cursor.get_untracked()
             && let Some(index) = rows.iter().position(|r| r.key == cursor.key)
@@ -67,8 +67,8 @@ impl Model {
 
     /// Moves the cursor by `step`.
     ///
-    /// The first Left or Right move of a run stores the column from which it starts. The next Down
-    /// move returns to that column, as Enter does in a spreadsheet.
+    /// The first Left or Right move in a run remembers its starting column so that the next Down
+    /// move returns to it (matching Enter in a spreadsheet).
     fn step_in(self, rows: &[Row], def: &TypeDef, step: Move) {
         match step {
             Move::Left | Move::Right => {
@@ -159,8 +159,7 @@ impl Model {
 
     /// Starts editing the cell under the cursor.
     ///
-    /// `initial` is the text with which typing started the edit. `None` starts from the current
-    /// text of the cell.
+    /// Uses `initial` when triggered by typing, or the cell's current text when `None`.
     pub(crate) fn start_edit(self, initial: Option<String>) {
         let (Some(cursor), Some((def, rows))) =
             (self.grid.cursor.get_untracked(), self.current_rows())

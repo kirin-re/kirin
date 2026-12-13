@@ -280,7 +280,7 @@ impl DecompileRequest {
         }
     }
 
-    /// Returns a request that decompiles in the language in which `result` was printed.
+    /// Returns a request that decompiles in `result`'s output language.
     ///
     /// An edit made from `result` then reruns in the language that the user is reading.
     pub fn like(&self, result: &DecompilerOutput) -> Self {
@@ -323,7 +323,7 @@ impl DecompileRequest {
         function: u64,
         splits: &[kirin_core::decompiler::Split],
     ) -> Result<DecompilerOutput, String> {
-        // The annotations start as those that debug info alone provides.
+        // Start with the annotations provided by debug info alone.
         let (mut annotations, notes) = debug_baseline(program, function);
         annotations.extend(
             splits
@@ -438,8 +438,8 @@ impl DecompileRequest {
         self.run_with_knowledge_inner(source, program, function, knowledge, None)
     }
 
-    // Decompiles as `run_with_knowledge` does. If `comment` is set, it is shown as the function
-    // comment in place of the saved comment.
+    // Decompiles like `run_with_knowledge`, overriding the saved function comment when `comment`
+    // is set.
     fn run_with_knowledge_inner(
         &self,
         source: &Path,
@@ -492,7 +492,7 @@ impl DecompileRequest {
     }
 }
 
-/// Stops the resident decompile servers of the closed programs in `images`.
+/// Stops the resident decompile servers for the closed programs in `images`.
 ///
 /// This frees the memory of those loaded programs.
 pub fn release(images: &[String]) {
@@ -591,8 +591,9 @@ fn explain_engine_error(error: &str, program: &Program, function: u64) -> Option
     Some(format!("{explanation}\n\n{detail}"))
 }
 
-/// Returns the warning that the engine declined `subject` for the reason `detail`. It is shown under
-/// the decompiler output.
+/// Returns the warning shown when the engine declines `subject` with `detail`.
+///
+/// Shown under the decompiler output.
 fn declined(subject: &Declined, detail: &str) -> String {
     let annotation = match subject {
         Declined::Type(name) => {

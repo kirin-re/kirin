@@ -17,7 +17,7 @@ use crate::workspace::frame::Workspace;
 use crate::workspace::panel_kinds::{DECOMPILER, PROGRAM, WELCOME};
 use crate::workspace::session::{Layout, PanelRecord};
 
-/// Panels for which a layout has a default place.
+/// Panel kinds that have a default placement in the layout.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Role {
     Inventory,
@@ -29,7 +29,7 @@ pub enum Role {
 
 /// Column of the default layout. A panel goes to a column based on its role.
 ///
-/// The variants are declared in the order in which the columns are built, so the middle comes
+/// Variants are declared in the order the columns are built, so the middle comes
 /// first.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Column {
@@ -47,7 +47,7 @@ impl Column {
         }
     }
 
-    /// Returns the place of the first panel of this column beside the first panel of the middle.
+    /// Returns where this column's first panel goes relative to the middle column's first panel.
     fn start(self, middle: Option<PanelId>) -> Place {
         match (self, middle) {
             (Self::Left, Some(middle)) => Place::Split(middle, Edge::Left),

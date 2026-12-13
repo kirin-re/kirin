@@ -1,8 +1,8 @@
-//! Recomposing the program of an image with the classifications and edits of its project.
+//! Recomposing an image's program with its project's classifications and edits.
 //!
 //! When the baseline or the knowledge of an image changes, the driver prepares the composed view on
 //! a worker ([`ClassificationRequest`]). The result is published in [`current`] for every view of
-//! the image, and it replaces the program in the context of each view. A view adopts the result
+//! the image, replacing the program in each view's context. A view adopts the result
 //! with [`project`]. The projection keeps the expanded padding and collapsed arrays of the view.
 //!
 //! A request whose inputs change in the meantime is cancelled. A result for an image that was
@@ -19,7 +19,7 @@ use zgui::prelude::*;
 use crate::state::App;
 use crate::state::tasks;
 
-/// Activity owner of classifications in the status bar.
+/// Activity owner ID for classifications in the status bar.
 const ACTIVITY: u64 = u64::MAX - 1;
 
 #[derive(Default)]
@@ -64,7 +64,7 @@ pub struct Failed {
 #[derive(Copy, Clone)]
 pub struct Classification {
     states: StoredValue<HashMap<String, State>, LocalStorage>,
-    /// Latest composed program of each image. Views read it reactively.
+    /// Latest composed program for each image. Views read it reactively.
     results: RwSignal<BTreeMap<String, Shared<Prepared>>, LocalStorage>,
     /// Images with a classification in progress.
     running: RwSignal<std::collections::BTreeSet<String>, LocalStorage>,
@@ -105,7 +105,7 @@ pub fn running_untracked(image: &str) -> bool {
 
 /// Builds the view that a program view adopts from `prepared`.
 ///
-/// The folds that `previous` has changed are carried over on a worker. Without such folds, the
+/// Any fold changes in `previous` are carried over on a worker. Without fold changes, the
 /// prepared view is used as it is. Callers run one projection per view at a time. They restore the
 /// navigation with `ProgramView::restore_navigation` and retire the view that they replace with
 /// [`crate::state::retire::parts`].
@@ -117,8 +117,8 @@ pub fn running_untracked(image: &str) -> bool {
 /// - A newer result replaced `prepared` in the meantime, or a classification of the image is
 ///   running.
 /// - The baseline or the knowledge of the image changed since the call started.
-/// - `still_current` returns `false`. The caller passes a check that the listing of the view is
-///   still the listing of `previous` (`Arc::ptr_eq`).
+/// - `still_current` returns `false`. The caller passes a check that the view's listing still
+///   matches `previous` (`Arc::ptr_eq`).
 pub async fn project(
     previous: ProgramView,
     prepared: Shared<Prepared>,
@@ -185,7 +185,7 @@ pub(crate) fn remove(image: &str) -> Option<impl Send + 'static> {
     Some(parts)
 }
 
-/// Cancels the workers of every classification for an orderly exit.
+/// Cancels all running classification workers for an orderly exit.
 pub(crate) fn cancel_all() {
     service().states.with_value(|s| {
         for state in s.values() {
@@ -372,7 +372,7 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
     }
 }
 
-/// Calls `listener` with the error of each failed classification of `image`.
+/// Calls `listener` with the error whenever classification fails for `image`.
 ///
 /// The listener is removed when the reactive owner that called this function is cleaned up.
 pub fn on_failed(image: String, listener: impl Fn(&str) + 'static) {

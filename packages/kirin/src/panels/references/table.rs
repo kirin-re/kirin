@@ -19,7 +19,7 @@ use crate::widgets::assembly::AssemblyProps;
 use crate::widgets::filter::FilterProps;
 use crate::widgets::table::{Column, TableProps, TableState};
 
-/// State of the table. The panel or window that shows the table keeps it.
+/// State of the table, kept by the panel or window that shows it.
 #[derive(Copy, Clone)]
 pub struct ReferenceTable {
     /// Program whose references the table shows, or `None` before one is shown.
@@ -29,12 +29,12 @@ pub struct ReferenceTable {
     pub query: RwSignal<String, LocalStorage>,
     /// If true, the table lists only outgoing references.
     targets_only: bool,
-    /// Controls the narrow columns and navigation on double-click or Enter.
+    /// Controls whether the table uses narrow columns and navigates on double-click or Enter.
     compact: bool,
     /// Rows and their order. `show` rebuilds them.
     rows: StoredValue<Rows, LocalStorage>,
-    /// Inputs of the last build: the program and references pointers, the address, and the
-    /// knowledge revision. `show` skips a build whose inputs are unchanged.
+    /// Inputs from the last build: program and references pointers, address, and knowledge
+    /// revision. `show` skips a build when these inputs are unchanged.
     built: StoredValue<Option<(usize, usize, u64, u64)>, LocalStorage>,
     /// Counter incremented whenever the rows or their order change.
     pub generation: RwSignal<u64, LocalStorage>,
@@ -42,8 +42,9 @@ pub struct ReferenceTable {
 }
 
 impl ReferenceTable {
-    /// Creates a table. If `compact` is true, the table has narrow columns and navigates on
-    /// double-click or Enter.
+    /// Creates a references table.
+    ///
+    /// If `compact` is true, the table has narrow columns and navigates on double-click or Enter.
     pub fn new(targets_only: bool, compact: bool) -> Self {
         let this = Self {
             context: RwSignal::new_local(None),
@@ -126,12 +127,12 @@ impl ReferenceTable {
         self.generation.update(|g| *g += 1);
     }
 
-    /// Returns the address that the table shows without tracking.
+    /// Returns the address shown by the table without tracking.
     pub fn shown(self) -> u64 {
         self.address.get_untracked()
     }
 
-    /// Returns the mapped address of the row at `position`, to which activating the row goes.
+    /// Returns the mapped target address navigated to when activating the row at `position`.
     fn target(self, position: usize) -> Option<u64> {
         self.rows.with_value(|rows| {
             rows.at(position)
@@ -175,7 +176,7 @@ fn columns(compact: bool) -> Vec<Column> {
 #[component]
 pub fn ReferenceTableView(
     model: ReferenceTable,
-    /// Callback called with the mapped address of the activated row.
+    /// Callback invoked with the activated row's mapped address.
     on_activate: UnsyncCallback<u64>,
     /// Controls after the filter.
     #[prop(optional)]

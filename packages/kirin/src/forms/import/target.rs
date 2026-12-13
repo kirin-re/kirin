@@ -1,4 +1,4 @@
-//! Prompt that asks where an import should go.
+//! Dialog for choosing whether to add an import to the current project or a new window.
 //!
 //! Each window has one project. When the user imports into a window that already has a project,
 //! Kirin asks whether to add the file to that project or to open it in a new window as a separate
@@ -14,15 +14,15 @@ use zgui_ui::prelude::*;
 /// Destination that the user chose for an import.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Destination {
-    /// Add the file to the project of the window.
+    /// Add the file to the window's current project.
     Add,
     /// Open the file in a new window as a separate project.
     NewWindow,
 }
 
-/// Asks where the import of `file` goes.
+/// Prompts the user to choose where to import `file`.
 ///
-/// `title` is the name of the project of the window. `then` is called with the choice. Cancel calls
+/// `title` is the window's project name. `then` is called with the choice. Cancel calls
 /// nothing.
 pub fn ask(
     window: Option<WindowId>,

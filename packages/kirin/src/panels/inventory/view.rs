@@ -1,7 +1,7 @@
 //! Inventory panel view.
 //!
-//! The Inventory panel shows the filter and then either the groups or a message that explains why
-//! there are none.
+//! The Inventory panel shows the filter and then either the groups or a message stating why no
+//! groups are shown.
 
 use std::rc::Rc;
 

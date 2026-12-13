@@ -6,7 +6,7 @@ use kirin_core::{Location, Selection};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Layout in which a program panel shows code.
+/// Layout a program panel uses to show code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Presentation {
     /// Lists the code and data by address.
@@ -123,10 +123,9 @@ impl Navigation {
         true
     }
 
-    /// Removes the back and forward visits for which `valid` returns false. The current visit is
-    /// kept.
+    /// Drops back and forward visits where `valid` returns false.
     ///
-    /// A rebuilt program view calls this when it restores its navigation so that visits to
+    /// The current visit is kept. A rebuilt program view calls this when it restores its navigation so that visits to
     /// addresses that no longer exist are dropped.
     pub fn retain_history(&mut self, mut valid: impl FnMut(&Visit) -> bool) {
         self.back.retain(|visit| valid(visit));
@@ -186,13 +185,13 @@ pub type PanelId = u64;
 /// Persisted ID of a workspace window.
 pub type WindowId = u64;
 
-/// Choice of the program view that a dependent panel (e.g. the decompiler) shows.
+/// Program view that a dependent panel (e.g. the decompiler) follows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Binding {
     /// Follows the program panel that was last active in the panel's window.
     FollowActive,
 
-    /// Follows the active program panel of the window.
+    /// Follows the window's active program panel.
     ///
     /// Until the window has an active program panel, the panel with this ID is shown.
     /// [`crate::context::BoundContext::refresh`] turns this binding into `FollowActive`
@@ -233,7 +232,7 @@ impl Sources {
     ///
     /// # Returns
     ///
-    /// Returns `None` for a pinned binding, and when the resolved panel is not a program
+    /// Returns `None` for a pinned binding or when the resolved panel is not a program
     /// panel in `window`.
     pub fn resolve(&self, binding: &Binding, window: WindowId) -> Option<PanelId> {
         let id = match binding {

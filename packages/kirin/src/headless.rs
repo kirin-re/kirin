@@ -1,4 +1,4 @@
-//! Scripted runs on the headless platform of zgui.
+//! Scripted runs on zgui's headless platform.
 //!
 //! Checks and screenshots then work without a display server.
 //!
@@ -6,7 +6,7 @@
 //! arguments are passed to Kirin as usual.
 //!
 //! Windows draw offscreen on the graphics device, and input is delivered the way a compositor
-//! delivers it. The clock moves only for the commands of the script (e.g. `wait`), so
+//! delivers it. The clock advances only on script commands (e.g. `wait`), so
 //! screenshots are reproducible.
 //!
 //! Each line of the script is one command, and `#` starts a comment:
@@ -42,7 +42,7 @@ use zgui_render_wgpu::{Builder, Pixels, WgpuRenderer, wgpu};
 /// Length of one frame at 60 Hz. The clock moves in steps of this length.
 const TICK: Duration = Duration::from_micros(16_667);
 
-/// Frames that `shot` reads back. The driver and renderer of each window use them.
+/// Frames read back for `shot`, shared between each window's driver and renderer.
 #[derive(Clone, Default)]
 struct Captures {
     /// If true, the next frame of each window is read back.
@@ -51,7 +51,7 @@ struct Captures {
     frames: Arc<Mutex<HashMap<SurfaceId, Pixels>>>,
 }
 
-/// Renderer of one window on the graphics device. It reads the frame back when a shot is wanted.
+/// GPU renderer for a single window. Reads the frame back when a shot is requested.
 struct Capturing {
     renderer: WgpuRenderer,
     surface: SurfaceId,
@@ -183,12 +183,11 @@ pub fn run(builder: zgui::App, script: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Driver that sends the commands of the script to the windows of the application.
+/// Driver that dispatches script commands to the application's windows.
 struct Driver {
     harness: Harness<Box<dyn AppHandler>>,
     captures: Captures,
-    /// Index of the window that receives input. Windows are numbered in the order in which they
-    /// opened.
+    /// Index of the window receiving input. Windows are numbered in the order they opened.
     window: usize,
     pointer: Point<CssPx, Css>,
     entered: bool,

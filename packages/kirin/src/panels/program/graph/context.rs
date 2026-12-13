@@ -29,10 +29,9 @@ pub enum Request {
     /// Request to follow the reference of the instruction at this address. It is sent when its
     /// address is double-clicked.
     Follow(u64),
-    /// Notice that the pointer is over a link to `target`. The host should show a preview of the
-    /// target.
+    /// Notice that the pointer is over a link to `target`, asking the host to preview it.
     ///
-    /// The bounds of the text of the link are in CSS pixels from the corner of the window.
+    /// The link's text bounds are in CSS pixels relative to the window's top-left corner.
     Hover {
         target: u64,
         bounds: Rect<CssPx, Css>,
@@ -49,7 +48,7 @@ pub type Requests = Rc<dyn Fn(Request)>;
 pub(crate) struct Ctx {
     pub scale: Memo<f32>,
     pub device: Signal<f32, LocalStorage>,
-    /// Area in world pixels for which blocks and rows are mounted.
+    /// Area in world pixels where blocks and rows are mounted.
     pub area: Memo<(f32, Area)>,
     pub selection: Signal<Selection, LocalStorage>,
     pub cursor: Memo<u64>,

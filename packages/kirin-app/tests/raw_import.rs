@@ -1,4 +1,4 @@
-//! Tests of the provenance of a raw import after cache loss and memory edits.
+//! Tests for raw-import provenance after cache loss and memory edits.
 //!
 //! The two tests that rerun themselves give the child process its own XDG data, state, and cache
 //! directories.
@@ -168,7 +168,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .unwrap();
     assert_ne!(other.program.image, opened.program.image);
 
-    // A second file contains the bytes of the region at 0x9000 of the same import.
+    // A second file supplies the bytes for the 0x9000 region in the same import.
     let rom = root.join("rom.bin");
     std::fs::write(&rom, [0x90, 0xb8, 7, 0, 0, 0, 0xc3]).unwrap();
     let rom_file = project::identify(&rom).unwrap();
@@ -254,7 +254,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
 
 /// Checks that a raw image without an entry is analyzed only from its seeds.
 ///
-/// Analysis decodes from each seed. The calls that a seed reaches grow the analysis into functions.
+/// Analysis decodes from each seed and creates functions for the call targets it reaches.
 /// An entry starts analysis without any seeds.
 #[test]
 #[ignore = "requires kirin-engine"]
@@ -349,7 +349,7 @@ fn raw_import_without_entry_grows_from_seeds() {
 
     assert!(!grown.instructions.iter().any(|i| i.address == 0x4006));
 
-    // Firmware based at zero also grows through calls in its first page.
+    // Decoding also follows calls in the first page of firmware based at zero.
     let mut zero = raw.clone();
     zero.regions[0].address = 0;
     let opened = OpenRequest::default()
@@ -563,7 +563,7 @@ fn raw_arm_code_calls_into_thumb_functions() {
 // MARK: Peripherals
 //
 
-/// Checks that the engine keeps every read of a register in a volatile MMIO region.
+/// Checks that the engine preserves every read of a register in a volatile MMIO region.
 ///
 /// When a zero-filled region is not volatile, the engine folds two reads of one register into one.
 #[test]

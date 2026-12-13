@@ -29,13 +29,13 @@ use kirin_app::types::FieldTarget;
 
 /// Facts about one address, collected when its menu opens.
 ///
-/// The menu reads them to decide what it offers.
+/// The menu reads them to determine which items to offer.
 struct Facts {
     /// Padding fold at the address as its range and whether it is expanded.
     padding: Option<(std::ops::Range<u64>, bool)>,
     /// Array or typed item under the menu, as an expanded flag and its kind.
     item: Option<(bool, ItemKind)>,
-    /// Targets of the references at the address.
+    /// Target addresses referenced at this address.
     targets: Vec<u64>,
     /// Start of the function that contains the address.
     function_start: Option<u64>,
@@ -46,10 +46,9 @@ struct Facts {
     /// Label and text of the copy bytes item. The item is disabled if the text is `None`.
     copy_bytes: Option<(String, Option<String>)>,
     range: bool,
-    /// If true, a defined instruction or data item overlaps the ranges to which a classification
-    /// applies.
+    /// If true, a defined instruction or data item overlaps the ranges being classified.
     defined: bool,
-    /// If true, a user classification overlaps the ranges to which a classification applies.
+    /// If true, a user classification overlaps the ranges being classified.
     overridden: bool,
     /// If true, the item at the address starts its function.
     starts_here: bool,
@@ -61,7 +60,7 @@ struct Facts {
     source: bool,
     /// If true, the function at the address can be decoded again.
     retry: bool,
-    /// Field of a typed item on which the menu was requested.
+    /// Field of a typed item where the menu was requested.
     field: Option<FieldTarget>,
 }
 
@@ -158,7 +157,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
     } else {
         text.map(|text| (tr!("listing-copy-data"), Some(text)))
     };
-    // The kind of the item comes from its heading row, as the listing resolves it.
+    // Resolve the item's kind from its heading row via the listing.
     let item = listing.item_at(address).and_then(|(range, expanded)| {
         match listing.row(listing.row_for_address(range.start)?)? {
             Row::Item { kind, .. } => Some((expanded, kind)),
@@ -191,8 +190,8 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
             })
         })
     });
-    // The field of the clicked row is found by its path. The first field of a record has the same
-    // address as the record, and nested fields can have the same addresses as each other.
+    // Look up the clicked row's field by path, since a record's first field shares the record's
+    // address and nested fields can share addresses too.
     let field = field.zip(knowledge.as_ref()).and_then(|(path, knowledge)| {
         kirin_app::types::field_by_path(program, &knowledge.types(program), address, path)
     });
@@ -221,7 +220,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
     }
 }
 
-/// Returns the ranges to which a classification applies: the selection, or the item at the cursor.
+/// Returns the ranges a classification applies to: the selection, or the item at the cursor.
 fn classification_ranges(
     context: &kirin_app::context::ProgramContext,
 ) -> Vec<std::ops::Range<u64>> {
@@ -241,7 +240,7 @@ fn classification_ranges(
 // MARK: Listing menu
 //
 
-/// Creates a menu item that runs command `id` on the window of the view and shows its key.
+/// Creates a menu item that runs command `id` on the view's window and shows its shortcut.
 #[component]
 fn CommandItem(
     model: ProgramModel,
@@ -263,7 +262,7 @@ fn CommandItem(
     }
 }
 
-/// Runs command `id` for the view in the window `here` in which it was requested.
+/// Runs command `id` for the view in the window `here` where it was requested.
 pub fn run(model: ProgramModel, id: &str, here: Option<WindowHandle>) {
     let Some(window) = model.window.get_untracked() else {
         return;
@@ -347,7 +346,7 @@ pub fn ListingMenu(
         items.push(view! { ActionItem(label = label, action = action(move || model.toggle_fold(FoldKind::Item, address))) }.boxed());
         items.push(separator());
     }
-    // These are navigation items for the references of the address.
+    // Navigation items for references at this address.
     let mut leads = false;
     let mapped_target = |target: u64| {
         model
@@ -526,7 +525,7 @@ pub fn ListingMenu(
 // MARK: Submenus
 //
 
-/// Returns the items of the Define data submenu, which apply a data type to the selection.
+/// Returns the items for the Define data submenu, which apply a data type to the selection.
 fn defines(model: ProgramModel, ready: bool, here: Option<WindowHandle>) -> Vec<AnyView> {
     let scalars = [
         (
@@ -585,8 +584,9 @@ fn defines(model: ProgramModel, ready: bool, here: Option<WindowHandle>) -> Vec<
     items
 }
 
-/// Returns the Function submenu for the function at the cursor. The submenu includes decoding it
-/// again.
+/// Returns the Function submenu for the function at the cursor.
+///
+/// Includes an item to decode the function again.
 fn function_items(
     model: ProgramModel,
     address: u64,

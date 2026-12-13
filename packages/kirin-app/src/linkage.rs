@@ -11,11 +11,11 @@ use kirin_core::{
 };
 use std::collections::{HashMap, HashSet};
 
-/// Import with the address through which code reaches it.
+/// Import paired with the address code uses to reach it.
 pub struct Reached {
     /// Index into `program.linkage.imports`.
     pub import: usize,
-    /// Address of the stub or slot through which the import is reached.
+    /// Address of the stub or slot used to reach the import.
     pub address: u64,
 
     /// If true, `address` is code (e.g. the import stub) and not a slot.

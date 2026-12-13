@@ -11,7 +11,7 @@ use zgui::prelude::*;
 
 use crate::analysis::runs::{Choice, Target};
 
-/// Kind of separate debug file that the dialog can ask for.
+/// Kind of separate debug file that the dialog can prompt for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Separate {
     Pdb,
@@ -24,11 +24,11 @@ pub struct Form {
     /// Options that the dialog edits. Their `signatures` are the signature files of the program
     /// itself, not those of the signature folder.
     pub options: RwSignal<AnalysisOptions, LocalStorage>,
-    /// Options with which the program was analyzed, or `None` if it has not been analyzed.
+    /// Options used when the program was last analyzed, or `None` if it has not been analyzed.
     ///
     /// Apply changes how functions are named from now on without analyzing again.
     pub current: StoredValue<Option<AnalysisOptions>, LocalStorage>,
-    /// Files of the signature folder. It is `None` until the folder is read.
+    /// Files found in the signature folder, or `None` until the folder is scanned.
     pub folder_files: RwSignal<Option<Vec<PathBuf>>, LocalStorage>,
     /// Custom lane count as typed.
     pub count: RwSignal<String, LocalStorage>,
@@ -136,7 +136,7 @@ impl Form {
 
     /// Reads the signature folder.
     ///
-    /// The dialog calls this again when its window gets focus so that files added in the meantime
+    /// The dialog calls this again when its window regains focus so that files added in the meantime
     /// are counted.
     pub fn scan(self) {
         spawn_local(async move {
@@ -151,8 +151,7 @@ impl Form {
         });
     }
 
-    /// Asks the user for the separate debug file of `kind` that the program refers to and checks
-    /// that it matches.
+    /// Prompts the user for the separate debug file of `kind` and verifies that it matches.
     pub fn choose_debug_file(self, kind: Separate) {
         let Some(source) = self.targets.with_value(|t| match t.as_slice() {
             [one] => Some(one.source.clone()),
@@ -205,7 +204,7 @@ impl Form {
         });
     }
 
-    /// Asks for the CMSIS-SVD file of the device and checks that it can be read.
+    /// Prompts for the CMSIS-SVD file of the device and checks that it can be read.
     ///
     /// The project embeds it when the options are applied or used for analysis.
     pub fn choose_svd(self) {
@@ -237,7 +236,7 @@ impl Form {
         });
     }
 
-    /// Asks for the signature files of this program itself.
+    /// Prompts for signature files specific to this program.
     pub fn add_files(self) {
         spawn_local(async move {
             let paths = pick_file(PickFile {
@@ -309,7 +308,7 @@ impl Form {
         })
     }
 
-    /// Returns `true` if the entry point differs from the one with which the program was analyzed.
+    /// Returns `true` if the entry point differs from the one used when the program was analyzed.
     pub fn entry_changed(self) -> bool {
         let entry = self.entry();
         self.current

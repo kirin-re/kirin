@@ -1,11 +1,11 @@
-//! Types from the PDB of a PE program.
+//! Types from a PE program's PDB.
 //!
 //! The program database is translated into the same entry graph that the DWARF reader builds
 //! ([`super::dwarf`]). The shared writer spells both as C. The debug-info layer, the decompiler
 //! directives, and the Types panel all use the result.
 //!
-//! The engine reads only names and procedure extents from a PDB, never its types. The decompiler
-//! therefore uses the types read here for every source language.
+//! The engine reads only names and procedure extents from a PDB, never its types, so the
+//! decompiler uses the types read here for every source language.
 //!
 //! The shared writer spells C++ classes as C. Base classes become `_base` members, and a record
 //! whose name is not a C identifier becomes a byte array.
@@ -64,7 +64,7 @@ pub fn record(object: &[u8]) -> Option<Record> {
     })
 }
 
-// GUID and age of a PDB in the byte order of the CodeView record.
+// PDB GUID and age in CodeView byte order.
 type Fingerprint = ([u8; 16], u32);
 
 // Registered PDBs keyed by fingerprint. They are registered from PDBs embedded in open projects and
@@ -99,8 +99,11 @@ fn fingerprint(bytes: &[u8]) -> Option<Fingerprint> {
 ///
 /// # Errors
 ///
-/// Returns a user-facing message if the program does not refer to a PDB, or if `path` cannot be
-/// read, is not a PDB, or does not match the GUID and age in the CodeView record.
+/// Returns a user-facing message in any of these cases:
+///
+/// - `object` has no CodeView PDB record.
+/// - `path` cannot be read or is not a PDB.
+/// - The PDB does not match the GUID and age in the CodeView record.
 pub fn choose(object: &[u8], path: &Path) -> Result<(), String> {
     let name = path
         .file_name()
@@ -146,7 +149,7 @@ pub fn is_pdb(bytes: &[u8]) -> bool {
 ///
 /// # Returns
 ///
-/// Returns `None` if the program does not refer to a PDB or no candidate matches.
+/// Returns `None` if `object` has no CodeView PDB record or no candidate matches.
 pub fn locate(object: &[u8], source: &Path) -> Option<(PathBuf, Vec<u8>)> {
     let record = record(object)?;
     let named = record
@@ -183,7 +186,7 @@ pub fn locate(object: &[u8], source: &Path) -> Option<(PathBuf, Vec<u8>)> {
 // MARK: Declarations
 //
 
-/// Translates the PDB `pdb` of the PE `object` into C declarations.
+/// Translates the PDB `pdb` for the PE `object` into C declarations.
 ///
 /// Functions and globals are placed at their virtual addresses. Stack locals are placed
 /// at offsets from the stack pointer at entry.
@@ -211,7 +214,7 @@ pub fn declarations(object: &[u8], pdb: &[u8]) -> Result<Declarations, String> {
     };
 
     // Typedefs and globals are read from the global symbol stream. Procedures, statics, and locals
-    // are read from the symbol stream of each module.
+    // are read from each module's symbol stream.
     let globals = pdb.global_symbols().map_err(error)?;
     let mut symbols = globals.iter();
 
@@ -369,7 +372,7 @@ struct Frame {
     size: u32,
     // Bytes of callee-saved registers pushed at entry.
     saved: u32,
-    // Base registers from which locals and parameters are addressed:
+    // Base registers used to address locals and parameters:
     //
     // - 1 is the stack pointer after the prologue.
     // - 2 is the frame pointer.
@@ -392,7 +395,7 @@ impl Frame {
 // Location of a local for its whole scope.
 #[derive(Clone, Copy, Debug)]
 enum Home {
-    // Offset from the local base register of the frame.
+    // Offset from the frame's local base register.
     Frame(i32),
     // Offset from the register with the given CodeView number.
     Register(u16, i32),
@@ -481,8 +484,7 @@ impl<'t> Graph<'t> {
             self.records.insert(item.index(), data);
         }
 
-        // Every record is translated so that the writer also gets the types that no symbol refers
-        // to.
+        // Every record is translated so that types unreferenced by any symbol are also written.
         let mut indices: Vec<TypeIndex> = self.records.keys().copied().collect();
         indices.sort_unstable_by_key(|index| index.0);
 
@@ -547,8 +549,8 @@ impl<'t> Graph<'t> {
 
         let data = self.records.get(&index)?.clone();
 
-        // The entry is inserted before its parts are translated. A member whose type is its own
-        // record then gets this entry.
+        // Insert the entry before translating its parts so that self-referential members
+        // resolve to this entry.
         self.dies.insert(key, Die::default());
 
         let die = match data {
@@ -694,7 +696,7 @@ impl<'t> Graph<'t> {
     }
 
     // Translates the parameters of a function type.
-    // Methods get `this` first, and a trailing no-type argument becomes `...`.
+    // Prepends `this` for methods and turns a trailing no-type argument into `...`.
     fn arguments(&mut self, list: TypeIndex, this: Option<TypeIndex>, depth: usize) -> Vec<usize> {
         let mut children = Vec::new();
 
@@ -931,8 +933,8 @@ impl<'t> Graph<'t> {
     }
 
     fn procedure(&mut self, procedure: Procedure) {
-        // The signature is read from the function type. Parameter names come from the locals of the
-        // procedure.
+        // The signature is read from the function type. Parameter names come from the
+        // procedure's locals.
         let Some(function) = self.ty(procedure.ty, 0) else {
             return;
         };
@@ -992,7 +994,7 @@ impl<'t> Graph<'t> {
         });
     }
 
-    // Converts the location of a local into an offset from the stack pointer at entry, where
+    // Converts a local's location into an offset from the stack pointer at entry, where
     // the stack pointer points at the return address. Returns `None` if the location cannot
     // be placed.
     fn entry_offset(

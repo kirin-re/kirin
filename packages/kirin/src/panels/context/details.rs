@@ -17,7 +17,7 @@ use zgui_ui::prelude::*;
 use crate::panels::bound::actions;
 use crate::widgets::assembly::AssemblyProps;
 
-/// Returns the icon and color class of a symbol kind. The Inventory uses the same icons and colors.
+/// Returns the icon and color class for a symbol kind. The Inventory uses the same icons and colors.
 fn symbol_icon(symbol: Symbol) -> (&'static str, &'static str) {
     match symbol {
         Symbol::Function => (icons::SQUARE_FUNCTION, "kirin-symbol-function"),
@@ -101,8 +101,8 @@ pub fn Details(
             }),
         ));
     }
-    // A linkage is the stub or slot of an import, or an export. It is looked up at the start of the
-    // function first and then at the address.
+    // A linkage is an import stub or slot, or an export. Look it up at the function's start
+    // first, then at the address.
     let link = function
         .and_then(|function| kirin_app::linkage::at(&program, function.start))
         .or_else(|| kirin_app::linkage::at(&program, address));

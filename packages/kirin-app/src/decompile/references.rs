@@ -1,5 +1,4 @@
 //! Native addresses and declarations that decompiler tokens stand for.
-//!
 
 use kirin_core::{
     decompiler::{DecompilerOutput, TokenKind},
@@ -193,7 +192,7 @@ mod tests {
 
     use super::super::fixtures::word_tokens as tokens;
 
-    // Returns the program in which the instruction at 0x1009 reads `address`.
+    // Returns a program where the instruction at 0x1009 reads `address`.
     fn reading(address: u64) -> Program {
         let mut program = kirin_core::program::sample();
         program
@@ -292,7 +291,7 @@ mod tests {
             [("memset", Target::Address(0x1000))]
         );
 
-        // A callee outside mapped memory is not linked. Ctrl+click explains it instead.
+        // A callee outside mapped memory is not linked. Ctrl+click reports the reason instead.
         result.tokens[0].callee = Some(0x9000_0000);
         assert!(resolve(&result, &program).is_empty());
     }

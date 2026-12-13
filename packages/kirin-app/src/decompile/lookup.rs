@@ -1,7 +1,7 @@
 //! Lookup of the decompiler tokens that Ctrl+click follows when the references do not link them.
 //!
 //! A token is resolved by name to a place in the program (a function, data, an export, or an
-//! import). For a token that does not resolve, Kirin gives an explanation: an unmapped address, an
+//! import). For a token that does not resolve, Kirin reports the reason: an unmapped address, an
 //! ambiguous name, or an unknown name.
 
 use crate::knowledge::{Knowledge, Property};
@@ -46,7 +46,7 @@ pub struct Token {
 }
 
 impl Token {
-    /// Returns a message for a toast that explains why following the token does nothing.
+    /// Returns a toast message describing why following the token does nothing.
     ///
     /// Returns `None` if the token resolves to a mapped address.
     pub fn explanation(&self) -> Option<String> {
@@ -248,7 +248,7 @@ impl Names {
         // Exports are named by their link names and their demangled names, as the Inventory shows
         // them.
         //
-        // Imports are placed at the address that `linkage::resolve` gives them, as the Inventory
+        // Imports are placed at the address returned by `linkage::resolve`, as the Inventory
         // shows them. That place replaces any other place with the same name (e.g. an entry that
         // the engine named after the slot of the import), unless the user named the import.
         for export in &program.linkage.exports {
@@ -344,7 +344,7 @@ mod tests {
     }
 
     // Returns `result` with engine tokens over each listed word. The first occurrence of a word
-    // gets the declaration given for it.
+    // uses the declaration specified for it.
     fn tokenized(
         mut result: DecompilerOutput,
         words: &[(&str, TokenKind, Option<Declaration>)],

@@ -17,7 +17,7 @@ const RIPPLE_LIFE: f32 = 2.5;
 /// Number of ripple slots, one for each ripple that the sky can show at once.
 const RIPPLES: usize = 8;
 
-/// Names of the syntax colors of the theme in which the accretion disk is drawn, from its cool
+/// Theme syntax color names used to draw the accretion disk, from its cool
 /// outer edge to its hot inner edge. `layout` looks them up in the stylesheet.
 const DISK_COLORS: [&str; 3] = [
     "kirin-syntax-type",
@@ -304,7 +304,7 @@ static SKY: ShaderEffect<Params> = shader! {
     "#,
 };
 
-/// Pointer state to which the sky reacts. A damped spring moves the position toward the pointer.
+/// Pointer state driving the sky's reaction. A damped spring moves the position toward the pointer.
 struct Pointer {
     /// Pointer position in window CSS pixels, or `None` while the pointer is outside the window.
     target: Option<Point<CssPx, Css>>,
@@ -414,7 +414,7 @@ fn rgba8(color: Color) -> u32 {
 
 /// State of a sky element. The element advances once per frame and paints through [`SKY`].
 struct Sky {
-    /// Registered [`SKY`] shader with which this element paints.
+    /// Registered [`SKY`] shader used to paint this element.
     effect: ShaderHandle<Params>,
     /// Disk palette from the theme, from cool to hot. It is `None` if the theme does not define the
     /// syntax colors.
@@ -496,7 +496,7 @@ impl CustomElement for Sky {
 
 /// Handle that passes pointer movement, presses, and content height to a [`sky`].
 ///
-/// The sky is behind the content and gets no input events of its own, so the welcome screen
+/// The sky is behind the content and receives no input events of its own, so the welcome screen
 /// forwards them through this handle.
 #[derive(Clone)]
 pub struct SkyHandle(CustomHandle<Sky>);

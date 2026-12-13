@@ -1,11 +1,11 @@
-//! Text of the problems that `kirin_core` finds in types and data type spellings.
+//! User-facing descriptions for type and data-type spelling problems found by `kirin_core`.
 
 use kirin_core::{
     data::TypeSpellingError,
     types::{ProblemKind, SizeError},
 };
 
-/// Returns the description of a problem with a type definition for the user.
+/// Returns a user-facing description of a type definition problem.
 pub fn problem_text(kind: &ProblemKind) -> String {
     match kind {
         ProblemKind::InvalidTypeName => tr!("type-problem-invalid-type-name"),
@@ -59,7 +59,7 @@ pub fn problem_text(kind: &ProblemKind) -> String {
     }
 }
 
-/// Returns the reason that a type has no size, for the user.
+/// Returns a user-facing reason why a type has no size.
 pub fn size_error_text(error: &SizeError) -> String {
     match error {
         SizeError::Recursive => tr!("type-size-recursive"),
@@ -74,7 +74,7 @@ pub fn size_error_text(error: &SizeError) -> String {
     }
 }
 
-/// Returns the reason that text is not a data type, for the user.
+/// Returns a user-facing reason why text is not a data type.
 pub fn spelling_error_text(error: &TypeSpellingError) -> String {
     match error {
         TypeSpellingError::Unknown {

@@ -40,15 +40,15 @@ enum Request {
     Create(NewKind),
 }
 
-/// State of a Types panel. It is kept while the view of the panel is rebuilt.
+/// State for a Types panel, preserved across view rebuilds.
 #[derive(Clone, Copy)]
 pub struct Types(ImageModel<Model>);
 
 impl Types {
-    /// Creates the state of a Types panel that edits the types of the program of `bound`.
+    /// Creates a Types panel state editing `bound`'s program types.
     ///
-    /// A new model selects the first type in the list. The model is built from the first program
-    /// of an image that the panel shows. It reloads the types when the knowledge changes.
+    /// Selects the first type in the list when built from the first program of an image, and reloads
+    /// types whenever knowledge changes.
     pub fn new(bound: Bound) -> Self {
         let build = |context| {
             let model = Model::new(context);
@@ -80,25 +80,24 @@ pub fn kind() -> Kind<Types> {
     }
 }
 
-/// Shows the Types panel of the program of `context`, and selects `select` if given.
+/// Shows the Types panel for `context`'s program and selects `select` if given.
 pub fn open(context: ProgramContext, select: Option<TypeId>) {
     request(context, select.map(Request::Select));
 }
 
-/// Shows the Types panel of the program of `context` at a field.
+/// Shows the Types panel for `context`'s program focused on a field.
 ///
 /// The panel selects `owner` and shows its layout with the cursor on the member at `index`.
 pub fn open_field(context: ProgramContext, owner: TypeId, index: usize) {
     request(context, Some(Request::Field(owner, index)));
 }
 
-/// Shows the Types panel of the program of `context` and creates a type of `kind` in it.
+/// Shows the Types panel for `context`'s program and creates a new type of `kind`.
 pub fn create(context: ProgramContext, kind: NewKind) {
     request(context, Some(Request::Create(kind)));
 }
 
-/// Shows the Types panel of the program of `context` and applies `request` once the panel edits
-/// that program.
+/// Shows the Types panel for `context` and applies `request` once ready.
 fn request(context: ProgramContext, request: Option<Request>) {
     let Some(panel) = bound::show_for(&kind(), &context) else {
         return;

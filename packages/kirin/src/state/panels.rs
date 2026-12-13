@@ -13,7 +13,7 @@ use kirin_app::navigation::PanelId;
 use zgui::prelude::*;
 use zgui::reactive::{Mounted, Scope};
 
-/// Name of a panel kind as the dock and session record it.
+/// Name of a panel kind used by the dock and session files.
 pub type PanelKind = &'static str;
 
 /// Specification of how the workspace shows and saves panels of one kind.
@@ -94,7 +94,7 @@ impl Panels {
         self.kinds.with_value(|k| k.get(kind).cloned())
     }
 
-    /// Returns the specification of the kind of panel `id`.
+    /// Returns the specification for panel `id`'s kind.
     pub fn spec_of(self, id: PanelId) -> Option<KindSpec> {
         self.spec(self.kind(id)?)
     }
@@ -136,7 +136,7 @@ impl Panels {
             .flatten()
     }
 
-    /// Returns every panel of `kind` in the order in which they were created.
+    /// Returns all panels of `kind` in creation order.
     pub fn of_kind(self, kind: PanelKind) -> Vec<PanelId> {
         self.open.with(|o| {
             o.iter()

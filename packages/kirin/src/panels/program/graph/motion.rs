@@ -17,11 +17,10 @@ use zgui::vocab::{ScrollDelta, ScrollPhase, Timestamp};
 /// Duration of a wheel step or a zoom step.
 pub const DURATION: Duration = Duration::from_millis(140);
 
-/// Pause in zoom input after which a zoom settles.
+/// Pause in zoom input before a zoom settles.
 pub const SETTLE: Duration = Duration::from_millis(150);
 
-/// Returns `true` if content laid out at zoom `laid_out` can remain as it is when a zoom settles at
-/// `zoom`.
+/// Returns `true` if content laid out at `laid_out` does not need relayout at `zoom`.
 ///
 /// While a zoom is in progress, the laid-out content is only scaled. Past a ratio of 1.5 between
 /// the two zooms, scaled text becomes too soft, so a settled zoom lays the content out again.
@@ -44,7 +43,7 @@ pub fn stepped(delta: &ScrollDelta, phase: ScrollPhase) -> bool {
     matches!(delta, ScrollDelta::Lines { .. }) || phase == ScrollPhase::Discrete
 }
 
-/// Delays a callback until input has paused for [`SETTLE`].
+/// Timer that delays a callback until input has paused for [`SETTLE`].
 #[derive(Copy, Clone)]
 pub struct Debounce {
     pending: StoredValue<Option<TimeoutHandle>, LocalStorage>,
@@ -77,19 +76,19 @@ impl Debounce {
     }
 }
 
-/// Share of the speed of a coast that remains after one second.
+/// Fraction of a coast's speed remaining after one second.
 const REMAINING_PER_SECOND: f32 = 0.002;
 
-/// Speed in pixels per second below which a coast stops.
+/// Speed threshold (in pixels per second) where a coast stops.
 const STOPPED: f32 = 1.0;
 
-/// Seconds after the last movement of a gesture past which its speed is no longer used.
+/// Maximum idle time (in seconds) after a gesture's last movement before its speed is ignored.
 ///
 /// Fingers that rest before they lift therefore release no coast.
 const STALE: f32 = 0.1;
 
-/// Gap in seconds below which an event is merged into the previous one, since its speed cannot be
-/// measured.
+/// Minimum gap (in seconds) between events; smaller gaps are merged because speed cannot be
+/// measured reliably.
 const COALESCED: f32 = 0.001;
 
 /// Speed of a touchpad gesture, measured from its movements.
@@ -138,7 +137,7 @@ impl Flick {
     }
 }
 
-/// Tracks the speed of a touchpad gesture so that the view can coast on after the fingers lift.
+/// Speed tracker for touchpad gestures, used to coast after the fingers lift.
 ///
 /// Without momentum events from the platform, the view continues the movement itself. macOS sends
 /// momentum events, and those move the view instead.
@@ -222,8 +221,7 @@ impl Coast {
         self.velocity.map(|v| v * share)
     }
 
-    /// Runs the coast on `tween` and calls `step` on each frame with the movement since the
-    /// previous frame.
+    /// Runs the coast on `tween`, calling `step` each frame with the per-frame delta.
     ///
     /// A later motion or stop on `tween` ends the coast.
     pub fn run(self, tween: Tween, timers: &Timers, step: impl Fn([f32; 2]) + 'static) {
@@ -241,7 +239,7 @@ impl Coast {
 #[derive(Copy, Clone)]
 pub struct Tween {
     frame: StoredValue<Option<FrameHandle>, LocalStorage>,
-    /// Counter increased by every start and stop so that the frames of a replaced motion do
+    /// Counter incremented on every start and stop so that frames from a replaced motion do
     /// nothing.
     generation: StoredValue<u64, LocalStorage>,
 }
@@ -278,8 +276,7 @@ impl Tween {
         self.run_linear(timers, duration, move |t| step(ease_out(t)));
     }
 
-    /// Calls `step` on each frame with the share of `duration` that has passed and replaces any
-    /// running motion.
+    /// Runs a linear motion over `duration`, calling `step` each frame with the elapsed fraction.
     ///
     /// The share is just above 0 on the first frame and exactly 1 at the end.
     pub fn run_linear(self, timers: &Timers, duration: Duration, step: impl Fn(f64) + 'static) {

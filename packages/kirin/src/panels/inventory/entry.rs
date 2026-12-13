@@ -10,10 +10,10 @@ use super::rename::RenameFieldProps;
 use super::view::{Context, MenuTarget};
 use crate::widgets::icons;
 
-/// Returns the icon for a symbol row with its color class.
+/// Returns the icon and color class for a symbol row.
 ///
-/// Imports and exports use the function and data icons so that they look like the code and data to
-/// which they link.
+/// Imports and exports use the function and data icons so that they match the code and data they
+/// link to.
 fn symbol_icon(symbol: Symbol) -> (&'static str, &'static str) {
     match symbol {
         Symbol::Function => (icons::SQUARE_FUNCTION, "kirin-symbol-function"),
@@ -57,10 +57,10 @@ pub fn Entry(context: Context, row: usize) -> impl IntoView {
     }))
 }
 
-/// Creates the button of an entry. A click goes to the entry, and a double click renames or edits
-/// it.
+/// Creates an entry's button.
 ///
-/// A double click renames a code or data symbol and opens a region in the Memory regions panel.
+/// Clicking navigates to the entry. Double-clicking renames a code or data symbol, or opens a
+/// region in the Memory regions panel.
 #[component]
 fn EntryButton(context: Context, row: usize) -> impl IntoView {
     let data = context
@@ -75,8 +75,8 @@ fn EntryButton(context: Context, row: usize) -> impl IntoView {
     let range = data_range(&data);
     let selected = move || data_contains(&range, bound.address.get());
     let closed = bound.source_closed;
-    // A type shows its kind and size, as in the Types panel. Other entries show their aside (e.g.
-    // the library of an import) in place of the address when they have one.
+    // Types show their kind and size, matching the Types panel. Other entries show their aside
+    // (such as an import's library) in place of the address when present.
     let (kind, trailing) = match data.detail.split_once(" · ") {
         Some((kind, size)) if category == Category::Types => {
             (Some(kind.to_owned()), size.to_owned())

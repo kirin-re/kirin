@@ -1,4 +1,4 @@
-//! Model of a bound panel that edits the project of one image at a time.
+//! Model for a bound panel that edits one image's project at a time.
 
 use kirin_app::context::ProgramContext;
 use zgui::prelude::*;
@@ -6,16 +6,16 @@ use zgui::reactive::{Mounted, Owner, RenderEffect};
 
 use super::binding::Bound;
 
-/// Invariant of the tasks of an [`ImageModel`], which run under the owner of the panel.
+/// Invariant for [`ImageModel`] tasks, which run under the panel's owner.
 const ALIVE: &str = "a task of a panel runs only while the panel model exists";
 
-/// Model of a bound panel that edits the project of one image at a time.
+/// Model for a bound panel that edits one image's project at a time.
 ///
-/// The model is built for the image of the retained context. It is built again, under a new
-/// reactive owner, only when the retained program belongs to another image. Edits in progress are
-/// therefore kept while the selection moves or a newer program of the same image arrives.
+/// Built for the retained context's image and rebuilt under a new reactive owner only when the
+/// retained program belongs to a different image. Edits in progress are kept while the selection
+/// moves or a newer program for the same image arrives.
 pub struct ImageModel<M: 'static> {
-    /// Model of the image of the retained context, or `None` while the panel retains none.
+    /// Model for the retained context's image, or `None` when no context is retained.
     pub current: RwSignal<Option<M>, LocalStorage>,
     state: StoredValue<ImageState<M>, LocalStorage>,
 }
@@ -29,23 +29,23 @@ impl<M> Clone for ImageModel<M> {
 impl<M> Copy for ImageModel<M> {}
 
 struct ImageState<M> {
-    /// Image of the current model, and the owner of its reactive values.
+    /// Image for the current model and the owner of its reactive values.
     built: Option<(String, Mounted)>,
-    /// Requests that wait for the model of an image to be built.
+    /// Requests waiting for an image's model to be built.
     pending: Vec<Pending<M>>,
 }
 
-/// Request that waits for the model of an image, and the image whose model it needs.
+/// Request waiting for an image's model, paired with that image.
 struct Pending<M> {
     image: String,
     apply: Box<dyn FnOnce(M)>,
 }
 
 impl<M: Copy + 'static> ImageModel<M> {
-    /// Creates the model of the panel of `bound`.
+    /// Creates the panel model for `bound`.
     ///
-    /// `build` creates the model of an image from a context of its program. `update` is called with
-    /// each later context of the same image. The model follows `bound` until the current reactive
+    /// `build` creates an image's model from a program context, and `update` is called with each
+    /// later context for the same image. The model follows `bound` until the current reactive
     /// owner is cleaned up.
     pub fn new(
         bound: Bound,
@@ -66,9 +66,9 @@ impl<M: Copy + 'static> ImageModel<M> {
         let effect = RenderEffect::new(move |_| {
             let context = bound.retained.get();
             let (build, update) = (build.clone(), update.clone());
-            // A task runs without tracking, so the reads of `build`, `update`, and the requests
-            // do not subscribe this effect to the model. The model is owned by the panel, not by
-            // this effect, so that the next run of the effect does not dispose it.
+            // A task runs without tracking so that reads in `build`, `update`, and queued requests
+            // do not subscribe this effect to the model. The model is owned by the panel rather
+            // than this effect so that the next run of the effect does not dispose it.
             let owner = owner.clone();
             owner
                 .clone()
@@ -78,9 +78,9 @@ impl<M: Copy + 'static> ImageModel<M> {
         this
     }
 
-    /// Runs `apply` with the model of `image` once that model is built.
+    /// Runs `apply` with the model for `image` once that model is built.
     ///
-    /// A request is dropped if the panel builds the model of another image first.
+    /// The request is dropped if the panel builds a model for another image first.
     pub fn request(self, image: &str, apply: impl FnOnce(M) + 'static) {
         let built = self
             .state
@@ -123,7 +123,7 @@ impl<M: Copy + 'static> ImageModel<M> {
                 .state
                 .try_update_value(|s| s.built.replace((image.clone(), scope)));
             self.current.set(Some(model));
-            // The old model is disposed only once `current` no longer holds it.
+            // The old model is disposed only once `current` no longer stores it.
             drop(old.expect(ALIVE));
         }
         let pending = self

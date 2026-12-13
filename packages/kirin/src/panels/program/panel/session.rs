@@ -22,7 +22,7 @@ use zgui::prelude::*;
 
 use super::model;
 
-/// Returns the state of program view `id` for the session.
+/// Returns the serialized session state for program view `id`.
 ///
 /// Views of untitled projects are left out, since a later session could not reopen them.
 pub fn save(id: PanelId) -> Option<Value> {
@@ -32,7 +32,7 @@ pub fn save(id: PanelId) -> Option<Value> {
     // not, so the position is written by whichever save comes next.
     model.view.track();
     let image = model.image();
-    // The project is tracked so that the view is saved once its project gets a file.
+    // The project is tracked so that the view is saved once its project has a file.
     let project = app
         .hub
         .projects
@@ -81,7 +81,7 @@ pub fn restore(id: PanelId, value: Value) -> Result<(), String> {
     Ok(())
 }
 
-/// State that `prepare` loads and from which `restore` builds a view.
+/// Loaded state prepared by `prepare` for `restore` to build a view.
 ///
 /// The analysis options are set when the program must be analyzed again in the background.
 type Prepared = (
@@ -128,8 +128,7 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                     let name = file
                         .file_stem()
                         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-                    // Window 0 is a placeholder. The dock reports the main window of the view when
-                    // it places the view.
+                    // Window 0 is a placeholder; the dock reports the view's main window when placing it.
                     crate::project::knowledge::install(
                         opened.programs,
                         name,

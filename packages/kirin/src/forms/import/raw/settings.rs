@@ -5,7 +5,7 @@ use std::path::Path;
 use kirin_app::memory::layout::{Backing, Block, Layout};
 use kirin_core::raw_image::{RawImage, RawRegion, Target};
 
-/// Returns the memory map with which a raw import starts.
+/// Returns the initial memory map for a raw import.
 ///
 /// The map covers the whole file as one readable and executable region at address zero.
 pub fn initial_layout(length: u64) -> Layout {
@@ -28,7 +28,7 @@ pub fn initial_layout(length: u64) -> Layout {
     }
 }
 
-/// Returns the regions of a layout in the form in which a raw image stores them.
+/// Converts a layout's regions into the format stored by a raw image.
 pub fn regions(layout: &Layout) -> Vec<RawRegion> {
     layout
         .blocks
@@ -121,7 +121,7 @@ pub fn placed_at(layout: &Layout, address: u64) -> bool {
 
 /// Returns `layout` loaded at `address`.
 ///
-/// Each region of the imported file is moved to `address` plus the offset of the region.
+/// Each region of the imported file is moved to `address` plus its file offset.
 pub fn placed(layout: &Layout, address: u64) -> Layout {
     let mut layout = layout.clone();
     for block in &mut layout.blocks {

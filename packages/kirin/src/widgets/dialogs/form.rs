@@ -12,7 +12,7 @@
 //! Without either, it opens near the top of the window.
 //!
 //! Escape, a press outside the form, and Cancel all close the form unless it is saving. Focus then
-//! returns to the panel from which the form was opened, if that panel provided an anchor.
+//! returns to the panel that opened the form, if that panel provided an anchor.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -68,7 +68,7 @@ const AREA_INSET: f32 = 48.0;
 const POINTER_LIFETIME: Duration = Duration::from_secs(2);
 
 impl Anchor {
-    /// Returns the box against which the popover is placed.
+    /// Returns the anchor rectangle used to position the popover.
     fn placed(self) -> Rect {
         match self {
             Self::Item(item) => item,
@@ -90,7 +90,7 @@ pub struct Form {
     busy: RwSignal<bool, LocalStorage>,
     /// Width of the form in CSS pixels.
     width: f32,
-    /// Panel that gets focus back when the form closes, or `None` if no panel provided an anchor.
+    /// Panel that regains focus when the form closes, or `None` if no panel provided an anchor.
     restore: StoredValue<Option<NodeRef>, LocalStorage>,
 }
 
@@ -100,8 +100,7 @@ impl Form {
         use_local_context::<Self>()
     }
 
-    /// Closes the form unless it is saving. Closing returns focus to the panel from which the form
-    /// came.
+    /// Closes the form unless it is saving, returning focus to the panel that opened it.
     pub fn close(self) {
         if self.busy.try_get_untracked() == Some(true) {
             return;
@@ -171,7 +170,7 @@ struct Provider {
 }
 
 thread_local! {
-    /// Hosts of the windows that mount a [`FormHost`] in the order in which they were mounted.
+    /// Registered [`FormHost`] instances, in mount order.
     static HOSTS: RefCell<Vec<Host>> = const { RefCell::new(Vec::new()) };
     /// Anchors that panels provide, grouped by window.
     static PROVIDERS: RefCell<HashMap<WindowId, Vec<Provider>>> = RefCell::new(HashMap::new());
@@ -359,7 +358,7 @@ fn form_view(entry: Entry) -> impl IntoView {
 /// Shows a form that `view` builds, `width` CSS pixels wide.
 ///
 /// The form opens in the host of `window` if that window has one. Otherwise, it opens in the host
-/// of the focused window, or else in the host that registered last. `view` runs once under the
+/// of the focused window, or in the host that registered last. `view` runs once under the
 /// owner of the form with the [`struct@Form`] in context.
 ///
 /// # Returns

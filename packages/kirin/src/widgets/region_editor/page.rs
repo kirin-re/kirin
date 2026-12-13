@@ -10,7 +10,7 @@ use super::model::RegionEditor;
 use crate::widgets::controls::{SegmentedProps, TipProps};
 use crate::widgets::{IconProps, icons};
 
-/// Shows a labelled text field in which Enter saves the page and Escape closes it.
+/// Shows a labelled text field where Enter saves the page and Escape closes it.
 #[component]
 fn TextField(
     editor: RegionEditor,

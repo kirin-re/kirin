@@ -17,7 +17,7 @@ use super::model::{Model, View};
 use super::{c_view::CViewProps, header::HeaderProps, import::ImportPageProps};
 use crate::widgets::type_input::TypeInputProps;
 
-/// Shows the import page while an import is open, or else the selected type.
+/// Shows the import page while an import is open, or the selected type otherwise.
 #[component]
 pub(crate) fn Main(model: Model) -> impl IntoView {
     let importing = move || model.import.with(Option::is_some);
@@ -45,7 +45,7 @@ pub(crate) fn Main(model: Model) -> impl IntoView {
 
 /// Shows the last error and then a placeholder for the empty panel.
 ///
-/// The placeholder invites the user to create a type when the table has none. Otherwise, it shows
+/// The placeholder invites the user to create a type when the table is empty. Otherwise, it shows
 /// that no type is selected.
 #[component]
 fn Nothing(model: Model) -> impl IntoView {
@@ -71,10 +71,9 @@ fn Nothing(model: Model) -> impl IntoView {
     }
 }
 
-/// Shows the error of the last edit, or the first problem of the selected type if there is no
-/// error.
+/// Shows the last edit error, or the selected type's first problem.
 ///
-/// The notice counts the other problems of the type in parentheses.
+/// Includes the count of remaining problems in parentheses.
 #[component]
 fn Notices(model: Model) -> impl IntoView {
     let notice = Memo::new(move |_| {
@@ -118,7 +117,7 @@ fn Notices(model: Model) -> impl IntoView {
     }
 }
 
-/// Body that the Layout view shows for a type of each kind.
+/// Body rendered by the Layout view for each type kind.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     Table,
@@ -158,7 +157,7 @@ fn LayoutBody(model: Model) -> impl IntoView {
     }
 }
 
-/// Shows the editing hint, the provenance of the type, and its number of fields or members.
+/// Shows the editing hint, the type's provenance, and its field or member count.
 #[component]
 fn Footer(model: Model) -> impl IntoView {
     let facts = move || {

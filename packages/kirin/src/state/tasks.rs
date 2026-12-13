@@ -123,7 +123,7 @@ impl<F: Future<Output = ()>> Future for WhileAlive<F> {
     }
 }
 
-/// Returns `true` while the shared state into which services publish still exists.
+/// Returns `true` while the shared state that services publish into still exists.
 fn alive() -> bool {
     use zgui::prelude::*;
     App::current().is_some_and(|core| core.hub.sources.try_with_untracked(|_| ()).is_some())

@@ -44,20 +44,20 @@ pub struct RecoveredMember {
     /// Engine name of the record (e.g. `struct_0`).
     pub engine_name: String,
 
-    /// Position of the field among the fields of the definition of the suggestion.
+    /// Index of the field in the suggestion's type definition.
     pub index: usize,
 }
 
-/// Returns the field names in `display` that belong to the records of `suggestions`.
+/// Returns the field names in `display` that belong to records in `suggestions`.
 ///
 /// The suggestions are made from `baseline`. `display` comes from a separate engine run, which may
 /// number its records differently, so a record is matched only when both outputs define it with
 /// the same text.
 ///
-/// The token of a field of a recovered record contains its position in the engine definition,
-/// which counts filler fields that the suggestion drops. The field is therefore found by its name
-/// in the engine definition. When the suggestion creates a type, the field keeps that name. When
-/// it uses an existing type, the field of that type at the same offset is matched.
+/// A recovered record field's token stores its index in the engine definition, which counts filler
+/// fields that the suggestion drops. The field is therefore looked up by its name in the engine
+/// definition. When the suggestion creates a type, the field keeps that name. When it uses an
+/// existing type, the matching field at the same offset is used.
 pub fn recovered_members(
     display: &DecompilerOutput,
     baseline: &DecompilerOutput,
@@ -103,8 +103,9 @@ pub fn recovered_members(
 
 /// Returns the suggestion for the record whose name or field name `display` shows at `offset`.
 ///
-/// The token of a type name contains the whole printed type, such as `struct_0 *`, so the record
-/// is found as a word of it. As in [`recovered_members`], the record must have the same definition
+/// A type-name token contains the full printed type, such as `struct_0 *`, so the record name is
+/// matched as a whole word within it. As in [`recovered_members`], the record must have the same
+/// definition
 /// in both outputs.
 pub fn recovered_at<'a>(
     display: &DecompilerOutput,
@@ -209,7 +210,7 @@ pub fn suggestions(
     out
 }
 
-/// Computes the changes that adopting `suggestion` makes to the locals of `baseline`.
+/// Computes the local-variable changes needed to adopt `suggestion` in `baseline`.
 ///
 /// Returns the identity of the type to create or reuse, with the locals to retype. Each local is
 /// given as its printed selector and its new type.
@@ -258,8 +259,7 @@ pub fn adoption(
     (id, locals)
 }
 
-// Parses the types of `result` into a table of their own. Returns that table with the ids of
-// the synthesized records.
+// Parses `result`'s types into a separate table and returns it with the synthesized record IDs.
 fn engine_table(
     result: &DecompilerOutput,
     layout: DataLayout,
@@ -317,7 +317,7 @@ fn adopted(
 
     for field in fields {
         // The engine fills unread bytes with fields such as `char field_0x5[1]`. These fields are
-        // dropped, so the bytes stay undefined.
+        // dropped, so the bytes remain undefined.
         if field.name.starts_with("field_0x")
             && matches!(&field.ty, TypeExpr::Array(element, _) if matches!(**element, TypeExpr::Char | TypeExpr::Scalar(Scalar::Unsigned(1)) | TypeExpr::Scalar(Scalar::Signed(1))))
         {
@@ -439,7 +439,7 @@ fn contains(outer: &TypeDef, inner: &TypeDef, table: &TypeTable, layout: DataLay
                 .map(|f| {
                     (
                         f.offset,
-                        // Pointers are compared by size, whatever they point to so that a self
+                        // Pointers are compared by size regardless of pointee type so that a self
                         // pointer matches.
                         if matches!(f.ty, TypeExpr::Pointer(_)) {
                             u64::from(layout.pointer_bytes)
@@ -520,7 +520,7 @@ mod tests {
             panic!()
         };
 
-        // The filler bytes stay undefined. The self pointer points to the new type.
+        // The filler bytes remain undefined. The self pointer points to the new type.
         assert_eq!(
             fields.iter().map(|f| f.offset).collect::<Vec<_>>(),
             [0, 8, 0x10, 0x18]

@@ -12,7 +12,7 @@ use kirin_engine_protocol::EngineTypes;
 // MARK: Knowledge directives
 //
 
-// Builds the engine directives for the saved knowledge about the function of `baseline`. Returns
+// Builds the engine directives for the saved knowledge about `baseline`'s function. Returns
 // the directives and warnings for knowledge that could not be applied.
 pub(super) fn prepare_annotations(
     program: &Program,
@@ -97,7 +97,7 @@ pub(super) fn prepare_annotations(
 // MARK: Type directives
 //
 
-// Builds type directives for the function of `baseline`:
+// Builds type directives for `baseline`'s function:
 //
 // - The saved signature and local types.
 // - The saved signatures of callees and call sites.
@@ -154,7 +154,7 @@ fn type_annotations(
             continue;
         };
 
-        // A saved signature already gives its parameters types and can rename them.
+        // A saved signature already specifies parameter types and can rename them.
         if let (Some(signature), Some(argument)) = (&signature, baseline.variables[index].arg_index)
             && (argument as usize) < signature.params.len()
         {
@@ -376,7 +376,7 @@ fn type_annotations(
     };
     roots.extend(debug.1);
 
-    // The byte strings that the function refers to get an array type so that the engine prints them
+    // Byte strings referenced by the function are given an array type so that the engine prints them
     // as text. Strings with a debug-info type are skipped.
     let strings: Vec<_> = used
         .iter()
@@ -391,7 +391,7 @@ fn type_annotations(
                 return None;
             };
 
-            // Only byte strings get a type. The engine prints wide text only with its own
+            // Only byte strings are typed here. The engine prints wide text only with its own
             // `wchar_t`. The width of that type comes from its compiler spec. That width can
             // differ from the width in the program (e.g. 2 bytes where the program uses 4),
             // and `DataLayout` does not contain it. An integer array would stop the engine from
@@ -417,7 +417,7 @@ fn type_annotations(
     }
 
     // The engine is loaded with every type in `engine_types`. Notes about approximated layouts are
-    // given only for the types that the directives of this function refer to.
+    // given only for the types referenced by this function's directives.
     let (_, approximated) =
         EngineTypes::build(types, &roots, program.layout, &engine_has(program, types));
     let mut annotations: Vec<_> = annotations.into_iter().chain(debug.0).collect();
@@ -586,8 +586,8 @@ pub(super) fn debug_local<'a>(
     }
 }
 
-// Returns a predicate that is true for the records that the engine already has in exactly the form
-// that `table` gives them.
+// Returns a predicate that is true for the records that the engine already has in the exact form
+// stored in `table`.
 //
 // These are unedited records from the program's own DWARF, which the engine interns even with its
 // debug-info pass off. Kirin can only approximate some layouts. The engine's own copy of those
@@ -608,7 +608,7 @@ fn engine_has<'a>(
     }
 }
 
-// Returns the addresses that the code of `function` refers to. These are call and jump targets and
+// Returns the addresses referenced by the code of `function`. These are call and jump targets and
 // memory operands.
 fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u64> {
     let mut used = std::collections::BTreeSet::new();
@@ -641,7 +641,7 @@ fn referenced(program: &Program, function: u64) -> std::collections::BTreeSet<u6
 // Builds debug-info signature and global type directives for decompiling `function`. Returns the
 // directives and any types that they refer to.
 //
-// `taken` reports the addresses that the user already typed, and `label` gives the saved name of an
+// `taken` reports the addresses that the user already typed, and `label` returns the saved name of an
 // address. A signature or global that uses a type missing from `table` (e.g. a type that the user
 // deleted) is skipped.
 fn debug_directives(

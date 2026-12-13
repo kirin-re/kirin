@@ -79,15 +79,14 @@ pub struct OpenedProgram {
     pub prepared: PreparedProgram,
     /// Analysis to run in the background once the view is open.
     ///
-    /// Start it with [`crate::analysis::runs::start`], and pass `Choice { options, scan_folder:
+    /// Start it with [`crate::analysis::runs::start`] and pass `Choice { options, scan_folder:
     /// false }` and `Target::imported(&prepared)`.
     pub pending: Option<AnalysisOptions>,
 }
 
 /// Outcome of opening a project.
 pub enum Opening {
-    /// The project was opened into a working copy. Call [`adopt`] to make it the project of the
-    /// window.
+    /// The project was opened into a working copy. Call [`adopt`] to attach it to the window.
     Opened(Box<OpenedProject>),
     /// A project that contains this image is already open. The caller shows it instead of opening a
     /// second copy.
@@ -119,7 +118,7 @@ pub fn open_images() -> Vec<String> {
         .with_untracked(|p| p.keys().cloned().collect())
 }
 
-/// Returns the image of an open project that has one of the images that `file` describes, if any.
+/// Returns the image of an already-open project that shares an image with `file`, if any.
 ///
 /// A caller can show that project instead of opening `file` a second time.
 pub async fn already_open(file: PathBuf) -> Option<String> {
@@ -174,7 +173,7 @@ pub async fn open(load: Load, request: OpenRequest) -> Result<Opening, String> {
     .await
 }
 
-/// Installs a project that [`open`] returned as the project of main window `window`.
+/// Installs a project returned by [`open`] into main window `window`.
 ///
 /// Returns its programs so that the workspace can open their views and start their pending
 /// analyses. A recovered project keeps its changes unsaved, and an untitled project remains
@@ -416,8 +415,7 @@ pub fn still_open(image: &str) -> bool {
     })
 }
 
-/// Returns the image and title of the project that `panel` shows if closing `panel` needs an
-/// unsaved-changes prompt first.
+/// Returns the project image and title if closing `panel` needs an unsaved-changes prompt.
 ///
 /// That is the case when `panel` is the last view of a project with unsaved changes.
 pub fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {

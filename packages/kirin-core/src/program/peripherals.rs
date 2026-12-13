@@ -1,4 +1,4 @@
-//! Peripheral registers from the CMSIS-SVD file of a program.
+//! Peripheral registers from a program's CMSIS-SVD file.
 //!
 //! [`Program::peripheral_register`](super::Program::peripheral_register) looks up the register at
 //! an address from the CMSIS-SVD device file chosen for the program.

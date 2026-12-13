@@ -37,7 +37,7 @@ pub fn RawWizard(wizard: Wizard) -> impl IntoView {
     };
     let editing = move || wizard.step.get() == Step::Memory && wizard.regions.editing();
     // On the processor step, typing goes to the search field. On the memory step, the root of the
-    // wizard gets focus so that Enter reaches its key handler.
+    // wizard is focused so that Enter reaches its key handler.
     let focus = zgui::reactive::RenderEffect::new(move |_| {
         let step = wizard.step.get();
         // The page of a region takes focus itself and returns it here when it closes.

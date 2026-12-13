@@ -19,10 +19,10 @@ use flexi_logger::{
     Naming,
 };
 
-/// Log size in bytes at which a new log is started. The old log is kept beside it.
+/// Log size threshold in bytes for starting a new log file. The old log is kept beside it.
 const LOG_LIMIT: u64 = 4 << 20;
 
-/// Number of the latest log lines of the crashing process included in a crash report.
+/// Number of recent log lines from the crashing process included in a crash report.
 const RECENT: usize = 300;
 
 /// Number of crash reports to keep. Older reports are removed.
@@ -260,7 +260,7 @@ impl CrashReport {
         std::fs::read_to_string(&self.path).unwrap_or_default()
     }
 
-    /// Marks the report as shown, so later launches do not show it again.
+    /// Marks the report as shown so that later launches do not show it again.
     pub fn mark_seen(&self) {
         let _ = std::fs::write(seen_marker(&self.path), b"");
     }

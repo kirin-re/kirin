@@ -18,10 +18,10 @@ pub enum Backing {
     File {
         /// Content identity (`sha256:<hex>`) of another file in the project.
         ///
-        /// If it is `None`, the bytes are read from the primary file of the program.
+        /// If it is `None`, the bytes are read from the program's primary file.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
-        /// File offset of the first byte of the block.
+        /// File offset of the block's first byte.
         offset: u64,
         /// Number of bytes read from the file. The rest of the block reads as zero.
         initialized: u64,
@@ -88,7 +88,7 @@ impl Block {
 
     /// Splits the block at `address` into two blocks with the same permissions.
     ///
-    /// The second block gets the name suffix ` (2)`. If the first block maps file bytes, the
+    /// The second block has the name suffix ` (2)`. If the first block maps file bytes, the
     /// second block continues them.
     ///
     /// # Errors

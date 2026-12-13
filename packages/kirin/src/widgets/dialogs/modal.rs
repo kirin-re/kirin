@@ -34,7 +34,7 @@ struct Host {
 }
 
 thread_local! {
-    /// Hosts of the windows that mount a [`ModalHost`] in the order in which they were mounted.
+    /// Registered [`ModalHost`] instances, in mount order.
     static HOSTS: RefCell<Vec<Host>> = const { RefCell::new(Vec::new()) };
     /// ID of the next modal.
     static NEXT: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };

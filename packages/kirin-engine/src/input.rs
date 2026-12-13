@@ -1,4 +1,4 @@
-//! Loading of a protocol input through the command-line loader of Kuna.
+//! Loading a protocol input through Kuna's command-line loader.
 //!
 //! The input is converted to the flags that `kuna decompile` would take, so a program loads here
 //! exactly as Kuna's own commands load it. A memory map is staged in place of the file.
@@ -9,23 +9,24 @@ use kuna_console::engine::{ArmIsa, LoadEntry, LoadMap, LoadRegion};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 
-/// Returns the load of `input`.
+/// Builds a Kuna [`Load`] from `input`.
 ///
 /// # Errors
 ///
-/// Returns the message of the parser for an option that Kuna refuses, or the reason why a memory
-/// map region cannot be read.
+/// Returns the parser's error if Kuna rejects an option, or an error if a memory map region
+/// cannot be read.
 pub fn load(input: &Input) -> Result<Load, String> {
     parse(input, arguments(input))
 }
 
-/// Returns the load of `input` from `argv`, which is the flags of [`arguments`] plus any flags that
-/// the calling command adds.
+/// Builds a Kuna [`Load`] for `input` from `argv`.
+///
+/// `argv` contains the flags from [`arguments`] plus any flags added by the calling command.
 ///
 /// # Errors
 ///
-/// Returns the message of the parser for a flag that Kuna refuses, or the reason why a memory map
-/// region cannot be read.
+/// Returns the parser's error if Kuna rejects a flag, or an error if a memory map region
+/// cannot be read.
 pub fn parse(input: &Input, argv: Vec<String>) -> Result<Load, String> {
     let load = Load::parse(&argv)?;
     match &input.memory_map {

@@ -27,7 +27,7 @@ pub struct Owner {
     /// Name of the project for the recovery prompt.
     pub name: String,
 
-    /// Revision of the project file, or the revision at which the copy started.
+    /// Revision of the project file, or the revision the copy started from.
     pub saved: u64,
 }
 
@@ -137,10 +137,9 @@ pub struct Orphan {
     pub changed: std::time::SystemTime,
 }
 
-/// Returns the working copies that no running Kirin holds and that have changes to
-/// recover. The newest copy comes first.
+/// Returns orphaned working copies that have unsaved changes.
 ///
-/// Copies with nothing unsaved are removed. Each returned copy is locked by this process
+/// The newest copy comes first. Copies with nothing unsaved are removed. Each returned copy is locked by this process
 /// until it is recovered or discarded so that another Kirin does not offer it too.
 pub fn orphans() -> Vec<Orphan> {
     working_directory().map_or_else(|_| Vec::new(), |dir| orphans_in(&dir))
@@ -229,7 +228,7 @@ pub fn recover(orphan: &Orphan) -> Result<Opened, String> {
     recover_in(&Directories::standard()?, orphan)
 }
 
-/// Opens `orphan` as [`recover`] does, but uses `dirs` for its working copy and unpacked sources.
+/// Opens `orphan` like [`recover`], using `dirs` for its working copy and unpacked sources.
 pub fn recover_in(dirs: &Directories, orphan: &Orphan) -> Result<Opened, String> {
     let opened = open_in(dirs, &orphan.working)?;
     record_owner(

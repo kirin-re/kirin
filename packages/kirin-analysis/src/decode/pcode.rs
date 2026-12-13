@@ -2,7 +2,7 @@
 //!
 //! The address space of each varnode is classified here.
 //!
-//! In the engine's output, the space of a varnode is an index into the space names of the window.
+//! In the engine's output, a varnode's space is an index into the window's space names.
 //! All operations of a window are in one list. Kirin splits them up so that each
 //! instruction has its own operations with the kind of each space. An instruction can then be read
 //! outside its window.
@@ -95,12 +95,12 @@ pub(crate) struct Listing {
 }
 
 impl Listing {
-    /// Converts a lifted window and gives each instruction its own operations.
+    /// Converts a lifted window and assigns each instruction its own operations.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Protocol` if a varnode has a space index outside the space names of the
-    /// window, or if the window has more or fewer operations or inputs than its instructions need.
+    /// Returns `Error::Protocol` if a varnode has a space index outside the window's space names,
+    /// or if the window has more or fewer operations or inputs than its instructions need.
     pub fn of(lifted: Lifted) -> crate::Result<Self> {
         let malformed = |message: &str| crate::Error::Protocol(message.into());
         let spaces: Vec<Space> = lifted
@@ -229,8 +229,7 @@ impl Instruction {
         references
     }
 
-    /// Returns the constant inputs that may be absolute addresses. The result is sorted and has no
-    /// duplicates.
+    /// Returns the sorted, deduplicated constant inputs that may be absolute addresses.
     ///
     /// In code that is not position independent, constants can be addresses (e.g. a string
     /// address loaded as an immediate, or the base of a table). Branch and call targets are
@@ -260,7 +259,7 @@ impl Instruction {
     /// i*4]`).
     ///
     /// Each entry is `(constant, is_write, access_size)`. A field access off a base register has
-    /// the same shape. Callers must therefore check that the constant is a mapped address.
+    /// the same shape, so callers must check that the constant is a mapped address.
     pub fn indexed_accesses(&self) -> Vec<(u64, bool, u64)> {
         let mut sums = std::collections::BTreeMap::new();
         let mut accesses = Vec::new();
@@ -316,8 +315,8 @@ impl Instruction {
 
         // A p-code-local branch skips part of the instruction. The skipped part is either a
         // predicated body (ARM condition codes or Thumb IT blocks) or a repeat loop. Either way,
-        // the instruction can continue to the next one. A return or branch in its body is therefore
-        // conditional, never an unconditional edge. Lifters express the skip as a p-code-relative
+        // the instruction can continue to the next one, so any return or branch in its body is
+        // conditional rather than unconditional. Lifters express the skip as a p-code-relative
         // branch or as a branch to the address after the instruction.
         let next = self.address.saturating_add(self.size);
         let local = self.ops.iter().any(|op| {

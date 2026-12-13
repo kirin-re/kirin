@@ -1,8 +1,8 @@
 //! Following Ctrl+clicks in the decompiled code.
 //!
-//! A click first uses the links from the token map of the engine (callees and globals, for
-//! example). Then come the names defined in the program, and last the numeric addresses. A token
-//! that cannot be followed shows a message with the reason so that the click is not ignored.
+//! A click checks links from the engine's token map first (such as callees and globals), then
+//! names defined in the program, and finally numeric addresses. An unfollowable token shows a
+//! message explaining why instead of silently ignoring the click.
 
 use std::rc::Rc;
 
@@ -16,7 +16,7 @@ use zgui::prelude::*;
 
 use crate::panels::decompiler::model::{Decompiler, Key};
 
-/// Inputs for which the links were resolved.
+/// Inputs that the cached links were resolved for.
 #[derive(Clone, PartialEq, Eq)]
 struct CacheKey {
     output: Option<Key>,
@@ -24,8 +24,7 @@ struct CacheKey {
     annotations: Option<u64>,
 }
 
-/// Links of the shown result. The links that can be followed are sorted by the start of their
-/// ranges.
+/// Resolved links for the shown result, with followable links sorted by start offset.
 #[derive(Default)]
 pub(crate) struct Resolved {
     pub followable: Vec<Reference>,
@@ -33,7 +32,7 @@ pub(crate) struct Resolved {
     pub unfollowable: Vec<lookup::Token>,
 }
 
-/// Cache of the last resolved links, with the inputs for which they were resolved.
+/// Cache of the last resolved links and the inputs they were resolved for.
 #[derive(Default)]
 pub(crate) struct Links {
     key: Option<CacheKey>,
@@ -41,8 +40,7 @@ pub(crate) struct Links {
 }
 
 impl Decompiler {
-    /// Returns the links of the shown result. They are resolved once per result and knowledge
-    /// revision.
+    /// Returns the links for the shown result, resolved once per result and knowledge revision.
     pub(crate) fn links(self) -> Option<Rc<Resolved>> {
         let context = self.context.get_untracked()?;
         let result = self.result.get_untracked()?;
@@ -59,8 +57,8 @@ impl Decompiler {
         }
         let knowledge = crate::project::knowledge::snapshot(&context.program.image);
         let mut followable = references::resolve(&result, &context.program);
-        // Tokens that the evidence of the result did not link are looked up by name (e.g. a
-        // function found after decompiling) and by numeric address.
+        // Tokens not linked by the result's evidence are looked up by name (e.g. a function found
+        // after decompiling) and by numeric address.
         let (found, unfollowable): (Vec<_>, Vec<_>) =
             lookup::tokens(&result, &context.program, knowledge.as_deref(), &followable)
                 .into_iter()
@@ -133,7 +131,7 @@ impl Decompiler {
         let reference = match self.token_link(offset) {
             Some(Ok(reference)) => reference,
             Some(Err(token)) => {
-                // The explanation of the token is shown instead of ignoring the click.
+                // Show the token's explanation instead of silently ignoring the click.
                 let Some(message) = token.explanation() else {
                     return false;
                 };

@@ -1,4 +1,4 @@
-//! File that the engine reads for the program of a form.
+//! Source file lookup for a form's program.
 
 use kirin_app::context::ProgramContext;
 

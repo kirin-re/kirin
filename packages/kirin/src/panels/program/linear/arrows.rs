@@ -18,7 +18,7 @@ pub const LANES: usize = 6;
 pub const LANE: f32 = 11.0;
 /// Width of the gutter in CSS pixels at 100% zoom.
 pub const WIDTH: f32 = LANES as f32 * LANE + 18.0;
-/// Listing width in CSS pixels below which the gutter is hidden, at any zoom.
+/// Minimum listing width (in CSS pixels) required to show the gutter at any zoom.
 pub const MIN_LISTING_WIDTH: f32 = 420.0;
 
 /// Piece of one arrow in one row.
@@ -32,7 +32,7 @@ pub struct Piece {
     pub active: bool,
 }
 
-/// Returns the pieces of the arrows that cross `rows`. Pieces are ordered by row.
+/// Returns the arrow pieces crossing `rows`, ordered by row.
 pub fn pieces<R: Borrow<RowData>>(index: &Index, rows: &[R], cursor: u64) -> Vec<Piece> {
     // Expanded rows can overlap their child rows, so the last row alone does not bound every
     // visible byte. Bounding by the last row would let compaction hide the end of a parent.
@@ -112,7 +112,7 @@ pub fn target(pieces: &[Piece], slot: usize) -> Option<u64> {
         })
 }
 
-/// Color in which a piece is drawn.
+/// Color tone used to draw a piece.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Forward,
@@ -121,7 +121,7 @@ pub enum Tone {
 }
 
 impl Tone {
-    /// Returns the tone in which to draw `piece`.
+    /// Returns the tone used to draw `piece`.
     ///
     /// An active piece is drawn in the active tone, and a branch that jumps backward in the
     /// backward tone.
@@ -136,7 +136,7 @@ impl Tone {
     }
 }
 
-/// Geometry of the listing in which `outline` draws the pieces.
+/// Listing geometry used by `outline` to draw pieces.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
     /// Zoom of the listing.
@@ -153,7 +153,7 @@ pub struct Frame {
     pub width: f32,
 }
 
-/// Returns the outline of every piece of `tone` as rectangles snapped to device pixels.
+/// Returns the outline of every piece with `tone` as device-pixel-snapped rectangles.
 ///
 /// Snapping makes lines crisp and identical from row to row.
 pub fn outline(pieces: &[Piece], tone: Tone, frame: Frame) -> BezPath {
@@ -184,7 +184,7 @@ pub fn outline(pieces: &[Piece], tone: Tone, frame: Frame) -> BezPath {
         let middle = snap(row_top + frame.row_height / 2.0);
         let width = snap(if piece.active { 2.0 } else { 1.0 }).max(pixel);
         let x = snap(right - (10.0 + piece.arrow.lane as f32 * LANE) * zoom);
-        // Dashes are placed on the grid of the listing so that they continue across rows.
+        // Align dashes to the listing grid so that they stay continuous across rows.
         let phase = ((frame.first_row % 1024) as f32 + piece.slot as f32) * frame.row_height;
         let vertical = |from: f32, to: f32, rect: &mut dyn FnMut(f32, f32, f32, f32)| {
             let (from, to) = (from.min(to), from.max(to));

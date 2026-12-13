@@ -199,7 +199,7 @@ fn programs_load_then_analyze_with_their_options() {
         identified.notes
     );
 
-    // A function that the user creates where analysis found none is matched once background
+    // A function the user creates where analysis found nothing is matched once background
     // decoding empties its queue. Composition then names the function from that match.
     let mut unfound = identified.program.clone();
     unfound.functions.retain(|f| f.start != helper);
@@ -293,7 +293,7 @@ fn programs_load_then_analyze_with_their_options() {
         assert_eq!(function.name, name);
     }
 
-    // The raw image contains the code of the stripped program at its own address, with main as its
+    // The raw image contains the stripped program's code at its original address, with main as its
     // entry. At import, the only function is the entry. Background decoding reaches helper_sum
     // through its call, and matching names it once the queue empties.
     let main = symbol(&root, "main");
@@ -412,8 +412,8 @@ int main(int argc, char **argv) {
 }
 "#;
 
-/// Checks that a function in another program is named from signatures that the first program
-/// exports. The other program is stripped and placed at a different address.
+// Checks that a function in another program is named from signatures that the first program
+// exports. The other program is stripped and placed at a different address.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn exported_signatures_name_another_programs_functions() {

@@ -4,7 +4,7 @@
 //! that act on a single token are Split out as new variable, Force union field, Display as, Change
 //! type, Edit function, Override call signature, and Rename.
 //!
-//! Each action takes the generation in which it was offered and does nothing once the shown
+//! Each action captures the generation when it was offered and does nothing once the shown
 //! function has changed.
 
 use std::ops::Range;
@@ -29,17 +29,21 @@ use zgui::prelude::*;
 use crate::panels::decompiler::model::Decompiler;
 use crate::project::knowledge;
 
+//
+// MARK: Token lookups
+//
+
 /// Local variable under the pointer in the decompiled code.
 pub(crate) struct Local {
     pub variable: Variable,
-    /// Name of the local in the baseline output, which knowledge edits use as its key.
+    /// Name of the local in the baseline output, used as its key in knowledge edits.
     pub selector: String,
-    /// Name of the local as the code shows it, which is the user's name after a rename.
+    /// Displayed name of the local (the user's name after a rename).
     pub name: String,
 }
 
 impl Decompiler {
-    /// Returns the local that the baseline output prints at `offset`.
+    /// Returns the local printed by the baseline output at `offset`.
     pub(crate) fn local_at(self, offset: usize) -> Option<Local> {
         if !self.editable_untracked()
             || self.saving.get_untracked()
@@ -74,8 +78,7 @@ impl Decompiler {
             && !self.pinned()
     }
 
-    /// Returns the value that `read` produces for the token at `offset`, or `None` if there is
-    /// none.
+    /// Returns the value `read` produces for the token at `offset`, or `None` if there is none.
     fn token_at<T>(
         self,
         offset: usize,
@@ -91,10 +94,10 @@ impl Decompiler {
         })
     }
 
-    /// Returns the split for the variable token at `offset`, with the instruction that it
+    /// Returns the split for the variable token at `offset`, along with the instruction it
     /// represents.
     ///
-    /// Only a variable that merges values which could be kept apart can be split.
+    /// Only a variable that merges values that can be kept apart can be split.
     pub(crate) fn split_at(self, offset: usize) -> Option<(Split, u64)> {
         if !self.can_edit_knowledge() || self.baseline.with_untracked(Option::is_none) {
             return None;
@@ -110,7 +113,7 @@ impl Decompiler {
         })
     }
 
-    /// Returns the knowledge of the shown program without tracking.
+    /// Returns the shown program's knowledge without tracking.
     fn knowledge(self) -> Option<Arc<Knowledge>> {
         let image = self
             .context
@@ -135,7 +138,7 @@ impl Decompiler {
         Some((edge, forced))
     }
 
-    /// Returns the constant that the token at `offset` prints and its chosen display, if any.
+    /// Returns the constant printed by the token at `offset` and its chosen display, if any.
     pub(crate) fn constant_at(self, offset: usize) -> Option<(Constant, Option<DisplayAs>)> {
         if !self.can_edit_knowledge() || self.baseline.with_untracked(Option::is_none) {
             return None;
@@ -174,8 +177,7 @@ impl Decompiler {
             .filter(|callee| Some(*callee) != function)
     }
 
-    /// Returns the type of `variable` that the project saved for the local or for the parameter in
-    /// the signature of the function.
+    /// Returns the saved type of `variable` from local annotations or the function signature.
     pub(crate) fn saved_local_type(self, variable: &Variable) -> Option<TypeExpr> {
         let context = self.context.get_untracked()?;
         let baseline = self.baseline.get_untracked()?;
@@ -196,7 +198,7 @@ impl Decompiler {
             })
     }
 
-    /// Returns the field of a user type whose name the code shows at `offset`.
+    /// Returns the user-type field named at `offset`.
     pub(crate) fn member_at(self, offset: usize) -> Option<Member> {
         let context = self.context.get_untracked()?;
         let result = self.result.get_untracked()?;
@@ -206,20 +208,20 @@ impl Decompiler {
             .find(|member| member.range.contains(&offset))
     }
 
-    /// Returns the type in the type table that the token at `offset` is about, with its name.
+    /// Returns the type-table entry referenced by the token at `offset`, along with its name.
     ///
-    /// The type is one of these:
+    /// Matches any of:
     ///
-    /// - the declaring structure or union of a field name
-    /// - the type of a type name
-    /// - the user type of the data item at a global
-    /// - the type of a local behind any pointers and arrays
+    /// - the structure or union declaring a field name
+    /// - the type behind a type name
+    /// - the user type of a global's data item
+    /// - a local's underlying type after peeling pointers and arrays
     pub(crate) fn type_at(self, offset: usize) -> Option<(TypeId, String)> {
         let context = self.context.get_untracked()?;
         let document = knowledge::snapshot(&context.program.image)?;
         let table = document.types(&context.program);
         let member = self.member_at(offset).map(|member| member.owner);
-        // The token of a type name contains the whole printed type, such as `Node *`.
+        // A type-name token spans the whole printed type, such as `Node *`.
         let named = || {
             let text = self.token_at(offset, |token, code| {
                 (token.kind == TokenKind::Type)
@@ -237,8 +239,8 @@ impl Decompiler {
         };
         let local = || {
             let local = self.local_at(offset)?;
-            // Without a saved type, the engine's spelling of the type is parsed. It names types of
-            // the table, such as `Node *`.
+            // Without a saved type, parse the engine's spelling of the type, which references types
+            // in the table such as `Node *`.
             let ty = self.saved_local_type(&local.variable).or_else(|| {
                 c::parse_type(
                     local.variable.ty.as_deref()?,
@@ -253,7 +255,7 @@ impl Decompiler {
         Some((id, table.get(id)?.name.clone()))
     }
 
-    /// Returns `true` if `offset` is on the name of the shown function in its declaration.
+    /// Returns `true` if `offset` is on the shown function's name in its declaration.
     pub(crate) fn on_declaration_name(self, offset: usize) -> bool {
         self.result.with_untracked(|result| {
             result.as_ref().is_some_and(|result| {
@@ -310,7 +312,7 @@ impl Decompiler {
             })
     }
 
-    /// Returns the link at `offset`, which a Ctrl+click there follows.
+    /// Returns the link at `offset` that Ctrl+click follows.
     pub(crate) fn link_at(self, offset: usize) -> Option<Reference> {
         if self.edit.with_untracked(Option::is_some)
             || self.saving.get_untracked()
@@ -328,8 +330,13 @@ impl Decompiler {
         })
     }
 
-    /// Opens a draft on the name at `offset` with the name selected. The Rename menu item uses
-    /// this.
+    //
+    // MARK: Forms and navigation
+    //
+
+    /// Opens a draft on the name at `offset` with the name selected.
+    ///
+    /// The Rename menu item calls this.
     pub(crate) fn rename_identifier(self, generation: u64, offset: usize) {
         if generation != self.generation.get_untracked() {
             return;
@@ -375,8 +382,7 @@ impl Decompiler {
         );
     }
 
-    /// Opens Edit function… for the shown function, or for `function` (a callee) chosen at
-    /// `offset`.
+    /// Opens Edit function… for the shown function or a callee chosen at `offset`.
     pub(crate) fn edit_function(
         self,
         generation: u64,
@@ -425,7 +431,7 @@ impl Decompiler {
         crate::forms::signature::override_call_signature(context, function, call);
     }
 
-    /// Follows the link of the token at `offset`, as Ctrl+click does.
+    /// Follows the link for the token at `offset`, matching Ctrl+click.
     ///
     /// If `references` is true, shows the references to the linked address instead.
     pub(crate) fn follow_token(self, generation: u64, offset: usize, references: bool) {
@@ -442,8 +448,7 @@ impl Decompiler {
         self.follow(link.target, source, references);
     }
 
-    /// Follows `target` by revealing an address in the program view or the declaration of a local
-    /// here.
+    /// Follows `target` in the program view or reveals a local's declaration here.
     pub(crate) fn follow(
         self,
         target: Target,
@@ -468,9 +473,13 @@ impl Decompiler {
         }
     }
 
+    //
+    // MARK: Knowledge edits
+    //
+
     /// Runs a knowledge edit on a worker and shows `activity` while it runs.
     ///
-    /// If `work` fails, no knowledge is installed, and a toast shows `failure` with the error.
+    /// If `work` fails, no knowledge is installed. A toast shows `failure` with the error.
     fn run_edit(
         self,
         activity: String,
@@ -547,7 +556,7 @@ impl Decompiler {
         );
     }
 
-    /// Forces the union field of the token at `offset`, or sets Automatic if `field` is `None`.
+    /// Forces the union field for the token at `offset`, or resets to Automatic if `field` is `None`.
     pub(crate) fn force_union_field(self, generation: u64, offset: usize, field: Option<usize>) {
         if generation != self.generation.get_untracked() {
             return;
@@ -613,7 +622,7 @@ impl Decompiler {
     }
 }
 
-/// Returns the type in the type table that `ty` refers to behind any pointers and arrays.
+/// Returns the underlying type ID in `ty` after peeling any pointers and arrays.
 fn innermost(mut ty: TypeExpr) -> Option<TypeId> {
     loop {
         match ty {

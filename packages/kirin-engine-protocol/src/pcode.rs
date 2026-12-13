@@ -1,4 +1,7 @@
 //! Raw p-code that the engine lifts from instructions.
+//!
+//! Each lifted instruction consists of [`Op`]s with an [`Opcode`] and [`Varnode`] operands in
+//! address spaces indexed by [`crate::Lifted::spaces`].
 
 use serde::{Deserialize, Serialize};
 
@@ -193,9 +196,9 @@ pub struct Op {
     /// Location that the operation writes, or `None` if it writes nothing.
     pub output: Option<Varnode>,
 
-    /// Number of inputs of the operation in [`crate::Lifted::inputs`].
+    /// Number of inputs for this operation in [`crate::Lifted::inputs`].
     ///
-    /// The inputs of each operation follow those of the operation before it.
+    /// Each operation's inputs immediately follow the previous operation's.
     pub inputs: u16,
 }
 

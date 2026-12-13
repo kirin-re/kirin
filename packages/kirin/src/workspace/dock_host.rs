@@ -20,7 +20,7 @@ use crate::workspace::workspaces::Workspaces;
 
 /// Registry of the element that contains the content of each mounted panel. All windows use it.
 ///
-/// Key handling uses it to find the panel from which a key press came. Code that waits for a panel
+/// Key handling uses it to find which panel received a key press. Code waiting for a panel
 /// to mount or unmount reads it with tracking.
 #[derive(Copy, Clone)]
 pub struct Mounts(RwSignal<HashMap<PanelId, NodeRef>, LocalStorage>);

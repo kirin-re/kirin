@@ -22,9 +22,9 @@ struct Bar {
     labels: Arc<Vec<(String, String)>>,
 }
 
-/// Draws the layout bar of the selected record.
+/// Draws the layout bar for the selected record.
 ///
-/// The bar shows a line for the field under the pointer and a summary of the size of the record.
+/// Shows a detail line for the hovered field and a summary of the record's size.
 #[component]
 pub(crate) fn LayoutBar(model: Model) -> impl IntoView {
     let bar = Memo::new(move |_| {

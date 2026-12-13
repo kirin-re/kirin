@@ -18,7 +18,7 @@ use zgui_ui::prelude::*;
 use crate::widgets::controls::ErrorLineProps;
 use crate::widgets::filter::FilterProps;
 
-/// Asks which members of the static library at `path` to import.
+/// Prompts the user to choose which members of the static library at `path` to import.
 ///
 /// `on_import` is called with the selectors of the chosen members. It is not called on Cancel or
 /// when no member is chosen.

@@ -40,7 +40,7 @@ impl Branch {
     }
 }
 
-/// Branch with the lane in which it is drawn.
+/// Branch paired with its assigned drawing lane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Arrow {
     /// Branch that is drawn as this arrow.
@@ -50,7 +50,7 @@ pub struct Arrow {
     pub lane: usize,
 }
 
-/// Returns the jumps from instructions of `function` to targets inside it.
+/// Returns the jumps from `function`'s instructions to targets inside it.
 ///
 /// Only branch and conditional branch instructions count, so calls have no arrows. Jumps to
 /// the instruction's own address and to addresses outside `function` are skipped.
@@ -83,9 +83,9 @@ pub fn function_branches(program: &Program, function: &Function) -> Vec<Branch> 
 /// Assigns a lane to each branch that crosses the window `low..=high`.
 ///
 /// - Uses at most `lanes` lanes, and always at least one.
-/// - Shorter branches take inner lanes. Lane 0 is nearest the listing text.
+/// - Shorter branches are placed in inner lanes. Lane 0 is nearest the listing text.
 /// - A branch shares a lane only with branches it does not overlap.
-/// - A branch that fits no other lane takes the last lane, where branches may overlap.
+/// - A branch that fits no other lane is placed in the last lane, where branches may overlap.
 pub fn layout(
     branches: impl IntoIterator<Item = Branch>,
     low: u64,
@@ -99,8 +99,8 @@ pub fn layout(
     visible.sort_by_key(|b| (b.high() - b.low(), b.low()));
     let last = lanes.max(1) - 1;
 
-    // Only the lanes before the last one track their spans. The last lane takes every branch
-    // the others cannot. Its spans overlap, which the disjoint map cannot store.
+    // Only the lanes before the last one track their spans. Remaining branches are placed in
+    // the last lane, where spans may overlap and cannot be stored in a disjoint map.
     let mut occupied: Vec<BTreeMap<u64, u64>> = vec![BTreeMap::new(); last];
     visible
         .into_iter()
@@ -132,7 +132,7 @@ pub fn layout(
 /// - `low..=high` must cover every byte of every visible row. Expanded data can contain its child
 ///   rows, so the bounds come from every row, not only the last one.
 /// - Arrows with an endpoint in the window are never removed.
-/// - Call this after lane assignment with the `cursor` that is used to paint these rows.
+/// - Call this after lane assignment with the `cursor` used to paint these rows.
 pub fn compact_through(arrows: &mut Vec<Arrow>, low: u64, high: u64, cursor: u64) {
     let mut seen = HashSet::new();
     arrows.retain(|arrow| {
@@ -165,12 +165,12 @@ pub enum Segment {
     Through,
 }
 
-/// Returns the segment of `branch` in the row at `address..end`, or `None` if the arrow does not
-/// touch the row.
+/// Returns the segment of `branch` in the row at `address..end`.
 ///
-/// If `heading` is true, the row is a function heading. A heading has the address of the function
-/// entry but is drawn above it. An arrow therefore crosses the heading only when it starts at a
-/// lower address and reaches the entry or beyond.
+/// Returns `None` if the arrow does not touch the row. If `heading` is true, the row is a
+/// function heading. A heading has the address of the function entry but is drawn above it, so an
+/// arrow crosses the heading only when it starts at a lower address and reaches the entry or
+/// beyond.
 pub fn segment(branch: &Branch, address: u64, end: u64, heading: bool) -> Option<Segment> {
     let (low, high) = (branch.low(), branch.high());
     if heading {

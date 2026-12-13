@@ -1,9 +1,9 @@
-//! Code that a decoding job keeps from the reference walk of the engine.
+//! Code a decoding job keeps from the engine's reference walk.
 //!
 //! The walk follows control flow and reads jump tables across the whole program. A job lifts the
-//! instructions that the walk found, which gives them their text and fields. Each run of contiguous
-//! walked code is lifted as a window of its own so that a lift stays in step with the walk even
-//! where code and data mix. Each gap between runs is lifted with the run before it, because the
+//! instructions found by the walk to populate their text and fields. Each contiguous run of walked
+//! code is lifted as its own window so that lifting remains aligned with the walk even where code
+//! and data mix. Each gap between runs is lifted with the run before it, because the
 //! listing shows the padding and unreached code in those gaps.
 
 use super::flow;
@@ -16,7 +16,7 @@ use std::{
     sync::Arc,
 };
 
-/// Code that a job keeps from the walked code of its range.
+/// Walked code kept by a job for its range.
 pub(super) struct Reach {
     /// Kept instructions in address order.
     pub(super) instructions: Vec<Instruction>,
@@ -41,19 +41,19 @@ struct Segment {
     function: bool,
 }
 
-// Result of keeping the walked code of a segment.
+// Walked code kept for one segment.
 struct Walk {
     // End of the reachable code, padding excluded.
     reach_end: u64,
     taken: BTreeSet<u64>,
-    // Start and end of the data that the walked code of the segment reads (a literal pool, for
-    // example). The end is that of the longest read from the start. Addresses that code only forms
-    // are left out, because they may be code (e.g. the base of a computed jump).
+    // Start and end of data read by the segment's walked code (e.g. a literal pool). The end
+    // reflects the longest read from that start. Addresses that code only forms are left out,
+    // because they may be code (e.g. the base of a computed jump).
     data: BTreeMap<u64, u64>,
 }
 
 impl Walk {
-    // Returns `true` if `start..end` overlaps data that the walked code refers to.
+    // Returns `true` if `start..end` overlaps data read by the walked code.
     fn is_data(&self, start: u64, end: u64) -> bool {
         // A reference is at most `u8::MAX` bytes long. Only a reference that starts within that
         // distance can reach into the range.
@@ -65,9 +65,9 @@ impl Walk {
 
 // Adds what the walk found from a walked instruction to the instruction and its flow.
 //
-// Decoding reads only the addresses in the instruction's own operands. The walk also follows the
-// values that earlier instructions set. It therefore adds the addresses that code forms in
-// registers, the targets of literal pool words, and any target of a computed call or jump.
+// Decoding reads only the addresses in the instruction's own operands. The walk also follows
+// values set by earlier instructions, adding addresses formed in registers, literal pool
+// targets, and resolved targets of computed calls or jumps.
 fn walked_references(
     program: &Program,
     instruction: &mut Instruction,
@@ -102,7 +102,7 @@ fn walked_references(
                 instruction.target = Some(target);
                 instruction.reference_kind = ReferenceKind::Branch;
             }
-            // A jump to an address outside the code is treated as a return. The jump of a PLT entry
+            // A jump to an address outside the code is treated as a return. A PLT entry jumping
             // through its import slot is one example.
             None => *flow = flow::Flow::Stop,
         },

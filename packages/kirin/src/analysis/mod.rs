@@ -1,8 +1,8 @@
 //! Analysis of open programs.
 //!
 //! An analysis run builds the baseline of a program after import. Background decoding then extends
-//! that baseline function by function. Classification combines the baseline with the edits of the
-//! project to give the program that views show.
+//! that baseline function by function. Classification combines the baseline with the project's
+//! edits to produce the program shown in views.
 
 pub mod classification;
 pub mod decode;

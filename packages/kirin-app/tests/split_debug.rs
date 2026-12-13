@@ -133,7 +133,7 @@ fn a_separate_debug_file_is_found_checked_and_chosen() {
     );
     assert!(info.names.values().any(|name| name == "area_of"));
 
-    // The same file is found under a debug root, by build ID.
+    // The same file is found by build ID under a debug root.
     let root = dir.join("root");
     let bytes = std::fs::read(&stripped).unwrap();
     let id = {

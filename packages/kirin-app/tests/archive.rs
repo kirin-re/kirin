@@ -143,7 +143,7 @@ fn archive_members_share_one_project_across_reopening() {
 
     project::discard(&reopened.knowledge);
 
-    // A thin archive contains the paths of the member files on disk. Each member is imported as its
+    // A thin archive stores the member files' paths on disk. Each member is imported as its
     // own object file, so the project embeds those files.
     let status = Command::new("ar")
         .current_dir(&root)

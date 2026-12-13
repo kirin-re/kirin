@@ -2,7 +2,7 @@
 //!
 //! The child writes its answer frame to a pipe.
 //!
-//! The server stays single-threaded. A forked child has only the thread that forked it, so a lock
+//! The server remains single-threaded. A forked child has only the thread that forked it, so a lock
 //! that another thread held at the fork would never be released in the child.
 
 use super::{Loaded, answer, envelope};
@@ -120,8 +120,8 @@ pub fn serve(
     }
 }
 
-// Returns the frame that answers the request of a child once its pipe closed. The frame is the
-// answer of the child, or the failure that prevented an answer.
+// Returns the response frame for a child's request once its pipe has closed. The frame contains
+// either the child's answer or the failure that prevented one.
 fn settle(pid: libc::pid_t, child: Child, limited: bool) -> Vec<u8> {
     let mut status = 0;
     // SAFETY: `pid` is a child of this process, and `status` is a valid out pointer.
@@ -156,13 +156,13 @@ fn whole_frame(bytes: &[u8]) -> bool {
     frame_length(bytes).is_some_and(|length| bytes.len() == length)
 }
 
-// Returns the first whole frame of `bytes`, decoded, and its length in bytes.
+// Decodes and returns the first complete frame in `bytes`, along with its byte length.
 fn take_frame<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<(std::io::Result<T>, usize)> {
     let length = frame_length(bytes)?;
     Some((frame::decode(bytes.get(4..length)?), length))
 }
 
-// Returns the length of the frame that starts `bytes`, its length prefix included.
+// Returns the total byte length (including the length prefix) of the frame at the start of `bytes`.
 fn frame_length(bytes: &[u8]) -> Option<usize> {
     let prefix = bytes.get(..4)?.try_into().expect("four bytes");
     Some(4 + u32::from_le_bytes(prefix) as usize)

@@ -23,7 +23,7 @@ use super::hover;
 use super::raw;
 use super::state::Listing;
 
-/// Returns the class with which a token kind is coloured.
+/// Returns the CSS class used to color a token kind.
 pub fn token_class(kind: Option<Kind>) -> &'static str {
     match kind {
         Some(Kind::Mnemonic) => "kl-tok-mnemonic",
@@ -51,9 +51,9 @@ fn shape_class(data: &RowData) -> &'static str {
     }
 }
 
-/// Returns the fold column of a row with the chevron of the fold that the row opens and closes.
+/// Returns a row's fold column with the chevron for toggling its fold.
 ///
-/// Rows without a fold get an empty column. The press handler of the listing toggles the fold.
+/// Rows without a fold render an empty column. The listing's press handler toggles the fold.
 fn fold_cell(data: &RowData) -> AnyView {
     let Some(fold) = data.fold else {
         return view! { box(class = "kl-fold") {} }.boxed();

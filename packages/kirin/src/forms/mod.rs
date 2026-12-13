@@ -2,7 +2,7 @@
 //!
 //! A form is either a popover over the item it edits or a window of its own, and both are built on
 //! [`frame`]. [`register`] registers the commands that open the forms. Context menus call the forms
-//! directly with the context on which they were opened.
+//! directly with the context where they were opened.
 //!
 //! - [`annotation`] renames and comments the item at the cursor and comments functions.
 //! - [`classify`] changes classifications, runs Change type, and seeds analysis.

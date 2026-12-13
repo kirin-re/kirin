@@ -21,11 +21,10 @@ use super::model::{Import, Model, View};
 use super::numbers::preview_list;
 use crate::panels::types::c_language;
 
-/// Source recorded in the provenance of types imported from pasted text.
+/// Provenance source recorded for types imported from pasted text.
 ///
-/// Projects store it, so it is the same in every language. The provenance of types imported from
-/// debug info is [`kirin_app::types::debug::PROVENANCE`], and that of types from a header is its
-/// file name.
+/// Stored in projects, so it stays the same in every language. Debug-info imports use
+/// [`kirin_app::types::debug::PROVENANCE`], and header imports use the header's file name.
 const PASTED_C: &str = "pasted C";
 
 /// Returns the provenance line that the footer shows for types imported from `source`.
@@ -66,7 +65,7 @@ impl Model {
         self.error.set(None);
     }
 
-    /// Parses the text of the page and stores the preview of the types that it defines.
+    /// Parses the page's text and updates the preview of the types it defines.
     fn preview_import(self) {
         let Some(mut import) = self.import.get_untracked() else {
             return;
@@ -82,7 +81,7 @@ impl Model {
         self.import.set(Some(import));
     }
 
-    /// Replaces the text of the page with `text` and records `source` as the origin of the text.
+    /// Replaces the page's text with `text` and records `source` as its origin.
     fn fill_import(self, source: String, text: &str) {
         self.import_code.with_value(|document| {
             document.write(vec![(0..document.len_bytes(), text.to_owned())]);
@@ -129,7 +128,7 @@ impl Model {
         });
     }
 
-    /// Returns the source file of the program and its archive member selector.
+    /// Returns the program's source file and archive member selector.
     ///
     /// Returns `None` for a raw image, which has no debug info, or if the project has no source
     /// file for the program. If `tracked` is true, the lookup is tracked, so a view that calls it
@@ -150,7 +149,7 @@ impl Model {
         Some((path, member))
     }
 
-    /// Reads the types that the debug info of the program defines into the page and previews them.
+    /// Reads the types defined by the program's debug info into the page and previews them.
     fn open_debug_info(self) {
         let Some((path, member)) = self.debug_source(false) else {
             return;

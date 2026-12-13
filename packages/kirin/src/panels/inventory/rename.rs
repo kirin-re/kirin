@@ -15,7 +15,7 @@ use zgui_ui::prelude::*;
 use super::model::Renaming;
 use super::view::Context;
 
-/// Starts renaming the entry at `address` of `category`.
+/// Starts renaming the `category` entry at `address`.
 pub fn start(context: Context, category: Category, address: u64) {
     let Some(program) = context.bound.context() else {
         return;
@@ -48,8 +48,10 @@ fn cancel(context: Context) {
     }
 }
 
-/// Saves the typed name. Focus returns to the list if `refocus_after` is true. That is the case
-/// after Enter, but not after the field loses focus.
+/// Saves the typed name.
+///
+/// Focus returns to the list if `refocus_after` is true. That is the case after Enter, but not
+/// after the field loses focus.
 fn commit(context: Context, refocus_after: bool) {
     let inventory = context.inventory;
     let Some(rename) = inventory.renaming.get_untracked() else {
@@ -122,7 +124,7 @@ fn commit(context: Context, refocus_after: bool) {
     });
 }
 
-/// Returns focus to the list of the entry.
+/// Returns focus to the entry's list.
 fn refocus(context: Context) {
     let rename = context.inventory.renaming.get_untracked();
     let index = match rename.map(|r| r.category) {
@@ -139,8 +141,9 @@ fn toast(context: Context, tone: Tone, message: impl Into<String>) {
     App::get().toasts.show(window, tone, message);
 }
 
-/// Creates the field that replaces the label of the entry. `trailing` is the address, shown after
-/// the field.
+/// Creates the inline input that replaces the entry's label.
+///
+/// `trailing` is the address, shown after the field.
 #[component]
 pub fn RenameField(context: Context, #[prop(into)] trailing: String) -> impl IntoView {
     let inventory = context.inventory;

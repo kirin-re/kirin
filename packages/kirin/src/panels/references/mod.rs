@@ -1,4 +1,4 @@
-//! References panel for the selection of the followed program view.
+//! References panel for the followed program view's selection.
 //!
 //! The Follow target panel uses the same table, but lists only outgoing references.
 
@@ -38,8 +38,8 @@ pub fn kind() -> Kind<References> {
 
 /// Registers the References panel kind and its commands.
 ///
-/// References panel adds a new panel. References shows the references of the selection of the
-/// active view in the panel of the window, and opens one if there is none.
+/// The References panel command adds a new panel. The References command shows references for
+/// the active view's selection in the window's panel, opening one if needed.
 pub fn register() {
     let app = App::get();
     bound::register(kind());
@@ -56,10 +56,10 @@ pub fn register() {
     );
 }
 
-/// Shows the references to `address` in the program of program view `source`.
+/// Shows references to `address` in program view `source`'s program.
 ///
-/// The selection of the view does not move, so that panels that follow it, such as the decompiler,
-/// stay where they are. The References panel lists the references to `address` until the selection
+/// Leaves the view's selection in place so that other panels following it, such as the
+/// decompiler, stay put. The References panel lists references to `address` until the selection
 /// moves.
 pub fn show(source: PanelId, address: u64) {
     let app = App::get();
@@ -73,18 +73,18 @@ pub fn show(source: PanelId, address: u64) {
     panel.model.hold(panel.bound, &context, address);
 }
 
-/// State of a References panel. It is kept while the view of the panel is rebuilt.
+/// State for a References panel, preserved across view rebuilds.
 #[derive(Clone, Copy)]
 pub struct References {
     pub table: ReferenceTable,
-    /// Address that the table shows in place of the selection, while the selection stays put.
+    /// Address shown by the table in place of the selection while the selection stays put.
     held: StoredValue<Option<Hold>, LocalStorage>,
 }
 
-/// Address that the table shows while the selection of one program view stays at another address.
+/// Address shown by the table while a program view's selection stays at another address.
 ///
-/// After the list navigates the program view, the table keeps the references that it showed before
-/// the jump. Show references holds the table on an address without moving the selection.
+/// After the list navigates the program view, the table keeps the references it showed before
+/// the jump. "Show references" also holds the table on an address without moving the selection.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Hold {
     source: PanelId,
@@ -99,7 +99,7 @@ impl Default for References {
 }
 
 impl References {
-    /// Creates the state of a References panel in the compact layout.
+    /// Creates a References panel state in the compact layout.
     pub fn new() -> Self {
         Self {
             table: ReferenceTable::new(false, true),
@@ -107,10 +107,9 @@ impl References {
         }
     }
 
-    /// Shows the references to `address` without moving the selection of the program view.
+    /// Shows references to `address` without moving the program view's selection.
     ///
-    /// The table returns to the selection once the selection moves. `bound` is the binding of the
-    /// panel.
+    /// The table returns to the selection once the selection moves. `bound` is the panel's binding.
     pub fn hold(self, bound: Bound, context: &ProgramContext, address: u64) {
         self.held.set_value(Some(Hold {
             source: context.source,

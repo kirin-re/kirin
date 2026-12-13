@@ -17,7 +17,7 @@ use kirin_core::{
 use std::ops::Range;
 use tree_sitter::Node;
 
-/// Editable declaration in the code of a decompiler result.
+/// Editable declaration in decompiled code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Region {
     /// If true, the region is the function prototype rather than a local declaration.
@@ -32,7 +32,7 @@ pub struct Region {
     /// the name is its variable name. Unnamed parameters are `None`.
     pub names: Vec<Option<Range<usize>>>,
 
-    /// Local variable of each entry of `names`. It is `None` where the name is not a local.
+    /// Local variable for each entry in `names`, or `None` where the name is not a local.
     pub fields: Vec<Option<LocalField>>,
 }
 
@@ -399,7 +399,7 @@ mod tests {
             .iter()
             .map(|r| &result.code[r.range.clone()])
             .collect();
-        // `int i = 0` has an initializer, so it gets no region.
+        // `int i = 0` has an initializer, so no region is created for it.
         assert_eq!(texts, ["long walk(struct_2 *a0, int a1)", "long v1"]);
         assert_eq!(regions[0].names.len(), 3);
         assert!(regions[0].fields[0].is_none());

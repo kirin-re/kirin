@@ -1,7 +1,7 @@
 //! Tests of call signatures (Ghidra's "Override Signature").
 //!
-//! A call signature is the prototype that one call is decompiled with. The test gives a variadic
-//! call its prototype so that its format argument gets a type.
+//! A call signature is the prototype that one call is decompiled with. The test sets a variadic
+//! call's prototype so that its format argument is typed.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};
@@ -104,7 +104,7 @@ fn a_call_signature_types_one_call() {
     let pointer = indirect.tokens.iter().find_map(|t| t.call.clone()).unwrap();
     signature(&pointer.prototype, &knowledge, &program);
 
-    // With the variadic prototype, the format argument gets its type.
+    // With the variadic prototype, the format argument is typed.
     let typed = signature("int logf_(char *fmt, ...)", &knowledge, &program);
     let knowledge = knowledge
         .edit_call_signature(

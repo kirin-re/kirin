@@ -3,8 +3,8 @@
 //! The Analysis options dialog shows the entry point, debug information, library signatures, the
 //! SVD file, and discovery lanes.
 //!
-//! A program that has not been analyzed gets Not now and Analyze buttons, and an analyzed program
-//! gets Cancel, Reanalyze, and Apply.
+//! An unanalyzed program shows Not now and Analyze buttons, while an analyzed program shows
+//! Cancel, Reanalyze, and Apply.
 
 use std::path::PathBuf;
 
@@ -24,7 +24,7 @@ const CUSTOM: &str = "custom";
 
 /// Shows a settings row in the layout of zgui-ui's `SettingsItem` with a description that changes.
 ///
-/// `SettingsItem` takes a fixed description. These rows need one that follows live state (e.g. the
+/// `SettingsItem` accepts a fixed description. These rows need one that follows live state (e.g.
 /// files found in the signature folder).
 #[component]
 fn Setting(

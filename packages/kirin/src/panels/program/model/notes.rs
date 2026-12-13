@@ -1,16 +1,16 @@
-//! Analysis notes of a program view (e.g. coverage and diagnostics).
+//! Analysis notes for a program view (such as coverage and diagnostics).
 //!
-//! Each note appears once, in the order in which it arrived.
+//! Each note appears once, in arrival order.
 
 use kirin_core::note::Note;
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
-/// Analysis notes of a view in arrival order and without duplicates.
+/// Analysis notes for a view, deduplicated in arrival order.
 #[derive(Clone, Default)]
 pub struct Notes {
     list: Vec<Note>,
-    /// Set of the notes in `list`. `extend` checks it before adding a note.
+    /// Set of notes already in `list`, checked by `extend` before inserting.
     seen: HashSet<Note>,
     /// Shared note list that was merged last so that merging it again costs only a pointer
     /// comparison.
@@ -45,7 +45,7 @@ impl Notes {
         self.list.len() != before
     }
 
-    /// Merges a shared note list unless it is the one that was merged last.
+    /// Merges a shared note list unless it was already the last list merged.
     ///
     /// Returns `true` if the list was merged.
     pub fn merge_shared(&mut self, notes: &Arc<Vec<Note>>) -> bool {

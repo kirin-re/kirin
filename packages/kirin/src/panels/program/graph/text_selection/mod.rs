@@ -24,9 +24,9 @@ use std::rc::Rc;
 
 use zgui::prelude::*;
 
-/// Position in the document, given as the byte `index` within the run at `order`.
+/// Position in the document, given as byte `index` within the run at `order`.
 ///
-/// The caret also stores the text of the run, from which copying cuts the selected part.
+/// Also stores the run's text so that copying can slice the selected range.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caret {
     pub order: u64,
@@ -40,7 +40,7 @@ impl Caret {
     }
 }
 
-/// Distance in orders between the first and last runs at which copying refuses a selection.
+/// Maximum run-order span allowed when copying a selection.
 ///
 /// Each listing row has three runs, so this limit is 4,096 rows.
 const COPY_RUNS: u64 = 4096 * 3;
@@ -105,8 +105,7 @@ impl TextSelection {
 
     /// Sets whether the command key is held, which underlines the link under the pointer.
     ///
-    /// Call this from the key handlers of the view. The pointer handlers of the runs also update
-    /// it.
+    /// Called from the view's key handlers and also updated by each run's pointer handlers.
     pub fn set_command(self, held: bool) {
         if self.command.get_untracked() != held {
             self.command.set(held);

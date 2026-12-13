@@ -1,7 +1,6 @@
 //! Section headings pinned to the top of the linear listing.
 //!
-//! A heading stays pinned while the rows of its section scroll past, the same way as CSS `position:
-//! sticky`.
+//! A heading stays pinned while its section's rows scroll past, like CSS `position: sticky`.
 //!
 //! A section is a function, an expanded array or composite item, or a headed unclassified run.
 
@@ -41,7 +40,7 @@ pub fn section(program: &Program, listing: &Listing, address: u64) -> Option<(u6
 ///
 /// # Returns
 ///
-/// Returns `None` if `top` is not in a section or is above the heading of its section.
+/// Returns `None` if `top` is not in a section or is above its section's heading.
 pub fn heading(program: &Program, listing: &Listing, top: u64) -> Option<(u64, u64)> {
     let address = listing.row(top)?.address();
     let (heading, section_end) = section(program, listing, address)?;

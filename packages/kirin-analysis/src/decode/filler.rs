@@ -15,8 +15,7 @@ use kirin_engine_protocol::Opcode;
 /// - An instruction that changes no register, flag, or memory. Examples are `nop`, RISC-V `c.nop`,
 ///   a register moved to itself (`mov r0,r0`), and a register combined with an identity constant
 ///   (PowerPC `ori r0,r0,0`).
-/// - A trap after which execution does not continue (x86 `int3` and `ud2`, ARM `udf`, and AArch64
-///   `brk`).
+/// - A trap that ends execution (x86 `int3` and `ud2`, ARM `udf`, and AArch64 `brk`).
 ///
 /// Hints such as `yield` or a prefetch go through a user-defined operation and are not filler. A
 /// system call is not filler either, because execution continues after it.

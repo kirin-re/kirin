@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 
-/// Returns the fingerprint and FLIRT pattern of each named function of the request.
+/// Returns the fingerprint and FLIRT pattern for each named function in the request.
 ///
 /// # Errors
 ///
@@ -172,13 +172,12 @@ impl Patterns<'_> {
     }
 }
 
-/// Writes the records of the request to the function-ID database and FLIRT signature file that it
-/// specifies.
+/// Writes the request's records to its configured function-ID database and FLIRT signature file.
 ///
 /// # Errors
 ///
-/// Returns an error if a file cannot be written, or if the FLIRT format has no processor ID for the
-/// architecture of the program.
+/// Returns an error if a file cannot be written, or if the FLIRT format has no processor ID
+/// for the program's architecture.
 pub fn write(
     prog: &ConsoleProgram,
     code: &Code<'_>,
@@ -227,8 +226,8 @@ pub fn write(
     Ok(written)
 }
 
-// Writes the records that have hashes as a database for the language of the program and returns the
-// number of records written.
+// Writes the hashed records to a database for the program's language and returns how many
+// records were written.
 fn write_fid(
     prog: &ConsoleProgram,
     records: &[SignatureRecord],

@@ -98,9 +98,9 @@ pub fn retype(
     open(context, document, form);
 }
 
-/// Opens the form that overrides the signature of one call of the function at `function`.
+/// Opens the form that overrides the signature of a call site inside `function`.
 ///
-/// The form starts from the prototype with which the decompiler reads that call.
+/// The form starts from the prototype the decompiler uses for that call.
 pub fn override_call_signature(context: ProgramContext, function: u64, call: CallSite) {
     let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
         return;
@@ -142,7 +142,7 @@ fn call_name(prototype: &str) -> String {
         .to_owned()
 }
 
-/// Values with which a signature form opens.
+/// Initial values for a signature form.
 #[derive(Clone)]
 struct Form {
     title: String,

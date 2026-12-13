@@ -1,8 +1,8 @@
-//! Model in which each program view keeps its state.
+//! State model for a program view.
 //!
-//! The state is stored in signals so that it is preserved when the dock mounts a new view of the
-//! panel. [`Panels::insert`](crate::state::panels::Panels::insert) creates the model under the
-//! reactive owner of the panel.
+//! Stores view state in signals so that it survives when the dock mounts a new panel view.
+//! [`Panels::insert`](crate::state::panels::Panels::insert) creates the model under the panel's
+//! reactive owner.
 
 mod expansion;
 mod navigation;
@@ -56,7 +56,7 @@ impl Default for Geometry {
     }
 }
 
-/// Hover card in the listing that previews the target or the references of an address.
+/// Hover card in the listing previewing an address's target or references.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hover {
     /// Address that the card previews.
@@ -76,7 +76,7 @@ pub struct Hover {
     pub entered: bool,
 }
 
-/// State of one program view. Its listing, graph, menus, and commands use it.
+/// State for one program view, shared by its listing, graph, menus, and commands.
 #[derive(Copy, Clone)]
 pub struct ProgramModel {
     pub id: PanelId,
@@ -100,7 +100,7 @@ pub struct ProgramModel {
     /// It is set after a presentation change or a linked selection.
     pub reveal_pending: RwSignal<bool, LocalStorage>,
     pub geometry: RwSignal<Geometry, LocalStorage>,
-    /// Main window in which the view is placed.
+    /// Main window containing the view.
     pub window: RwSignal<Option<WindowKey>, LocalStorage>,
     pub hover: RwSignal<Option<Hover>, LocalStorage>,
     /// Timer for the pending show or hide of the hover card.
@@ -120,7 +120,7 @@ pub struct ProgramModel {
     pub presentation: Memo<Presentation>,
     /// Zoom of the listing as shown, from 0.6 to 3.
     pub zoom: Memo<f32>,
-    /// Zoom at which the rows of the listing are laid out. The shown zoom scales them.
+    /// Layout zoom level for listing rows, scaled visually by `zoom`.
     ///
     /// The layout zoom does not change during a zoom, as described in [`zoom`](mod@zoom).
     pub layout_zoom: Memo<f32>,
@@ -132,10 +132,10 @@ pub struct ProgramModel {
     pub graph: crate::panels::program::graph::GraphState,
     /// Graph camera as last reported, for history and session saving.
     pub camera: RwSignal<crate::panels::program::graph::Camera, LocalStorage>,
-    /// Motion that eases the wheel steps and zoom of the listing toward their targets.
+    /// Motion easing listing wheel steps and zooms toward their targets.
     pub scroll_motion: crate::panels::program::graph::motion::Tween,
     pub scroll_target: StoredValue<Option<Position>, LocalStorage>,
-    /// Tracker of the touchpad scrolling of the listing, which coasts on after the fingers lift.
+    /// Touchpad scroll tracker for the listing, coasting after fingers lift.
     pub inertia: crate::panels::program::graph::motion::Inertia,
     pub zoom_motion: crate::panels::program::graph::motion::Tween,
     pub zoom_target: StoredValue<Option<f32>, LocalStorage>,
@@ -150,9 +150,9 @@ pub struct ProgramModel {
 }
 
 impl ProgramModel {
-    /// Creates the model of a new program view that shows `view`.
+    /// Creates a new program view model displaying `view`.
     ///
-    /// Call it inside the owner of the panel (`app.panels.insert(ID, "program", ||
+    /// Must be called inside the panel's reactive owner (`app.panels.insert(ID, "program", ||
     /// ProgramModel::new(…))`).
     pub fn new(id: PanelId, view: ProgramView, notes: Vec<Note>, source: Option<PathBuf>) -> Self {
         let view = RwSignal::new_local(view);
@@ -222,12 +222,12 @@ impl ProgramModel {
         model
     }
 
-    /// Returns the current program of the view without tracking.
+    /// Returns the view's current program without tracking.
     pub fn program_untracked(self) -> Arc<Program> {
         self.view.with_untracked(|v| Arc::clone(&v.program))
     }
 
-    /// Returns the address of the selection without tracking.
+    /// Returns the selected address without tracking.
     pub fn selected_address(self) -> u64 {
         self.view.with_untracked(ProgramView::selected_address)
     }
@@ -246,7 +246,7 @@ impl ProgramModel {
         )
     }
 
-    /// Returns the viewport of the listing without tracking.
+    /// Returns the listing's viewport without tracking.
     pub fn viewport_untracked(self) -> Viewport {
         let geometry = self.geometry.get_untracked();
         Viewport {
@@ -257,7 +257,7 @@ impl ProgramModel {
         }
     }
 
-    /// Returns the viewport of the listing and tracks the reads that it makes.
+    /// Returns the listing's viewport while tracking its signal reads.
     pub fn viewport(self) -> Viewport {
         let geometry = self.geometry.get();
         Viewport {
@@ -276,7 +276,7 @@ impl ProgramModel {
         self.set_top(top);
     }
 
-    /// Scrolls smoothly by `pixels`, as a wheel step does. Positive values scroll down.
+    /// Scrolls smoothly by `pixels` (matching a wheel step). Positive values scroll down.
     ///
     /// A step made while the view is scrolling continues from the target of the running scroll.
     pub fn scroll_smoothly(self, pixels: f32) {

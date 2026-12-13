@@ -10,7 +10,7 @@ pub const WIDTH: usize = 136;
 /// Height of the overview in pixels.
 pub const HEIGHT: usize = 72;
 
-/// Largest number of blocks whose rectangles are kept as they are.
+/// Maximum number of blocks kept as exact rectangles.
 ///
 /// A graph with more blocks than this is rasterized instead.
 const EXACT_LIMIT: usize = 512;

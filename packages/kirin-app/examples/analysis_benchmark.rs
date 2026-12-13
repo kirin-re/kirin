@@ -21,7 +21,7 @@ fn main() {
 
     // Setting `KIRIN_BENCH_RAW` to `target:base` imports the input as a raw image.
     // Setting `KIRIN_BENCH_ISA` (arm or thumb) or `KIRIN_BENCH_REGIONS` (a JSON array of raw
-    // regions) adjusts that import. Setting `KIRIN_BENCH_ENTRY` (hex) gives the entry point.
+    // regions) adjusts that import. Setting `KIRIN_BENCH_ENTRY` (hex) sets the entry point.
     let opened = match std::env::var("KIRIN_BENCH_RAW") {
         Ok(spec) => {
             let (target, base) = spec.rsplit_once(':').expect("target:base");
@@ -117,9 +117,8 @@ fn main() {
         }
     }
 
-    // Setting `KIRIN_BENCH_DUMP` to `path` writes the functions found before and after background
-    // decoding to that file, together with the instructions, notes, and data. The file is used to
-    // compare runs.
+    // Setting `KIRIN_BENCH_DUMP` to `path` writes the functions, instructions, notes, and data
+    // found before and after background decoding to that file for comparing runs.
     if let Ok(path) = std::env::var("KIRIN_BENCH_DUMP") {
         let dump = serde_json::json!({
             "initial_functions": initial_functions,
@@ -144,7 +143,7 @@ fn main() {
     let lookup_p95_ns = lookup_ns.get(lookup_ns.len() * 95 / 100).copied();
     let progress = analysis.progress();
 
-    // Reads the memory of this process only, not the engine children that GNU time also counts.
+    // Reads this process's memory only, not the engine children that GNU time also counts.
     let kirin_hwm_kib = std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|status| {

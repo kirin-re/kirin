@@ -1,5 +1,4 @@
 //! Editable external symbols in decompiled code and their native addresses.
-//!
 
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
@@ -29,8 +28,7 @@ pub fn fields(result: &DecompilerOutput, program: &Program) -> Vec<Field> {
         .collect()
 }
 
-/// Returns an error if the local `name` clashes with this function, or with a function or global
-/// that `result` references.
+/// Returns an error if local `name` clashes with this function or a referenced symbol in `result`.
 pub(super) fn validate_local_reference_collisions(
     result: &DecompilerOutput,
     program: &Program,
@@ -52,8 +50,7 @@ pub(super) fn validate_local_reference_collisions(
     Ok(())
 }
 
-/// Returns an error if `name` cannot be used as the label of the reference at `address` in
-/// `result`.
+/// Returns an error if `name` cannot be used to label the reference at `address` in `result`.
 ///
 /// The function's own address stands for its declaration.
 pub(super) fn validate(
@@ -200,13 +197,13 @@ pub(super) fn apply(
 //
 // The names match the listing:
 //
-// - A call through the slot of an import reads as a call to the import (`write()`).
+// - A call through an import's slot reads as a call to the import (`write()`).
 // - Any other use of a slot reads as the slot (`__imp_write`).
 // - Any other address reads as the name that analysis gave it.
 // - Kirin's own placeholders (`sub_…`, `dat_…`, `str_…`) are not names.
 //
-// Inside the stub of an import, a call to the import reads as the slot (`__imp_write`). If it were
-// written as the name of the import, the stub would appear to call itself (`__cxa_throw` calling
+// Inside an import's stub, a call to the import reads as the slot (`__imp_write`). If it were
+// written as the import's name, the stub would appear to call itself (`__cxa_throw` calling
 // `__cxa_throw`).
 fn derived_label<'a>(
     result: &DecompilerOutput,
@@ -243,8 +240,9 @@ pub(super) fn analysis_name(program: &Program, address: u64) -> Option<&str> {
         .filter(|label| !label.is_empty() && !placeholder(label))
 }
 
-/// Returns `true` if `name` is a generated name. A generated name is a placeholder prefix followed
-/// by an address in hexadecimal.
+/// Returns `true` if `name` is a generated placeholder name.
+///
+/// A generated name is a placeholder prefix followed by an address in hexadecimal.
 pub(super) fn placeholder(name: &str) -> bool {
     ["dat_", "s_", "str_", "sub_", "fun_", "FUN_", "DAT_"]
         .iter()

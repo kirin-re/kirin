@@ -14,8 +14,9 @@ use super::menu::RowMenuProps;
 use super::row::GridRowProps;
 use super::{Column, Row, columns, rows, title};
 
-/// Layout of the selected type that the grid draws. The grid computes it again when the type or its
-/// table changes.
+/// Layout of the selected type drawn by the grid.
+///
+/// Recomputed whenever the type or its table changes.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Shape {
     pub columns: &'static [Column],
@@ -27,7 +28,7 @@ pub(crate) struct Shape {
     pub titles: Vec<String>,
 }
 
-/// Draws the layout table of the selected type.
+/// Draws the layout table for the selected type.
 #[component]
 pub(crate) fn Grid(model: Model) -> impl IntoView {
     install_stylesheet("kirin-types-grid", include_str!("grid.css"));

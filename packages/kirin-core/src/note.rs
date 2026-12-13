@@ -1,6 +1,6 @@
 //! Notes and failures that analysis reports to the user.
 //!
-//! A [`Note`] tells the user about a part of the analysis that was limited or unavailable. The
+//! Each [`Note`] describes a part of the analysis that was limited or unavailable. The
 //! loader, the engine, and Kirin's own passes add notes while the program opens and while it is
 //! decoded in the background. The analysis cache stores them with the program.
 //!
@@ -9,7 +9,7 @@
 //! of these into text.
 //!
 //! Some variants contain text that is not translated. That text comes from the engine, from the
-//! operating system, or from a parser of a file format. It describes details that only make sense
+//! operating system, or from a file-format parser. It describes details that only make sense
 //! in the words of the tool that produced them.
 
 use crate::raw_image::RawImageProblem;
@@ -34,7 +34,7 @@ pub enum Note {
     /// The image has alternative mappings of its ELF segments. Analysis uses only the primary one.
     Overlays { count: usize },
 
-    /// Some load-time fixups could not be read, so their slots show the bytes of the file.
+    /// Some load-time fixups could not be read, so those slots show the raw file bytes.
     ///
     /// `reason` is the engine's text.
     FixupsIncomplete { reason: String },
@@ -104,24 +104,29 @@ pub enum Note {
     /// Saved data at `address` is not defined, because its bytes are not mapped.
     SavedDataUnmapped { address: u64 },
 
-    /// Background analysis stopped. `reason` is text for the user, in the language of the
-    /// interface.
+    /// Background analysis stopped.
+    ///
+    /// `reason` is text for the user, in the language of the interface.
     AnalysisStopped { reason: String },
 
-    /// The analysis could not be rebuilt. `reason` is text for the user, in the language of the
-    /// interface.
+    /// The analysis could not be rebuilt.
+    ///
+    /// `reason` is text for the user, in the language of the interface.
     RebuildFailed { reason: String },
 
-    /// The analysis could not be saved to the analysis cache. `reason` is text for the user, in
-    /// the language of the interface.
+    /// The analysis could not be saved to the analysis cache.
+    ///
+    /// `reason` is text for the user, in the language of the interface.
     CacheNotSaved { reason: String },
 
-    /// New analysis options were not applied. `reason` is text for the user, in the language of
-    /// the interface.
+    /// New analysis options were not applied.
+    ///
+    /// `reason` is text for the user, in the language of the interface.
     OptionsNotApplied { reason: String },
 
-    /// The saved classifications could not be applied over the analysis. `reason` is text for the
-    /// user, in the language of the interface.
+    /// The saved classifications could not be applied over the analysis.
+    ///
+    /// `reason` is text for the user, in the language of the interface.
     ClassificationFailed { reason: String },
 }
 
@@ -134,7 +139,7 @@ pub enum Failure {
     /// I/O error, as the operating system describes it.
     Io(String),
 
-    /// Diagnostic of malformed engine output or of a broken invariant.
+    /// Diagnostic for malformed engine output or a broken invariant.
     Protocol(String),
 
     /// Failure that the engine reported, or that stopped the engine process.
@@ -146,7 +151,7 @@ pub enum Failure {
     /// The request cannot be carried out until the user changes something.
     Refused(Refusal),
 
-    /// The engine did not answer within its time limit.
+    /// The engine did not respond within its time limit.
     TimedOut,
 
     /// The engine wrote more output than a request allows.
@@ -185,10 +190,10 @@ pub enum Unsupported {
     /// The relocatable object has no sections that are loaded into memory.
     NoAllocatedSections,
 
-    /// The file is a thin archive, which refers to its members' files instead of containing them.
+    /// The file is a thin archive that points to external member files instead of embedding them.
     ThinArchive,
 
-    /// The member file of a thin archive does not exist.
+    /// A thin archive's member file does not exist.
     ThinMemberMissing { path: PathBuf },
 
     /// The archive has no member that matches `selector`.
@@ -219,7 +224,7 @@ pub enum Refusal {
     /// A region of a raw image reads a file that is not available.
     RegionFileUnavailable,
 
-    /// The SVD file of the analysis options changed or is not available.
+    /// The configured SVD file changed or is unavailable.
     SvdUnavailable,
 
     /// The range to disassemble overlaps memory whose mapping the user changed.

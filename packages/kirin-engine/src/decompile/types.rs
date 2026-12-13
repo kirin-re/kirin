@@ -21,8 +21,9 @@ use kuna_decomp::dtype::{Datatype, TypeBitField, TypeField, flags};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Hook that installs the types of a request during a program load and records the declarations
-/// that the engine refused.
+/// Hook that installs a request's types during a program load.
+///
+/// Also records any declarations that the engine refused.
 pub struct Installer {
     types: EngineTypes,
     refused: RefCell<Option<Vec<(String, String)>>>,

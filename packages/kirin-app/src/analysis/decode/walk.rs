@@ -1,12 +1,12 @@
 //! Reference walk of background decoding.
 //!
-//! A thread waits for the answers of the walk and adds the code of each answer to the code that
+//! A thread collects answers from the walk and adds each answer's code to the pool that
 //! decoding uses. The references stay there until the next batch merges them into the program that
 //! it publishes.
 //!
 //! The walk starts from the functions that the user created, from seeds, from functions found from
 //! code pointers in data, and on a raw image from its entry. It starts again when those roots
-//! change. A walk from more roots reuses the code of the walk that it replaces.
+//! change. A walk from more roots reuses the code from the walk it replaces.
 
 use crate::analysis::messages::error_text;
 use kirin_analysis::{
@@ -61,7 +61,7 @@ struct State {
     /// Code that the current walk decoded. It is `None` before a walk starts.
     code: Option<Arc<RwLock<WalkedCode>>>,
 
-    /// Function that decoding waits for. The current walk takes it up next.
+    /// Function that decoding waits for. The current walk prioritizes it next.
     first: Option<u64>,
 
     /// Addresses of the instructions and jump tables that the walk added since the last batch took
@@ -74,16 +74,15 @@ struct State {
     /// references.
     publish: bool,
 
-    /// If true, the next merge drops the references that the program had before this walk (e.g.
-    /// those of an earlier walk).
+    /// If true, the next merge drops references the program had before this walk (e.g. from an
+    /// earlier walk).
     reset: bool,
 }
 
 impl References {
-    /// Walks `program` from its entries and from `functions` on a thread, unless the current walk
-    /// already starts from the same roots.
+    /// Walks `program` from its entries and from `functions` on a background thread.
     ///
-    /// `functions` are the functions that the walk cannot find by itself
+    /// Does nothing if the current walk already starts from the same roots. `functions` are the functions that the walk cannot find by itself
     /// ([`kirin_analysis::references::roots`]).
     ///
     /// # Errors
@@ -145,7 +144,7 @@ impl References {
         Ok(())
     }
 
-    /// Asks the current walk to take up the function at `start` next.
+    /// Prioritizes the function at `start` in the current walk.
     ///
     /// The request is sent with each call to `ReferenceWalk::next` until the walk has reached
     /// the function. The engine drops the request while the function is not queued. A function

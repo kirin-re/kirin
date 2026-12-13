@@ -28,7 +28,7 @@ pub fn WarningsButton(
     description: Option<String>,
     #[prop(into)] count: Signal<usize, LocalStorage>,
     line: Rc<dyn Fn(usize) -> String>,
-    /// Binding through which the caller controls whether the popover is open. It is optional.
+    /// Optional binding controlling whether the popover is open.
     #[prop(into, optional)]
     open: Binding<bool>,
 ) -> impl IntoView {

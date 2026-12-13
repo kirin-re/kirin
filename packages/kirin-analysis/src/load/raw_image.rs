@@ -32,7 +32,7 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// Returns the failure of the engine run, or `Error::Cancelled`.
+    /// Returns the engine error, or `Error::Cancelled`.
     pub fn raw_targets(&self, cancel: &Cancellation) -> Result<Targets> {
         let path = crate::paths::cache().join("raw-targets.json");
         let build = self.build();
@@ -58,7 +58,7 @@ impl Engine {
         Ok(Targets::new(targets))
     }
 
-    // Returns a string that identifies the engine build. It is made from the protocol version and
+    // Returns a cache key for the engine build. It is made from the protocol version and
     // from the size and modification time of the executable. Those change when the engine is
     // rebuilt.
     fn build(&self) -> Option<String> {
@@ -88,7 +88,7 @@ fn write_cache(path: &Path, cached: &CachedTargets) -> std::io::Result<()> {
 
 /// Builds the program for the raw image `raw` over the file bytes `bytes`.
 ///
-/// The entry of the program is the start of its first executable region.
+/// The program's entry is the start of its first executable region.
 ///
 /// # Errors
 ///
@@ -274,9 +274,10 @@ fn memory(
     Ok(blocks)
 }
 
-/// Returns the content identity of `raw`. It is the SHA-256 hash of the serialized form.
+/// Returns the SHA-256 content identity of `raw`.
 ///
-/// A change to the source or to any setting therefore changes the identity.
+/// Computed from the serialized form, so any change to the source or settings changes the
+/// identity.
 pub(crate) fn identity(raw: &RawImage) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"kirin.raw-image.v1\0");

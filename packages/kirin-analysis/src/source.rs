@@ -1,4 +1,4 @@
-//! Identity of input files by the hash of their content.
+//! Identifying input files by content hash.
 //!
 //! Each file is read or mapped once and hashed once. Later checks compare file metadata instead of
 //! hashing the file again.
@@ -19,11 +19,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// Size in bytes from which files are mapped instead of read.
+/// Minimum file size in bytes to memory-map instead of reading into memory.
 const MAP_THRESHOLD: u64 = 64 << 20;
 
 /// Size in bytes of each piece that is hashed at a time. Cancellation is checked between pieces so
-/// that hashing stays responsive on large inputs.
+/// that hashing remains responsive on large inputs.
 const HASH_CHUNK: usize = 16 << 20;
 
 /// File metadata recorded when a file is read.
@@ -142,10 +142,10 @@ fn short(identity: &str) -> &str {
     &hash[..hash.len().min(12)]
 }
 
-/// Reads `path` without hashing it. A large file is memory-mapped.
+/// Reads `path` without hashing it.
 ///
-/// Use this for files that are checked another way (e.g. a debug file matched by its build
-/// ID).
+/// Large files are memory-mapped. Use this for files that are checked another way (e.g. a debug
+/// file matched by its build ID).
 pub fn read(path: &Path) -> Result<Bytes> {
     load(path).map(|(bytes, _)| bytes)
 }
@@ -245,7 +245,7 @@ pub fn verified(path: &Path, expected: &str, cancel: &Cancellation) -> Result<So
     Ok(source)
 }
 
-/// Returns the stamp under which `path` was verified to have the hash `expected`.
+/// Verifies that `path` has content hash `expected` and returns its file stamp.
 pub(crate) fn verified_stamp(path: &Path, expected: &str, cancel: &Cancellation) -> Result<Stamp> {
     let stamp = Stamp::read(path)?;
 

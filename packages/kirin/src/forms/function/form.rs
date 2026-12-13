@@ -34,7 +34,7 @@ use crate::widgets::controls::ErrorLineProps;
 ///
 /// The form starts from the saved signature if there is one. Otherwise, it starts from the
 /// prototype last decompiled in this session. Failing that, it starts from `fallback`, the
-/// prototype with which a call reads the function.
+/// prototype used at a call site.
 pub fn edit(
     context: ProgramContext,
     source: Option<PathBuf>,
@@ -88,7 +88,7 @@ pub fn edit(
     });
 }
 
-/// Values from which a function form starts.
+/// Initial values for a function form.
 struct Start {
     name: String,
     /// Signature as C with the function named `name`. It is empty if no signature is known.
@@ -172,7 +172,7 @@ pub(crate) fn parse_address(text: &str) -> Option<u64> {
     u64::from_str_radix(digits, 16).ok()
 }
 
-/// Returns the edit from `current`, the function as analysis has it now, to the values of the form.
+/// Computes the edit from `current` (the current analyzed function) to the form's values.
 ///
 /// The instruction set is compared only if `isa` is `Some((true, _))`.
 ///

@@ -18,8 +18,8 @@ use crate::workspace::workspaces::Workspaces;
 
 mod sky;
 
-/// Returns the label of the menu item that reveals a file. It names the file manager of this
-/// platform.
+/// Returns the label of the menu item that reveals a file, using the platform's file manager
+/// name.
 fn show_in_folder() -> String {
     if cfg!(target_os = "macos") {
         tr!("welcome-show-in-finder")
@@ -39,7 +39,7 @@ const TIPS: &[&Command] = &[
     &commands::COMMANDS,
 ];
 
-/// Shows the welcome screen of the window of `workspace`.
+/// Shows the welcome screen for `workspace`'s window.
 #[component]
 pub fn Welcome(workspace: Workspace) -> impl IntoView {
     let (sky, handle) = sky::sky();

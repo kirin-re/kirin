@@ -1,7 +1,6 @@
 //! Saved prototypes formatted for function headings.
 //!
-//! Each view formats them again on a worker whenever its program or the knowledge of its image
-//! changes.
+//! Reformatted on a worker whenever a view's program or its image's knowledge changes.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -14,7 +13,7 @@ use super::ProgramModel;
 
 pub(super) fn start(model: ProgramModel) {
     let app = App::get();
-    // Program and knowledge revision for which the headings are formatted.
+    // Program and knowledge revision used to format the headings.
     let key = Memo::new(move |_| {
         let program = model.program.get();
         let knowledge = app.hub.knowledge(&program.image)?;

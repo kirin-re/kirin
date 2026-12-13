@@ -484,7 +484,7 @@ fn incremental_decode_reaches_beyond_startup_budget_and_preserves_existing_analy
 // MARK: Raw images
 //
 
-/// The engine offers only the byte-addressed languages of its specs as raw targets.
+// The engine offers only the byte-addressed languages of its specs as raw targets.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn raw_targets_are_the_byte_addressed_languages_of_the_engine() {
@@ -640,9 +640,9 @@ fn raw_import_keeps_bytes_when_entry_is_not_decodable() {
 // MARK: User types
 //
 
-/// The engine accepts user types as declarations.
-///
-/// A prototype or a retype then makes the decompiler read fields by name.
+// The engine accepts user types as declarations.
+//
+// A prototype or a retype then makes the decompiler read fields by name.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn user_types_are_accepted_and_name_fields() {
@@ -870,9 +870,9 @@ fn user_types_are_accepted_and_name_fields() {
 // MARK: Archives
 //
 
-/// Builds a static library whose two members are both named `util.o`.
-///
-/// Returns the fixture with the files and the library path.
+// Builds a static library whose two members are both named `util.o`.
+//
+// Returns the fixture with the files and the library path.
 fn archive() -> (Fixture, PathBuf) {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1322,8 +1322,8 @@ int main(int argc, char **argv) {
     .unwrap();
     let binary = fixture.0.join("die");
 
-    // The header declares `exit` as `noreturn`. The compiler therefore emits no `ret` after the
-    // call, and `die` ends at its call to `exit`. Only the import marks `exit` as noreturn.
+    // The header declares `exit` as `noreturn`, so the compiler emits no `ret` after the call
+    // and `die` ends at its call to `exit`. Only the import marks `exit` as noreturn.
     assert!(
         Command::new("cc")
             .args(["-O1", "-fPIE", "-pie", "-fno-builtin"])
@@ -1633,10 +1633,10 @@ fn memory_holds_relocated_pointers_that_the_file_leaves_zero() {
 // MARK: Symbols
 //
 
-/// Hand-written assembly has only untyped labels. The engine therefore discovers no functions.
-///
-/// The object still opens. Its first label is decoded along its flow, even though no function
-/// starts there. The external called from that label is placed where the call reaches it.
+// Hand-written assembly has only untyped labels, so the engine discovers no functions.
+//
+// The object still opens. Its first label is decoded along its flow, even though no function
+// starts there. The external called from that label is placed where the call reaches it.
 #[test]
 #[ignore = "requires kirin-engine and an x86 assembler (cc)"]
 fn object_without_function_symbols_decodes_its_first_label() {
@@ -1759,8 +1759,7 @@ fn linkage_names_read_as_the_engine_names_functions() {
     // A plain C name has no demangled form. Its `demangled` field is `None`.
     assert_eq!(export("plain").demangled, None);
 
-    // Loader labels are demangled too. The label of a global therefore comes from its demangled
-    // symbol.
+    // Loader labels are demangled too, so a global's label comes from its demangled symbol.
     let counter = export("_ZN3app7counterE").address;
     assert_eq!(
         program.labels.get(&counter).map(String::as_str),

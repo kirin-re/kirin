@@ -16,12 +16,12 @@ use kirin_core::program::Program;
 // MARK: Row data
 //
 
-/// Number of bytes that the byte column of a code or data row previews.
+/// Number of bytes previewed in a code or data row's byte column.
 pub const BYTE_PREVIEW: u64 = 6;
 /// Width of the byte column in CSS pixels at 100 % zoom.
 pub const BYTE_PREVIEW_WIDTH: f32 = 140.0;
 
-/// Inputs from which rows are built.
+/// Inputs used to build listing rows.
 ///
 /// The listing creates a new `Source` when any of these inputs change, which rebuilds the rows.
 pub struct Source {
@@ -33,12 +33,12 @@ pub struct Source {
     pub comments: bool,
 }
 
-/// Run of the text of a row with one syntax kind and at most one link.
+/// Run of row text with one syntax kind and at most one link.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     pub text: String,
     pub kind: Option<Kind>,
-    /// Address to which following the span navigates, or `None` if the span is not a reference.
+    /// Target address navigated to when following this span, or `None` if not a reference.
     pub link: Option<u64>,
     /// If true, the span is the stub or slot of an import.
     pub import: bool,
@@ -91,24 +91,24 @@ pub enum Shape {
     Blank,
 }
 
-/// Data from which one listing row is drawn.
+/// Precomputed data used to draw one listing row.
 #[derive(Clone, Debug)]
 pub struct RowData {
     pub index: u64,
     pub address: u64,
     pub byte_count: u64,
     pub shape: Shape,
-    /// Text of the byte column. It is a hex preview of the bytes of the row, the tag of a heading
-    /// (e.g. `FUNCTION` or `ARRAY`), or the text of a run.
+    /// Byte-column text: a hex preview of the row's bytes, a heading tag (e.g. `FUNCTION` or
+    /// `ARRAY`), or a run summary.
     pub bytes: String,
     /// Label at this address from the loader or the user. Only the first row at an address draws
     /// it.
     pub label: Option<Line>,
     /// Syntax-coloured text of the row.
     pub body: Option<Line>,
-    /// Parts of the body that are links, each with the address to which it leads.
+    /// Linked ranges in the body, each paired with its target address.
     pub links: Vec<(Range<usize>, u64)>,
-    /// Parts of the body that are the stub or slot of an import.
+    /// Body ranges for an import stub or slot.
     pub imported: Vec<Range<usize>>,
     /// Details that a heading shows.
     ///
@@ -248,7 +248,7 @@ pub fn plain(text: String) -> Line {
 /// Body of a row: its line, its links, and its import ranges.
 type Body = (Line, Vec<(Range<usize>, u64)>, Vec<Range<usize>>);
 
-/// Returns the label that row `index` draws, or `None` if it draws none.
+/// Returns the label that row `index` draws, or `None` if no label is drawn.
 ///
 /// A label is drawn once per address.
 ///
@@ -276,10 +276,10 @@ fn inline_label(source: &Source, row: &Row, index: u64, labelled: bool) -> Optio
     once.then(|| label.to_owned())
 }
 
-/// Returns the facts of the function that starts at `address`: its size, whether it does not
-/// return, its linkage, and its library match.
+/// Returns the heading facts for the function starting at `address`.
 ///
-/// Returns `None` if no function starts at `address`.
+/// Includes the size, non-returning status, linkage, and library match. Returns `None` if no
+/// function starts at `address`.
 ///
 /// `ListingRow` puts the prototype in front of these facts once it is known.
 fn function_facts(source: &Source, address: u64) -> Option<String> {
@@ -387,8 +387,7 @@ fn body(source: &Source, row: &Row) -> Option<Body> {
             })
             .unwrap_or_default(),
     };
-    // Operands that are the stub or slot of an import are coloured like the imports of the
-    // Inventory.
+    // Color operands that reference an import stub or slot like Inventory imports.
     let imported: Vec<_> = links
         .iter()
         .filter(|(_, target)| {
@@ -432,7 +431,7 @@ pub fn build(source: &Source, index: u64) -> RowData {
     }
 }
 
-/// Builds the data of `row`, which is the row at `index` of the listing.
+/// Builds the display data for `row` at listing index `index`.
 pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
     let program = &source.program;
     let listing = &source.listing;

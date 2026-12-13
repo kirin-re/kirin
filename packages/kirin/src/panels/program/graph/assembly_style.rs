@@ -1,4 +1,4 @@
-//! Theme colors of the token kinds of assembly text.
+//! Theme colors for assembly token kinds.
 //!
 //! The listing, the graph, hover cards, the Context panel, and references tables all use the same
 //! colors.
@@ -28,7 +28,7 @@ pub const KINDS: [Kind; 12] = [
     Kind::Guide,
 ];
 
-/// Returns the class with which tokens of `kind` are drawn.
+/// Returns the CSS class used to draw tokens of `kind`.
 pub fn class(kind: Kind) -> &'static str {
     match kind {
         Kind::Mnemonic => "kirin-asm-mnemonic",
@@ -54,7 +54,7 @@ pub fn install() {
     install_stylesheet("kirin-assembly", CSS);
 }
 
-/// Splits `text` into runs that are each within one token or in the gap between two tokens.
+/// Splits `text` into runs that each lie within one token or in a gap between tokens.
 ///
 /// The runs cover all of `text`. `tokens` are byte ranges in order, as [`Line::tokens`] lists them.
 pub fn runs(text: &str, tokens: &[(Range<usize>, Kind)]) -> Vec<(Range<usize>, Option<Kind>)> {

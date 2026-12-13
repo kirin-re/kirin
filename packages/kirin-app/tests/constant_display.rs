@@ -71,7 +71,7 @@ fn constants_display_as_formats_and_enumerations() {
     let knowledge =
         Knowledge::load_at(&program, Some(&binary), fixture.0.join("project.kirin")).unwrap();
 
-    // Defines a user enumeration, as the Types panel does.
+    // Defines a user enumeration, matching the Types panel.
     let parsed = kirin_app::types::c::parse(
         "enum mode { READ = 1, WRITE = 2, EXEC = 4 };",
         &knowledge.types(&program),
@@ -131,7 +131,7 @@ fn constants_display_as_formats_and_enumerations() {
         output.display.code
     );
 
-    // Shows 0x41 as a character literal, which C types as an int. The output stays valid C.
+    // Shows 0x41 as a character literal, which C types as an int. The output remains valid C.
     let (knowledge, output) = display(&knowledge, &output, "0x41", Some(DisplayAs::Character));
     assert!(
         output.display.code.contains("'A'"),

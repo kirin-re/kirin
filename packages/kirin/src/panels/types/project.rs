@@ -1,6 +1,6 @@
-//! Type edits of the Types panel.
+//! Project-backed type edits for the Types panel.
 //!
-//! The Types panel finds the program over which type edits apply and commits type edits through
+//! Resolves the target program for type edits and commits them through
 //! `crate::project::knowledge`.
 
 use kirin_app::knowledge::action::Action;
@@ -13,10 +13,10 @@ use kirin_app::knowledge::types::TypeEdit;
 use kirin_core::program::Program;
 use zgui::prelude::*;
 
-/// Returns the program over which edits apply. The read is tracked.
+/// Returns the program that type edits apply to (tracked).
 ///
-/// That program is the baseline analysis last published for the image. Until analysis publishes
-/// one, the function returns `opened`, the program with which the views of the image were opened.
+/// Returns the latest baseline published by analysis for the image, or falls back to `opened`
+/// (the program the image's views opened with) until analysis publishes one.
 pub fn program(opened: &Arc<Program>) -> Arc<Program> {
     let app = App::get();
     app.hub.baselines.with(|b| {
@@ -25,7 +25,7 @@ pub fn program(opened: &Arc<Program>) -> Arc<Program> {
     })
 }
 
-/// Returns the program over which edits apply without tracking.
+/// Returns the program that type edits apply to without tracking.
 pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
     let app = App::get();
     app.hub.baselines.with_untracked(|b| {
@@ -34,7 +34,7 @@ pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
     })
 }
 
-/// Applies `edits` as one transaction on the project of `program`. The undo step is `action`.
+/// Applies `edits` as one transaction on `program`'s project with undo step `action`.
 ///
 /// The edit finishes even if the caller stops awaiting (e.g. when its window closes).
 ///

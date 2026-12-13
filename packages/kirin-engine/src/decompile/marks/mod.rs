@@ -26,8 +26,10 @@ use kuna_decomp::funcdata::Funcdata;
 use kuna_decomp::kirin_splitsymbol;
 use kuna_decomp::kuna_srcmap::CodeToken;
 
-/// Observer of one decompile request. It seeds the splits and facets of the request and then
-/// records their outcomes and the marks of every token.
+/// Observer of one decompile request.
+///
+/// Seeds the splits and facets of the request, then records their outcomes and the marks of every
+/// token.
 pub struct Marks {
     splits: Vec<Split>,
     facets: Vec<UnionField>,
@@ -37,14 +39,13 @@ pub struct Marks {
     tokens: RefCell<BTreeMap<u64, Vec<TokenMarks>>>,
 }
 
-/// Meaning of one token beyond the token map of the engine.
+/// Extra semantic metadata attached to a token beyond the engine's token map.
 #[derive(Clone, Debug, Default)]
 pub struct TokenMarks {
-    /// Split that separates the value of the token, if the token is a variable whose values belong
-    /// to several merge groups.
+    /// Split for a variable token whose values belong to several merge groups.
     pub split: Option<Split>,
 
-    /// Edge at which a field can be forced, if the token is a field of a union.
+    /// Data-flow edge where a field can be forced, if the token is a union field.
     pub facet: Option<UnionEdge>,
 
     /// Constant that the token prints, if it prints an integer constant.
@@ -74,14 +75,14 @@ impl Marks {
         self.split_outcomes.borrow().clone()
     }
 
-    /// Returns, for each facet, whether its field is the one read at its edge.
+    /// Returns, for each facet, whether the forced field was read at its edge.
     ///
     /// The list is empty until a function has decompiled.
     pub fn facet_outcomes(&self) -> Vec<bool> {
         self.facet_outcomes.borrow().clone()
     }
 
-    /// Returns the marks of each token of the function at `entry` (a byte offset) in token order.
+    /// Returns the token marks in token order for the function at `entry` (a byte offset).
     ///
     /// Returns `None` if the function was not decompiled with tokens.
     pub fn tokens(&self, entry: u64) -> Option<Vec<TokenMarks>> {

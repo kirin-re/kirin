@@ -23,16 +23,16 @@ pub struct Rows {
     /// Counter that increases whenever the source changes so that the keys of rows from the old
     /// source differ.
     pub generation: u64,
-    /// Source from which the rows were built.
+    /// Source used to build these rows.
     pub source: Shared<Source>,
     /// Indices of the rows on screen.
     pub range: Range<u64>,
-    /// Data of the rows in `range` in index order.
+    /// Row data for `range` in index order.
     pub rows: Vec<Arc<RowData>>,
 }
 
 impl Rows {
-    /// Returns the data of row `index`, or `None` if `index` is not in `range`.
+    /// Returns the data for row `index`, or `None` if `index` is outside `range`.
     pub fn get(&self, index: u64) -> Option<&Arc<RowData>> {
         index
             .checked_sub(self.range.start)
@@ -44,12 +44,12 @@ impl Rows {
 #[derive(Copy, Clone)]
 pub struct Listing {
     pub model: ProgramModel,
-    /// Source from which rows are built. It is computed again whenever the program, listing,
-    /// references, knowledge, or comments setting changes.
+    /// Source used to build rows, recomputed whenever the program, listing, references, knowledge,
+    /// or comments setting changes.
     pub source: Memo<Shared<Source>>,
     /// Viewport as shown, in on-screen CSS pixels.
     pub viewport: Memo<Viewport>,
-    /// Viewport in the CSS pixels of the laid-out rows, which the zoom scales by `scale`.
+    /// Viewport in laid-out row CSS pixels, scaled by `scale` to match the displayed zoom.
     pub laid_out: Memo<Viewport>,
     /// Factor that scales the laid-out rows to the zoom shown.
     pub scale: Memo<f32>,
@@ -59,15 +59,13 @@ pub struct Listing {
     pub pieces: Memo<Shared<Vec<Piece>>>,
     /// Box of the listing.
     pub node: NodeRef,
-    /// Address for which a context menu was requested.
+    /// Address where a context menu was requested.
     pub menu_address: RwSignal<Option<u64>, LocalStorage>,
-    /// Field path of the row on which the menu was requested, or `None` if it is not a field of a
-    /// typed item.
+    /// Field path for the row where the menu was requested, or `None` if not a typed-item field.
     pub menu_field: RwSignal<Option<String>, LocalStorage>,
     /// Box of the pinned heading. The listing ignores presses inside it.
     pub sticky: NodeRef,
-    /// Width of the content as shown. The horizontal scroll reaches this width minus the width of
-    /// the visible rows.
+    /// Width of the displayed content. Horizontal scroll reaches this width minus the visible width.
     pub content_width: Memo<f32>,
     /// Measured advance of one character at the layout zoom. The first value is for the small font
     /// of hex cells. The second is for the body font of text cells.
@@ -75,7 +73,7 @@ pub struct Listing {
 }
 
 impl Listing {
-    /// Creates the state of the listing shown for `model` with `node` as its box.
+    /// Creates the listing state for `model`, using `node` as its container.
     pub fn new(model: ProgramModel, node: NodeRef) -> Self {
         let app = App::get();
         let knowledge = Memo::new(move |_| {
@@ -172,10 +170,9 @@ impl Listing {
         }
     }
 
-    /// Returns the row at window CSS position `(x, y)` with the content x of the press.
+    /// Returns the row at window CSS position `(x, y)` along with the press's content x.
     ///
-    /// The content x includes the horizontal scroll. It is in the pixels of the laid-out rows that
-    /// [`Columns`] measures.
+    /// Content x includes horizontal scroll and is in the laid-out row pixels measured by [`Columns`].
     pub fn hit(self, x: f32, y: f32) -> Option<(u64, f32)> {
         let bounds = self.node.window_bounds()?;
         let scale = self.node.scale().max(0.1);
@@ -186,8 +183,9 @@ impl Listing {
         Some((row, local_x))
     }
 
-    /// Returns the data of row `index`. Rows on screen are reused, and rows off screen are built
-    /// now.
+    /// Returns the data for row `index`.
+    ///
+    /// Rows on screen are reused, and rows off screen are built on demand.
     pub fn data(self, index: u64) -> Arc<RowData> {
         let rows = self.rows.get_untracked();
         rows.get(index)

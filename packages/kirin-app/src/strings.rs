@@ -11,7 +11,7 @@ use kirin_core::{
 /// Row of the Strings panel for one string that the program defines.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
-    /// Address of the first byte of the string.
+    /// Address of the string's first byte.
     pub address: u64,
 
     /// Length in bytes. The length includes the terminator.

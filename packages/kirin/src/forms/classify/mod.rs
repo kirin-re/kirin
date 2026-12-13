@@ -20,7 +20,7 @@ use kirin_app::knowledge::{Classification, Knowledge};
 use kirin_core::program::Program;
 use zgui::prelude::*;
 
-/// Returns the ranges to which an edit applies, which are the selection or the item at the cursor.
+/// Returns the byte ranges targeted by an edit: the selection, or the item at the cursor.
 ///
 /// Without a selection, the range covers the item at the cursor. Typed data spans the size of its
 /// type, and a string extends to its terminator.

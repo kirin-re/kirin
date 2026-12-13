@@ -23,7 +23,7 @@ pub(crate) struct State {
     generation: u64,
     /// If true, a worker is reshaping the listing.
     running: bool,
-    /// Image and address space to which `choices` belong.
+    /// Image and address space that `choices` belong to.
     image: Option<(String, String)>,
 }
 
@@ -50,7 +50,7 @@ impl Expansion {
 }
 
 impl ProgramModel {
-    /// Expands or collapses the fold of `kind` that contains `address`.
+    /// Expands or collapses the `kind` fold containing `address`.
     pub fn toggle_fold(self, kind: FoldKind, address: u64) {
         let (item, image) = self.view.with_untracked(|v| {
             let item = v.listing.fold_at(kind, address);
@@ -101,8 +101,8 @@ impl ProgramModel {
         };
         let program = Arc::downgrade(&view.program);
         let listing = Arc::downgrade(&view.listing);
-        // The task is detached so that the reshape still applies if the view of the panel is
-        // rebuilt in the meantime.
+        // Detach the task so that the reshape still applies if the panel view rebuilds in the
+        // meantime.
         zgui::reactive::spawn_detached(async move {
             let reshaped = blocking(move || {
                 let mut view = view;
@@ -121,8 +121,8 @@ impl ProgramModel {
                         && listing.ptr_eq(&Arc::downgrade(&v.listing))
                 });
             if current {
-                // Navigation and selection may have changed in the meantime, so the navigation is
-                // taken again, and only the listing and overview are replaced.
+                // Navigation and selection may have changed in the meantime. Read navigation again
+                // and replace only the listing and overview.
                 let navigation = self.snapshot();
                 let mut old = None;
                 self.view.update(|v| {

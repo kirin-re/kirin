@@ -17,7 +17,7 @@ use crate::forms::style::*;
 use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 
-/// Opens the comment form for the function that contains the cursor of the context.
+/// Opens the comment form for the function containing the cursor.
 pub fn function_comment(context: ProgramContext) {
     let Some(start) = context
         .program
@@ -31,7 +31,7 @@ pub fn function_comment(context: ProgramContext) {
     edit(context, Property::FunctionComment);
 }
 
-/// Opens the editor for `property` of the item at the cursor of the context.
+/// Opens the editor for `property` on the item at the cursor.
 ///
 /// Inside an item of a user type, a name or comment belongs to the field, so the field form opens
 /// instead.

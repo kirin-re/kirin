@@ -1,7 +1,7 @@
 //! Translated text of the interface.
 //!
 //! Each crate with user-facing text keeps its messages in Fluent files under `locales/<locale>/`
-//! and embeds them as a [`Catalog`]. Code looks up a message with the `tr!` macro of its crate,
+//! and embeds them as a [`Catalog`]. Code looks up a message with its crate's `tr!` macro,
 //! which calls [`localize!`](crate::localize) with that crate's catalog.
 //!
 //! The language is chosen once per process with [`select`], before the first message is looked up.
@@ -43,7 +43,7 @@ pub struct Resource {
     pub source: &'static str,
 }
 
-/// Languages that the user prefers, most preferred first.
+/// Languages that the user prefers. Earlier entries have higher priority.
 struct Selection {
     locales: Vec<LanguageIdentifier>,
     pseudo: bool,
@@ -107,7 +107,7 @@ fn selection() -> &'static Selection {
 /// localize!(CATALOG, "selection-instructions", count = instructions.len())
 /// ```
 ///
-/// Each crate wraps this macro in its own `tr!`, which supplies the catalog of the crate.
+/// Each crate wraps this macro in its own `tr!`, which supplies the crate's catalog.
 #[macro_export]
 macro_rules! localize {
     ($catalog:expr, $id:expr $(,)?) => {
@@ -123,7 +123,8 @@ macro_rules! localize {
 /// Fluent messages of one crate in every locale that the crate ships.
 pub struct Catalog {
     resources: &'static [&'static [Resource]],
-    // Bundles to search for a message, in order. The last one is always the source locale.
+    // Bundles to search for a message. Earlier bundles are searched first, and the last one is
+    // always the source locale.
     bundles: OnceLock<Vec<FluentBundle<FluentResource>>>,
 }
 
@@ -133,10 +134,10 @@ impl Catalog {
         self.resources.iter().flat_map(|set| set.iter())
     }
 
-    /// Creates a catalog of the sets of `resources`, which must include the source locale.
+    /// Creates a catalog from `resources`, which must include the source locale.
     ///
-    /// The desktop passes the resources of `kirin-app` and its own, so that it can use the
-    /// messages of both crates and translators translate each message once.
+    /// The desktop passes `kirin-app`'s resources alongside its own so that it can use messages
+    /// from both crates while translators translate each message once.
     pub const fn new(resources: &'static [&'static [Resource]]) -> Self {
         Self {
             resources,
@@ -176,7 +177,7 @@ impl Catalog {
         id.to_string()
     }
 
-    /// Returns the locales of the catalog, sorted, with the pseudo-locale.
+    /// Returns the sorted locales of the catalog, including the pseudo-locale.
     pub fn locales(&self) -> Vec<&'static str> {
         let mut locales: BTreeSet<&str> = self.resources().map(|r| r.locale).collect();
         locales.insert(PSEUDO_LOCALE);
@@ -185,7 +186,7 @@ impl Catalog {
 
     /// Returns the name of `locale` in its own language (e.g. `Deutsch`).
     ///
-    /// The name is the message `language-name` of the locale.
+    /// Comes from the locale's `language-name` message.
     pub fn language_name(&self, locale: &str) -> String {
         if locale == PSEUDO_LOCALE {
             return "Pseudo-locale (en-XA)".to_string();
@@ -234,7 +235,7 @@ impl Catalog {
         })
     }
 
-    // Builds the bundle of `locale` from the resources of that locale.
+    // Builds the Fluent bundle for `locale` from its resources.
     fn bundle(&self, locale: &LanguageIdentifier, pseudo: bool) -> FluentBundle<FluentResource> {
         let mut bundle = FluentBundle::new_concurrent(vec![locale.clone()]);
         // Fluent wraps each argument in Unicode isolation marks for text of mixed direction. Kirin
@@ -264,8 +265,7 @@ impl Catalog {
         bundle
     }
 
-    /// Returns the problems of the catalog files, and of the `tr!` calls in the Rust files under
-    /// `source`.
+    /// Returns problems in the catalog files and in `tr!` calls under `sources`.
     ///
     /// Each crate runs this in a test. The problems are:
     ///
@@ -362,7 +362,7 @@ fn pseudo_translate(text: &str) -> Cow<'_, str> {
     fluent_pseudo::transform(text, false, true)
 }
 
-// Adds the names of the variables that `pattern` refers to.
+// Adds the names of the variables used in `pattern`.
 fn pattern_variables(pattern: &ast::Pattern<&str>, variables: &mut BTreeSet<String>) {
     for element in &pattern.elements {
         if let ast::PatternElement::Placeable { expression } = element {

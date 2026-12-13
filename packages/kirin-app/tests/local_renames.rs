@@ -1,5 +1,4 @@
 //! Tests of name collisions between renamed arguments and of variable identity after a rename.
-//!
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use kirin_analysis::{Cancellation, Engine};

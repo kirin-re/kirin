@@ -1,8 +1,8 @@
 //! Commands that act on a program view.
 //!
-//! They are the navigation jumps, Back and Forward, Follow target, the graph toggle, and opening
-//! another view of the same program. Each command acts on the active program view of the window in
-//! which it ran.
+//! Covers navigation jumps, Back and Forward, Follow target, the graph toggle, and opening
+//! another view of the same program. Each command acts on the active program view in the window
+//! where it ran.
 
 use crate::state::App;
 use crate::state::commands::{CommandState, Invocation};
@@ -14,7 +14,7 @@ use zgui::prelude::*;
 use super::model;
 use crate::panels::program::model::ProgramModel;
 
-/// Returns the active program view of the window that ran the command.
+/// Returns the active program view in the window where the command ran.
 pub fn active(invocation: &Invocation) -> Option<ProgramModel> {
     let app = App::get();
     let id = app

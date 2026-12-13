@@ -35,7 +35,7 @@ impl Knowledge {
         types
     }
 
-    /// Returns the call signature override of the call at `address` in `function`.
+    /// Returns the call signature override for the call at `address` in `function`.
     pub fn call_signature(&self, function: &Location, address: u64) -> Option<Signature> {
         self.call_signatures(function)
             .into_iter()

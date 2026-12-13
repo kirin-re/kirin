@@ -1,7 +1,7 @@
 //! Marks for call sites on the token map.
 //!
-//! Each token of a call expression is marked with the call instruction and the prototype against
-//! which the call is decompiled. A caller edits the prototype and sends it back as a `callproto`
+//! Each token in a call expression is marked with the call instruction and the prototype used
+//! to decompile it. A caller edits the prototype and sends it back as a `callproto`
 //! directive to override it, as Ghidra's "Override Signature" does.
 
 use std::collections::BTreeMap;

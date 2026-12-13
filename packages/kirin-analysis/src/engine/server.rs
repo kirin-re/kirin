@@ -3,9 +3,9 @@
 //! Resident `kirin-engine serve` processes keep programs loaded between requests.
 //!
 //! `kirin-engine serve` loads one program and answers requests about it. Loading takes most of the
-//! time of a single decompile or decode. A server therefore loads the program once, and every later
-//! request costs only its own work. A decompile server loads with the project types installed as
-//! exact layouts. A decode server loads the program for lifting code only.
+//! time in a single decompile or decode, so a server loads the program once and every later
+//! request pays only for its own work. A decompile server loads with the project types installed
+//! as exact layouts. A decode server loads the program for lifting code only.
 //!
 //! On Unix, the server runs each request in a forked copy of the loaded program. As a result:
 //!
@@ -17,11 +17,11 @@
 //! server. A reference server answers one request at a time on every platform, because its walk
 //! runs on a thread that a fork would not copy.
 //!
-//! Servers are pooled by `Key`, which contains everything that the load depends on: the engine, the
-//! input, and the purpose. A type edit therefore starts a new server. The least recently used
-//! server of the same purpose is evicted once the pool is full. Requests take an engine slot like
-//! any other engine run (`gate::acquire`). The foreground and background limits therefore still
-//! apply. The server process runs under the same memory cap.
+//! Servers are pooled by `Key`, which contains everything the load depends on: the engine, the
+//! input, and the purpose. A type edit starts a new server, and the least recently used server
+//! of the same purpose is evicted once the pool is full. Requests take an engine slot like any
+//! other engine run (`gate::acquire`), so the foreground and background limits still apply. The
+//! server process runs under the same memory cap.
 
 use super::{gate, memory, process};
 use crate::{Cancellation, Error, Result};
@@ -47,7 +47,7 @@ use std::{
 /// Each server loads a whole program, so only a few are kept.
 const POOL: usize = 2;
 
-/// Idle time after which a server is stopped.
+/// Idle duration before a server is stopped.
 const IDLE: Duration = Duration::from_secs(600);
 
 /// Time a server may take to load its program.
@@ -209,8 +209,8 @@ pub(crate) fn decompile(
 ///
 /// # Errors
 ///
-/// Returns the failure reported in the answer. Also returns the errors of a server that could not
-/// start or stopped twice in a row.
+/// Returns the failure reported in the answer, or an error if the server could not start or
+/// stopped twice in a row.
 pub(crate) fn ask(
     key: &Key,
     request: Request,
@@ -360,8 +360,8 @@ fn start(key: &Key, cancel: &Cancellation, background: bool) -> Result<Server> {
         Ok(Some(Ok(opened))) => {
             server.refused = opened.refused;
 
-            // Each request of a forking server runs in a copy of the loaded server. The size of
-            // the loaded server is therefore the memory that a background engine counts.
+            // Each request on a forking server runs in a copy of the loaded server, so the loaded
+            // server's size is what counts toward background engine memory.
             if background && key.forks() {
                 let pid = server.child.lock().unwrap().id();
                 if let Some(resident) = memory::MemoryWatch::new(pid).sample() {

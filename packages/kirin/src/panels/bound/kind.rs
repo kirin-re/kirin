@@ -1,13 +1,12 @@
-//! Kinds of bound panels and the functions that open them.
+//! Bound panel kinds and functions to open them.
 //!
-//! A kind is described by a [`Kind`]: its title, where new panels open, and closures that create,
-//! show, save, and restore the model of one panel. [`register`] turns that description into a panel
-//! kind of the dock. Every panel of the kind then gets the parts that all bound panels share: a
-//! [`Bound`] that is saved with the panel, the frame that shows the empty states, and the Follow
-//! items of the panel menu.
+//! Each kind is described by a [`Kind`]: its title, where new panels open, and closures that
+//! create, show, save, and restore a panel's model. [`register`] turns that description into a
+//! dock panel kind. Every panel of that kind gets the shared bound-panel pieces: a [`Bound`]
+//! saved with the panel, the frame for empty states, and the Follow items in the panel menu.
 //!
-//! The description consists of closures rather than a trait so that kinds can be built at run
-//! time, such as one kind for each panel that an extension declares.
+//! The description uses closures rather than a trait so that kinds can be built at run time, such
+//! as one kind for each panel an extension declares.
 
 use std::rc::Rc;
 
@@ -25,35 +24,35 @@ use zgui::reactive::UnsyncCallback;
 use super::binding::Bound;
 use super::frame::BoundFrameProps;
 
-/// Description of a kind of bound panel.
+/// Description of a bound panel kind.
 ///
-/// `M` is the model of one panel. It holds the state of the panel that is not part of its binding,
-/// and it lives as long as the panel, while the view is built again on every mount.
+/// `M` is the panel's model and stores state outside its binding. It lives as long as the panel,
+/// whereas the view is rebuilt on every mount.
 pub struct Kind<M> {
     pub id: PanelKind,
-    /// Returns the title of the tab.
+    /// Returns the tab title.
     pub title: Rc<dyn Fn() -> String>,
     pub placement: Placement,
-    /// Creates the model of a new panel.
+    /// Creates the model for a new panel.
     pub create: Rc<dyn Fn(PanelId, Bound) -> M>,
-    /// Builds the content of the panel. The frame shows it only while the panel retains a context.
+    /// Builds the panel's content. The frame shows it only while the panel retains a context.
     pub view: Rc<dyn Fn(M, Bound) -> AnyView>,
-    /// Saves and restores the state of the model, or `None` if the session saves only the binding.
+    /// Saves and restores the model's state, or `None` if the session saves only the binding.
     pub state: Option<State<M>>,
 }
 
-/// State of the model of a bound panel that the session saves.
+/// Session-persisted state for a bound panel's model.
 pub struct State<M> {
-    /// Returns the state of the model in the form in which the session saves it.
+    /// Returns the model's state in the format saved by the session.
     pub save: Rc<dyn Fn(M) -> serde_json::Value>,
-    /// Applies the saved state to a new model.
+    /// Applies saved state to a new model.
     ///
-    /// Returns an error if the saved state cannot be read. The session then shows the panel as one
-    /// that could not be restored.
+    /// Returns an error if the saved state cannot be read. The session then shows a placeholder
+    /// indicating the panel could not be restored.
     pub restore: Rc<Restore<M>>,
 }
 
-/// Function that applies the saved state of a bound panel to its new model.
+/// Function that applies a bound panel's saved state to its new model.
 pub type Restore<M> = dyn Fn(M, &serde_json::Value) -> Result<(), String>;
 
 impl<M> Clone for State<M> {
@@ -78,7 +77,7 @@ impl<M> Clone for Kind<M> {
     }
 }
 
-/// Model of one bound panel, as the panel store keeps it.
+/// Bound panel model as stored in the panel store.
 #[derive(Clone, Copy)]
 pub struct Panel<M: 'static> {
     pub bound: Bound,
@@ -86,7 +85,7 @@ pub struct Panel<M: 'static> {
 }
 
 impl<M: Copy + 'static> Kind<M> {
-    /// Creates and stores the model of panel `id`, following `binding`.
+    /// Creates and stores the model for panel `id`, following `binding`.
     fn insert(&self, id: PanelId, binding: Binding) -> Panel<M> {
         let create = Rc::clone(&self.create);
         App::get().panels.insert(id, self.id, move || {
@@ -98,13 +97,13 @@ impl<M: Copy + 'static> Kind<M> {
         })
     }
 
-    /// Returns the model of panel `id`, or `None` if the panel is not of this kind.
+    /// Returns the model for panel `id`, or `None` if the panel is not of this kind.
     pub fn get(&self, id: PanelId) -> Option<Panel<M>> {
         App::get().panels.get::<Panel<M>>(id)
     }
 }
 
-/// Registers `kind` as a panel kind of the dock.
+/// Registers `kind` as a dock panel kind.
 pub fn register<M: Copy + 'static>(kind: Kind<M>) {
     let spec = KindSpec {
         title: {
@@ -178,7 +177,7 @@ pub fn register<M: Copy + 'static>(kind: Kind<M>) {
     App::get().panels.register_kind(kind.id, spec);
 }
 
-/// Adds a new panel of `kind` to main window `window` that follows its active program view.
+/// Adds a new panel of `kind` to main window `window`, following its active program view.
 pub fn add<M: Copy + 'static>(kind: &Kind<M>, window: WindowKey) -> PanelId {
     let id = kirin_app::identity::allocate();
     let panel = kind.insert(id, Binding::FollowActive);
@@ -188,9 +187,9 @@ pub fn add<M: Copy + 'static>(kind: &Kind<M>, window: WindowKey) -> PanelId {
     id
 }
 
-/// Shows the panel of `kind` of main window `window` with `binding` and returns its model.
+/// Shows the `kind` panel in main window `window` with `binding` and returns its model.
 ///
-/// If the window has no panel of `kind`, one opens where the placement of the kind puts it.
+/// If the window has no panel of `kind`, opens one at the kind's default placement.
 pub fn reveal<M: Copy + 'static>(kind: &Kind<M>, window: WindowKey, binding: Binding) -> Panel<M> {
     let id = crate::workspace::shell::show_or_open(window, kind.id, || {
         let id = kirin_app::identity::allocate();
@@ -205,9 +204,9 @@ pub fn reveal<M: Copy + 'static>(kind: &Kind<M>, window: WindowKey, binding: Bin
     panel
 }
 
-/// Shows the panel of `kind` that follows the program view of `context`, and returns its model.
+/// Shows the `kind` panel following `context`'s program view and returns its model.
 ///
-/// The panel follows the active view if the view of `context` is the active one, so that it keeps
+/// If `context`'s view is the active one, the panel follows the active view so that it keeps
 /// following when the user switches views. Returns `None` if the view has closed.
 pub fn show_for<M: Copy + 'static>(kind: &Kind<M>, context: &ProgramContext) -> Option<Panel<M>> {
     let app = App::get();

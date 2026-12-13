@@ -169,7 +169,7 @@ fn kind_name(kind: &str) -> &'static str {
     })
 }
 
-/// Returns the view that a dock shows for a panel for which the panel store has no model.
+/// Returns the fallback view a dock shows when the panel store has no model for a panel.
 pub fn missing(_id: PanelId) -> AnyView {
     view! { box(class = "kirin-panel-missing") {} }.boxed()
 }

@@ -1,4 +1,4 @@
-//! List of the items of a panel that shows one item at a time beside the list.
+//! Sidebar item list for master-detail panels.
 //!
 //! The list goes on the start side of the panel, under a header. The header shows a summary, such
 //! as the number of items, followed by the actions of the panel. Clicking a row selects it.
@@ -43,7 +43,7 @@ pub fn MasterList(
     on_select: UnsyncCallback<usize>,
     /// Builds the content of a row.
     row: RowView,
-    /// Builds the items of the context menu of a row.
+    /// Builds the context menu items for a row.
     menu: RowView,
     children: Children,
 ) -> impl IntoView {

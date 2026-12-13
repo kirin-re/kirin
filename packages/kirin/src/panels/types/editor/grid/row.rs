@@ -9,7 +9,7 @@ use super::view::{Shape, column_key};
 use super::{Column, Cursor, Key, Move};
 use crate::widgets::type_input::TypeInputProps;
 
-/// Draws the row at `index` of the shape with a cell for each of its columns.
+/// Draws the row at `index` in `shape` with a cell for each column.
 #[component]
 pub(crate) fn GridRow(
     model: Model,
@@ -47,8 +47,9 @@ pub(crate) fn GridRow(
     }
 }
 
-/// Draws one cell of a row. The cell shows its text or a placeholder, or the editor while the cell
-/// is edited.
+/// Draws one cell of a row.
+///
+/// Shows the cell text, a placeholder, or the inline editor while the cell is being edited.
 #[component]
 fn GridCell(
     model: Model,

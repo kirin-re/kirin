@@ -21,7 +21,7 @@ pub(super) fn parse(result: &DecompilerOutput) -> Result<tree_sitter::Tree, Stri
     parser
         .set_language(&language)
         .map_err(|_| tr!("decompiled-code-unparsed"))?;
-    // Kuna's C printer can emit native linker names, which the C grammar cannot read. Passes a
+    // Kuna's C printer can emit native linker names, which the C grammar cannot read. Pass a
     // copy with those names replaced to the parser while keeping the document's original spelling.
     let source = if result.language == "c" {
         project_c_names(
@@ -137,8 +137,9 @@ pub(super) fn project_c_names<'a>(code: &str, names: impl IntoIterator<Item = &'
     String::from_utf8(output).expect("Only complete names were projected")
 }
 
-/// Returns the function definition at the top level of `tree`. The node kind depends on the
-/// language of `result`.
+/// Returns the top-level function definition in `tree`.
+///
+/// The node kind depends on the language of `result`.
 ///
 /// # Errors
 ///

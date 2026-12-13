@@ -1,8 +1,8 @@
-//! Export of signature files from the named functions of a program.
+//! Exporting signature files from a program's named functions.
 //!
 //! This is the reverse of [`crate::signatures`]. A decompile server fingerprints each function with
-//! the code that the matcher uses (`SignatureRecords`), and then writes a FLIRT `.sig` or a
-//! function-ID `.fid` file (`WriteSignatures`). With the file, the same functions can be named in
+//! the matcher's logic (`SignatureRecords`) and writes a FLIRT `.sig` or function-ID `.fid` file
+//! (`WriteSignatures`). With the file, the same functions can be named in
 //! other programs built from the same code.
 
 use crate::{Cancellation, Engine, Error, Result};
@@ -39,8 +39,8 @@ impl Engine {
     /// name stored in a FLIRT file. `types` are the user types that the decompile servers
     /// install for the program.
     ///
-    /// The file is written beside `path` and then moved over it. A failed export therefore
-    /// leaves an existing file unchanged.
+    /// The file is written beside `path` and then renamed into place, so a failed export leaves
+    /// any existing file unchanged.
     ///
     /// # Errors
     ///

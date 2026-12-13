@@ -57,7 +57,7 @@ fn unavailable() -> Option<String> {
 
 /// Shows an Open picker and returns the files chosen. Returns no files if the picker was cancelled.
 ///
-/// When the desktop cannot show a picker, a toast gives the reason, and no files are returned.
+/// When the desktop cannot show a picker, a toast shows the reason, and no files are returned.
 pub async fn pick_file(request: PickFile) -> Vec<PathBuf> {
     let chosen = zgui::reactive::blocking(move || {
         if let Some(message) = unavailable() {

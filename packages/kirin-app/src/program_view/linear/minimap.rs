@@ -5,7 +5,7 @@
 
 use crate::program_view::linear::{Listing, ListingKind};
 
-/// Kinds of the listing rows in one minimap bin.
+/// Listing row kinds present in one minimap bin.
 #[derive(Clone, Copy, Default)]
 pub struct Bin {
     /// If true, the bin contains a function heading.
@@ -35,8 +35,9 @@ pub struct Overview {
     /// First listing row and name of each mapped region sorted by row.
     pub regions: Vec<(u64, String)>,
 
-    /// Indexes into `regions` sorted by the number of listing rows in each region. The largest
-    /// region comes first.
+    /// Indexes into `regions` sorted by the number of listing rows in each region.
+    ///
+    /// The largest region comes first.
     label_priority: Vec<usize>,
 }
 
@@ -94,8 +95,8 @@ impl Overview {
 
     /// Returns the region labels that fit a minimap of `height` and their y positions.
     ///
-    /// `content_height` is the height at which the overview is drawn. The y positions are scaled
-    /// to it. When labels collide, the label of the larger region is kept, and a tiny
+    /// `content_height` is the overview's drawn height. The y positions are scaled
+    /// to it. When labels collide, the larger region's label is kept, and a tiny
     /// neighboring fragment loses its label instead.
     ///
     /// Each label is 14 pixels high and takes up 18 pixels, so neighboring labels are at least 18
@@ -156,7 +157,7 @@ pub fn thumb(height: f32, total_rows: u64, visible_rows: f32, top_row: f32) -> (
     ((height - size).max(0.) * fraction, size)
 }
 
-/// Returns the top row to show when the grab point of a dragged thumb is at `pointer`.
+/// Returns the top row to show when a dragged thumb's grab point is at `pointer`.
 ///
 /// `grab` is the distance in pixels from the top of the thumb to the point where it was grabbed.
 pub fn scroll_row(

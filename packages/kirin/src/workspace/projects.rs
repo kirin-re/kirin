@@ -88,7 +88,7 @@ pub enum AlreadyOpen {
     File,
 }
 
-/// Shows the open project that contains `image` in its window and says so in a toast.
+/// Shows the open project that contains `image` in its window and displays a toast.
 pub fn show_open_project(workspace: Workspace, image: &str, what: AlreadyOpen) {
     let owner = App::get()
         .hub
@@ -159,7 +159,7 @@ async fn open_in(workspace: Workspace, load: Load) -> bool {
             let file = load.file();
             for program in core_project::adopt(&load, *opened, workspace.key) {
                 // Analysis that the cache no longer contains runs again in the background with the
-                // options that the project recorded.
+                // options stored in the project.
                 let target = Target::imported(&program.prepared);
                 crate::workspace::views::open(workspace, program.prepared, file.clone());
                 if let Some(options) = program.pending {
@@ -201,7 +201,7 @@ fn debug_save_path() -> Option<PathBuf> {
     std::env::var_os("KIRIN_DEBUG_SAVE_AS").map(PathBuf::from)
 }
 
-/// Saves the project that contains `image`. Asks for a file if it has none or if `choose` is set.
+/// Saves the project that contains `image`, prompting for a file if needed or if `choose` is set.
 ///
 /// Calls `then` with whether the project was saved.
 pub fn save_project(
@@ -241,7 +241,7 @@ pub fn save_project(
     });
 }
 
-/// Closes every view of the project that contains `image` and asks about unsaved changes first.
+/// Closes every view of the project that contains `image` after prompting about unsaved changes.
 pub fn close_project(workspace: Workspace, image: String) {
     if drafts_block(workspace.frame) {
         return;
@@ -298,8 +298,8 @@ fn removing(id: PanelId) -> bool {
     REMOVING.with_borrow(|r| r.contains(&id))
 }
 
-/// Returns the image and title of the project of program view `panel` if that view is the last one
-/// with unsaved changes.
+/// Returns the image and title of `panel`'s project if `panel` is its last view with unsaved
+/// changes.
 ///
 /// Removed views do not count as other views of the project.
 fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
@@ -311,7 +311,7 @@ fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
     (modified && !others).then_some((image, title))
 }
 
-/// Closes panel `id`, as its close button does.
+/// Closes panel `id`, matching its close button.
 ///
 /// If it is the last view of a project with unsaved changes, the user is asked whether to save
 /// first.
@@ -536,7 +536,7 @@ pub fn views_closed(window: WindowKey) {
 // MARK: Windows and quitting
 //
 
-/// Closes the window of `workspace` and its project, and asks about unsaved changes first.
+/// Closes `workspace`'s window and its project after prompting about unsaved changes.
 ///
 /// Closing the last window quits instead.
 pub fn close_window(workspace: Workspace) {
@@ -611,7 +611,7 @@ fn remove_window(workspace: Workspace) {
 
 /// Quits once every modified project is saved or discarded.
 ///
-/// The prompts appear in the window of `frame`.
+/// Prompts appear in `frame`'s window.
 pub fn quit(frame: Frame) {
     let workspaces = Workspaces::get();
     if crate::project::cleanup::quitting() {

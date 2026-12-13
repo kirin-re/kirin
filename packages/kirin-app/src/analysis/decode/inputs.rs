@@ -1,6 +1,7 @@
 //! Inputs of background decoding from project knowledge.
 //!
-//! Background decoding inputs are prepared on a worker thread from project knowledge.
+//! [`Inputs`] contains the knowledge facts needed for one baseline, and [`Prepared`] pairs them
+//! with the baseline and knowledge allocations they were derived from on a worker thread.
 
 use crate::knowledge::{ClassifiedRange, Knowledge};
 use kirin_core::program::Program;
@@ -33,7 +34,7 @@ pub struct Inputs {
 
 /// Inputs prepared for a specific baseline and knowledge document.
 ///
-/// The preparation owns both `Arc`s so that their allocations stay alive and `matches` can compare
+/// The preparation owns both `Arc`s so that their allocations remain alive and `matches` can compare
 /// pointers. Revision numbers repeat when a project is reopened, so comparing them cannot tell two
 /// preparations apart.
 pub struct Prepared {

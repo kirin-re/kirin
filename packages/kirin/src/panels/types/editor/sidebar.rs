@@ -1,7 +1,7 @@
-//! List of every type of the program beside the selected type.
+//! Type list sidebar beside the selected type.
 //!
-//! The types are sorted by name. The header of the list counts them and has a New menu, Import C…,
-//! Undo, and the toggle that links or unlinks the panel.
+//! Lists every type in the program sorted by name. The header shows the count along with the
+//! New menu, Import C…, Undo, and the panel link toggle.
 
 use std::rc::Rc;
 
@@ -88,7 +88,7 @@ pub(crate) fn Sidebar(model: Model, bound: Bound) -> impl IntoView {
     }
 }
 
-/// Shows the kind, name, and size of the type at `index` of the sorted list.
+/// Shows the kind, name, and size for the type at `index` in the sorted list.
 #[component]
 fn TypeRow(model: Model, index: usize) -> impl IntoView {
     let entry = move || model.sorted.with(|s| s.get(index).cloned());
@@ -112,7 +112,7 @@ fn TypeRow(model: Model, index: usize) -> impl IntoView {
     }
 }
 
-/// Builds the context menu of the type at `index` of the sorted list.
+/// Builds the context menu for the type at `index` in the sorted list.
 #[component]
 fn TypeMenu(model: Model, index: usize) -> impl IntoView {
     let Some((id, def)) = model.sorted.with_untracked(|s| s.get(index).cloned()) else {

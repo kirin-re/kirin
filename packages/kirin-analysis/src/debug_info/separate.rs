@@ -2,12 +2,12 @@
 //!
 //! Kirin looks for the separate file in the places where GDB looks for it.
 //!
-//! An ELF stripped of its DWARF refers to its debug file in one of two ways:
+//! Separate debug files are located from a stripped ELF binary in one of two ways:
 //!
 //! - A build ID note. The file is looked up as `/usr/lib/debug/.build-id/xx/yyyy.debug`.
 //! - A `.gnu_debuglink` section, which contains a file name and a CRC-32. The file is looked up
-//!   beside the program, in its `.debug` folder, and under each debug root in the directory path of
-//!   the program.
+//!   beside the program, in its `.debug` folder, and under each debug root in the program's
+//!   directory path.
 //!
 //! A debug file that dwz has shrunk also has a `.gnu_debugaltlink` section with the path and build
 //! ID of a supplementary file. The supplementary file is looked up beside the debug file first,
@@ -37,7 +37,7 @@ pub fn roots() -> Vec<PathBuf> {
     ]
 }
 
-// Keys of the separate debug file that a program refers to.
+// Build ID and debug link of a program's separate debug file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Wanted {
     build_id: Option<Vec<u8>>,
@@ -178,12 +178,12 @@ pub struct Found {
     pub sup: Option<(PathBuf, kirin_core::bytes::Bytes)>,
 }
 
-/// Result of searching for the separate debug file of a program.
+/// Result of searching for a program's separate debug file.
 pub enum Located {
     /// The debug file was found, and so was its supplementary file if it has one.
     Found(Found),
 
-    /// The program refers to a debug file that was not found. The string is the file name to
+    /// The program has a debug link whose file was not found. Contains the file name to
     /// look for.
     Missing(String),
 }
@@ -195,8 +195,8 @@ pub enum Located {
 /// Returns `None` in these cases:
 ///
 /// - The program is not ELF, or it has DWARF of its own.
-/// - The program does not refer to a debug file.
-/// - The program refers to its debug file only by build ID, and no file with that ID is found.
+/// - The program has neither a build ID nor a debug link.
+/// - The program has only a build ID, and no file with that ID is found.
 ///   Nearly every program has a build ID, so this is not reported as missing.
 ///
 /// Returns `Located::Missing` if the program has a debug link and the debug file or its
@@ -205,7 +205,7 @@ pub fn locate(object: &[u8], source: &Path) -> Option<Located> {
     locate_in(object, source, &roots())
 }
 
-/// Locates the separate debug file as [`locate`] does, but searches `roots` instead of [`roots()`].
+/// Locates the separate debug file like [`locate`], searching `roots` instead of [`roots()`].
 pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Located> {
     let file = object::File::parse(object).ok()?;
     if !matches!(file.format(), object::BinaryFormat::Elf) || has_dwarf(&file) {
@@ -258,7 +258,7 @@ pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Loca
     Some(Located::Found(Found { path, bytes, sup }))
 }
 
-/// Finds the supplementary dwz file of the debug file `bytes`, which was read from `path`.
+/// Finds the supplementary dwz file for the debug file `bytes` read from `path`.
 ///
 /// For a program with its own DWARF, the caller passes the program as the debug file. The
 /// supplementary file is searched for beside `path` under its name, then by build ID under `roots`,
@@ -266,7 +266,7 @@ pub fn locate_in(object: &[u8], source: &Path, roots: &[PathBuf]) -> Option<Loca
 ///
 /// # Returns
 ///
-/// Returns `Ok(None)` if `bytes` is not an object file or does not refer to a supplementary file.
+/// Returns `Ok(None)` if `bytes` is not an object file or has no `.gnu_debugaltlink` section.
 ///
 /// # Errors
 ///
@@ -305,12 +305,15 @@ pub fn supplementary(
         })
 }
 
-/// Registers `path`, chosen by the user, as the separate debug file of `object`.
+/// Registers `path`, chosen by the user, as the separate debug file for `object`.
 ///
 /// # Errors
 ///
-/// Returns a user-facing message if the program does not refer to a debug file, or if `path` cannot
-/// be read, contains no DWARF, or does not match the program.
+/// Returns a user-facing message in any of these cases:
+///
+/// - `object` has neither a build ID nor a debug link.
+/// - `path` cannot be read or contains no DWARF.
+/// - `path` does not match the program's build ID or debug-link CRC.
 pub fn choose(object: &[u8], path: &Path) -> Result<(), String> {
     let name = path
         .file_name()

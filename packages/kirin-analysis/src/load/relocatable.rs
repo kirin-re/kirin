@@ -52,7 +52,7 @@ pub(crate) fn start_of(sections: &[ObjectSection], index: usize) -> Option<u64> 
         .map(|section| section.start)
 }
 
-/// Reads the relocatable `object` at the addresses of `layout` into a program without analysis.
+/// Reads the relocatable `object` at the addresses in `layout` into a program without analysis.
 ///
 /// The memory contains the file bytes, before any relocation is applied. `offset` is where
 /// `bytes` starts in the source file. Only an archive member has a nonzero offset.
@@ -217,10 +217,10 @@ fn sections(
     Ok((regions, memory))
 }
 
-// Returns the data symbols and linkage of `object` at the addresses of `layout`.
+// Returns `object`'s data symbols and linkage at the addresses in `layout`.
 //
-// The address of an import is the one the engine placed for its external symbol. An import
-// that no relocation references has no address.
+// Each import uses the address the engine assigned to its external symbol. Imports not
+// referenced by any relocation have no address.
 fn symbols(object: &object::File, layout: &ObjectLayout) -> (DataEvidence, Linkage) {
     let thumb = object.architecture() == object::Architecture::Arm;
     let address = |symbol: &object::Symbol| {

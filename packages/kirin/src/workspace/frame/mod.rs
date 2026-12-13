@@ -31,7 +31,7 @@ use crate::workspace::session::Layout;
 pub struct Frame {
     /// Key of the window itself.
     pub own: WindowKey,
-    /// Key of the main window to which this window belongs. For a main window, this is its own key.
+    /// Key of the main window this window belongs to. For a main window, this is its own key.
     pub main: WindowKey,
     pub dock: Dock,
     /// zgui window. It is set once the window has opened.
@@ -118,7 +118,7 @@ pub struct Opening {
     pub request: StoredValue<Option<OpenRequest>, LocalStorage>,
     /// Counter incremented by every new import or cancel. Results from an older import are dropped.
     pub generation: StoredValue<u64, LocalStorage>,
-    /// Project to which the running import adds, or `None` for a new project.
+    /// Target project for the running import, or `None` for a new project.
     pub into: StoredValue<Option<String>, LocalStorage>,
 }
 
@@ -297,7 +297,7 @@ impl Workspace {
         !self.views().is_empty()
     }
 
-    /// Returns the first image of the project of this window.
+    /// Returns the first image of this window's project.
     pub fn project(self) -> Option<String> {
         App::get()
             .hub

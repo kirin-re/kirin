@@ -1,6 +1,6 @@
-//! Frame around the view of a bound panel.
+//! Frame around a bound panel's view.
 //!
-//! The dock mounts a new view whenever the panel moves. The view reads the model of the panel.
+//! The dock mounts a new view whenever the panel moves, and the view reads the panel's model.
 
 use std::rc::Rc;
 
@@ -20,10 +20,9 @@ enum Show {
     Content,
 }
 
-/// Shows the content of a bound panel, or the state that replaces it while the panel has no context.
+/// Shows a bound panel's content, or a placeholder state while the panel has no context.
 ///
-/// `kind` is set as the `data-kind` attribute of the frame so that the stylesheet of the kind can
-/// pad it.
+/// Sets `kind` as the frame's `data-kind` attribute so that its stylesheet can pad it.
 #[component]
 pub fn BoundFrame(
     kind: PanelKind,

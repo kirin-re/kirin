@@ -1,5 +1,4 @@
 //! Decompiler output fixtures for tests.
-//!
 
 use super::DecompilerOutput;
 

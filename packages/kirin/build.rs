@@ -1,4 +1,4 @@
-//! Embedding of the bundled themes, icons, and translation catalogs into the binary.
+//! Embedding bundled themes, icons, and translation catalogs into the binary.
 //!
 //! The themes are `themes/*.css`, the icons are `icons/*.svg`, and the catalogs are
 //! `locales/<locale>/*.ftl`. Adding a file to any of these folders bundles it without further

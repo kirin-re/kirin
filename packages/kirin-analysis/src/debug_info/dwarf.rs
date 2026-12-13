@@ -23,7 +23,7 @@ use std::{
 // MARK: Declarations
 //
 
-/// C declarations that [`declarations`] read from the debug info of one object.
+/// C declarations read by [`declarations`] from an object's debug info.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Declarations {
     /// C text defining every written type.
@@ -49,8 +49,7 @@ pub struct Declarations {
 
     /// If true, the object is relocatable.
     ///
-    /// Its addresses are section offsets. The caller therefore matches entities to the program
-    /// by name.
+    /// Its addresses are section offsets, so the caller matches entities to the program by name.
     pub relocatable: bool,
 
     /// Offset of the call frame address (CFA) from the stack pointer at function entry.
@@ -72,7 +71,7 @@ pub struct Entity {
     /// C declaration of the entity.
     pub declaration: String,
 
-    /// Name, frame-base offset, and C declaration of each named stack local of the function.
+    /// Name, frame-base offset, and C declaration for each named stack local in the function.
     ///
     /// The offset comes from `DW_OP_fbreg`. Only direct children of the function are listed, so
     /// locals in nested blocks are left out.
@@ -167,7 +166,9 @@ pub(super) struct Die {
     /// Element count of a subrange.
     pub(super) count: Option<u64>,
 
-    /// If false, a function type without parameters takes any arguments.
+    /// If true, the function type has an explicit parameter prototype.
+    ///
+    /// When false, a function type without parameters accepts any arguments.
     pub(super) prototyped: bool,
 
     /// Entry address of a subprogram, or the fixed address of a variable.
@@ -192,7 +193,7 @@ pub(super) fn write(dies: &HashMap<usize, Die>, pointer: usize) -> Declarations 
     Writer::new(dies, pointer).write()
 }
 
-/// Reason that the DWARF of a file could not be read as declarations.
+/// Reason a file's DWARF could not be read as declarations.
 #[derive(Debug)]
 pub enum DwarfError {
     /// The file has no `.debug_info` section.
@@ -201,7 +202,7 @@ pub enum DwarfError {
     /// The file or archive member could not be opened.
     Source(crate::Error),
 
-    /// The file or its DWARF is malformed. The text is the reader's, in English.
+    /// The file or its DWARF is malformed. Contains the reader's English error message.
     Unreadable(String),
 }
 
@@ -289,10 +290,10 @@ fn load<'a>(
     .map_err(|e| e.to_string())
 }
 
-/// Reads the DWARF of `object` as [`declarations`] does, and resolves references into `sup`.
+/// Reads the DWARF of `object` like [`declarations`] and resolves references into `sup`.
 ///
-/// `sup` is the supplementary file that `.gnu_debugaltlink` refers to. dwz writes such a file for
-/// the debug files of a package.
+/// `sup` is the supplementary file named in `.gnu_debugaltlink`, which dwz writes for a
+/// package's debug files.
 ///
 /// # Errors
 ///
@@ -455,7 +456,7 @@ impl Dies {
         let entry = node.entry();
         let offset = self.global(unit, entry.offset());
         if entry.tag() == gimli::DW_TAG_imported_unit {
-            // This unit includes a unit of the supplementary file.
+            // This unit includes a unit from the supplementary file.
             match entry.attr_value(gimli::DW_AT_import) {
                 Some(AttributeValue::DebugInfoRefSup(target)) => self.imported.push(target.0),
                 Some(AttributeValue::DebugInfoRef(target)) if self.sup => {
@@ -533,8 +534,8 @@ impl Dies {
                         die.location = attribute.udata_value().map(|v| v as i64)
                     }
                     gimli::DW_AT_const_value => {
-                        // Reading a signed enumerator value through `udata` gives an unsigned
-                        // value, so the value is read in the form that the attribute specifies.
+                        // Reading a signed enumerator value through `udata` returns an unsigned
+                        // value, so read it using the attribute's own encoding.
                         die.location = match value {
                             AttributeValue::Sdata(v) => Some(v),
                             AttributeValue::Udata(v) => Some(v as i64),
@@ -898,8 +899,8 @@ impl<'a> Writer<'a> {
                 .iter()
                 .map(|c| &self.dies[c])
                 .filter_map(|c| {
-                    // The stack slot of a parameter is listed with a `_1` suffix (`count_1`) so
-                    // that its name differs from the name of the parameter.
+                    // A parameter's stack slot is listed with a `_1` suffix (`count_1`) so
+                    // that its name does not collide with the parameter.
                     let name = match c.tag {
                         Tag::Variable => c.name.clone()?,
                         Tag::Parameter => format!("{}_1", c.name.as_ref()?),
@@ -984,7 +985,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    // Returns the name under which `offset` is written. Returns `None` if `offset` is not a type
+    // Returns the name used when writing `offset`, or `None` if `offset` is not a type
     // definition with a C name.
     fn writable_name(&self, offset: usize) -> Option<String> {
         let die = &self.dies[&offset];
@@ -1013,8 +1014,8 @@ impl<'a> Writer<'a> {
         kirin_core::types::identifier(&name).then_some(name)
     }
 
-    // Returns the name of a record. An unnamed record gets the name of its typedef (`typedef struct
-    // { } T;`).
+    // Returns the name of a record, using its typedef name (`typedef struct { } T;`) when
+    // unnamed.
     fn record_name(&self, offset: usize) -> Option<String> {
         let die = &self.dies[&offset];
         if let Some(name) = &die.name {
@@ -1516,7 +1517,7 @@ fn base(die: &Die) -> Option<String> {
     })
 }
 
-/// Reads the embedded DWARF of the program at `path` as C declarations.
+/// Reads the embedded DWARF from the program at `path` as C declarations.
 ///
 /// `member` selects an archive member. The file is read synchronously, so call this function on a
 /// worker thread.

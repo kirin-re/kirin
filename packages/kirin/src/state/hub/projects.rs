@@ -13,12 +13,12 @@ use std::{path::PathBuf, sync::Arc};
 pub struct State {
     /// Main window that shows the project ([`crate::state::hub::WindowKey`]).
     pub window: u64,
-    /// Programs of the project in the order in which they were added.
+    /// Programs in the project, in the order they were added.
     pub programs: Vec<ProjectProgram>,
     /// Knowledge of the project. It is `None` until the project is created or opened. A busy or
     /// failed project keeps the knowledge that it last had.
     pub document: Option<Arc<Knowledge>>,
-    /// Status that controls whether the project can take an edit now.
+    /// Status that controls whether the project can accept an edit now.
     pub status: Status,
     /// Project file. It is `None` until an untitled project is saved for the first time.
     pub file: Option<PathBuf>,
@@ -26,11 +26,11 @@ pub struct State {
     pub saved: u64,
     /// Name of the program for prompts and suggested file names.
     pub name: String,
-    /// Binary from which the project was imported. The Save As dialog uses it.
+    /// Original binary the project was imported from. Used by the Save As dialog.
     pub source: Option<PathBuf>,
 }
 
-/// State of the knowledge of a project, which controls whether the project can take an edit.
+/// Readiness state of a project's knowledge, controlling whether edits are accepted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     /// The knowledge is being created, or an edit is being saved into it.
@@ -54,7 +54,7 @@ impl State {
             .find(|program| program.image == image)
     }
 
-    /// Returns the images of the programs of the project in the order in which they were added.
+    /// Returns the project's program images in the order they were added.
     pub fn images(&self) -> Vec<String> {
         self.programs
             .iter()
@@ -62,7 +62,7 @@ impl State {
             .collect()
     }
 
-    /// Returns the message of the failure that stops the project from taking edits.
+    /// Returns the failure message preventing the project from accepting edits.
     pub fn failure(&self) -> Option<String> {
         match &self.status {
             Status::Failed(error) => Some(error.clone()),
@@ -70,7 +70,7 @@ impl State {
         }
     }
 
-    /// Returns the reason why the project cannot take an edit now, or `None` if it can.
+    /// Returns the reason why the project cannot accept an edit now, or `None` if it can.
     pub fn blocker(&self) -> Option<String> {
         match &self.status {
             Status::Ready => None,

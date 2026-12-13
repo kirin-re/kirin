@@ -1,6 +1,6 @@
 //! Construction of the linear listing.
 //!
-//! The builder visits the memory regions in address order. Each region gets a heading row unless an
+//! The builder visits the memory regions in address order. Each region has a heading row unless an
 //! object crosses into it. Objects inside the region become rows. Bytes inside a region that no
 //! object covers become unclassified rows, and runs of filler are collapsed into padding.
 
@@ -8,10 +8,7 @@ use super::Listing;
 use super::rows::{Fill, Row, Span, object_row};
 use kirin_core::program::{AnalysisObject, Function, Program};
 
-//
-// MARK: Listing construction
-//
-/// Unclassified runs at least this long get a heading row.
+/// Minimum byte length of an unclassified run that is preceded by a gap heading.
 const GAP_HEADING_BYTES: u64 = 32;
 
 /// Filler runs of at least this many whole lines are collapsed.
@@ -19,7 +16,7 @@ const PADDING_LINES: u64 = 4;
 
 /// Pushes the rows for the unclassified bytes in `start..end`.
 ///
-/// A run of at least `GAP_HEADING_BYTES` gets a gap heading first.
+/// A run of at least `GAP_HEADING_BYTES` is preceded by a gap heading.
 fn push_unclassified(program: &Program, listing: &mut Listing, start: u64, end: u64) {
     if end - start >= GAP_HEADING_BYTES {
         listing.push(Span::Single(Row::Gap { start, end }));
@@ -142,13 +139,13 @@ impl Listing {
     ///
     /// # Errors
     ///
-    /// Returns the error of [`Program::check`] if the program is invalid.
+    /// Returns the error from [`Program::check`] if the program is invalid.
     pub fn new(program: &Program) -> Result<Self, &'static str> {
         program.check()?;
         let mut regions: Vec<_> = program.regions.iter().collect();
         regions.sort_by_key(|r| r.start);
 
-        // Only the first function at each start address is kept, in address order. Objects also
+        // Functions are sorted by start address, keeping only the first at each address. Objects also
         // arrive in address order, so a cursor finds each function heading without a search.
         let mut function_starts: Vec<(u64, &Function)> =
             program.functions.iter().map(|f| (f.start, f)).collect();
@@ -161,7 +158,7 @@ impl Listing {
         };
         let mut next_function = 0;
 
-        // Branch targets, loader labels, and user names get a label row, unless a function heading
+        // Branch targets, loader labels, and user names have a label row unless a function heading
         // is already at the address. The addresses that `has_label_row` checks are gathered here
         // once for the whole program. Objects arrive in address order, so a cursor over the sorted
         // labels finds whether each instruction has a label without a lookup.

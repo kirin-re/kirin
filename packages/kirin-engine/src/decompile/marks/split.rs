@@ -2,10 +2,10 @@
 //!
 //! The merge pass joins values that share storage into one variable when their lives do not
 //! overlap. Each value has the merge group it was given, so a variable whose values belong to
-//! several groups is one that the pass chose to merge.
+//! several groups was merged by the pass.
 //!
-//! A split is given as the data-flow hash of one value, with the address at which that hash is
-//! anchored. The next decompile maps an unnamed, isolated Symbol over that value without a type
+//! A split is specified by a value's data-flow hash and its anchor address. The next decompile
+//! maps an unnamed, isolated Symbol over that value without a type
 //! lock. The merge pass then gives the value its own variable. Any values that must stay with it
 //! join that variable. The naming pass numbers that variable, and type inference types it.
 
@@ -43,8 +43,8 @@ pub(super) fn seeds(prog: &ConsoleProgram, splits: &[Split]) -> Vec<DynamicSymbo
         .collect()
 }
 
-// Returns, for each split, whether the variable of its value has no value of another merge
-// group.
+// Returns, for each split, whether its value's variable contains no values from other
+// merge groups.
 pub(super) fn outcomes(prog: &ConsoleProgram, fd: &mut Funcdata, splits: &[Split]) -> Vec<bool> {
     splits
         .iter()

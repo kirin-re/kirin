@@ -70,7 +70,7 @@ impl Keymap {
         })
     }
 
-    /// Returns the first key bound to `command` in the spelling of the table.
+    /// Returns the first key bound to `command` in binding-table notation.
     pub fn first(self, command: &str) -> Option<String> {
         self.effective.with(|b| {
             b.iter()
@@ -88,7 +88,7 @@ impl Keymap {
     ///
     /// # Errors
     ///
-    /// Returns the error of saving. The overrides remain changed in memory.
+    /// Returns the save error if writing fails. The overrides remain updated in memory.
     pub fn edit(self, change: impl FnOnce(&mut Keybindings)) -> Result<(), String> {
         self.overrides.update(change);
         self.overrides.with_untracked(Keybindings::save)

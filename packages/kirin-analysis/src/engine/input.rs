@@ -2,7 +2,7 @@
 //!
 //! - Most programs are read from their own file.
 //! - A raw image is read through its memory map.
-//! - Decoding of a linked program reads a memory map of its executable memory (`decode_input`).
+//! - Decoding a linked program reads a memory map of its executable memory (`decode_input`).
 
 use super::memory_map;
 use crate::{Cancellation, Error, Result};
@@ -47,12 +47,12 @@ pub(crate) fn container(source: &Path, member: Option<&str>) -> Input {
     input
 }
 
-/// Returns the engine input for decoding the code of `program`.
+/// Returns the engine input for decoding `program`'s code.
 ///
 /// Decoding needs only the bytes at addresses. Loading the whole file, with its symbols,
-/// debug info, and runtime metadata, costs seconds per run on a large binary. A linked
-/// program is therefore read through a memory map of its executable memory, in the language
-/// that discovery reported for it.
+/// debug info, and runtime metadata, costs seconds per run on a large binary, so a linked
+/// program is read through a memory map of its executable memory in the language discovery
+/// reported.
 ///
 /// Discovery, strings, and decompiling read the file itself through `for_program`. So do raw
 /// images, archive members, relocatable objects, and programs without a reported language.

@@ -1,6 +1,6 @@
 //! Hover previews of operands and items in the linear listing.
 //!
-//! A preview shows either the lines at the target of an operand or the sources that refer to an
+//! A preview shows either the lines at an operand's target or the sources referring to an
 //! item. Each line has an address to navigate to unless it is informational. The lines are
 //! tokenized like assembly, so the preview reads like the listing.
 
@@ -16,7 +16,7 @@ pub struct Preview {
     /// Title shown above the lines.
     pub title: String,
 
-    /// Lines in the order in which they are shown.
+    /// Lines in display order.
     pub lines: Vec<Line>,
 }
 
@@ -64,7 +64,7 @@ fn push_kind(out: &mut assembly::Line, text: &str, kind: Kind) {
     out.tokens.push((start..out.text.len(), kind));
 }
 
-// Returns the text of `row` with the tokens of the listing, but without the address column.
+// Returns `row`'s tokenized listing text without the address column.
 fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> assembly::Line {
     let [label, _, comment] =
         crate::program_view::linear::text::selection_parts(program, row, knowledge, true);
@@ -218,9 +218,9 @@ pub fn target(
 
 /// Returns a preview of the sources that refer to the item at `address`.
 ///
-/// Shows up to `limit` sources. Each line starts with the place of its source. When the referring
+/// Shows up to `limit` sources. Each line starts with the source's location. When the referring
 /// row is an instruction or data row, the line also shows that row. Each line ends with the
-/// reference kind. A final line gives the number of sources left out.
+/// reference kind. A final line shows the number of omitted sources.
 pub fn references(
     program: &Program,
     knowledge: Option<&Knowledge>,
@@ -251,7 +251,7 @@ pub fn references(
                 text.text.push_str("  ");
                 let mut source = row_text(program, knowledge, &row);
 
-                // The comment of the row would crowd out the reference kind.
+                // The row's comment would crowd out the reference kind.
                 if let Some(at) = source
                     .tokens
                     .iter()

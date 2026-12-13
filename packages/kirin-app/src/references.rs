@@ -86,11 +86,11 @@ impl Reference {
 ///
 /// The two directions come from different analyses:
 ///
-/// - Outgoing references are those that decoding found in each instruction. The listing
+/// - Outgoing references come from decoded instructions. The listing
 ///   shows them, and navigation follows them. They are sorted by source, and within one
 ///   source they are in the order they were found.
 ///
-/// - Incoming references are those that the engine's reference walk found
+/// - Incoming references come from the engine's reference walk
 ///   (`Program::references`). They are sorted by target, then by source.
 ///
 /// Pointers stored in typed data are references in both directions.
@@ -286,8 +286,7 @@ impl Index {
         }
     }
 
-    /// Returns the references whose source is exactly `address` in the order in which they were
-    /// found.
+    /// Returns the references whose source is exactly `address` in the order they were found.
     pub fn outgoing(&self, address: u64) -> &[Reference] {
         Self::equal(&self.outgoing, |r| r.source, address)
     }

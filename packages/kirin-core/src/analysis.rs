@@ -2,7 +2,7 @@
 //!
 //! Importing a binary loads only its bytes and headers. The user then picks [`AnalysisOptions`]
 //! in the Analysis options dialog, and the project stores them with the program so that reopening
-//! or analyzing again gives the same result.
+//! or analyzing again produces the same result.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -58,7 +58,7 @@ impl Default for AnalysisOptions {
 }
 
 impl AnalysisOptions {
-    /// Returns the paths of the signature files of `kind` in the order they were configured.
+    /// Returns the configured signature file paths matching `kind`, preserving configuration order.
     pub fn signatures_of(&self, kind: SignatureKind) -> impl Iterator<Item = &PathBuf> {
         self.signatures
             .iter()
@@ -90,7 +90,7 @@ pub enum SignatureKind {
 }
 
 impl SignatureKind {
-    /// Infers the signature format from the file extension of `path`.
+    /// Infers the signature format from `path`'s file extension.
     ///
     /// The extension is compared without regard to case. Returns `None` for any other extension.
     pub fn of(path: &Path) -> Option<Self> {
@@ -123,7 +123,7 @@ pub struct LibraryMatch {
     #[serde(default)]
     pub file: Option<PathBuf>,
 
-    /// Library name from the header of the matching FLIRT file.
+    /// Library name from the matching FLIRT file header.
     #[serde(default)]
     pub library: Option<String>,
 }

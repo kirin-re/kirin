@@ -55,7 +55,7 @@ pub struct InstructionReferences {
 }
 
 impl InstructionReferences {
-    /// Creates the complete references of a walk that also started from `declared`.
+    /// Creates a complete reference set for a walk that also started from `declared`.
     pub fn complete(references: Vec<InstructionReference>, declared: Vec<u64>) -> Self {
         Self {
             chunks: vec![references.into()],
@@ -74,7 +74,7 @@ impl InstructionReferences {
         &self.declared
     }
 
-    /// Appends the provisional references of more walked functions.
+    /// Appends provisional references from additional walked functions.
     ///
     /// An empty list leaves the references unchanged.
     pub fn extend(&mut self, references: Vec<InstructionReference>) {
@@ -83,7 +83,7 @@ impl InstructionReferences {
         }
     }
 
-    /// Returns every reference in the order that the walk reported it.
+    /// Returns every reference in the order reported by the walk.
     pub fn iter(&self) -> impl Iterator<Item = &InstructionReference> {
         self.chunks.iter().flat_map(|chunk| chunk.iter())
     }

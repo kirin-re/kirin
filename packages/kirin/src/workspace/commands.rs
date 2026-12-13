@@ -24,7 +24,7 @@ fn on_workspace(command: &Command, run: impl Fn(Workspace) + 'static) {
     });
 }
 
-/// Registers a handler that also receives the frame in which the command was run.
+/// Registers a handler that also receives the frame where the command was run.
 fn on_frame(command: &Command, run: impl Fn(Frame, Workspace) + 'static) {
     let app = App::get();
     app.commands.register(command, move |invocation| {
@@ -101,7 +101,7 @@ pub fn register() {
     }
     on_frame(&commands::CLOSE_TAB, crate::workspace::tabs::close);
 
-    // The palette and finder open in the window in which the command was run.
+    // The palette and finder open in the window where the command was run.
     on_frame(&commands::COMMANDS, |frame, _| {
         crate::workspace::palette::open(frame, false)
     });

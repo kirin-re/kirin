@@ -38,10 +38,10 @@ pub struct DataEvidence {
     /// Named objects from the image's symbol tables. They are sorted by address.
     pub symbols: Vec<DataSymbol>,
 
-    /// Addresses of the pointer-sized words that contain an address in the image. These words are
-    /// found through the image's relocations.
+    /// Addresses of the pointer-sized words that contain an address in the image.
     ///
-    /// The addresses are sorted and unique. Import slots are excluded, because they contain
+    /// These words are found through the image's relocations. The addresses are sorted and unique.
+    /// Import slots are excluded, because they contain
     /// addresses in other images.
     pub pointers: Vec<u64>,
 
@@ -76,7 +76,7 @@ pub struct DataSymbol {
 /// String the engine found in mapped bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StringEvidence {
-    /// Address of the first byte of the string.
+    /// Starting address of the string.
     pub address: u64,
 
     /// Length of the string in bytes. The length includes the terminator.
@@ -110,8 +110,9 @@ pub enum Encoding {
     /// Byte string decoded as UTF-8. Invalid sequences are escaped.
     Utf8,
 
-    /// Four-byte code points in the program's byte order. This is the encoding of `char32_t`, and
-    /// of `wchar_t` on Unix.
+    /// Four-byte code points in the program's byte order.
+    ///
+    /// This is the encoding of `char32_t` and of `wchar_t` on Unix.
     Utf32,
 }
 
@@ -128,8 +129,9 @@ pub enum DataType {
         count: u32,
     },
 
-    /// One string that fills the whole range of the item. The terminator, if there is one, is part
-    /// of the range.
+    /// One string that fills the whole range of the item.
+    ///
+    /// The terminator, if there is one, is part of the range.
     String(Encoding),
 
     /// `count` consecutive items of a user type (`count` is 1 for a single item).
@@ -243,8 +245,7 @@ impl Scalar {
 //
 
 impl DataType {
-    /// Returns the size in bytes of the whole item. For an array, this is the size of all of its
-    /// elements.
+    /// Returns the total byte size of the item, including all elements of an array.
     ///
     /// # Returns
     ///
@@ -338,8 +339,9 @@ impl Encoding {
             .map(|index| ((index + 1) * unit) as u64)
     }
 
-    /// Returns the text of the string in `bytes` up to its terminator. Characters that need
-    /// escaping are written as C escapes.
+    /// Returns the text of the string in `bytes` up to its terminator.
+    ///
+    /// Characters that need escaping are written as C escapes.
     ///
     /// Unlike the displayed literal, the text has no quotes and is never shortened.
     pub fn text(self, bytes: &[u8], layout: DataLayout) -> String {
@@ -467,7 +469,7 @@ impl fmt::Display for Scalar {
     }
 }
 
-/// Reason that text is not the spelling of a data type.
+/// Reason why text is not a valid data-type spelling.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TypeSpellingError {
     /// `name` is neither a built-in type nor a user type.

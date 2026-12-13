@@ -10,7 +10,7 @@ use zgui_ui::prelude::*;
 
 use super::binding::Bound;
 
-/// Shows the toolbar toggle that links or unlinks the panel of `bound`.
+/// Shows the toolbar toggle that links or unlinks `bound`'s panel.
 #[component]
 pub fn BoundToggle(bound: Bound) -> impl IntoView {
     view! {
@@ -21,10 +21,10 @@ pub fn BoundToggle(bound: Bound) -> impl IntoView {
     }
 }
 
-/// Shows the toolbar button that undoes the last edit of the project of `context`.
+/// Shows the toolbar button that undoes the last edit in `context`'s project.
 ///
 /// The button is disabled while `enabled` is false or the project has nothing to undo. Its tooltip
-/// names the edit that it undoes.
+/// describes the edit it will undo.
 #[component]
 pub fn UndoButton(
     context: StoredValue<ProgramContext, LocalStorage>,

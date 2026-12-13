@@ -2,7 +2,7 @@
 //!
 //! This covers field types, typedef targets, retyped locals, prototypes, and data definitions. The
 //! identifier at the cursor is completed only where a type name is allowed. Candidates come from
-//! the project types and the built-in type names of the parser.
+//! project types and the parser's built-in type names.
 
 use kirin_core::{
     data::DataLayout,
@@ -160,7 +160,7 @@ pub fn complete(
     complete_in(Vocabulary::C, text, cursor, table, layout)
 }
 
-/// Returns type-name candidates as [`complete`] does, but with the grammar of `vocabulary`.
+/// Returns type-name candidates like [`complete`], using `vocabulary`'s grammar.
 pub fn complete_in(
     vocabulary: Vocabulary,
     text: &str,
@@ -391,7 +391,7 @@ mod tests {
     fn completes_only_where_a_type_name_goes() {
         let table = table();
 
-        // After `struct`, only records.
+        // Only records are offered after `struct`.
         assert_eq!(names(complete("struct N", 8, &table, LP64)), ["Node"]);
         assert!(names(complete("enum ", 5, &table, LP64)) == ["node_kind"]);
 
@@ -420,7 +420,7 @@ mod tests {
         assert!(names(complete_in(Vocabulary::Data, "", 0, &table, LP64)).contains(&"Node".into()));
         assert!(!names(complete_in(Vocabulary::Data, "", 0, &table, LP64)).contains(&"int".into()));
 
-        // No completion inside an array length.
+        // No candidates are offered inside an array length.
         assert!(complete_in(Vocabulary::Data, "u8[1", 4, &table, LP64).is_none());
     }
 

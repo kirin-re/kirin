@@ -13,7 +13,7 @@
 // those closures as redundant.
 #![allow(clippy::redundant_closure)]
 
-// Looks up a message of the desktop's catalog. See `i18n`.
+// Looks up a message in the desktop catalog. See `i18n`.
 macro_rules! tr {
     ($($arguments:tt)*) => {
         kirin_app::localize!($crate::i18n::CATALOG, $($arguments)*)
@@ -38,7 +38,7 @@ use crate::state::App;
 use crate::theme::Fonts;
 use zgui::prelude::*;
 
-/// Application ID by which the desktop identifies Kirin.
+/// Application ID used by the desktop to identify Kirin.
 ///
 /// The same value is the Flatpak ID, the name of the Linux `.desktop` file, and the Wayland app ID.
 /// The desktop matches them to find Kirin's icon, so they must agree. The packaging files under
@@ -47,8 +47,8 @@ pub const APP_ID: &str = "re.kirin.Kirin";
 
 // Kirin uses mimalloc as the global allocator, except in `dynamic_linking` builds.
 //
-// Programs are built, cloned, and freed on background threads while the interface draws. The arena
-// locks of glibc would make the interface wait on them. A `dynamic_linking` build keeps the system
+// Programs are built, cloned, and freed on background threads while the interface draws. glibc's
+// arena locks would stall the interface. A `dynamic_linking` build keeps the system
 // allocator, because zgui and its shared standard library are built for it. Memory freed by
 // the other allocator crashes.
 #[cfg(not(feature = "dynamic_linking"))]
@@ -60,7 +60,7 @@ use mimalloc as _;
 fn main() -> Result<(), zgui::Error> {
     use std::io::IsTerminal;
     kirin_app::diagnostics::init(std::io::stderr().is_terminal());
-    // The preferences choose the language, which is selected before any message is looked up.
+    // Load preferences first so that the language is selected before any message is looked up.
     let preferences = kirin_app::preferences::load();
     kirin_app::i18n::select(
         preferences

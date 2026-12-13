@@ -13,7 +13,7 @@ mod bundled {
 /// Maximum size of a theme file read from the themes folder.
 const LIMIT: u64 = 1024 * 1024;
 
-/// Returns the folder from which the user's own themes are read.
+/// Returns the folder where user themes are stored.
 pub fn directory() -> PathBuf {
     kirin_app::preferences::path().with_file_name("themes")
 }

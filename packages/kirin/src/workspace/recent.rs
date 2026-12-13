@@ -18,8 +18,8 @@ use crate::workspace::workspaces::Workspaces;
 pub struct Recent {
     pub files: RwSignal<RecentFiles, LocalStorage>,
     writer: StoredValue<Arc<Writer>, LocalStorage>,
-    /// If false, the file could not be read at startup. Saving is then disabled so that a file that
-    /// could not be read is never overwritten.
+    /// Controls whether saving is enabled. Set to `false` if the file could not be read at startup
+    /// so that an unreadable file is never overwritten.
     writable: StoredValue<bool, LocalStorage>,
     /// If true, the file did not exist at startup, so `seed` fills the list.
     missing: StoredValue<bool, LocalStorage>,
@@ -99,8 +99,8 @@ impl Recent {
 
     /// Adds `file` to the recent files, titled by its name.
     ///
-    /// The detail line is the label of the raw import when `raw` is given, or else the file
-    /// path.
+    /// The detail line is the label of the raw import when `raw` is given, or the file path
+    /// otherwise.
     pub fn remember(self, file: &Path, raw: Option<&RawImage>, source: Option<&Path>) {
         let title = file
             .file_stem()
@@ -118,7 +118,7 @@ impl Recent {
 
 /// Returns the label of a raw import, which is its interpretation followed by its source path.
 ///
-/// The interpretation comes first so that a long path is the part that gets truncated. An example
+/// The interpretation comes first so that a long path is truncated first. An example
 /// is `ARM:LE:32:v7:default · Thumb at 0x8000000, /path`. The label is built from the target ID in
 /// `raw`, so no engine run is needed.
 pub fn raw_label(raw: &RawImage, source: &Path) -> String {

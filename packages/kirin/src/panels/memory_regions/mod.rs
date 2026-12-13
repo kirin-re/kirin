@@ -1,8 +1,8 @@
-//! Memory regions panel, which edits how program bytes are mapped into memory.
+//! Memory regions panel for editing how program bytes map into memory.
 //!
-//! The regions of the loader never change. The user's edits are saved in the project and applied on
-//! top of them. The panel edits the regions of the image of its bound program. An edit in progress
-//! is kept while the selection moves.
+//! The loader's regions never change; the user's edits are saved in the project and applied on
+//! top of them. The panel edits the memory regions for its bound program's image, keeping any
+//! edit in progress while the selection moves.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -24,7 +24,7 @@ use crate::state::panels::{PanelKind, Placement};
 use crate::widgets::controls::TipProps;
 use crate::widgets::region_editor::{FileChoice, Options, RegionEditor, RegionEditorViewProps};
 
-/// Shows the Memory regions panel at the region that contains the address of `context`.
+/// Shows the Memory regions panel at the region containing `context`'s address.
 ///
 /// If `edit` is true, also opens the edit page for that region.
 pub fn open(context: ProgramContext, edit: bool) {
@@ -60,14 +60,14 @@ pub fn register() {
 pub struct MemoryRegions(ImageModel<Manager>);
 
 impl MemoryRegions {
-    /// Creates the state of a Memory regions panel that edits the regions of the program of `bound`.
+    /// Creates the state for a Memory regions panel editing `bound`'s program regions.
     pub fn new(bound: Bound) -> Self {
         Self(ImageModel::new(bound, Manager::new, |manager, context| {
             manager.context.set_value(context);
         }))
     }
 
-    /// Shows the region that contains the address of `context` once the panel edits its image.
+    /// Shows the region containing `context`'s address once the panel is editing its image.
     ///
     /// If `edit` is true, also opens the edit page for that region.
     fn reveal(self, context: &ProgramContext, edit: bool) {
@@ -82,7 +82,7 @@ impl MemoryRegions {
 #[derive(Copy, Clone)]
 struct Manager {
     image: StoredValue<String, LocalStorage>,
-    /// Original binary, against which a saved layout is checked.
+    /// Original binary that a saved layout is checked against.
     source: StoredValue<Option<PathBuf>, LocalStorage>,
     context: StoredValue<ProgramContext, LocalStorage>,
     editor: RegionEditor,
@@ -91,8 +91,9 @@ struct Manager {
     revision: StoredValue<u64, LocalStorage>,
 }
 
-/// Returns the files from which regions can read. The file of the program comes first, followed by
-/// the other files that the project embeds.
+/// Returns the files that regions can read from.
+///
+/// The program's file comes first, followed by other files embedded in the project.
 fn files(document: &Knowledge, program: &Program) -> Vec<FileChoice> {
     let primary = program.source_identity();
     let own = document
@@ -169,7 +170,7 @@ impl Manager {
         crate::project::knowledge::snapshot(&self.image())
     }
 
-    /// Returns `true` if a view of the program is open.
+    /// Returns `true` if a view for the program is open.
     fn source_open(self) -> bool {
         let image = self.image();
         App::get()
@@ -186,9 +187,9 @@ impl Manager {
             .with_untracked(|c| c.values().any(|context| context.program.image == image))
     }
 
-    /// Returns the baseline of the program as analysis last published it.
+    /// Returns the program baseline as last published by analysis.
     ///
-    /// If analysis has not published one, returns the program that a view shows.
+    /// Falls back to the program shown by an open view if analysis has not published one.
     fn baseline(self) -> Option<Arc<Program>> {
         let image = self.image();
         App::get()
@@ -227,7 +228,7 @@ impl Manager {
             && self.baseline().is_some()
     }
 
-    /// Shows the current layout of the project after another window or undo changed it.
+    /// Shows the project's current layout after another window or an undo changed it.
     fn refresh(self) {
         if self.busy.get_untracked() || self.editor.editing_untracked() {
             return;
@@ -252,7 +253,7 @@ impl Manager {
         }
     }
 
-    /// Saves a layout to the project, or restores the layout of the loader if `layout` is `None`.
+    /// Saves a layout to the project, or restores the loader's layout if `layout` is `None`.
     fn commit(self, layout: Option<Layout>) {
         if self.busy.get_untracked() {
             return;

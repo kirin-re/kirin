@@ -47,8 +47,7 @@ impl Knowledge {
         splits
     }
 
-    /// Saves `split` for the function of `before` and moves the local records of the function over
-    /// to `after`.
+    /// Saves `split` for `before`'s function and carries its local records over to `after`.
     ///
     /// `before` is the baseline where the split was found, and `after` is the baseline with the
     /// split applied. Because a split can renumber other locals, the local names, types, and
@@ -164,7 +163,7 @@ impl Knowledge {
             // Picks the other part of the split variable. That part has the same kind and size as
             // `old`, does not use `at`, and shares the most instructions with `old`. The merge pass
             // may join that part with the values of a neighbour, so its instructions need not be a
-            // subset of the instructions of `old`.
+            // subset of `old`'s instructions.
             let shared = |i: usize| {
                 let v = &after.variables[i];
                 if v.kind != old.kind || v.size != old.size || v.addresses.contains(&at) {

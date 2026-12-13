@@ -1,9 +1,9 @@
 //! Code for signature requests from the object file or the memory map.
 //!
-//! For both requests, the engine builds a listing seeded with the function starts of the caller and
+//! For both requests, the engine builds a listing seeded with the caller's function starts and
 //! reads function bytes. For an object file, both come from the constructors that the load-time
-//! passes use. A memory map has no object file. Its listing is the headerless one that raw
-//! discovery builds over its executable regions, and its bytes come from the loaded view.
+//! passes use. A memory map has no object file, so it uses the headerless listing that raw
+//! discovery builds over executable regions and reads bytes from the loaded view.
 
 use crate::decompile::Session;
 use kuna_analysis::fid::kirin_fid::{self, Fingerprint};
@@ -47,8 +47,8 @@ pub fn read<R>(session: &Session, work: impl FnOnce(&Code<'_>) -> R) -> Result<R
 impl Code<'_> {
     /// Builds the partition-only listing seeded with `starts`.
     ///
-    /// The extent of each function ends at the next start, so the starts of the caller split the
-    /// code the same way that discovery splits it with its own starts.
+    /// Each function ends at the next start, so the caller's starts partition the code the
+    /// same way discovery partitions it with its own starts.
     pub fn listing(&self, prog: &ConsoleProgram, starts: &[u64]) -> Listing {
         let arch = prog.arch();
         match self {
@@ -79,8 +79,9 @@ impl Code<'_> {
         }
     }
 
-    /// Computes the function-ID hashes of the function at `entry` the same way the pass of the
-    /// engine computes them for this kind of code.
+    /// Computes the function-ID hashes of the function at `entry`.
+    ///
+    /// Uses the same hashing pass as the engine for this kind of code.
     ///
     /// # Errors
     ///
@@ -140,7 +141,7 @@ impl Code<'_> {
     }
 }
 
-// Returns the `(start, end)` of every non-empty region of `view` that is `wanted`.
+// Returns `(start, end)` for every non-empty region in `view` matching `wanted`.
 fn ranges(view: &MappedView<'_>, wanted: impl Fn(&ImageRegion<'_>) -> bool) -> Vec<(u64, u64)> {
     view.regions()
         .into_iter()

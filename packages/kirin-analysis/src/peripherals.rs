@@ -9,12 +9,11 @@ use kirin_engine_protocol::{Query, Reply};
 use std::path::PathBuf;
 
 impl Engine {
-    /// Sets `options` as the analysis options of `program` and loads the registers of its SVD
-    /// file into `program`.
+    /// Sets the analysis options of `program` and loads its SVD peripheral registers.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Engine::peripheral_registers`].
+    /// Returns any error from [`Engine::peripheral_registers`].
     pub fn set_analysis_options(
         &self,
         program: &mut Program,
@@ -29,8 +28,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Returns the registers of the SVD file whose content identity is `svd`. The registers are
-    /// sorted by address.
+    /// Returns the address-sorted peripheral registers from the SVD file `svd`.
     ///
     /// # Errors
     ///
@@ -49,8 +47,7 @@ impl Engine {
     }
 }
 
-/// Returns the path of the SVD file whose content identity is `svd`, after checking that the
-/// file still has that content.
+/// Returns the path of the SVD file `svd` after verifying its content hash.
 ///
 /// # Errors
 ///

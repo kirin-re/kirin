@@ -29,7 +29,7 @@ pub enum Motion {
 }
 
 impl ProgramModel {
-    /// Returns the navigation with the scroll of the listing written into it.
+    /// Returns navigation state with the listing's scroll position written into it.
     ///
     /// History entries and saved sessions are built from this snapshot.
     pub fn snapshot(self) -> Navigation {
@@ -53,7 +53,7 @@ impl ProgramModel {
         navigation
     }
 
-    /// Scrolls to the saved top row of the view exactly, or waits until the listing contains it.
+    /// Scrolls to the view's saved top row, or waits until the listing contains it.
     pub fn restore_scroll(self) {
         self.scroll_motion.stop();
         self.left_pending.set(true);
@@ -77,9 +77,9 @@ impl ProgramModel {
 
     /// Scrolls a navigation target to the top of the listing.
     ///
-    /// If a sticky heading would cover the target, the target is placed one row lower. If the
-    /// target starts a region, the heading of the region is shown above it. Saved viewports use
-    /// [`restore_scroll`](Self::restore_scroll) instead, which keeps their exact top row.
+    /// Places the target one row lower if a sticky heading would cover it, and shows the region
+    /// heading above a target that starts a region. Saved viewports use
+    /// [`restore_scroll`](Self::restore_scroll) instead to keep their exact top row.
     pub fn reveal_top(self) {
         self.scroll_motion.stop();
         self.left_pending.set(true);
@@ -140,9 +140,9 @@ impl ProgramModel {
         }
     }
 
-    /// Moves back or forward through the history of the view.
+    /// Moves back or forward through the view's navigation history.
     ///
-    /// The selection, presentation, and exact viewport of the entry are restored.
+    /// Restores the entry's selection, presentation, and exact viewport.
     pub fn history(self, back: bool) {
         self.anchor.set(None);
         let navigation = self.snapshot();
@@ -220,9 +220,9 @@ impl ProgramModel {
         }
     }
 
-    /// Selects the basic block that starts at `address`.
+    /// Selects the basic block starting at `address`.
     ///
-    /// Pressing the heading of a block in the graph calls this.
+    /// Called when pressing a block's heading in the graph.
     pub fn select_block(self, address: u64) {
         self.cancel_scroll_restore();
         let mut selected = false;
@@ -234,7 +234,7 @@ impl ProgramModel {
         }
     }
 
-    /// Applies the selection of a linked panel without a focus change or a history entry.
+    /// Applies a linked panel's selection without changing focus or adding a history entry.
     pub fn sync_selection(self, selection: Selection) {
         let mut selected = false;
         self.view
@@ -375,7 +375,7 @@ impl ProgramModel {
         crate::panels::references::show(self.id, address);
     }
 
-    /// Returns the context of `address` and selects it unless the selection already contains it.
+    /// Returns the context for `address`, selecting it unless it is already in the selection.
     ///
     /// Menus and commands that act on a clicked address call this. The context is also published to
     /// `Hub::contexts`, where forms read it.
@@ -388,7 +388,7 @@ impl ProgramModel {
         self.context()
     }
 
-    /// Returns the context of the view as [`publish`](Self::publish) sends it.
+    /// Returns the view's context as sent by [`publish`](Self::publish).
     pub fn context(self) -> ProgramContext {
         self.view.with_untracked(|v| ProgramContext {
             source: self.id,
@@ -398,7 +398,7 @@ impl ProgramModel {
         })
     }
 
-    /// Follows the first edge of the block at the cursor. The Ctrl+Enter key calls this.
+    /// Follows the first edge of the block at the cursor (invoked by Ctrl+Enter).
     pub fn follow_edge(self) {
         let target = self.view.with_untracked(|v| {
             let at = v.selected_address();

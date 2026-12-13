@@ -23,7 +23,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 // MARK: Defaults
 //
 
-/// Focus area in which a binding applies.
+/// Focus area where a binding applies.
 ///
 /// Hosts translate each scope into their own focus contexts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -124,7 +124,7 @@ pub struct Binding {
     pub command: String,
     /// Normalized key (e.g. `ctrl-shift-p`).
     pub key: String,
-    /// Focus area in which the key runs the command.
+    /// Focus area where the key runs the command.
     pub scope: Scope,
 }
 
@@ -320,10 +320,10 @@ fn defaults(command: &str) -> Vec<String> {
         .collect()
 }
 
-/// Returns the scope in which `key` runs `command`.
+/// Returns the scope where `key` runs `command`.
 ///
 /// The scope is the built-in scope of the command, or [`Scope::Workspace`] for a command
-/// without defaults. A key that types a character without Ctrl, Alt, or Super gets
+/// without defaults. A key that types a character without Ctrl, Alt, or Super uses
 /// [`Scope::Program`] instead. Such a key would otherwise take typing away from other panels.
 pub fn scope(command: &str, key: &str) -> Scope {
     let base = DEFAULTS
@@ -351,7 +351,7 @@ const MODIFIERS: [&str; 5] = ["ctrl", "alt", "shift", "super", "fn"];
 
 /// Display prefix of the platform command key.
 ///
-/// The prefix is `⌘` on macOS and `Ctrl+` elsewhere. `format!("{COMMAND_KEY}S")` gives the same
+/// The prefix is `⌘` on macOS and `Ctrl+` elsewhere. `format!("{COMMAND_KEY}S")` produces the same
 /// text as `display("secondary-s")`.
 pub const COMMAND_KEY: &str = if cfg!(target_os = "macos") {
     "⌘"

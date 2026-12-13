@@ -25,19 +25,18 @@ pub(super) struct Parser<'a> {
     table: &'a TypeTable,
     layout: DataLayout,
     provenance: Provenance,
-    // Type names that the text can use. These are the names of the scope plus any names that the
-    // text defines. The map is borrowed from the scope until the first new name copies it.
+    // Type names visible to the text: the scope's names plus any names defined in the text.
+    // The map is borrowed from the scope until the first new name copies it.
     names: Cow<'a, HashMap<String, TypeId>>,
     defs: BTreeMap<TypeId, TypeDef>,
-    // Tags used without a definition so far. A tag that no definition follows becomes an opaque
-    // type in `finish`.
+    // Tags used without a definition so far. Any tag still undefined in `finish` becomes opaque.
     created: BTreeMap<String, TypeId>,
     next: u32,
     constants: Cow<'a, HashMap<String, i64>>,
     pack: Vec<Option<u64>>,
     warnings: Vec<String>,
     anonymous: usize,
-    // Type defined by the last declaration. It gets the leading comment of that declaration.
+    // Type defined by the last declaration. The declaration's leading comment is attached to it.
     last: Option<TypeId>,
 }
 
@@ -345,7 +344,7 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
 
-        // In `typedef struct {…} X;`, the anonymous record gets the name.
+        // In `typedef struct {…} X;`, the anonymous record is named `X`.
         if let TypeExpr::Named(id) = &ty
             && let Some(def) = self.defs.get(id)
             && def.name.starts_with("__anon_")
@@ -948,8 +947,8 @@ impl<'a> Parser<'a> {
             fields = natural.1;
         }
 
-        // Tail space after a stated size is kept. The size never ends before a field does, so a
-        // member added in C can grow the record.
+        // Tail space after a stated size is preserved. The size never ends before the last field,
+        // so adding a member in C can increase the record's size.
         let end = fields
             .iter()
             .map(|f| f.offset + table.size_of(&f.ty, self.layout).unwrap_or(1))

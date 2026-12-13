@@ -43,8 +43,9 @@ pub fn is_project(path: &Path) -> bool {
         })
 }
 
-/// Returns the folder for unpacked sources. Sources are unpacked because the engine reads files by
-/// path.
+/// Returns the folder for unpacked sources.
+///
+/// Sources are unpacked because the engine reads files by path.
 pub fn unpacked_directory() -> PathBuf {
     kirin_analysis::paths::cache().join("sources")
 }
@@ -174,7 +175,7 @@ pub fn create(program: &Program, source: Option<&Path>) -> Result<Knowledge, Str
     create_in(&Directories::standard()?, program, source)
 }
 
-/// Creates an untitled project as [`create`] does, but with its working copy in `dirs`.
+/// Creates an untitled project like [`create`], placing its working copy in `dirs`.
 ///
 /// # Errors
 ///
@@ -294,7 +295,7 @@ fn raws_of(
 // Returns the other files that `program` needs and their bytes:
 //
 // - Files that the regions of a raw import read, as chosen in the import wizard.
-// - Separate debug files from which the debug info was read (e.g. a PDB, or a split DWARF file
+// - Separate debug files the debug info was read from (e.g. a PDB, or a split DWARF file
 //   and its dwz supplementary file).
 // - The SVD file in the analysis options.
 fn other_files(
@@ -417,8 +418,7 @@ pub fn set_manual(knowledge: &Knowledge, image: &str, manual: bool) -> Result<Kn
     Knowledge::open_working(knowledge.project_path())
 }
 
-/// Saves the analysis options of `program` in the project and embeds the files that the analysis
-/// read.
+/// Saves the analysis options of `program` and embeds the files that analysis read.
 ///
 /// Files missing from the project are embedded (e.g. the PDB behind the debug info or the SVD file
 /// of the options). Saving an analysis also clears the labeled-by-hand mark.
@@ -572,10 +572,10 @@ pub struct ProjectProgram {
     /// Import settings for a source without an executable header.
     pub raw: Option<RawImage>,
 
-    /// Engine selector of the static-library member that this program is.
+    /// Engine selector when this program is a static-library member.
     pub member: Option<String>,
 
-    /// Options with which the program was analyzed, or `None` while it is only loaded.
+    /// Options used to analyze the program, or `None` while it is only loaded.
     pub analysis: Option<kirin_core::analysis::AnalysisOptions>,
 
     /// If true, the program is labeled by hand and left unanalyzed on purpose.
@@ -607,7 +607,7 @@ pub struct Opened {
     /// Knowledge of the project, read from its working copy.
     pub knowledge: Knowledge,
 
-    /// Programs of the project in the order in which they were added.
+    /// Project programs in the order they were added.
     pub programs: Vec<ProjectProgram>,
 }
 /// Returns the image identities in a project file without opening a working copy.
@@ -642,7 +642,7 @@ pub fn open(file: &Path) -> Result<Opened, String> {
     open_in(&Directories::standard()?, file)
 }
 
-/// Opens a project as [`open`] does, but with its working copy and unpacked sources in `dirs`.
+/// Opens a project like [`open`], placing its working copy and unpacked sources in `dirs`.
 ///
 /// # Errors
 ///
@@ -1182,7 +1182,7 @@ mod tests {
         assert_eq!(memory.bytes.as_ref(), b"CONT");
         assert_eq!(memory.source.as_deref(), Some(file.id.as_str()));
 
-        // A round trip through the model of the editor leaves the layout unchanged.
+        // A round trip through the editor model leaves the layout unchanged.
         assert_eq!(
             Layout::from_program(&mapped).blocks[0].backing,
             layout.blocks[0].backing

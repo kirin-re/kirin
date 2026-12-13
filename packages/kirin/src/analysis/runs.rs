@@ -1,7 +1,8 @@
 //! Starting, cancelling, and applying analysis after import.
 //!
 //! Importing only loads a program. The Analysis options dialog in
-//! [`crate::forms::import::analysis`] asks how to analyze it and then calls [`start`] or [`apply`].
+//! [`crate::forms::import::analysis`] lets the user choose how to analyze it and then calls
+//! [`start`] or [`apply`].
 //! When a run finishes, its result replaces the loaded baseline in every view through
 //! [`crate::analysis::decode::replace_baseline`] and is recorded in the project.
 
@@ -24,7 +25,7 @@ use crate::state::tasks;
 pub struct Target {
     pub image: String,
     pub name: String,
-    /// File from which the engine reads the program. For a member of a static library, this is the
+    /// Source file the engine reads for the program. For a static library member, this is the
     /// archive.
     pub source: PathBuf,
     /// Program as it was when analysis was requested.
@@ -63,17 +64,17 @@ pub enum RunState {
 /// Analysis options chosen in the Analysis options dialog or recorded in a project.
 ///
 /// Options from the dialog list only the signature files chosen for this program, and
-/// [`Choice::resolve`] adds the files of the signature folder. Options recorded in a project are
+/// [`Choice::resolve`] adds the files from the signature folder. Options recorded in a project are
 /// already resolved.
 #[derive(Clone)]
 pub struct Choice {
     pub options: AnalysisOptions,
-    /// If true, `options.signatures` does not include the files of the signature folder yet.
+    /// If true, `options.signatures` does not yet include the files from the signature folder.
     pub scan_folder: bool,
 }
 
 impl Choice {
-    /// Returns the options with which to analyze. Files from the signature folder come first.
+    /// Returns the resolved analysis options, with files from the signature folder first.
     ///
     /// Reads directories, so call it on a worker.
     pub fn resolve(self) -> AnalysisOptions {
@@ -113,7 +114,7 @@ fn runs() -> RwSignal<BTreeMap<String, Run>, LocalStorage> {
     App::get().analysis.runs
 }
 
-/// Counter that gives each analysis run its activity owner ID.
+/// Atomic counter that allocates an activity owner ID for each analysis run.
 ///
 /// The counter starts at 2^48, far above the IDs that `kirin_app::identity::allocate` returns.
 static RUNS: AtomicU64 = AtomicU64::new(1 << 48);
@@ -138,7 +139,7 @@ pub fn prompt(targets: Vec<Target>, here: Option<WindowHandle>) {
 
 /// Returns the published baseline of `image`, which analysis and background decoding update.
 ///
-/// Falls back to the program of a view if no baseline is published yet.
+/// Falls back to an open view's program if no baseline is published yet.
 pub fn baseline(image: &str) -> Option<Arc<Program>> {
     let hub = App::get().hub;
     hub.baselines
@@ -275,16 +276,17 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
     }
 }
 
-/// Gives each analyzed program of `targets` the options of `choice` without analyzing it again.
+/// Applies `choice` to each analyzed program in `targets` without reanalyzing it.
 ///
 /// Applying the options changes how functions are named from now on:
 ///
 /// - New signature files are matched against unnamed functions in the background.
-/// - Removed signature files name no more functions, but the names that they gave are kept.
-/// - The registers of a new SVD file are read. Mapped registers are typed as data.
+/// - Removed signature files are no longer matched against functions, though previously applied
+///   names remain.
+/// - Registers from a new SVD file are loaded, and mapped registers are typed as data.
 ///
-/// The new baseline is cached and recorded in the project like an analysis. If the options cannot
-/// be applied, the program keeps its options. The reason is recorded in its analysis notes.
+/// The new baseline is cached and stored in the project like an analysis. If the options cannot
+/// be applied, the existing options remain and the reason is added to the analysis notes.
 pub fn apply(targets: Vec<Target>, choice: Choice) {
     let hub = App::get().hub;
     for target in targets {
@@ -317,7 +319,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
                 }
                 kirin_app::analysis::peripherals::set_options(&mut program, &options)?;
                 program.revision += 1;
-                // A reopened project looks up the cache for the options that it records.
+                // Reopening a project looks up the cache using the project's stored options.
                 let _ = kirin_app::analysis::open::save_cache(&program, &source, &notes);
                 kirin_app::program_view::ProgramView::new(program)
                     .map(|view| (view, notes.as_ref().clone()))
@@ -395,7 +397,7 @@ pub fn offered(program: &Program) -> bool {
 
 /// Records in the project that `program` was analyzed.
 ///
-/// Waits until the project can take the edit, because an import may still be creating its project.
+/// Waits until the project can accept the edit, because an import may still be creating its project.
 async fn record(image: String, program: Arc<Program>) {
     let Some(document) = crate::project::knowledge::when_ready(&image).await else {
         return;

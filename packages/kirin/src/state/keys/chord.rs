@@ -1,4 +1,4 @@
-//! Conversion of key presses into the spelling of the binding table.
+//! Converting key presses into binding-table chord strings.
 //!
 //! Examples are `secondary-shift-p`, `alt-left`, and `*`.
 
@@ -67,8 +67,7 @@ fn base(key: &Key) -> Option<String> {
     }
 }
 
-/// Returns every spelling under which `event` could be bound. The most specific spelling comes
-/// first.
+/// Returns all chord spellings `event` could match. The most specific spelling comes first.
 ///
 /// - The key with every modifier held (e.g. `shift-8` or `shift-d`).
 /// - For a shifted symbol, the symbol itself without Shift (e.g. `*`).

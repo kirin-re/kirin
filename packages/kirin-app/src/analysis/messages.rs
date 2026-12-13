@@ -13,7 +13,7 @@ pub fn error_text(error: &kirin_analysis::Error) -> String {
     failure_text(&error.into())
 }
 
-/// Returns a lowercase phrase such as "matched by libc.sig" that lists facts of a function show.
+/// Returns a lowercase phrase such as "matched by libc.sig" for function fact lists.
 pub fn library_match_text(matched: &LibraryMatch) -> String {
     tr!("analysis-matched-by", file = matched.source())
 }

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kirin_app::inventory::{Category, Row};
 
-/// Top-level groups of the Inventory in the order in which they are shown.
+/// Top-level Inventory groups in display order.
 pub const GROUPS: [Category; 4] = [
     Category::Symbols,
     Category::Annotations,
@@ -27,11 +27,11 @@ pub const SYMBOLS: [Category; 4] = [
 /// Inventory rows grouped by category.
 #[derive(Default)]
 pub struct Grouped {
-    /// Indices into the rows of each category. Rows without an address are left out.
+    /// Row indices for each category. Rows without an address are omitted.
     pub entries: BTreeMap<Category, Vec<usize>>,
-    /// Number of distinct addresses in the subgroups of Symbols.
+    /// Number of distinct addresses across the Symbols subgroups.
     ///
-    /// The stub of an import or an export at the address of a function or data counts once.
+    /// An import stub or export at the same address as a function or data item is counted once.
     pub symbols: usize,
     /// First entry of each category except Types. Each entry is the row index, the address, and
     /// whether the address starts a function.
@@ -85,10 +85,9 @@ impl Grouped {
         self.entries.get(&category).map_or(&[], Vec::as_slice)
     }
 
-    /// Returns the address to which Enter in the filter goes and whether it starts a function.
+    /// Returns the target address for Enter in the filter, along with whether it starts a function.
     ///
-    /// Entries of collapsed groups are skipped. While Symbols is collapsed, its subgroups are
-    /// skipped too.
+    /// Skips entries in collapsed groups, including Symbols subgroups when Symbols is collapsed.
     pub fn first_navigation(&self, collapsed: &BTreeSet<Category>) -> Option<(u64, bool)> {
         self.first
             .iter()

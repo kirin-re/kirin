@@ -1,5 +1,4 @@
 //! Hex and ASCII columns of listings and raw-memory views.
-//!
 
 use kirin_core::program::Program;
 

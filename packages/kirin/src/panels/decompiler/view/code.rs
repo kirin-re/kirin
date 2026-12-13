@@ -1,6 +1,6 @@
-//! Code editor over the document of the decompiler model.
+//! Code editor backed by the decompiler model's document.
 //!
-//! The view adds the keys, pointer handling, marks, and context menu of the panel to the editor.
+//! Attaches the panel's key handling, pointer actions, marks, and context menu to the editor.
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -30,8 +30,9 @@ use crate::panels::decompiler::view::theme_colors::ThemeColorsProps;
 // MARK: Editor events
 //
 
-/// Places `range` as the only selection of the editor. If `reversed` is true, the head is at its
-/// start.
+/// Sets `range` as the editor's sole selection.
+///
+/// If `reversed` is true, the head is at the start of `range`.
 pub(crate) fn place_selection(
     handle: &EditorHandle,
     writing: &Rc<Cell<bool>>,
@@ -59,8 +60,9 @@ fn primary(handle: &EditorHandle) -> (Range<usize>, bool) {
     })
 }
 
-/// Returns `true` if the command key of the platform is the only modifier held. That key is Cmd on
-/// macOS and Ctrl elsewhere.
+/// Returns `true` if the platform command key is the only modifier held.
+///
+/// The command key is Cmd on macOS and Ctrl elsewhere.
 pub(crate) fn command_only(modifiers: Modifiers) -> bool {
     let command = if cfg!(target_os = "macos") {
         modifiers.meta()
@@ -70,8 +72,7 @@ pub(crate) fn command_only(modifiers: Modifiers) -> bool {
     command && !modifiers.alt() && !modifiers.shift()
 }
 
-/// Returns `true` if the command key of the platform is held, whatever other modifiers are also
-/// held.
+/// Returns `true` if the platform command key is held, regardless of other modifiers.
 fn command_held(modifiers: Modifiers) -> bool {
     if cfg!(target_os = "macos") {
         modifiers.meta()
@@ -81,10 +82,9 @@ fn command_held(modifiers: Modifiers) -> bool {
 }
 
 impl Decompiler {
-    /// Adds an edit that the editor reported to the draft, or starts a draft for it.
+    /// Applies an editor-reported edit to the open draft, or starts a new draft for it.
     ///
-    /// An edit outside the field of the draft, or one that the draft refuses, is undone by
-    /// restoring the previous text in the editor.
+    /// Restores the previous editor text if the edit falls outside the draft field or is refused.
     fn edited(self) {
         let Some(handle) = self.editor.get_untracked() else {
             return;
@@ -304,8 +304,7 @@ impl Decompiler {
         }
     }
 
-    /// Returns the text offset under a window point, or `None` if the point is not on a character
-    /// of the code.
+    /// Returns the text offset at window point `(x, y)`, or `None` if outside the code.
     fn offset_at(self, x: f32, y: f32) -> Option<usize> {
         let handle = self.editor.get_untracked()?;
         let offset = handle.byte_for_point(x, y)?;
@@ -331,7 +330,7 @@ impl Decompiler {
 #[component]
 pub(crate) fn Code(model: Decompiler) -> impl IntoView {
     let writing = model.writing.get_value();
-    // Colours of the theme for the semantic styles, read from the computed style.
+    // Theme colours for the semantic styles, read from the computed style.
     let colors = RwSignal::new_local(None::<Vec<Option<zgui::canvas::zgui_color::Color>>>);
     let on_ready: Box<dyn Fn(EditorHandle)> = Box::new(move |handle: EditorHandle| {
         model.editor.set(Some(handle));
@@ -449,7 +448,7 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
         model.hovered.set(None);
         model.completion.set(None);
     });
-    // A view mounted again starts with the selection that the last view left.
+    // A remounted view restores the selection left by the previous view.
     let restore = RenderEffect::new(move |done: Option<bool>| {
         if done == Some(true) {
             return true;
@@ -570,11 +569,10 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
 //
 
 impl Decompiler {
-    /// Returns the background marks for the selection.
+    /// Returns background marks for the selection.
     ///
-    /// When this panel made the selection, the selection of the editor is marked while the editor
-    /// is unfocused, since the editor hides it then. Otherwise, the selection of the program is
-    /// marked, mapped onto the code.
+    /// When this panel owns the selection, marks the editor's selection while unfocused (since the
+    /// editor hides it). Otherwise, marks the program's selection mapped onto the code.
     fn selection_marks(self) -> Vec<Decoration> {
         let app = App::get();
         let current = self.is_current();
@@ -614,8 +612,7 @@ impl Decompiler {
             .collect()
     }
 
-    /// Returns the marks of the field of the open draft and of the other places where its name is
-    /// printed.
+    /// Returns the decoration marks for the open draft field and its other occurrences.
     fn draft_marks(self) -> Vec<Decoration> {
         self.edit.with(|edit| {
             let Some(edit) = edit else {

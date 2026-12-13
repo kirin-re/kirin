@@ -1,4 +1,4 @@
-//! Choice of what to decompile as the bound program view moves.
+//! Choosing what to decompile as the bound program view moves.
 //!
 //! The decompiler also keeps the shown text current.
 
@@ -15,7 +15,7 @@ use crate::panels::decompiler::model::Decompiler;
 use crate::panels::decompiler::semantic_style;
 use crate::panels::decompiler::status::{Status, empty_status};
 
-/// Publishes the prototype in `result` to the listing heading of its function.
+/// Publishes `result`'s prototype to its function's listing heading.
 pub(crate) fn publish_signature(result: &DecompilerOutput) {
     let app = App::get();
     let Some(signature) = decompile::signature(&result.code) else {
@@ -37,7 +37,7 @@ pub(crate) fn publish_signature(result: &DecompilerOutput) {
 }
 
 impl Decompiler {
-    /// Decompiles again even when nothing changed. The Refresh button of the toolbar calls this.
+    /// Decompiles again even when nothing changed, invoked by the toolbar Refresh button.
     pub(crate) fn retry(self) {
         self.retry.update(|n| *n += 1);
     }
@@ -299,8 +299,8 @@ impl Decompiler {
                 return;
             }
         };
-        // The program may have moved on with the same inputs while this ran, so the result is
-        // rebased to the revision of the current key.
+        // The program may have moved on with the same inputs while this ran, so rebase the result
+        // to the current key's revision.
         if let Some((_, revision, _)) = self.key.get_untracked() {
             decompile::rebase(&mut result.baseline, revision);
             decompile::rebase(&mut result.display, revision);
@@ -309,7 +309,7 @@ impl Decompiler {
         self.fields.set(Arc::new(
             decompile::fields::local_fields(&display).unwrap_or_default(),
         ));
-        // The place of the reader is kept when the same function comes back.
+        // Keep the reader's cursor position when the same function comes back.
         let cursor = self.cursor();
         let retained = self.result.with_untracked(|previous| {
             previous
@@ -354,7 +354,7 @@ impl Decompiler {
         }
     }
 
-    /// Shows the selection of the program view in the editor when it changed there.
+    /// Syncs the program view's selection into the editor when it changed there.
     pub(crate) fn sync_from_program(self) {
         let app = App::get();
         let current = self.is_current();
@@ -399,8 +399,7 @@ impl Decompiler {
         self.select_text(position..position, false, false);
     }
 
-    /// Tells the program view that the selection of the editor moved when the editor owns the
-    /// gesture.
+    /// Syncs the editor selection to the program view when the editor owns the gesture.
     pub(crate) fn sync_to_program(self, text_selection: std::ops::Range<usize>) {
         let app = App::get();
         if self.edit.with_untracked(Option::is_some)

@@ -18,12 +18,12 @@ pub enum Target {
     Declaration(Range<usize>),
 }
 
-/// Identifier in decompiler output that refers to a function, global, or declaration.
+/// Identifier in decompiler output linked to a function, global, or declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reference {
     /// Byte span of the identifier text in the output.
     pub range: Range<usize>,
-    /// Function, global, or declaration that the identifier refers to.
+    /// Target function, global, or declaration.
     pub target: Target,
 }
 
@@ -51,7 +51,7 @@ pub struct Identifiers {
     pub declaration: Option<Range<usize>>,
     /// Occurrences of the locals and parameters.
     pub locals: Option<Vec<LocalField>>,
-    /// Identifiers that refer to a function, a global, or a declaration.
+    /// Resolved references to functions, globals, and declarations.
     pub references: Option<Vec<Reference>>,
 }
 

@@ -95,7 +95,7 @@ impl Classification {
 /// Range of virtual addresses and its user classification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassifiedRange {
-    /// Virtual addresses to which the classification applies.
+    /// Virtual addresses the classification applies to.
     pub range: Range<u64>,
     /// Classification of every byte in `range`.
     pub classification: Classification,

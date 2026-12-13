@@ -1,5 +1,4 @@
 //! Opening files with desktop applications and showing them in the file manager.
-//!
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -9,9 +8,9 @@ use zgui::reactive::blocking;
 /// Folder that Kirin opens in the file manager so that the user can add files to it.
 #[derive(Clone, Copy)]
 pub enum Folder {
-    /// Folder of library signature files.
+    /// Folder for library signature files.
     Signatures,
-    /// Folder of user themes.
+    /// Folder for user themes.
     Themes,
 }
 
@@ -24,7 +23,7 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// Describes the failure to create or open `folder`, which is at `path`, as a sentence.
+    /// Formats the failure to create or open `folder` at `path` as a sentence.
     pub fn describe(&self, folder: Folder, path: &Path) -> String {
         let path = path.display().to_string();
         match (self, folder) {
@@ -60,8 +59,7 @@ impl Failure {
     }
 }
 
-/// Opens `path` in the application that the desktop chooses for it (e.g. a folder in the
-/// file manager).
+/// Opens `path` with the desktop's default application (e.g. a folder in the file manager).
 ///
 /// Logs a failure to start the application.
 pub fn open(path: &Path) {
@@ -106,7 +104,7 @@ pub fn reveal(path: &Path) {
     });
 }
 
-/// Starts the opener of the desktop for `path` without waiting for it.
+/// Launches the desktop's default opener for `path` without waiting for it.
 fn launch(path: &Path) -> Result<(), String> {
     let program = if cfg!(target_os = "macos") {
         "open"
@@ -132,7 +130,7 @@ fn launch(path: &Path) -> Result<(), String> {
 
 /// Returns `true` if the file manager shows `path` selected.
 ///
-/// On Linux, the check sends a request to the FileManager1 D-Bus service of the file manager.
+/// On Linux, this sends a request to the file manager's FileManager1 D-Bus service.
 fn reveal_selected(path: &Path) -> bool {
     let run = |program: &str, args: &[String]| {
         Command::new(program)

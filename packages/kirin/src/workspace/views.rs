@@ -16,7 +16,7 @@ use crate::workspace::workspaces::Workspaces;
 /// Shows a prepared program in a new program view of `workspace` and focuses it.
 ///
 /// The view takes the place of the welcome panel when the window shows no program yet. `project` is
-/// the file from which the program was opened, if there is one.
+/// the project file the program was opened from, if any.
 pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<PathBuf>) -> PanelId {
     // Untitled imports are not listed until they are saved to a file.
     if let Some(file) = &project {

@@ -12,7 +12,7 @@ use super::model::RegionEditor;
 use super::page::RegionPageProps;
 use crate::widgets::controls::ErrorLineProps;
 
-/// Shows the region editor. The children are actions at the end of the header of the region list.
+/// Shows the region editor. Children are rendered as trailing actions in the region list header.
 #[component]
 pub fn RegionEditorView(
     editor: RegionEditor,

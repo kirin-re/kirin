@@ -28,7 +28,7 @@ pub struct Columns {
     pub body_char: f32,
 }
 
-/// Part of a row on which a press lands.
+/// Part of a row hit by a press.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Part {
     Gutter,
@@ -58,12 +58,11 @@ impl Columns {
     pub fn bytes_width(&self) -> f32 {
         BYTE_PREVIEW_WIDTH * self.zoom
     }
-    /// Returns the width of the hex column of a raw row, which is 16 cells of two digits and a
-    /// space.
+    /// Returns the width of the 16-byte hex column in a raw row.
     pub fn raw_width(&self) -> f32 {
         (HEX_WIDTH * self.zoom).max(self.hex_cell() * 16.0)
     }
-    /// Returns the width of the hex cell of one byte, which is two digits and a space.
+    /// Returns the width of one byte's hex cell (two digits plus a space).
     pub fn hex_cell(&self) -> f32 {
         3.0 * if self.small_char > 0.0 {
             self.small_char
@@ -71,7 +70,7 @@ impl Columns {
             FONT * 0.75 / 0.875 * 0.6 * self.zoom
         }
     }
-    /// Returns the width of the character of one byte in the text column.
+    /// Returns the width of one byte's character in the text column.
     pub fn text_cell(&self) -> f32 {
         if self.body_char > 0.0 {
             self.body_char

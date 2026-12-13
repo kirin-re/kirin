@@ -12,8 +12,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-/// Sorted instruction list that can be shared between snapshots. It is copied before the first
-/// mutation.
+/// Sorted instruction list that can be shared between snapshots.
+///
+/// Copied before the first mutation.
 ///
 /// Facts derived from all instructions are cached with the list. They are dropped on a mutation.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -29,8 +30,7 @@ pub struct Instructions {
 }
 
 impl Instructions {
-    /// Computes the cached contiguity breaks ahead of time so that they are ready before the
-    /// snapshot is published to the UI.
+    /// Precomputes the cached contiguity breaks before publishing a snapshot to the UI.
     pub fn prepare_coverage(&self) {
         self.breaks();
     }
@@ -100,8 +100,9 @@ impl Instructions {
         breaks.get(next).is_none_or(|index| *index >= after)
     }
 
-    /// Replaces the instructions in each range of `replacements` with the instructions given
-    /// for it. The list is rebuilt in a single pass.
+    /// Replaces the instructions in each range of `replacements` with its given instructions.
+    ///
+    /// Rebuilds the list in a single pass.
     ///
     /// The ranges must be sorted and disjoint. The instructions of each range must be sorted
     /// and lie inside its range.

@@ -289,7 +289,7 @@ fn local_types_and_signatures_name_fields() {
 // MARK: Recovered records
 //
 
-// Compiles a program whose functions `score` and `weigh` read a record through a pointer, so that
+// Compiles a program whose functions `score` and `weigh` read a record through a pointer so that
 // the engine recovers the record. Returns the path of the binary.
 fn compile_records(fixture: &Fixture) -> PathBuf {
     let source = fixture.0.join("rec.c");
@@ -388,7 +388,7 @@ fn recovered_records_adopt_and_rename_fields() {
         typed.warnings
     );
 
-    // After adoption, the suggestion for the record of `score` is offered as already applied.
+    // After adoption, the suggestion for `score`'s record is offered as already applied.
     // `weigh` reads a subset of that record, so the same type is offered for `weigh`.
     let table = knowledge.types(program);
     let offered = suggest::suggestions(&plain, &table, program.layout);
@@ -530,7 +530,7 @@ fn typing_a_recovered_field_name_adopts_the_record() {
 ///
 /// The binary is `KIRIN_INSTALLED_BINARY`, or `/usr/bin/ls` when that is unset. The test adopts a
 /// record with at least three fields that other functions also read. It then renames the first two
-/// fields that every user of the record reads and checks the output of each user for the new names.
+/// fields read by every user of the record and checks each user's output for the new names.
 #[test]
 #[ignore = "requires kirin-engine and an installed binary; decompiles many functions"]
 fn installed_binary_records_share_adopted_names() {
@@ -932,7 +932,7 @@ fn prototype_drafts_save_and_undo_as_one_change() {
     };
     let undone = saved.undo(saved.revision()).unwrap();
 
-    // One undo takes back the whole edit.
+    // One undo reverts the whole edit.
     assert_eq!(undone.undo_label().as_deref(), Some("add type"));
     assert!(undone.signature(&program.location(walk)).is_none());
     let after = request
@@ -1012,7 +1012,7 @@ fn debug_info_types_are_edited_where_the_debug_info_uses_them() {
     let code = &before.display.code;
     assert!(code.contains("->val") && code.contains("->next"), "{code}");
 
-    // Kirin finds the member through the token map of the engine, so its owner is the debug-info
+    // Kirin finds the member through the engine's token map, so its owner is the debug-info
     // type.
     let members = kirin_app::decompile::members::members(&before.display, &table);
     assert!(
@@ -1217,7 +1217,7 @@ fn unnamed_records_of_one_shape_keep_their_own_fields() {
 /// Renames a global that has a type and a name from debug info and checks the new name in the
 /// output.
 ///
-/// The new name also replaces the global in the field accesses of the code.
+/// The new name also replaces the global in field accesses across the code.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn debug_info_globals_are_renamed_in_the_decompiler() {
@@ -1320,10 +1320,10 @@ fn debug_info_globals_are_renamed_in_the_decompiler() {
 // MARK: Callee signatures
 //
 
-/// Checks that the saved signature of a callee sets the types of arguments that its callers pass
-/// and of results that they receive.
-///
-/// The test follows Ghidra, which propagates a prototype into its callers.
+// Checks that a callee's saved signature types the arguments its callers pass and the results
+// they receive.
+//
+// The test follows Ghidra, which propagates a prototype into its callers.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn callee_signatures_type_their_callers() {

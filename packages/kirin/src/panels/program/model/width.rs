@@ -15,18 +15,19 @@ use super::ProgramModel;
 /// Estimated width of the listing content.
 #[derive(Copy, Clone, Default)]
 pub struct Width {
-    /// Facts about the width of the listing, as the worker measured them.
+    /// Listing width metrics measured on the worker.
     pub hint: WidthHint,
     /// If true, `hint` was estimated for the current snapshot.
     pub ready: bool,
 }
 
-/// Width of one character of the monospaced listing text in CSS pixels at 100 % zoom.
+/// Width of one monospace character in the listing (in CSS pixels at 100 % zoom).
 pub const CELL: f32 = 12.5 * 0.6;
 
 impl Width {
-    /// Returns the width of the content in CSS pixels at `zoom`. `bytes` and `arrows` are true if
-    /// the listing shows those columns.
+    /// Returns the width of the content in CSS pixels at `zoom`.
+    ///
+    /// `bytes` and `arrows` indicate whether the listing shows those columns.
     pub fn pixels(&self, zoom: f32, bytes: bool, arrows: bool) -> f32 {
         let address = if self.hint.wide_addresses {
             128.0

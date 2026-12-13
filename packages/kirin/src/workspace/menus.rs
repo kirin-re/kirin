@@ -89,7 +89,7 @@ fn select(workspace: Workspace, id: &'static str) -> UnsyncCallback<()> {
     UnsyncCallback::new(move |()| crate::workspace::dispatch::run(workspace.frame, id))
 }
 
-/// Shows the menubar of the title bar of `workspace`.
+/// Shows the menubar in `workspace`'s title bar.
 #[component]
 pub fn MenuBar(workspace: Workspace) -> impl IntoView {
     let menus = MENUS

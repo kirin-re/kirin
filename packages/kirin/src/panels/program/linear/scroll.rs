@@ -1,6 +1,6 @@
 //! Vertical scroll position of the listing.
 //!
-//! A saved position may refer to a row that the listing does not have yet, so the scroll state also
+//! A saved position may target a row that the listing does not have yet, so the scroll state also
 //! has a flag for whether a restore is still waiting for that row.
 
 use super::viewport::Position;
@@ -29,7 +29,7 @@ impl Scroll {
         self.waiting = true;
     }
 
-    /// Ends a waiting restore, as a user scroll or navigation does.
+    /// Ends a waiting restore (called on user scroll or navigation).
     ///
     /// Returns `true` if a restore was waiting.
     pub fn cancel_restore(&mut self) -> bool {

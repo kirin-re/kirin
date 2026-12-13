@@ -7,7 +7,7 @@ use kirin_core::program::Program;
 /// Smallest width of the hex column in CSS pixels at 100 % zoom.
 pub const HEX_WIDTH: f32 = 360.0;
 
-/// Cell of one byte in both columns. Partial rows leave the cells of absent bytes blank.
+/// One byte's cell in both columns. Partial rows leave absent bytes blank.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
     /// Column within the 16-byte line.
@@ -17,13 +17,11 @@ pub struct Cell {
     pub text: String,
 }
 
-/// Returns the hex and character text of the line that contains `start..end`.
+/// Returns the hex and character text for the line containing `start..end`.
 ///
-/// Each byte gets one cell, and a cell is blank where the line has no byte.
-///
-/// A hex cell is two digits, and a space separates adjacent hex cells. A text cell is one
-/// character. Both kinds of cell have a fixed width, so the position of each cell follows from the
-/// advance of the font.
+/// Each byte occupies one cell, and absent bytes are left blank. A hex cell is two digits
+/// separated by a space, and a text cell is one character. Both have fixed widths derived from
+/// the font advance.
 pub fn texts(program: &Program, start: u64, end: u64) -> (String, String) {
     let first = start & !15;
     let mut hex = String::with_capacity(48);
@@ -72,8 +70,7 @@ pub fn cells(program: &Program, start: u64, end: u64) -> Vec<Cell> {
         .collect()
 }
 
-/// Returns the byte of the line that contains `start..end` under `x` pixels from the left edge of a
-/// column.
+/// Returns the byte address in `start..end` at `x` pixels from the column's left edge.
 ///
 /// Each cell is `width` wide. Partial rows have no byte in their blank cells.
 pub fn address_at(start: u64, end: u64, x: f32, width: f32) -> Option<u64> {

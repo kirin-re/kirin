@@ -1,7 +1,6 @@
 //! Editable local-variable spans and comment places in decompiler output.
 //!
-//! Strings, comments, struct fields, and
-//! globals are not editable.
+//! Strings, comments, struct fields, and globals are not editable.
 
 use kirin_core::decompiler::{self, DecompilerOutput, TokenKind};
 use std::{
@@ -15,7 +14,7 @@ pub use kirin_core::decompiler::identifiers::LocalField;
 // MARK: Baseline locals
 //
 
-/// Returns the baseline variable and engine selector of a field of `display`.
+/// Returns the baseline variable and engine selector for a field in `display`.
 ///
 /// Kirin matches the variable by its evidence (`knowledge::locals::evidence`) without the name,
 /// because a rename changes the printed name. A printed name is not a reliable key for a local,
@@ -97,7 +96,7 @@ pub fn comment_edit_range(result: &DecompilerOutput, body: Range<usize>) -> Rang
     }
 }
 
-/// Returns the column in `code` at which the rendered comment with body `body` starts.
+/// Returns the column in `code` where the rendered comment for `body` starts.
 ///
 /// The continuation lines of that comment are indented to this column.
 pub fn comment_column(code: &str, body: Range<usize>) -> usize {
@@ -111,7 +110,7 @@ pub fn indent_comment(text: &str, column: usize) -> String {
     text.replace('\n', &format!("\n{}", " ".repeat(column)))
 }
 
-/// Returns the text of a rendered comment with the indent of its continuation lines removed.
+/// Returns a rendered comment's text with continuation-line indentation removed.
 ///
 /// Removes up to `column` leading spaces from each continuation line. The first line is returned as
 /// it is, and a line typed without an indent keeps its text.
@@ -130,7 +129,7 @@ pub fn unindent_comment(text: &str, column: usize) -> String {
         .join("\n")
 }
 
-/// Returns the body of a rendered block comment from the text of its draft.
+/// Returns the body of a rendered block comment from its draft text.
 ///
 /// The user may have deleted a delimiter from the draft. Each delimiter is stripped only
 /// where it is still present, and saving renders the delimiters again.
@@ -158,13 +157,13 @@ pub struct LocalCommentField {
     /// If true, a `//` comment follows the declaration on its line.
     pub follows_line_comment: bool,
 
-    /// Index of the variable of the local in the output.
+    /// Index of the local's variable in the output.
     pub variable: usize,
 
     /// Engine selector of the local.
     pub selector: String,
 
-    /// Byte offset of the end of the line of the declaration. The comment is inserted there.
+    /// Byte offset at the end of the declaration line where the comment is inserted.
     pub position: usize,
 }
 
@@ -298,7 +297,7 @@ pub fn comment_field(result: &DecompilerOutput, cursor: usize) -> Option<Range<u
     )
 }
 
-/// Returns the address of the statement to which a new comment at `selection` belongs.
+/// Returns the statement address that a new comment at `selection` belongs to.
 ///
 /// - A position at the end of a line with code uses the lowest address mapped to that line.
 /// - A position at the start of a line, or on a blank line, uses the first mapped statement from
@@ -372,8 +371,7 @@ pub fn new_comment_address(result: &DecompilerOutput, selection: Range<usize>) -
     None
 }
 
-/// Returns the address of the comment that an insertion at `selection` starts, or `None` if it
-/// starts none.
+/// Returns the address of the comment started by an insertion at `selection`, or `None`.
 ///
 /// Space or Enter opens a free-text draft at an eligible statement boundary. A slash still allows
 /// direct `//` entry.
@@ -391,8 +389,7 @@ pub fn starts_comment(
     .then_some(address)
 }
 
-/// Returns the local comment field that `proposed` opens at `selection`, or `None` if there is
-/// none.
+/// Returns the local comment field opened by `proposed` at `selection`, or `None`.
 pub fn starts_local_comment(
     result: &DecompilerOutput,
     selection: Range<usize>,

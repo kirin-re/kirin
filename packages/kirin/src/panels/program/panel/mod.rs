@@ -1,6 +1,6 @@
 //! Registration of the `program` panel kind.
 //!
-//! Other modules reach program views through the functions of this module.
+//! Other modules interact with program views through the functions here.
 //!
 //! The dock uses the kind to title, show, save, and restore each view. Other modules use [`model`],
 //! [`source`], [`navigate`], and [`select`] to work with a view.
@@ -27,7 +27,7 @@ pub use self::view::ProgramPanelProps;
 use crate::panels::program::Boxed;
 use crate::panels::program::model::ProgramModel;
 
-/// Kind under which program views are saved.
+/// Panel kind used to save program views.
 pub const KIND: &str = "program";
 
 /// Registers the program view kind and its commands.
@@ -54,13 +54,13 @@ pub fn register() {
     commands::register();
 }
 
-/// Returns the model of program view `id`, or `None` if there is no such view.
+/// Returns the model for program view `id`, or `None` if no such view exists.
 pub fn model(id: PanelId) -> Option<ProgramModel> {
     let app = App::get();
     app.panels.get::<ProgramModel>(id)
 }
 
-/// Creates the model of program view `id` to show `view` under the reactive owner of the panel.
+/// Creates the model for program view `id` showing `view` under the panel's reactive owner.
 pub fn create(
     id: PanelId,
     view: ProgramView,
@@ -72,10 +72,10 @@ pub fn create(
         .insert(id, KIND, move || ProgramModel::new(id, view, notes, source))
 }
 
-/// Opens another view of the program that view `source` shows. This implements View ▸ Program view.
+/// Opens another view of `source`'s program (implements View ▸ Program view).
 ///
-/// The new view shows the same program, notes, and file. It starts at the same place as `source`,
-/// and its history is empty.
+/// Shares the same program, notes, and file, starting at `source`'s location with an empty
+/// history.
 pub fn duplicate(window: WindowKey, source: PanelId) -> Option<PanelId> {
     let model = model(source)?;
     let mut view = model.view.get_untracked();
@@ -87,7 +87,7 @@ pub fn duplicate(window: WindowKey, source: PanelId) -> Option<PanelId> {
     Some(id)
 }
 
-/// Records `window` as the main window of view `id` when the dock places or moves the view.
+/// Records `window` as view `id`'s main window when the dock places or moves it.
 fn placed(id: PanelId, window: WindowKey) {
     if let Some(model) = model(id) {
         model.window.set(Some(window));
@@ -95,10 +95,10 @@ fn placed(id: PanelId, window: WindowKey) {
     }
 }
 
-/// Returns the text and tooltip of the tab.
+/// Returns the tab text and tooltip.
 ///
-/// When the project has several programs, the text is the name of the program. The tooltip is the
-/// title of the project followed by that name.
+/// When the project contains multiple programs, uses the program's name as the tab text and the
+/// project title followed by that name as the tooltip.
 fn title(id: PanelId) -> (String, Option<String>) {
     let app = App::get();
     let Some(model) = model(id) else {
@@ -120,8 +120,7 @@ fn title(id: PanelId) -> (String, Option<String>) {
         })
 }
 
-/// Returns the file that the engine reads for the program of view `panel`, or `None` if it is
-/// unknown.
+/// Returns the source file for view `panel`'s program, or `None` if unknown.
 ///
 /// For an archive member, the file is the archive.
 pub fn source(panel: PanelId) -> Option<PathBuf> {
@@ -135,9 +134,7 @@ pub fn navigate(panel: PanelId, address: u64) {
     }
 }
 
-/// Replaces the selection of view `panel`. The selection may contain disjoint ranges.
-///
-/// The history of the view is left unchanged.
+/// Replaces view `panel`'s selection (which may contain disjoint ranges) without changing history.
 pub fn select(panel: PanelId, selection: kirin_core::Selection) {
     if let Some(model) = model(panel) {
         model.sync_selection(selection);

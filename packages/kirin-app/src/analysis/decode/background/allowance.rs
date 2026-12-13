@@ -39,8 +39,9 @@ fn allowance() -> Allowance {
     *ALLOWANCE.read().unwrap()
 }
 
-/// Returns the number of bytes that `Allowance::Automatic` allows on this machine. The value is for
-/// display.
+/// Returns the number of bytes that `Allowance::Automatic` allows on this machine.
+///
+/// The value is intended for display.
 ///
 /// # Returns
 ///

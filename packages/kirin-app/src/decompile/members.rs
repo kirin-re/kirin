@@ -13,7 +13,7 @@ use kirin_core::{
 };
 use std::ops::Range;
 
-/// Member name in decompiled text that refers to a field of a user type.
+/// Member name in decompiled text for a field of a user type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     /// Byte range of the member name in the decompiled text.

@@ -32,7 +32,7 @@ use std::{
 pub struct Cancellation(Arc<AtomicBool>);
 
 impl Cancellation {
-    /// Requests cancellation of every run that holds a clone of this flag.
+    /// Requests cancellation of every run sharing a clone of this flag.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Relaxed);
     }
@@ -45,8 +45,8 @@ impl Cancellation {
 
 const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
 
-// A string inventory grows with its input, and it cannot be read in parts the way a code window is.
-// The strings of a large Rust program total several times the size of the program.
+// A string inventory scales with its input and cannot be read in chunks like a code window.
+// The strings in a large Rust program can total several times the program's size.
 const STRINGS_OUTPUT_LIMIT: u64 = 1024 * 1024 * 1024;
 
 // Reads at most `limit` bytes of `stream`. Sets `overflow` if the stream contains more.
@@ -194,10 +194,10 @@ fn yield_to_foreground(command: &mut Command) {
     let _ = command;
 }
 
-/// Lowers the scheduling priority of the calling thread to that of background engines.
+/// Lowers the calling thread's scheduling priority to match background engines.
 ///
-/// Only Linux can set the priority of one thread, because it schedules threads individually. On
-/// other platforms, the thread is left unchanged.
+/// Only Linux supports per-thread priority, because it schedules threads individually. On other
+/// platforms, this is a no-op.
 pub fn yield_thread_to_foreground() {
     #[cfg(target_os = "linux")]
     unsafe {
@@ -267,9 +267,8 @@ fn run(
         .spawn()
         .map_err(|e| Error::Engine(format!("Cannot start {}: {e}", executable.display())))?;
 
-    // Input is written from a separate thread. An engine that answers while it reads therefore
-    // cannot fill its output pipe while this thread waits to write. Dropping the pipe ends the
-    // input.
+    // Input is written from a separate thread, so an engine that answers while reading cannot
+    // fill its output pipe while this thread waits to write. Dropping the pipe ends the input.
     let mut stdin = child.stdin.take().expect("piped stdin");
     let input = input.to_vec();
     thread::spawn(move || {

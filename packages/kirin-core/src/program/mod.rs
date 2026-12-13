@@ -59,7 +59,7 @@ impl Region {
     }
 }
 
-/// Section of a relocatable object, with the address at which the engine placed it.
+/// Section of a relocatable object and the address where the engine placed it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectSection {
     /// Index of the section in the object file.
@@ -67,8 +67,9 @@ pub struct ObjectSection {
     /// Address where the engine placed the section.
     pub start: u64,
 
-    /// Length of the section in memory. The engine limits the length of a section that has no bytes
-    /// in the file.
+    /// Length of the section in memory.
+    ///
+    /// The engine limits the length of a section that has no bytes in the file.
     pub length: u64,
 }
 
@@ -78,7 +79,7 @@ pub struct ObjectSection {
 /// An address outside every block is unavailable, not zero.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MemoryBlock {
-    /// Address of the first byte of the block.
+    /// Starting address of the block.
     pub start: u64,
 
     /// Length of the block in memory. It includes the zero-filled tail after `bytes`.
@@ -92,8 +93,9 @@ pub struct MemoryBlock {
     #[serde(default)]
     pub source: Option<String>,
 
-    /// Bytes of the block from the file. They are usually a range of the memory-mapped source file,
-    /// so no bytes are copied.
+    /// Bytes of the block from the file.
+    ///
+    /// Usually a range of the memory-mapped source file, so no bytes are copied.
     pub bytes: crate::bytes::Bytes,
 }
 
@@ -140,8 +142,9 @@ pub struct MemoryReference {
     /// Kind of access.
     pub kind: ReferenceKind,
 
-    /// Number of bytes accessed. It is zero if the size is unknown or if the instruction only forms
-    /// an address.
+    /// Number of bytes accessed.
+    ///
+    /// Zero if the size is unknown or if the instruction only forms an address.
     #[serde(default)]
     pub size: u8,
 }
@@ -149,7 +152,7 @@ pub struct MemoryReference {
 /// Decoded machine instruction.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Instruction {
-    /// Address of the first byte of the instruction.
+    /// Starting address of the instruction.
     pub address: u64,
     /// Encoded bytes of the instruction.
     pub bytes: crate::encoding::InstructionBytes,
@@ -161,7 +164,7 @@ pub struct Instruction {
     /// Operand text such as `rbp, rsp`.
     pub operands: std::sync::Arc<str>,
 
-    /// Address that the instruction refers to. For a branch or a call, this is the destination.
+    /// Target address of the instruction, such as the destination of a branch or call.
     pub target: Option<u64>,
 
     /// Kind of reference that `target` is.
@@ -176,7 +179,7 @@ pub struct Instruction {
 
     /// If true, the instruction only fills space. Alignment padding is one example.
     ///
-    /// Analysis decides this from the instruction's p-code so that the same rule applies to every
+    /// Analysis determines this from the instruction's p-code so that the same rule applies to every
     /// instruction set. An instruction is filler if it changes no register, flag, or memory, as
     /// `nop` does. It is also filler if it only raises a trap and execution does not continue after
     /// it, as with x86 `int3` and ARM `udf`.
@@ -196,7 +199,7 @@ impl Instruction {
 pub struct Function {
     /// Name of the function. `name_source` is the origin of the name.
     pub name: String,
-    /// Address of the first instruction of the function.
+    /// Starting address of the function.
     pub start: u64,
 
     /// Exclusive end of the function extent.
@@ -225,7 +228,7 @@ pub struct Function {
     pub name_source: NameSource,
 }
 
-/// Origin of the name of a function.
+/// Origin of a function's name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NameSource {
@@ -258,7 +261,7 @@ impl NameSource {
 /// Basic block of a function. The block spans `start..end`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Block {
-    /// Address of the first instruction of the block.
+    /// Starting address of the block.
     pub start: u64,
     /// Exclusive end address of the block.
     pub end: u64,
@@ -285,7 +288,7 @@ pub struct Edge {
 /// Data item defined at an address.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DefinedData {
-    /// Address of the first byte of the item.
+    /// Starting address of the item.
     pub address: u64,
     /// Bytes of the item.
     pub bytes: Vec<u8>,
@@ -317,7 +320,7 @@ pub struct MemoryOverlay {
 
 /// Member of a static library (`ar` archive) that a program was loaded from.
 ///
-/// The bytes of the program are those of the archive, but its identity is that of the member.
+/// The program's bytes come from the archive, while its identity comes from the member.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ArchiveMember {
     /// Content identity of the containing archive.
@@ -349,7 +352,7 @@ pub struct Program {
     pub image: String,
     /// Name of the loaded file.
     pub name: String,
-    /// Name of the address space of the program's addresses (`ram` for a loaded program).
+    /// Name of the program's primary address space (`ram` for a loaded program).
     pub address_space: String,
     /// Architecture name from the loader (`Arm` for 32-bit ARM).
     pub architecture: String,
@@ -398,7 +401,7 @@ pub struct Program {
     /// the source file when a cached analysis is restored.
     #[serde(default)]
     pub load_fixups: Vec<LoadFixup>,
-    /// Loader facts about data, from which analysis rebuilds the automatic data.
+    /// Loader facts about data that analysis uses to rebuild automatic data.
     #[serde(default)]
     pub evidence: crate::data::DataEvidence,
 
@@ -437,7 +440,7 @@ pub struct Program {
     #[serde(default)]
     pub debug: std::sync::Arc<crate::types::DebugInfo>,
 
-    /// User analysis seeds from which this analysis started, in the form of `Knowledge::seeds`.
+    /// User analysis seeds used to start this analysis, matching `Knowledge::seeds`.
     ///
     /// Each seed is an address with an optional instruction set. The field is derived state. If the
     /// project no longer has the same seeds, the analysis is rebuilt.
@@ -448,8 +451,8 @@ pub struct Program {
     ///
     /// Other code jumps to these addresses inside the unwind extent of a function. For example, a
     /// hot function jumps into the cold fragment (`name.cold`) that the compiler split off. The
-    /// engine makes each such target a function. Kirin joins each target to the function of the
-    /// unwind entry and also decodes from each target. The loader finds these addresses, and
+    /// engine makes each such target a function. Kirin attaches each target to the unwind
+    /// entry's function and also decodes from each target. The loader finds these addresses, and
     /// analysis rebuilds them.
     #[serde(default)]
     pub inner_entries: std::collections::BTreeSet<u64>,
@@ -461,14 +464,14 @@ pub struct Program {
     #[serde(default)]
     pub labels: std::collections::BTreeMap<u64, String>,
 
-    /// Placement of each section of a relocatable object. The sections are sorted by address.
+    /// Laid-out sections of a relocatable object. Entries are sorted by address.
     ///
     /// A relocatable object has no addresses of its own. Its memory is read from the file at these
     /// places. The list is empty for every other program.
     #[serde(default)]
     pub object_sections: Vec<ObjectSection>,
 
-    /// If true, code refers to its data only through PC-relative addresses.
+    /// If true, code accesses its data only through PC-relative addresses.
     ///
     /// This is true for an ELF shared object or PIE. In other programs, an immediate inside the
     /// mapped image is an address. These include raw images, laid-out objects, fixed-address ELF
@@ -483,12 +486,13 @@ pub struct Program {
     #[serde(default)]
     pub analysis: Option<crate::analysis::AnalysisOptions>,
 
-    /// Functions whose names come from a signature match rather than the loader. The map is keyed
-    /// by start address.
+    /// Functions whose names come from a signature match rather than the loader.
+    ///
+    /// Keyed by start address.
     #[serde(default)]
     pub library_functions: std::collections::BTreeMap<u64, crate::analysis::LibraryMatch>,
 
-    /// Function starts already matched against the signature files of the analysis.
+    /// Function starts already matched against the configured signature files.
     ///
     /// Background decoding matches again only once it finds other starts.
     #[serde(default)]
@@ -501,7 +505,7 @@ pub struct Program {
     #[serde(skip)]
     pub user_labels: std::collections::BTreeSet<u64>,
 
-    /// Peripheral registers from the SVD file of the analysis options. They are sorted by address.
+    /// Peripheral registers from the configured SVD file. Entries are sorted by address.
     ///
     /// Each one is a data symbol whose size is the register width. The decompiler reads the same
     /// file and gives the registers the same names.
@@ -514,7 +518,7 @@ pub struct Program {
 /// Each object borrows its item, so sorting a list of objects copies no instruction or data text.
 #[derive(Clone, Copy, Debug)]
 pub enum AnalysisObject<'a> {
-    /// Instruction at an index of the instruction list of the program.
+    /// Instruction at a given index in the program's instruction list.
     Instruction(usize, &'a Instruction),
     /// Data item defined at the address.
     Data(&'a DefinedData),
@@ -878,10 +882,6 @@ impl Program {
         Ok(())
     }
 }
-
-//
-// MARK: Sample program
-//
 
 /// Creates a small hand-written program for unit tests and examples.
 #[cfg(any(test, feature = "sample"))]
@@ -1271,8 +1271,9 @@ pub struct Functions {
 /// With the tree, a lookup can skip extents that have already ended, even inside a much longer
 /// outer function.
 struct FunctionIndex {
-    /// Start, end, and list position of each function in order of start. Functions with the same
-    /// start appear in list order.
+    /// Start, end, and list position of each function in order of start.
+    ///
+    /// Functions with the same start appear in list order.
     extents: Vec<(u64, u64, usize)>,
 
     /// Maximum end of each node in a complete binary tree. The leaves start at `reach.len() / 2`.

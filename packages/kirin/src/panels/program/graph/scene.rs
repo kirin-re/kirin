@@ -111,8 +111,9 @@ impl Layer {
         NAMES[index]
     }
 
-    /// Returns the layer of an edge with `label`. An edge is active when it touches the selected
-    /// block.
+    /// Returns the layer of an edge with `label`.
+    ///
+    /// An edge is active when it touches the selected block.
     fn edge(label: &str, active: bool) -> Self {
         match (label, active) {
             ("true", false) => Self::EdgeTrue,
@@ -158,7 +159,7 @@ impl Scene {
     }
 }
 
-/// Inputs from which a scene is built.
+/// Inputs used to build a scene.
 pub struct Input<'a> {
     pub graph: &'a Graph,
     pub program: &'a Program,
@@ -169,8 +170,7 @@ pub struct Input<'a> {
     pub scale: f32,
     /// Device pixels per CSS pixel.
     pub device: f32,
-    /// Area in world pixels to build. Its top-left corner is the origin of the coordinates of the
-    /// scene.
+    /// Area in world pixels to build. Its top-left corner is the scene's coordinate origin.
     pub area: Area,
     /// If true, blocks are left to the element tree, and only edges are painted.
     pub detailed: bool,
@@ -181,8 +181,9 @@ pub fn selected(selection: &Selection, cursor: u64, address: u64, len: usize) ->
     selection.contains(address) || cursor.checked_sub(address).is_some_and(|o| o < len as u64)
 }
 
-/// Builds the marks inside `input.area`. Adds the edges first, and then the blocks unless
-/// `input.detailed` is set.
+/// Builds the marks inside `input.area`.
+///
+/// Adds the edges first, and then the blocks unless `input.detailed` is set.
 pub fn build(input: &Input) -> Scene {
     let mut scene = Scene::default();
     let Input {
@@ -269,7 +270,7 @@ pub fn build(input: &Input) -> Scene {
             );
         }
         let text_column = graph.address_digits as f32 + 12. / CHARACTER_WIDTH;
-        // Rows within two world pixels of the edges of the area count as visible to allow for
+        // Rows within two world pixels of the area's edges count as visible to allow for
         // rounding.
         let lines = node.visible_lines(
             (area[1] - origin[1] - 2.) / scale,

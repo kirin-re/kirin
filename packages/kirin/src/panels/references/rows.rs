@@ -1,20 +1,20 @@
-//! Rows of the references table, filtered and sorted.
+//! Filtered and sorted rows for the references table.
 //!
-//! The selection is the index of a row in `rows`, which does not change when the order does. The
-//! selection therefore stays on the same reference when the order changes.
+//! The selection is stored as a row index in `rows`, which does not change when the sort order
+//! changes. As a result, the selection stays on the same reference across re-sorts.
 
 use kirin_app::reference_listing::Row;
 
 use crate::widgets::table::Sort;
 
-/// Rows of a references table with the order in which they are shown.
+/// Rows of a references table along with their display order.
 #[derive(Default)]
 pub struct Rows {
-    /// Every reference of the address of the table.
+    /// All references for the table's address.
     pub rows: Vec<Row>,
-    /// Text against which each row is matched when filtering.
+    /// Search text that each row is matched against when filtering.
     search: Vec<String>,
-    /// Row indices in the order in which they are shown.
+    /// Row indices in display order.
     pub visible: Vec<usize>,
     /// Column and direction to sort by, or `None` to show the rows in their index order.
     pub sort: Option<(usize, Sort)>,
@@ -69,7 +69,7 @@ impl Rows {
         });
     }
 
-    /// Returns the position of the selected reference among the visible rows.
+    /// Returns the selected reference's position among the visible rows.
     pub fn selected_position(&self) -> Option<usize> {
         let selected = self.selected?;
         self.visible.iter().position(|&row| row == selected)
@@ -80,7 +80,7 @@ impl Rows {
         self.rows.get(*self.visible.get(position)?)
     }
 
-    /// Returns the text of the cell at `position` and `column`.
+    /// Returns the text for the cell at `position` and `column`.
     pub fn cell(&self, position: usize, column: usize) -> String {
         let Some(row) = self.at(position) else {
             return String::new();

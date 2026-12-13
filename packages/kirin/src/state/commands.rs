@@ -16,9 +16,9 @@ use crate::state::hub::WindowKey;
 /// Place where a command was requested.
 #[derive(Clone)]
 pub struct Invocation {
-    /// Main window on which the command acts, with its project and program views.
+    /// Main window targeted by the command, along with its project and program views.
     pub window: WindowKey,
-    /// Window in which the command was requested. It can be a detached window of `window`.
+    /// Window where the command was requested. May be a detached window belonging to `window`.
     ///
     /// Dialogs open over this window, and Fullscreen acts on it.
     pub here: Option<WindowHandle>,
@@ -142,7 +142,7 @@ impl Commands {
             .with_value(|e| e.values().map(|entry| entry.command.clone()).collect())
     }
 
-    /// Returns the state that the handler of `id` reports for running it for `invocation`.
+    /// Returns the command state reported by `id`'s handler for `invocation`.
     ///
     /// The requirements of the command are checked in `crate::workspace::availability`, not here.
     /// Reading this inside a reactive scope subscribes to changes, so open menus update.

@@ -31,8 +31,8 @@ use super::viewport::{Position, drag_rows};
 use crate::panels::program::menu::ListingMenuProps;
 use crate::panels::program::model::{Geometry, ProgramModel};
 
-/// Distance in CSS pixels from the top or bottom edge of the listing within which a drag scrolls
-/// the listing.
+/// Distance (in CSS pixels) from the listing's top or bottom edge where dragging triggers
+/// autoscroll.
 const EDGE: f32 = 24.0;
 
 /// Returns the address that a press at content `x` on row `data` selects.
@@ -107,10 +107,10 @@ fn drag_to(listing: Listing, x: f32, y: f32) {
     }
 }
 
-/// Scrolls the listing one row toward the edge near or past which a drag is held.
+/// Scrolls the listing one row toward the edge a drag is near or past.
 ///
-/// The 50 ms timer of the drag calls this on each tick. The selection extends to the row at the
-/// edge toward which the listing scrolls.
+/// Called on each tick of the drag's 50 ms timer, extending the selection to the row at the
+/// scrolled edge.
 fn autoscroll(listing: Listing, pointer: (f32, f32)) {
     let model = listing.model;
     let Some((top_edge, height)) = listing.vertical_bounds() else {
@@ -210,9 +210,8 @@ fn press(listing: Listing, data: &RowData, x: f32, shift: bool) -> bool {
 
 /// Returns the anchor for forms opened from the listing.
 ///
-/// The anchor is the cursor row if it is on screen, or else the listing.
-///
-/// Returns `None` if there is no cursor row.
+/// Anchors to the cursor row if it is on screen, or to the listing otherwise. Returns `None` if
+/// there is no cursor row.
 fn form_anchor(listing: Listing) -> Option<Anchor> {
     let area = Rect::of(listing.node)?;
     let model = listing.model;
@@ -269,7 +268,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         crate::widgets::dialogs::provide_anchor(root, move || form_anchor(listing));
     }
     let timers = Timers::current();
-    // Motions run on the frame clock of this window and stop when the listing is removed.
+    // Motions run on this window's frame clock and stop when the listing unmounts.
     model.timers.set_value(timers.clone());
     on_cleanup_local(move || {
         model.scroll_motion.stop();
@@ -331,8 +330,8 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
             model.left_pending.set(false);
         }
     });
-    // The text selection belongs to the text of the rows, so it is cleared when the source changes.
-    // A new program, new knowledge, or a changed comments setting each change the source.
+    // Clear the text selection when the source changes (new program, knowledge, or comments
+    // setting), since it references the old rows' text.
     let reset = RenderEffect::new(move |previous: Option<()>| {
         listing.source.track();
         if previous.is_some() {
@@ -464,7 +463,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         let line = viewport.row_height * crate::widgets::wheel::ROWS_PER_LINE;
         let delta = ev.delta.to_pixels(zgui::geom::CssPx(line));
         let (mut dx, mut dy) = (delta.width.0, delta.height.0);
-        // The steps of a wheel ease. The movement of a touchpad follows the fingers 1:1.
+        // Wheel steps ease, while touchpad scrolling follows the fingers 1:1.
         let stepped = crate::panels::program::graph::motion::stepped(&ev.delta, (**ev).phase);
         if ev.modifiers.primary() {
             let anchor = node.window_bounds().map(|b| {

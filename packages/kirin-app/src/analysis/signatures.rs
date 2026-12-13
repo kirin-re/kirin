@@ -45,10 +45,9 @@ pub fn exportable(program: &Program, knowledge: Option<&Knowledge>) -> Vec<(u64,
         .collect()
 }
 
-/// Writes `functions` of `program` to a signature file at `path`. `functions` is the result of
-/// [`exportable`].
+/// Writes `functions` of `program` to a signature file at `path`.
 ///
-/// The file stem of `path` becomes the library name in the signature file.
+/// `functions` is the result of [`exportable`]. The file stem of `path` becomes the library name in the signature file.
 ///
 /// # Errors
 ///

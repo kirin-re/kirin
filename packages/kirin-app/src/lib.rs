@@ -1,6 +1,6 @@
 //! Headless application layer that all windows of the desktop frontend use.
 //!
-//! Manages navigation, panel bindings, commands, project and knowledge edits, decompiler
+//! This crate manages navigation, panel bindings, commands, project and knowledge edits, decompiler
 //! interaction, and workspace persistence without exposing GUI toolkit types or Kuna engine
 //! internals.
 //!
@@ -66,5 +66,5 @@ pub mod symbols;
 pub mod text;
 pub mod types;
 
-/// Re-exports of the folder locations and raw import guesses of `kirin_analysis`.
+/// Re-exported folder locations and raw import guesses from `kirin_analysis`.
 pub use kirin_analysis::{paths, raw_guess};

@@ -22,7 +22,7 @@ use std::{ops::Range, path::Path};
 //
 /// Checks that the engine can decode `range` in `program`.
 ///
-/// The decoding runs on a copy of `program`. The forms call this before they save a range as code,
+/// The decoding runs on a copy of `program`. The forms call this before they save a range as code
 /// so that an undecodable range is refused.
 ///
 /// # Errors
@@ -211,8 +211,8 @@ fn compose(
         }
     }
 
-    // Function edits are applied before decoding so that saved code inside a user's function gets
-    // its blocks.
+    // Function edits are applied before decoding so that saved code inside a user's function has
+    // its blocks populated.
     crate::knowledge::apply_function_edits(&mut program, knowledge.function_edits(baseline)?);
 
     // Saved code is decoded in one engine request. On Unix, each request runs in a forked
@@ -381,14 +381,13 @@ pub fn item_range(program: &Program, address: u64, kind: DataType) -> Result<Ran
 ///
 /// # Errors
 ///
-/// Returns an error when the memory of `program` does not cover the bytes of an overlapping
-/// object.
+/// Returns an error when `program`'s memory does not cover an overlapping object's bytes.
 pub fn validate_clear(program: &Program, range: &Range<u64>) -> Result<(), String> {
     let overlaps = |start: u64, length: usize| {
         start < range.end && start.saturating_add(length as u64) > range.start
     };
 
-    // Composing reads the bytes of a range from the memory of the program. If no memory block
+    // Composing reads a range's bytes from the program's memory. If no memory block
     // contains an object, the change is refused until the binary is reopened.
     for (start, length) in program
         .instructions
@@ -1080,8 +1079,8 @@ mod tests {
         assert_eq!(serde_json::to_value(&baseline).unwrap(), before);
     }
 
-    /// Returns a fixture whose `.rodata` is fully backed. It contains a string, a pointer to
-    /// `0x1009`, four u32 values, and a UTF-16 string, followed by zero fill.
+    // Returns a fixture whose `.rodata` is fully backed. It contains a string, a pointer to
+    // `0x1009`, four u32 values, and a UTF-16 string, followed by zero fill.
     fn typed() -> (Program, Knowledge, Database) {
         let (mut program, knowledge, database) = fixture();
         let mut rodata = b"Hello, Kirin!\0\0\0".to_vec();

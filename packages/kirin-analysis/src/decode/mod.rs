@@ -1,6 +1,6 @@
 //! Instruction decoding with the engine.
 //!
-//! Only the code that the reference walk of the engine reaches is kept.
+//! Only the code reached by the engine's reference walk is kept.
 //!
 //! - `window` lifts ranges on a decode server, one window at a time.
 //! - `pcode` reads the raw p-code of the instructions that a lift returns.
@@ -39,11 +39,14 @@ use std::{
     path::Path,
 };
 
+//
+// MARK: Decoding
+//
+
 impl Engine {
-    /// Returns the half-open code ranges that can be reached from `start` through fall-through,
-    /// jumps, and jump tables.
+    /// Returns the half-open code ranges reachable from `start` via control flow.
     ///
-    /// The "Disassemble here" command uses this. The linear decode stops at the first data item or
+    /// Follows fall-through, jumps, and jump tables. The "Disassemble here" command uses this. The linear decode stops at the first data item or
     /// function start after `start`, at the end of the mapped memory, or 16 KiB after `start`. If
     /// `into_code` is false, it also stops at the next decoded instruction. A path ends at a return
     /// or at a computed jump without a known table. A call continues at the next instruction.
@@ -273,9 +276,8 @@ impl Engine {
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let mut notes = Vec::new();
 
-        // For a raw image, only the code that the walk decoded is kept, with its trailing padding.
-        // The window therefore ends at the alignment gap after that code instead of running over
-        // data.
+        // For a raw image, only the code decoded by the walk is kept along with its trailing padding,
+        // so the window ends at the alignment gap after that code instead of running over data.
         let window = if program.raw_image.is_some() {
             let walked_end = code
                 .instructions(requested.clone())
@@ -374,8 +376,7 @@ fn verify(input: &Path, program: &Program, cancel: &Cancellation) -> Result<()> 
 
 impl Engine {
     // Splits `range` into windows with `walked::windows` and lifts each window on the decode server
-    // for the mode of its code. Returns the instructions of the windows in address order, followed
-    // by the engine notes.
+    // for its ISA mode. Returns the lifted instructions in address order, followed by engine notes.
     fn lift_walked(
         &self,
         program: &Program,
@@ -403,6 +404,10 @@ impl Engine {
     }
 }
 
+//
+// MARK: Applying
+//
+
 /// Lifted instructions and their flows in address order.
 type Linear = Vec<(kirin_core::program::Instruction, flow::Flow)>;
 
@@ -424,15 +429,17 @@ pub struct Decoded {
     notes: Vec<Note>,
 }
 
-/// Adds the code of `decoded` to `program` in a single pass over its instructions. All of `decoded`
-/// must have been decoded from `program`.
+/// Adds the code of `decoded` to `program` in a single pass over its instructions.
 ///
-/// Returns the notes of the decoded code.
+/// All entries in `decoded` must have been decoded from `program`. Returns the notes of the
+/// decoded code.
 ///
 /// # Errors
 ///
-/// Returns `Error::Protocol` if two decoded ranges overlap, and an `OutOfMemory` I/O error if the
-/// instructions do not fit in memory. `program` is unchanged after an error.
+/// - `Error::Protocol` if two decoded ranges overlap.
+/// - `Error::Io` with `ErrorKind::OutOfMemory` if the instructions do not fit in memory.
+///
+/// `program` is unchanged after an error.
 pub(crate) fn apply(program: &mut Program, mut decoded: Vec<Decoded>) -> Result<Vec<Note>> {
     decoded.sort_by_key(|d| d.replaced.start);
     if decoded
@@ -564,7 +571,7 @@ pub(crate) enum Decoding<'a> {
     /// Linear decoding of ranges that the user chose to disassemble.
     Linear,
 
-    /// Keeps the code that the engine's reference walk decoded in the range.
+    /// Walked decoding that retains only the code decoded by the engine's reference walk.
     Walked(&'a crate::references::WalkedCode),
 }
 
@@ -581,7 +588,7 @@ pub fn free_seeds(program: &Program) -> Vec<u64> {
         .collect()
 }
 
-/// Largest alignment gap that a job of a raw image reads after the code that the walk decoded.
+/// Largest alignment gap read after walked code in a raw-image job.
 ///
 /// The gap is padding only if filler fills it up to the next function. The limit assumes that code
 /// is aligned to at most a 64-byte cache line. A longer gap may contain data or code that the walk

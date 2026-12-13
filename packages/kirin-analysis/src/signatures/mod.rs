@@ -1,7 +1,7 @@
-//! Naming of library functions by matching signature files.
+//! Naming library functions by matching signature files.
 //!
-//! The engine runs its FLIRT and function-ID matchers through the `Identify` request of the
-//! decompile server. Kirin sends the server its own function starts, rather than relying on the
+//! The engine runs its FLIRT and function-ID matchers through the decompile server's `Identify`
+//! request. Kirin sends the server its own function starts, rather than relying on the
 //! engine's discovery passes, for two reasons:
 //!
 //! - The engine's passes match only the starts that its discovery finds. They would miss raw
@@ -41,9 +41,9 @@ pub struct Identified {
 }
 
 impl Engine {
-    /// Matches the signature files from the analysis options of `program` against its functions.
+    /// Matches the signature files from `program`'s analysis options against its functions.
     ///
-    /// Matching covers every function start of `program` and of `created`. The starts in
+    /// Matching covers every function start in `program` and `created`. The starts in
     /// `created` belong to functions that the user created and that the baseline `program` lacks.
     ///
     /// - Every start is matched. A name that the program already uses for one function is not given
@@ -101,7 +101,7 @@ impl Engine {
             .collect();
 
         // The decompiler loads one server per instruction set, which matters for 32-bit ARM
-        // with both ARM and Thumb functions. Each instruction set therefore gets its own request.
+        // with both ARM and Thumb functions, so each instruction set uses its own request.
         // Every request includes every named function, because FLIRT reference checks read them.
         let mut by_isa: BTreeMap<Option<String>, Vec<u64>> = BTreeMap::new();
 
@@ -234,7 +234,7 @@ pub fn apply(program: &mut Program, identified: &Identified) -> usize {
 
 /// Returns the source of the engine's name for the function at `start`.
 ///
-/// A name in the form of a placeholder counts as a symbol only when the binary has a symbol at
+/// A name matching the placeholder format counts as a symbol only when the binary has a symbol at
 /// `start` with the same text. Otherwise it is generated. A binary renamed from another tool's
 /// output can have symbols such as `sub_401000`.
 pub fn engine_name_source(

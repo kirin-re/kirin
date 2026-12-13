@@ -1,14 +1,14 @@
-//! Translated text of the desktop.
+//! Translated UI text for the desktop.
 //!
 //! The messages are in `locales/<locale>/*.ftl`, which `build.rs` embeds. The catalog also contains
-//! the messages of `kirin-app`, so that `tr!` can look up a message of either crate. Selecting the
+//! `kirin-app`'s messages so that `tr!` can look up strings from either crate. Selecting the
 //! language and falling back to English happen in `kirin_app::i18n`.
 
 use kirin_app::i18n::{Catalog, Resource};
 
 static RESOURCES: &[Resource] = include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
-/// Messages of the desktop and of `kirin-app`.
+/// Combined message catalog for the desktop and `kirin-app`.
 pub static CATALOG: Catalog = Catalog::new(&[kirin_app::i18n::RESOURCES, RESOURCES]);
 
 #[cfg(test)]

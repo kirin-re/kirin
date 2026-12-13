@@ -1,8 +1,8 @@
-//! Colours for identifiers by what they refer to.
+//! Colours for identifiers by symbol kind.
 //!
 //! The colours are drawn on top of the syntax highlighting.
 //!
-//! Functions, variables, labels, and imports each get their own editor text style. A qualified
+//! Functions, variables, labels, and imports each use their own editor text style. A qualified
 //! label is coloured as one token.
 
 use std::collections::HashSet;
@@ -17,15 +17,14 @@ use zgui_editor::{Paint, StyleSpans, TextStyle};
 
 use crate::panels::decompiler::editing::EditState;
 
-/// Range of the shown text that is drawn in the style of one semantic token.
+/// Text range drawn with a single semantic token style.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Span {
     pub range: Range<usize>,
     pub token: &'static str,
 }
 
-/// Token name for imports. Imports use the import colour of the Inventory instead of a syntax
-/// colour.
+/// Token name for imports, using the Inventory's import colour instead of a syntax colour.
 const IMPORT: &str = "import";
 
 /// Semantic token names. They are the first entries of the style table.
@@ -34,7 +33,7 @@ const TOKENS: [&str; 4] = ["function", "variable", "label", IMPORT];
 /// Style table entry for the link under the pointer. It follows the semantic tokens.
 const LINK: u16 = TOKENS.len() as u16;
 
-/// Custom properties from which the colours of the style table come, in table order.
+/// Custom properties for the style table colours in table order.
 pub(crate) const COLORS: [&str; 5] = [
     "kirin-decompiler-function",
     "kirin-decompiler-variable",
@@ -70,10 +69,10 @@ pub(crate) fn table(colors: &[Option<Color>]) -> Vec<TextStyle> {
     table
 }
 
-/// Returns the styled spans of the identifiers in `result`. `program` is used to tell them apart.
+/// Returns styled identifier spans for `result`, using `program` to classify references.
 ///
-/// Declarations of the function and its locals get their own tokens. A
-/// reference to an import gets the import token. Any other reference is a function if it starts a
+/// Declarations of the function and its locals use their own tokens. A
+/// reference to an import uses the import token. Any other reference is a function if it starts a
 /// function, a label if it is inside one, and a variable otherwise. Without a `program`, every
 /// reference is a variable.
 ///
@@ -129,7 +128,7 @@ pub(crate) fn spans(result: &DecompilerOutput, program: Option<&Program>) -> Vec
                 });
             Some(Span {
                 range: reference.range.clone(),
-                // Calls and uses of imports are drawn in the import colour of the Inventory.
+                // Draw calls and uses of imports in the Inventory's import colour.
                 token: if import {
                     IMPORT
                 } else if program
@@ -187,10 +186,10 @@ pub(crate) fn styled(
     styled
 }
 
-/// Returns the spans of `styled` split by line in the form that the editor takes.
+/// Splits `styled` into per-line spans in the format the editor expects.
 ///
-/// There is one entry per line of `text`, starting from line 0. The offsets of each span are
-/// relative to the start of its line.
+/// Returns one entry per line in `text`, starting from line 0, with each span's offsets
+/// relative to its line start.
 pub(crate) fn lines(text: &ropey::Rope, styled: &[(Range<usize>, u16)]) -> Vec<StyleSpans> {
     let length = text.len_bytes();
     let mut lines: Vec<StyleSpans> = vec![SmallVec::new(); text.len_lines()];

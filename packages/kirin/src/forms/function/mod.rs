@@ -19,7 +19,7 @@ use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{FunctionEdit, Knowledge, Prototype};
 use zgui::prelude::*;
 
-/// Returns the knowledge of the project if it can take an edit now. Otherwise, shows a toast and
+/// Returns the knowledge of the project if it can accept an edit now. Otherwise, shows a toast and
 /// returns `None`.
 pub(crate) fn document(context: &ProgramContext, at: Option<WindowId>) -> Option<Arc<Knowledge>> {
     let app = App::get();
@@ -50,7 +50,7 @@ pub(crate) fn commit(
 /// Undecoded bytes are disassembled in the same step along the flow from the cursor. The function
 /// ends after its last reachable instruction, and reachability stops at the next function.
 ///
-/// `source` is the file that the engine reads, and `at` is the window to which toasts go.
+/// `source` is the file the engine reads, and `at` is the target window for toasts.
 pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<WindowId>) {
     let app = App::get();
     let program = Arc::clone(&context.program);
@@ -79,8 +79,8 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<Windo
         app.toasts.show(at, Tone::Error, tr!("binary-unavailable"));
         return;
     };
-    // In images whose functions have ISA modes, the new function gets the mode of the function that
-    // contains `start`.
+    // In images whose functions have ISA modes, the new function inherits the mode of the function
+    // containing `start`.
     let isa = program.function_at(start).and_then(|f| f.isa.clone());
     let decoded = program
         .instructions

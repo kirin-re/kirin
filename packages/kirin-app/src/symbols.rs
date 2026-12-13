@@ -136,7 +136,7 @@ pub fn place(program: &Program, knowledge: Option<&Knowledge>, address: u64) -> 
 /// A peripheral register that the instruction reads or writes without a literal for it is noted
 /// after the operands. For `r0, [r1]`, the output is `r0, [r1]  ; RCC_CR`. An access inside the
 /// register adds an offset to the note (e.g. `; RCC_CR+0x2`). Other operands are shown as
-/// the engine gives them.
+/// returned by the engine.
 pub fn operands(
     program: &Program,
     knowledge: Option<&Knowledge>,

@@ -1,7 +1,7 @@
-//! Strings panel with every string that the program of the followed view defines.
+//! Strings panel listing every string defined in the followed view's program.
 //!
-//! The list can be filtered and sorted, and selecting a row navigates the program view. The table is
-//! rebuilt when analysis or knowledge changes. The rebuild keeps the sort, filter, and selected
+//! The list can be filtered and sorted, and selecting a row navigates the program view. The table
+//! rebuilds when analysis or knowledge changes while keeping the sort, filter, and selected
 //! string.
 
 mod rows;
@@ -49,7 +49,7 @@ pub fn kind() -> Kind<Strings> {
     }
 }
 
-/// Registers the Strings panel kind and the Strings command, which shows the panel of the window.
+/// Registers the Strings panel kind and the Strings command to show the window's panel.
 pub fn register() {
     bound::register(kind());
     App::get().commands.register_with_state(
@@ -61,18 +61,18 @@ pub fn register() {
     );
 }
 
-/// State of a Strings panel. It is kept while the view of the panel is rebuilt.
+/// State for a Strings panel, preserved across view rebuilds.
 #[derive(Clone, Copy)]
 pub struct Strings {
     pub query: RwSignal<String, LocalStorage>,
     rows: StoredValue<Rows, LocalStorage>,
-    /// Counter that rises whenever `rows` changes, so that the table draws the new rows.
+    /// Counter incremented whenever `rows` changes so that the table redraws.
     generation: RwSignal<u64, LocalStorage>,
     table: TableState,
 }
 
 impl Strings {
-    /// Creates the state of a Strings panel that lists the strings of the program of `bound`.
+    /// Creates a Strings panel state listing strings from `bound`'s program.
     ///
     /// The rows are rebuilt until the current reactive owner is cleaned up.
     pub fn new(bound: Bound) -> Self {
@@ -89,12 +89,11 @@ impl Strings {
             generation,
             table,
         } = this;
-        // Program and knowledge revision from which the rows were built. A sync that finds the same
-        // pair skips the rebuild.
+        // Program and knowledge revision used for the last build; skip rebuilding if unchanged.
         let built = StoredValue::new_local(None::<(usize, u64)>);
         let building = StoredValue::new_local(0_u64);
-        // Builds run under the owner of the panel, not of the effect, so that running the effect
-        // again does not cancel a build in flight.
+        // Run builds under the panel's owner rather than the effect so that re-running the effect
+        // does not cancel an in-flight build.
         let owner = zgui::reactive::Owner::current()
             .expect("the model of a Strings panel is created under the owner of its panel");
         let sync = RenderEffect::new(move |_| {
@@ -289,9 +288,9 @@ fn StringsView(strings: Strings, bound: Bound) -> impl IntoView {
     }
 }
 
-/// Returns the detail of the empty table of a program without strings.
+/// Returns the empty-state detail text for a program with no strings.
 ///
-/// The Define string command is given with its current key, if it has one.
+/// Includes the Define string command's current shortcut, if bound.
 fn none_detail() -> String {
     let label = commands::DEFINE_STRING.label();
     let command = match App::get().keymap.label(&commands::DEFINE_STRING.id) {

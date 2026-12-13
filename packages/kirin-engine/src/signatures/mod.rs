@@ -12,22 +12,22 @@ use kirin_engine_protocol::{
     Identified, Identify, SignatureRecord, SignatureRecords, SignaturesWritten, WriteSignatures,
 };
 
-/// Identifies library functions at the function starts of the request.
+/// Identifies library functions at the request's function starts.
 ///
 /// # Errors
 ///
-/// Returns an error if the code of the program cannot be read again.
+/// Returns an error if the program's code cannot be re-read.
 pub fn identify(session: &Session, request: &Identify) -> Result<Identified, String> {
     code::read(session, |code| {
         identify::identify(session.program(), code, request)
     })
 }
 
-/// Fingerprints the named functions of the request.
+/// Fingerprints the request's named functions.
 ///
 /// # Errors
 ///
-/// Returns an error if the code of the program cannot be read again, or if its decoder is not
+/// Returns an error if the program's code cannot be re-read, or if its decoder is not
 /// SLEIGH.
 pub fn records(
     session: &Session,
@@ -38,7 +38,7 @@ pub fn records(
     })?
 }
 
-/// Writes the records of the request as signature files.
+/// Writes the request's signature records to disk.
 ///
 /// # Errors
 ///

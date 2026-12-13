@@ -66,10 +66,9 @@ fn applied() -> Option<Applied> {
 }
 
 impl Applied {
-    /// Returns zgui-ui's tokens for `theme` with the chosen fonts in place of the fonts of the
-    /// theme.
+    /// Returns zgui-ui's tokens for `theme` with the chosen fonts overriding the theme's.
     ///
-    /// The fonts must be declared with the tokens of the theme. The provider declares those tokens
+    /// The fonts must be declared alongside the theme's tokens. The provider declares those tokens
     /// on `:root` in a sheet installed after Kirin's, so a font declared anywhere else would be
     /// overridden.
     fn tokens(&self, base: Theme, theme: &ThemeSource) -> Theme {
@@ -80,7 +79,7 @@ impl Applied {
     }
 }
 
-/// Builds the stylesheet of Kirin's own tokens and other theme rules.
+/// Builds the stylesheet for Kirin's own tokens and custom theme rules.
 ///
 /// With the system scheme, each theme is placed behind the media query that the token provider
 /// uses, so both follow the desktop together.

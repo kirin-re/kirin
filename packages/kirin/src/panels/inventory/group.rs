@@ -30,7 +30,7 @@ pub fn Group(context: Context, index: usize) -> impl IntoView {
     }
 }
 
-/// Creates the header of a group. The header toggles the group and shows its title and count.
+/// Creates a group header that toggles the group and shows its title and count.
 ///
 /// The Regions and Types headers also have an Edit button. Every header has a context menu.
 #[component]
@@ -108,9 +108,9 @@ fn Header(context: Context, index: usize) -> impl IntoView {
     }
 }
 
-/// Creates the context menu of a group header.
+/// Creates the context menu for a group header.
 ///
-/// The actions of the group come first, and then the expand and collapse items.
+/// Lists group-specific actions first, followed by expand and collapse items.
 #[component]
 fn HeaderMenu(context: Context, index: usize) -> impl IntoView {
     let category = GROUPS[index];

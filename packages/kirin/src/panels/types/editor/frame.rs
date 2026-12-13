@@ -17,8 +17,8 @@ use crate::panels::bound::Bound;
 #[component]
 pub(crate) fn TypesFrame(model: Model, bound: Bound) -> impl IntoView {
     install_stylesheet("kirin-types", include_str!("types.css"));
-    // The model is reloaded when the knowledge of the program changes (e.g. after an undo or an
-    // edit in another panel). The reload does not run while a save is in progress.
+    // Reload the model when program knowledge changes (e.g. after an undo or an edit in another
+    // panel), except while a save is in progress.
     let reload = RenderEffect::new(move |_| {
         let image = model.image();
         let revision = App::get().hub.knowledge(&image).map_or(0, |d| d.revision());

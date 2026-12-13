@@ -1,10 +1,10 @@
-//! Toolbar of a program view.
+//! Toolbar for a program view.
 //!
-//! The toolbar of a program view has Back and Forward, the breadcrumb of the cursor location, a
-//! spinner while functions decode, the analysis notes, and a Linear and Graph switch.
+//! Contains Back and Forward, the cursor-location breadcrumb, a decoding spinner, analysis notes,
+//! and the Linear/Graph switch.
 //!
-//! The toolbar never shrinks. Pressing one of its buttons returns focus to the view, so the keys of
-//! the view keep working.
+//! The toolbar never shrinks. Pressing a button returns focus to the view so that view shortcuts
+//! keep working.
 
 use crate::state::App;
 use crate::state::keys::Scopes;
@@ -112,7 +112,7 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
             model.focus();
         },
     );
-    // The switch acts on the press, as the menubar does, so the click that follows changes nothing.
+    // Act on pointer press (like the menubar) so that the following click changes nothing.
     let press = move |ev: &mut EventCx<'_, events::PointerDown>, mode: Presentation| {
         if ev.button != Some(PointerButton::Primary)
             || mode == Presentation::Graph && !graph_available.get_untracked()

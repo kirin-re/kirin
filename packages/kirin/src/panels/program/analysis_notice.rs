@@ -1,4 +1,4 @@
-//! Notice above the listing about the analysis of the program.
+//! Notice above the listing showing the program's analysis status.
 //!
 //! The notice is shown while analysis runs, after it fails, and while the program has not been
 //! analyzed. The last notice goes away once the user dismisses the offer for this program.
@@ -16,8 +16,8 @@ use crate::analysis::runs::{self, RunState, Target};
 
 /// Shows the analysis notice for `program`.
 ///
-/// `source` is the file from which the engine reads the program, if it is known. Without it, the
-/// notice has no button that starts analysis. The notice shows nothing when no state applies.
+/// `source` is the file the engine reads the program from, if known. Without it, the notice
+/// omits the button to start analysis. Renders nothing when no state applies.
 #[component]
 pub fn AnalysisNotice(
     #[prop(into)] program: Signal<Arc<Program>, LocalStorage>,

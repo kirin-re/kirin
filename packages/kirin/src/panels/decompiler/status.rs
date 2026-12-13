@@ -17,7 +17,7 @@ pub(crate) enum Status {
     ///
     /// The field is the create function shortcut, or `None` if none is bound.
     OutsideFunction(Option<String>),
-    /// The program view that the function comes from is no longer available.
+    /// The program view the function came from is no longer available.
     SourceUnavailable,
     /// Decompiling failed with this error message.
     Failed(String),
@@ -71,17 +71,17 @@ impl Status {
 
 /// Returns the reason why there is nothing to decompile at the selection.
 ///
-/// The `disassemble` and `create` arguments are the current shortcuts of those commands, which the
-/// text mentions.
+/// `disassemble` and `create` are the current shortcuts for those commands, interpolated into
+/// the message.
 pub(crate) fn empty_status(
     context: Option<&ProgramContext>,
     unclassified: bool,
     disassemble: Option<String>,
     create: Option<String>,
 ) -> Status {
-    // Bytes that the user marked unclassified are not code, even inside a function, so they get
-    // their own message. Code outside every function gets another message, because only a function
-    // is decompiled.
+    // Bytes that the user marked unclassified are not code, even inside a function, so they show
+    // their own message. Code outside every function shows another message, because only a
+    // function is decompiled.
     let code = context.is_some_and(|c| {
         let program = &c.program;
         let address = c.address();

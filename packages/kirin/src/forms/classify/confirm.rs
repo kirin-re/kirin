@@ -1,12 +1,12 @@
 //! "Replace code with data?" confirmation before data is defined over decoded instructions.
 //!
-//! The question appears as a modal dialog over the window from which the edit came. Escape cancels.
+//! The confirmation appears as a modal dialog over the window where the edit started. Escape cancels.
 
 use crate::widgets::dialogs::show_modal;
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-/// Shows the question over window `at` and asks whether to define data over `count` instructions.
+/// Shows a confirmation dialog over window `at` before defining data over `count` instructions.
 ///
 /// `confirmed` runs once, when the user chooses Define data.
 pub(super) fn replace_code(at: Option<WindowId>, count: usize, confirmed: impl FnOnce() + 'static) {

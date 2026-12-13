@@ -18,7 +18,7 @@ use crate::panels::program::graph::motion::{
 };
 use crate::panels::program::graph::text_selection::{TextSelection, TooLarge};
 
-/// Key of the function and snapshot for which a graph was laid out.
+/// Key identifying the function and snapshot a graph was laid out for.
 ///
 /// The key contains weak references to the snapshots. Their addresses cannot be reused while the
 /// key exists, so two snapshots with the same revision still compare as different.
@@ -83,20 +83,19 @@ pub enum CameraAction {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Overview {
     pub visible: bool,
-    /// Position to which the user dragged the overview. While this is `None`, the overview is in
-    /// the bottom right corner.
+    /// Position where the user dragged the overview, or `None` for the bottom-right corner.
     pub position: Option<[f32; 2]>,
 }
 
-/// Graph state of a program view.
+/// Graph state for a program view.
 ///
-/// The model of the program view creates it, and every `GraphView` mounted for that view uses it.
+/// Created by the program view model and shared across every `GraphView` mounted for that view.
 /// Each mount draws it with [`GraphView`](crate::panels::program::graph::view::GraphView).
 #[derive(Clone, Copy)]
 pub struct GraphState {
     /// Camera that the view shows. A running motion moves it toward `target`.
     pub(crate) camera: RwSignal<Camera, LocalStorage>,
-    /// Zoom at which the graph is laid out and painted. The zoom of the camera scales it.
+    /// Layout and paint zoom level, scaled visually by the camera's zoom.
     ///
     /// The value does not change during a zoom. Once the zoom settles, it follows the camera when
     /// [`keeps_layout`] returns `false` for the two, or when they show a different level of detail.
@@ -181,7 +180,7 @@ impl GraphState {
         self.motion.stop();
     }
 
-    /// Ends the zoom in progress so that the graph may be laid out at the zoom of the camera.
+    /// Ends the active zoom so that the graph can be laid out at the camera's zoom.
     ///
     /// This runs when zoom input pauses and when the view is removed.
     pub(crate) fn end_zoom(self) {
@@ -200,8 +199,9 @@ impl GraphState {
             .after_pause(timers, move || self.end_zoom());
     }
 
-    /// Zooms by `factor` at once with the surface point `at` kept still. This is used for the
-    /// continuous zoom of a touchpad.
+    /// Zooms by `factor` at once while anchoring surface point `at`.
+    ///
+    /// Used for the continuous zoom of a touchpad.
     pub(crate) fn zoom_now(self, factor: f32, at: [f32; 2]) {
         self.settle();
         if let Some(timers) = self.timers.get_value() {
@@ -211,8 +211,9 @@ impl GraphState {
         self.camera.update(|c| *c = c.zoomed_at(factor, at, size));
     }
 
-    /// Returns the camera from which a new step starts. This is the target of the running motion if
-    /// a motion is running, or else the current camera.
+    /// Returns the starting camera for a new step.
+    ///
+    /// Returns the target of the running motion if one is active, or the current camera otherwise.
     fn base(self) -> Camera {
         self.target
             .get_value()
@@ -275,8 +276,9 @@ impl GraphState {
         self.ease_to(base.panned(delta), None);
     }
 
-    /// Zooms smoothly by `factor` with the surface point `at` kept still. Without `at`, the center
-    /// is kept still.
+    /// Zooms smoothly by `factor` while anchoring surface point `at`.
+    ///
+    /// Anchors the surface center when `at` is `None`.
     pub(crate) fn zoom_smoothly(self, factor: f32, at: Option<[f32; 2]>) {
         let size = self.size.get_untracked();
         let at = at.unwrap_or([size[0] / 2., size[1] / 2.]);
@@ -303,8 +305,7 @@ impl GraphState {
         });
     }
 
-    /// Restores a camera from the navigation history or the session and drops camera moves that
-    /// still wait for a layout.
+    /// Restores a camera from navigation history or the session and drops pending camera moves.
     pub fn set_camera(self, camera: Camera) {
         self.motion.stop();
         self.pending.set(None);
@@ -333,23 +334,22 @@ impl GraphState {
 
     /// Presents the graph when the view switches to Graph.
     ///
-    /// A function other than the function of the camera is fitted. Otherwise, the selected block is
-    /// centered if it is out of view.
+    /// Fits the function if it differs from the camera's current function; otherwise centers the
+    /// selected block if it is out of view.
     pub fn present(self) {
         self.pending.set(Some(CameraAction::Present));
     }
 
     /// Zooms by `factor` around the center, or back to 100% if `factor` is `None`.
     ///
-    /// The zoom commands of the program view call this.
+    /// Invoked by the program view's zoom commands.
     pub fn zoom(self, factor: Option<f32>) {
         let base = self.base().zoom();
         let factor = factor.unwrap_or(1. / base);
         self.zoom_smoothly(factor, None);
     }
 
-    /// Returns the mounted surface and the box of the row with `cursor` if that row is
-    /// visible.
+    /// Returns the mounted surface and the bounding box of the row at `cursor`, if visible.
     ///
     /// The box is given in CSS pixels from the top left corner of the surface as x, y, width, and
     /// height.
@@ -377,15 +377,16 @@ impl GraphState {
         (surface, row)
     }
 
-    /// Returns the text selection of the graph.
+    /// Returns the graph's text selection.
     ///
     /// The program view clears it when the address selection changes.
     pub fn text_selection(self) -> TextSelection {
         self.text
     }
 
-    /// Returns the selected graph text. The instructions between the two ends are joined in program
-    /// order.
+    /// Returns the selected graph text.
+    ///
+    /// Instructions between the two ends are joined in program order.
     ///
     /// Returns `Ok(None)` if no text is selected.
     ///

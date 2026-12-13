@@ -116,7 +116,7 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
     .into_any_view()
 }
 
-/// Returns the items of the ⋯ menu of the panel. The items choose what the panel follows.
+/// Returns the items for the panel's ⋯ menu, which choose what the panel follows.
 ///
 /// While an edit is open, the menu shows one disabled item that tells the user to save or cancel
 /// the edit.

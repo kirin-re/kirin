@@ -1,7 +1,7 @@
 //! Preparation of the classified views that the GUI publishes.
 //!
-//! A new program is composed only if the baseline or the composition inputs differ from those of
-//! the previous view. If only names changed, only the labels of the previous view are replaced.
+//! A new program is composed only if the baseline or composition inputs differ from the
+//! previous view. If only names changed, only the labels of the previous view are replaced.
 
 use super::ClassificationRequest;
 use crate::{
@@ -62,7 +62,7 @@ impl Composition {
     }
 }
 
-/// Prepared view with the inputs from which it was composed.
+/// Prepared view paired with the inputs used to compose it.
 ///
 /// A later `prepare` call compares the stored inputs with new knowledge and reuses the view
 /// when they match.

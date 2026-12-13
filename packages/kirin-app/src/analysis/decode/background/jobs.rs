@@ -1,5 +1,4 @@
-//! Choice of the jobs of a background decoding batch and their parallel decoding.
-//!
+//! Job selection and parallel decoding for background decoding batches.
 
 use super::BackgroundAnalysis;
 use crate::analysis::decode;
@@ -15,7 +14,7 @@ impl BackgroundAnalysis {
     // Decodes queued jobs into `program` until `budget` has passed since `started`.
     //
     // This thread chooses jobs while worker threads decode them from the same program, so a
-    // slow job does not hold up the others. The code of the jobs is added to `program` once
+    // slow job does not hold up the others. The decoded code is added to `program` once
     // every job has finished.
     pub(super) fn decode_jobs(
         &self,
@@ -91,7 +90,7 @@ impl BackgroundAnalysis {
         self.finish_jobs(program, session, outcomes, done)
     }
 
-    // Adds the code of the decoded jobs to `program` and records which functions each job
+    // Adds the decoded code to `program` and records which functions each job
     // completed. A job whose first function is not complete counts as a failed attempt. Later
     // group members that are not complete are queued again on their own.
     fn finish_jobs(
@@ -193,11 +192,11 @@ impl BackgroundAnalysis {
     ) -> Option<(Job, bool)> {
         // Decoding waits until the walk reached a function. The walk does not run in address
         // order, so the queue is scanned past the functions it has not reached yet. If the
-        // priority function is not reached, the walk is asked to take it up next.
+        // priority function is not reached, the walk is told to prioritize it next.
         let ready = |start: u64| walked.read().unwrap().ready(start);
         let claimed = |start: u64| planned.iter().any(|range| range.contains(&start));
         loop {
-            // This is a separate statement so that the queue is unlocked before the walk is asked.
+            // This is a separate statement so that the queue is unlocked before prioritizing the walk.
             let priority = self.queue.lock().unwrap().priority;
             if let Some(priority) = priority
                 && !ready(priority)
@@ -252,7 +251,7 @@ impl BackgroundAnalysis {
     }
 }
 
-// Decoding job that covers a group of functions or the code of a seed as one range.
+// Decoding job covering a group of functions or a seed's code as one range.
 struct Job {
     seed: bool,
     range: std::ops::Range<u64>,

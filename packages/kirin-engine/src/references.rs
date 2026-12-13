@@ -1,11 +1,13 @@
 //! Reference walk of a `Purpose::References` server on its own thread.
 //!
-//! Kuna's walk keeps its state inside one call, so the walk runs to its end on a separate thread.
+//! Kuna's walk maintains its state inside one call, so the walk runs to its end on a separate
+//! thread.
 //! After each function, the walk sends the references, decoded instructions, and jump tables that
 //! it found through a channel. Each `next` call drains that channel and can pass a function entry
 //! for the walk to visit next.
 //!
-//! A server with this thread must never fork, because a child would get only the forking thread.
+//! A server with this thread must never fork, because a child would inherit only the forking
+//! thread.
 
 use kirin_core::program::{InstructionReference, ReferenceKind, WalkedInstruction, WalkedTable};
 use kirin_engine_protocol::{Input, WalkedReferences};
@@ -33,7 +35,7 @@ impl Walk {
     ///
     /// # Errors
     ///
-    /// Returns the message of the loader.
+    /// Returns the loader's error message.
     pub fn open(input: &Input, peripherals: &[std::ops::Range<u64>]) -> Result<Self, String> {
         let input = input.clone();
         let peripherals = peripherals
@@ -54,11 +56,10 @@ impl Walk {
         Ok(Walk { messages, requests })
     }
 
-    /// Returns what the walk found since the previous call, waiting for at least one
-    /// function or the end of the walk.
+    /// Returns what the walk found since the previous call.
     ///
-    /// If `first` is given, the walk visits that entry next if it is queued when the walk picks
-    /// its next function.
+    /// Waits for at least one function or the end of the walk. If `first` is given, the walk
+    /// visits that entry next if it is queued when the walk picks its next function.
     ///
     /// # Errors
     ///

@@ -1,8 +1,8 @@
-//! Model in which the Inventory panel keeps its state.
+//! State model for the Inventory panel.
 //!
-//! The state consists of the filter, the collapsed groups, and any groups that are opening or
-//! closing. It also includes the rows built for the current program and knowledge. A worker
-//! rebuilds the rows when the program, the knowledge, or the filter changes.
+//! Tracks the filter, collapsed groups, active open/close animations, and the rows built for the
+//! current program and knowledge. A worker rebuilds the rows when the program, knowledge, or
+//! filter changes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -29,8 +29,7 @@ pub const GAP: f32 = 4.;
 /// Duration of the animation that opens or closes a group.
 pub const MOTION: std::time::Duration = std::time::Duration::from_millis(160);
 
-/// Inputs of a row build: the image and revision of the program, the knowledge revision, and the
-/// filter text.
+/// Inputs to a row build: program image and revision, knowledge revision, and filter text.
 type Key = (String, u64, Option<u64>, String);
 
 /// Rebuild that waits for the worker.
@@ -57,7 +56,7 @@ pub struct Renaming {
     pub focused: bool,
 }
 
-/// Model of an Inventory panel. Its view and its rebuild worker use it.
+/// State model for an Inventory panel, shared by its view and rebuild worker.
 #[derive(Copy, Clone)]
 pub struct Inventory {
     pub query: RwSignal<String, LocalStorage>,
@@ -75,7 +74,7 @@ pub struct Inventory {
     pub tick: RwSignal<u64, LocalStorage>,
     /// Height in CSS pixels that the groups shared at the last layout.
     pub available: RwSignal<f32, LocalStorage>,
-    /// Scroll container of each top-level group. The containers follow the order of [`GROUPS`].
+    /// Scroll container for each top-level group, in [`GROUPS`] order.
     pub ports: [NodeRef; 4],
     pub renaming: RwSignal<Option<Renaming>, LocalStorage>,
     /// Name typed while renaming.
@@ -84,16 +83,15 @@ pub struct Inventory {
     generation: StoredValue<u64, LocalStorage>,
     wanted: StoredValue<Option<Wanted>, LocalStorage>,
     running: StoredValue<bool, LocalStorage>,
-    /// Image and filter of the rows last published. A change to either one scrolls the lists back
-    /// to the top.
+    /// Image and filter for the last published rows. Changing either scrolls the lists to the top.
     published: StoredValue<Option<(String, String)>, LocalStorage>,
 }
 
 impl Inventory {
-    /// Creates the Inventory of panel `id`.
+    /// Creates the Inventory model for panel `id`.
     ///
-    /// Its rows are rebuilt when the program of `bound`, its knowledge, or the filter changes. The
-    /// rebuilds run as long as the current owner lives.
+    /// Rebuilds its rows whenever `bound`'s program, its knowledge, or the filter changes, for as
+    /// long as the current reactive owner lives.
     pub fn new(id: PanelId, bound: Bound) -> Self {
         let app = App::get();
         let this = Self {
@@ -233,7 +231,7 @@ impl Inventory {
         }
     }
 
-    /// Returns the same set as `active_collapsed` without tracking. Listeners use it.
+    /// Returns the same set as `active_collapsed` without tracking, for use in listeners.
     pub fn active_collapsed_untracked(self) -> RwSignal<BTreeSet<Category>, LocalStorage> {
         if self.query.with_untracked(|q| !q.trim().is_empty()) {
             self.filtered_collapsed
@@ -300,7 +298,7 @@ impl Inventory {
         self.motion.with_untracked(|m| !m.is_empty())
     }
 
-    /// Scrolls the list of Symbols so that the header of `category` is at its top.
+    /// Scrolls the Symbols list so that `category`'s header is at the top.
     pub fn reveal_subgroup(self, category: Category) {
         let collapsed = self.active_collapsed_untracked().get_untracked();
         let grouped = self.grouped.get_untracked();

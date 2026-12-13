@@ -9,12 +9,12 @@ use zgui::prelude::*;
 use crate::theme::ThemeRootProps;
 use crate::widgets::dialogs::FormHostProps;
 
-/// Registry of the single-instance windows of the application. Each window is found by its key.
+/// Registry of single-instance application windows, keyed by name.
 #[derive(Copy, Clone)]
 pub struct DialogWindows {
     /// Window registry. The first window root to attach sets it.
     windows: StoredValue<Option<Windows>, LocalStorage>,
-    /// Open windows keyed by their key. [`Self::get`] forgets the ones that have closed.
+    /// Open windows keyed by name. [`Self::get`] drops entries for closed windows.
     open: StoredValue<HashMap<String, WindowHandle>, LocalStorage>,
 }
 
@@ -99,7 +99,7 @@ impl DialogWindows {
     }
 }
 
-/// Runs application commands such as Quit and Preferences from the keys of a dialog window.
+/// Runs application commands such as Quit and Preferences from key presses in a dialog window.
 ///
 /// The commands run for the main window that was focused last, through the same path as in a
 /// workspace. A dialog handles its own keys first, so those keys never reach this function.

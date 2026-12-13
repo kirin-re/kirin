@@ -50,7 +50,7 @@ pub enum Error {
     /// I/O error (e.g. an input file that cannot be read).
     Io(std::io::Error),
 
-    /// Engine output or decoded data was malformed, or an invariant of Kirin does not hold.
+    /// Engine output or decoded data was malformed, or a Kirin invariant does not hold.
     Protocol(String),
 
     /// The engine ran but reported a failure, or its process failed. The text is not translated.

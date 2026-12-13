@@ -1,11 +1,11 @@
-//! Identification of library functions at the function starts that the caller gives.
+//! Library function identification at caller-supplied function starts.
 //!
-//! The FLIRT and function-ID passes of the engine run only over the listing that its own discovery
-//! builds. This module builds the same listing seeded with the starts of the caller and then runs
-//! the matchers of those passes over it:
+//! The engine's FLIRT and function-ID passes only run over the listing built by its own discovery.
+//! This module builds that same listing seeded with the caller's starts and runs both matchers
+//! over it:
 //!
 //! - FLIRT runs `flirt::match_all` with reference sites. Names are demangled the way the engine
-//!   demangles the symbols of a program.
+//!   demangles a program's symbols.
 //! - Function ID looks up the fingerprint of each unnamed start in every database in Kuna or Ghidra
 //!   format. The name is picked the way the pass picks it (`fid::kirin_fid::select`).
 
@@ -18,7 +18,7 @@ use kuna_console::engine::ConsoleProgram;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-/// Identifies library functions at the function starts of the request.
+/// Identifies library functions at the request's function starts.
 pub fn identify(prog: &ConsoleProgram, code: &Code<'_>, request: &Identify) -> Identified {
     let mut starts: Vec<u64> = request
         .functions
@@ -180,7 +180,7 @@ fn fid(
             let Ok(fingerprint) = code.fingerprint(listing, prog, entry) else {
                 continue;
             };
-            // Each database is matched on its own, so one function can get a name from each.
+            // Each database is matched on its own, so one function can match a name from each.
             for (path, database) in &databases {
                 // Only strict mode vetoes a match, and strict mode is off unless a load option
                 // turns it on.
@@ -199,17 +199,17 @@ fn fid(
         }
         found
     };
-    // Fingerprinting decodes the operand masks of every instruction of each start. That is slow
+    // Fingerprinting decodes operand masks for every instruction in each function. That is slow
     // on a large program, so the starts are divided among forked copies (`shared`).
     identified
         .names
         .extend(shared(unnamed, request.lanes, fingerprint));
 }
 
-/// Runs `work` over `items` divided among `workers` forked copies of this process.
-///
-/// Each copy writes its names as one frame to a pipe. If a copy fails, this process runs its
-/// share itself. A failed fork therefore costs time but cannot lose names.
+// Runs `work` over `items` divided among `workers` forked copies of this process.
+//
+// Each copy writes its names as one frame to a pipe. If a copy fails, this process runs its
+// share itself. A failed fork therefore costs time but cannot lose names.
 #[cfg(unix)]
 fn shared(
     items: &[u64],

@@ -5,7 +5,7 @@
 //!
 //! # Using it from the program view
 //!
-//! The model of the program view creates a [`GraphState`] with [`GraphState::new`] and keeps it for
+//! The program view model creates a [`GraphState`] with [`GraphState::new`] and keeps it for
 //! as long as the view exists. Each time the view mounts, it shows the state with a `GraphView`:
 //!
 //! ```ignore
@@ -22,13 +22,13 @@
 //! }
 //! ```
 //!
-//! The view stores the camera in its navigation history and session, and restores a stored camera
+//! The view stores the camera in its navigation history and session and restores a stored camera
 //! with [`GraphState::set_camera`].
 //!
 //! The view calls [`center`](GraphState::center) after navigating or when another panel changes the
 //! selection, and [`reveal`](GraphState::reveal) after the cursor moves. It calls
 //! [`present`](GraphState::present) when it switches to Graph. The zoom keys call
-//! [`zoom`](GraphState::zoom), Copy calls [`copy_text`](GraphState::copy_text), and a change of the
+//! [`zoom`](GraphState::zoom), Copy calls [`copy_text`](GraphState::copy_text), and changing the
 //! address selection clears [`text_selection`](GraphState::text_selection). Camera moves requested
 //! before the function is laid out wait until it is.
 //!

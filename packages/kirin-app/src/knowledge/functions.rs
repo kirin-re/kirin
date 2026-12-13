@@ -179,8 +179,8 @@ impl Knowledge {
 ///
 /// - Deleted functions are removed.
 /// - The fields that an edit sets replace the analysed values of its function.
-/// - Created functions are added. Each gets its name from a loader label or a signature match, or
-///   is named `sub_…`.
+/// - Created functions are added. Each is named from a loader label or a signature match, or
+///   defaults to `sub_…`.
 ///
 /// A changed end or instruction set clears the blocks of the function, because the blocks were
 /// decoded for the old extent or instruction set.
@@ -200,7 +200,7 @@ pub fn apply(program: &mut Program, edits: &BTreeMap<u64, FunctionEdit>) {
                 let end = edit.end.unwrap_or_else(|| default_end(program, *start));
                 use kirin_core::program::NameSource;
 
-                // A loader label is a program symbol, so the function gets its name from the label
+                // A loader label is a program symbol, so the function is named from the label
                 // with `NameSource::Symbol`. Otherwise the name comes from a signature match in
                 // background analysis.
                 let (name, name_source) = program
@@ -311,7 +311,7 @@ mod tests {
         let created = program.functions.iter().find(|f| f.start == inner).unwrap();
         assert_eq!(created.name, format!("sub_{inner:x}"));
 
-        // A function created at a loader label gets the name of the label.
+        // A function created at a loader label is named after the label.
         let mut labelled = program.clone();
         labelled.functions.retain(|f| f.start != inner);
         labelled.labels.insert(inner, "code".into());

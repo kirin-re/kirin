@@ -4,7 +4,7 @@
 //! when the window already contains a project. A recognized executable loads directly. A file
 //! without an executable header, or any file imported as raw, goes through the raw-import wizard. A
 //! static library goes through the member picker. Once the programs are open, Kirin opens the
-//! Analysis options dialog for those that have no analysis yet
+//! Analysis options dialog for any programs not yet analyzed
 //! (`crate::analysis::runs::after_import`). The wizards and dialogs are in `crate::forms::import`.
 
 use std::path::PathBuf;
@@ -104,7 +104,7 @@ pub fn run(workspace: Workspace, path: PathBuf, raw: Option<RawImage>) {
         Program(Box<PreparedProgram>),
         /// The file has no executable header, so the user chooses how to read the bytes.
         Raw,
-        /// Static library from which the user chooses the members to import.
+        /// Static library whose members the user chooses to import.
         Archive(Vec<Member>),
     }
     let retry = (path.clone(), raw.clone());
@@ -242,7 +242,7 @@ fn import_members(workspace: Workspace, path: PathBuf, selectors: Vec<String>) {
     });
 }
 
-/// Shows imported programs in the project to which the import adds, or in a new untitled project.
+/// Shows imported programs in the target project, or in a new untitled project.
 ///
 /// A program that is already open is shown where it is.
 pub fn finish(workspace: Workspace, prepared: Vec<PreparedProgram>) {

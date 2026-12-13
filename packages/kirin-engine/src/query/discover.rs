@@ -1,4 +1,7 @@
 //! Function discovery and load facts.
+//!
+//! [`run`] loads a program as `kuna functions` does and returns its discovered functions together
+//! with the [`kirin_engine_protocol::LoadFacts`] collected during loading.
 
 use kirin_engine_protocol::{Discovery, Function, Input};
 
@@ -6,7 +9,7 @@ use kirin_engine_protocol::{Discovery, Function, Input};
 ///
 /// # Errors
 ///
-/// Returns the message of the loader.
+/// Returns the loader's error message.
 pub fn run(input: &Input, lanes: Option<usize>) -> Result<Discovery, String> {
     let mut argv = crate::input::arguments(input);
     let lanes = lanes.map_or_else(|| "auto".to_owned(), |lanes| lanes.to_string());

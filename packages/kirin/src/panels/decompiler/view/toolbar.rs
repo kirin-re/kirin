@@ -165,7 +165,7 @@ pub(crate) fn Toolbar(model: Decompiler) -> impl IntoView {
 }
 
 impl Decompiler {
-    /// Copies the shown function, or the text of the open draft if there is one.
+    /// Copies the shown function, or the open draft's text if a draft is active.
     pub(crate) fn copy_function(self) {
         if !self.current_untracked() {
             return;

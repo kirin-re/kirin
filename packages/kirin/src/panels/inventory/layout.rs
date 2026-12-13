@@ -1,20 +1,20 @@
 //! Inventory group heights.
 //!
-//! Kirin computes the heights of the groups of the Inventory itself. With flex layout, opening and
-//! closing would animate unpredictably.
+//! Kirin computes the Inventory group heights directly because flex layout animates opening and
+//! closing unpredictably.
 //!
 //! Every group has a header. An open group with rows also has a list. The lists share the space
-//! left over by headers and gaps equally, but no list gets more than its rows need. Space that a
+//! left over by headers and gaps equally, but no list exceeds what its rows need. Space that a
 //! short list does not use goes to the others.
 //!
 //! While a group opens or closes, its height moves linearly from its height in the old layout to
 //! its height in the new one. Its list is laid out at full height and clipped so that nothing
 //! inside it is squashed. The other groups share the remaining space.
 
-/// Group in the state toward which it is moving.
+/// Group in its target open/closed state.
 #[derive(Clone, Debug, Default)]
 pub struct Node {
-    /// Height needed to show all of the rows of the group. It is zero if the group has no rows.
+    /// Height needed to show all of the group's rows, or zero if the group is empty.
     pub demand: f32,
     /// If true, the group is open or is opening.
     pub open: bool,
@@ -28,19 +28,19 @@ pub struct Node {
 pub struct Placed {
     /// Height of the group, including the header. Content past it is clipped.
     pub height: f32,
-    /// Height of the list viewport of the group. It is zero if the group has no list.
+    /// Height of the group's list viewport, or zero if the group has no list.
     pub list: f32,
 }
 
 /// Sizes that the layout uses for headers and gaps.
 pub struct Metrics {
-    /// Height of the header of each group.
+    /// Height of each group header.
     pub header: f32,
     /// Space between groups.
     pub gap: f32,
 }
 
-/// Returns the placement of each of `nodes` in `available` height.
+/// Returns the placement for each node in `nodes` within `available` height.
 pub fn layout(nodes: &[Node], available: f32, metrics: &Metrics) -> Vec<Placed> {
     let before = settle(nodes, available, metrics, false);
     let after = settle(nodes, available, metrics, true);
@@ -120,7 +120,7 @@ fn gap_total(nodes: &[Node], metrics: &Metrics) -> f32 {
 
 /// Returns the share of `available` for each list.
 ///
-/// The lists get equal shares, and no share is larger than its demand. Shares are whole pixels so
+/// The lists share the space equally, and no share exceeds its demand. Shares are whole pixels so
 /// that rows do not shimmer.
 fn fill(demands: &[f32], available: f32) -> Vec<f32> {
     let mut shares = vec![0.; demands.len()];
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(middle[0].height, (start[0].height + end[0].height) / 2.);
         // The list is laid out at its open height throughout and clipped.
         assert_eq!(middle[0].list, 174.);
-        // The other group gets the remaining height.
+        // The remaining height goes to the other group.
         assert_eq!(middle[0].height + middle[1].height + 4., 400.);
         assert_eq!(end, layout(&[group(100, true), group(100, true)], 400., &M));
     }

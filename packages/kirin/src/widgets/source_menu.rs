@@ -27,7 +27,7 @@ pub struct SourceState {
 }
 
 impl SourceState {
-    /// Returns the mode to which choosing the toggle switches.
+    /// Returns the mode that toggling will switch to.
     pub fn next(&self) -> SourceMode {
         if self.pinned {
             SourceMode::Linked

@@ -22,10 +22,10 @@ use crate::panels::decompiler::model::Decompiler;
 use crate::panels::decompiler::refresh::floor_char_boundary;
 use crate::project::knowledge;
 
-/// Open draft with the state that saving it needs.
+/// Open draft along with the state needed to save it.
 #[derive(Clone)]
 pub(crate) struct EditState {
-    /// Draft that contains the edited text and its undo history.
+    /// Draft storing the edited text and its undo history.
     pub draft: Draft,
     /// Other places where the edited name is printed. They follow the draft.
     pub occurrences: Vec<Range<usize>>,
@@ -36,7 +36,7 @@ pub(crate) struct EditState {
     source: PathBuf,
 }
 
-/// Local to which a local comment belongs, identified by its variable and selector.
+/// Local that a local comment belongs to, identified by its variable and selector.
 #[derive(Clone)]
 struct LocalCommentTarget {
     variable: Variable,
@@ -63,15 +63,14 @@ enum EditTarget {
     Member {
         owner: TypeId,
         index: usize,
-        /// Name of the type when the draft began. The title of the draft shows it.
+        /// Type name when the draft began, shown in the draft bar title.
         owner_name: String,
         display: Box<DecompilerOutput>,
     },
-    /// Field of a record that the engine recovered. Saving adopts the record with the field
-    /// renamed.
+    /// Field of an engine-recovered record. Saving adopts the record with the field renamed.
     Recovered {
         suggestion: Box<Suggestion>,
-        /// Position of the field among the fields of the definition of `suggestion`.
+        /// Zero-based index of this field in `suggestion`'s definition.
         index: usize,
         display: Box<DecompilerOutput>,
     },
@@ -87,7 +86,7 @@ enum EditTarget {
         /// zero for a new comment.
         column: usize,
         local: Option<LocalCommentTarget>,
-        /// If true, the comment is the comment of the function.
+        /// If true, the comment belongs to the function.
         function: bool,
     },
 }
@@ -97,8 +96,9 @@ impl EditState {
         matches!(self.target, EditTarget::Comment { .. })
     }
 
-    /// Returns `Some(true)` for a prototype draft, `Some(false)` for a local declaration, and
-    /// `None` for other drafts.
+    /// Returns the declaration kind of this draft, or `None` for non-declaration drafts.
+    ///
+    /// Returns `Some(true)` for a prototype draft and `Some(false)` for a local declaration.
     pub(crate) fn declaration(&self) -> Option<bool> {
         match &self.target {
             EditTarget::Declaration { region, .. } => Some(region.prototype),
@@ -106,7 +106,7 @@ impl EditState {
         }
     }
 
-    /// Returns the title that the draft bar shows for the edit.
+    /// Returns the title shown in the draft bar for this edit.
     pub(crate) fn title(&self) -> String {
         let original = self.draft.original_value();
         if self.is_comment() {
@@ -137,8 +137,7 @@ impl EditState {
 }
 
 impl Decompiler {
-    /// Returns `true` if deleting the selection of the editor would reach outside the open draft,
-    /// or if the draft is being saved.
+    /// Returns `true` if deleting the selection would cross the draft boundary or while saving.
     ///
     /// Such a deletion must not reach the code. `backward` is true for Backspace.
     pub(crate) fn guard_draft_deletion(self, backward: bool) -> bool {
@@ -165,7 +164,7 @@ impl Decompiler {
 
     /// Undoes the last change in the editor, or redoes one if `redo` is true.
     ///
-    /// While a draft is open, its history is used. Otherwise, the history of the project is used.
+    /// Uses the draft's history while a draft is open, or the project's history otherwise.
     pub(crate) fn edit_history(self, redo: bool) {
         if self.edit.with_untracked(Option::is_some) {
             self.replay_edit(redo);
@@ -212,9 +211,9 @@ impl Decompiler {
         self.show_text(&text, selection, false);
     }
 
-    /// Opens the comment of the statement at the caret for editing.
+    /// Opens the comment for the statement at the caret for editing.
     ///
-    /// A statement without a comment gets a `// ` marker with the caret after it.
+    /// Inserts a `// ` marker with the caret after it if the statement has no comment.
     pub(crate) fn begin_comment(self) {
         if self.edit.with_untracked(Option::is_some)
             || self.saving.get_untracked()
@@ -247,8 +246,7 @@ impl Decompiler {
         }
     }
 
-    /// Applies the new `text` of the editor to the open draft, or opens a draft for the field under
-    /// the selection.
+    /// Applies `text` to the open draft, or opens a draft for the field under the selection.
     ///
     /// Returns `false` if the edit is refused. The caller then restores the previous text.
     pub(crate) fn accept_edit(self, text: &str) -> bool {
@@ -333,8 +331,8 @@ impl Decompiler {
                 Vec::new()
             };
         let member = members.iter().find(|member| within(&member.range));
-        // A field of a record that the engine recovered is renamed by adopting the record. The
-        // tuple holds the field, its suggestion, and the other places where the field is printed.
+        // Renaming a field on an engine-recovered record adopts the record. The tuple pairs the
+        // field, its suggestion, and the other places where the field is printed.
         let recovered = if comment.is_none()
             && local.is_none()
             && function.is_none()
@@ -529,7 +527,7 @@ impl Decompiler {
                 decompile::fields::original_local(&baseline, result, field).ok()?;
             EditTarget::Local { variable, selector }
         };
-        // The other uses of the variables of a declaration, or of the edited name, are found here.
+        // Collect the other uses of a declaration's variables or of the edited name.
         let occurrences = if let Some(region) = &region {
             fields
                 .iter()

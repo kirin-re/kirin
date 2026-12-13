@@ -8,12 +8,12 @@ use kirin_app::inventory::Category;
 
 use super::grouped::Grouped;
 
-/// Row of the list of a group.
+/// Single row in a group's list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     /// Index of an Inventory row.
     Entry(usize),
-    /// Header of a subgroup in the list of Symbols.
+    /// Subgroup header in the Symbols list.
     Header {
         category: Category,
         count: usize,
@@ -21,7 +21,7 @@ pub enum Item {
     },
 }
 
-/// Rows of the list of one group. They are looked up in `grouped` as they are needed.
+/// List rows for one group, looked up in `grouped` on demand.
 pub struct Items {
     grouped: Arc<Grouped>,
     runs: Vec<Run>,
@@ -65,7 +65,7 @@ impl Items {
         });
         self.len += shown + usize::from(self.runs.last().unwrap().header.is_some());
     }
-    /// Sets the vertical offset of the end of the list.
+    /// Sets the vertical offset at the end of the list.
     pub fn finish(&mut self, shift: f32) {
         self.end_shift = shift;
     }

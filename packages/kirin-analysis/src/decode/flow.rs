@@ -125,7 +125,7 @@ pub fn blocks(program: &Program, function: &Function, flows: &BTreeMap<u64, Flow
     }
 
     // A target in the middle of an instruction or at an undecoded byte cannot start a
-    // block, so the function gets no blocks.
+    // block, so return no blocks for the function.
     if !complete || leaders.iter().any(|address| !decoded(*address)) {
         return Vec::new();
     }

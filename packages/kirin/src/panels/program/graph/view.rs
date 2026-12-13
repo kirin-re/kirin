@@ -28,6 +28,10 @@ use crate::panels::program::graph::toolbar::ToolbarProps;
 use crate::widgets::icons;
 use crate::widgets::panel_state::{EmptyStateProps, LoadingProps};
 
+//
+// MARK: Helpers
+//
+
 const CSS: &str = include_str!("graph.css");
 
 /// Drops `value` on a worker, since dropping a large graph on the UI thread stalls the UI.
@@ -40,14 +44,13 @@ fn retire<T: Send + 'static>(value: T) {
 struct RowDrag {
     /// Vertical position of the press in the surface.
     y: f32,
-    /// Address at which the selection is anchored.
+    /// Address where the selection is anchored.
     anchor: u64,
     /// Address that the selection last reached.
     head: u64,
 }
 
-/// Returns a closure that builds the context menu for the address in `menu`, or `None` if no menu
-/// is open.
+/// Returns a context-menu builder for the address in `menu`, or `None` if closed.
 fn menu_items(
     menu: RwSignal<Option<u64>, LocalStorage>,
     row_menu: Rc<dyn Fn(u64) -> AnyView>,
@@ -68,15 +71,18 @@ fn row_address(laid: &Laid, node: usize, hit: Hit) -> Option<u64> {
     }
 }
 
-/// Shows the graph of the function that contains the cursor and lays it out on a worker.
+//
+// MARK: Graph view
+//
+
+/// Shows the graph for the function containing the cursor, laying it out on a worker.
 ///
-/// - `state` is the [`GraphState`] of the program view, which outlives this view.
+/// - `state` is the program view's [`GraphState`], which outlives this view.
 /// - `program` and `knowledge` are the snapshots to show. The function is laid out again for each
-///   new snapshot. The old graph remains on screen until the new layout is ready.
-/// - `selection` is the address selection of the view. Its location is the cursor.
-/// - `requests` is called with each request that presses, links, and labels make of the program
-///   view.
-/// - `row_menu` builds the context menu of the listing for an address. It is opened on a row.
+///   new snapshot, while the old graph remains on screen until the new layout is ready.
+/// - `selection` is the view's address selection; its location is the cursor.
+/// - `requests` handles requests sent by presses, links, and labels to the program view.
+/// - `row_menu` builds the listing's context menu for an address when opened on a row.
 /// - `on_camera_changed` is called on every camera change so that the session can save it. Nothing
 ///   else displays the camera, so nothing else needs to be notified.
 #[component]
@@ -161,8 +167,7 @@ pub fn GraphView(
             if let Some(old) = old {
                 retire(old.graph);
             }
-            // The runs of the text selection are keyed by the instruction indices of the old
-            // snapshot.
+            // Text selection runs are keyed by instruction indices from the old snapshot.
             state.text.clear();
         });
     });
@@ -193,8 +198,7 @@ pub fn GraphView(
         }
     });
 
-    // Camera moves that were requested before the graph or the size of the surface was known are
-    // applied here.
+    // Apply camera moves that were requested before the graph or surface size was known.
     let aim = RenderEffect::new(move |_| {
         let laid = state.laid.get();
         let Some(laid) = laid.filter(|l| key.get().as_ref() == Some(&l.key)) else {
@@ -267,6 +271,10 @@ pub fn GraphView(
             }
         })
     });
+
+    //
+    // MARK: Painting and visibility
+    //
 
     // Blocks, labels, and painted marks are laid out at `scale`. The zoom of the camera then scales
     // them by `ratio`.
@@ -376,9 +384,12 @@ pub fn GraphView(
         px([area[0], area[1], area[2] - area[0], area[3] - area[1]][index])
     };
 
-    // Pointer handling is on the surface, which hit-tests the layout instead of the rows. Pointer
-    // events carry no box, so the box of the surface comes from the last completed frame of its
-    // node.
+    //
+    // MARK: Pointer and wheel input
+    //
+
+    // Handle pointer events on the surface by hit-testing the layout instead of individual rows.
+    // Pointer events carry no box, so read the surface's box from its node's last completed frame.
     let local = move |position: zgui::geom::Point<CssPx, zgui::geom::Css>| {
         let device = surface.scale().max(0.1);
         let origin = surface
@@ -548,6 +559,10 @@ pub fn GraphView(
         ev.stop_propagation();
     };
     let keys = move |held: Modifiers| state.text.set_command(held.held().primary());
+
+    //
+    // MARK: View tree
+    //
 
     let toolbar_requests = requests.clone();
     let block_requests = requests.clone();

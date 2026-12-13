@@ -11,7 +11,7 @@
 /// Returns `true` if `printed` is how Kuna spells the native name `native` in `language`.
 ///
 /// `current` is the name of the function being decompiled. Go output omits the package
-/// prefix for names in the package of `current`. Unknown languages never match.
+/// prefix for names in `current`'s package. Unknown languages never match.
 pub fn reference_matches(language: &str, native: &str, current: &str, printed: &str) -> bool {
     match language {
         "c" => native == printed,

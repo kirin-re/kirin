@@ -11,10 +11,10 @@ use crate::panels::decompiler::menu::Entry;
 use crate::panels::decompiler::model::Decompiler;
 use crate::project::knowledge;
 
-/// Cache of the suggestions for one result and project revision.
+/// Cached suggestions for one result and project revision.
 #[derive(Default)]
 pub(crate) struct Cache {
-    /// Inputs for which `suggestions` were computed. A change to any of them makes the cache stale.
+    /// Inputs that `suggestions` were computed for; any change invalidates the cache.
     key: Option<(kirin_core::Location, u64, u64)>,
     suggestions: Vec<Suggestion>,
 }
@@ -81,8 +81,9 @@ impl Decompiler {
             .with_value(|inner| inner.suggested.suggestions.clone())
     }
 
-    /// Returns one menu entry per suggestion. Each entry adopts the record or uses the matching
-    /// type.
+    /// Returns one menu entry per suggestion.
+    ///
+    /// Each entry adopts the record or applies the matching type.
     pub(crate) fn suggestions_menu(self, suggestions: Vec<Suggestion>) -> Vec<Entry> {
         let mut entries = vec![Entry::Label(tr!("decompiler-recovered-by-decompiler"))];
         for suggestion in suggestions {
@@ -113,7 +114,7 @@ impl Decompiler {
         }))
     }
 
-    /// Gives the type of the record of the suggestion to the locals that used the record.
+    /// Applies the suggestion's record type to the locals that used the record.
     ///
     /// If this creates a type, the Types panel opens for it.
     fn adopt(self, suggestion: Suggestion) {
@@ -151,7 +152,7 @@ impl Decompiler {
     }
 }
 
-/// Returns the menu label that offers to adopt the record of `suggestion` or to use its match.
+/// Returns the menu label offering to adopt `suggestion`'s record or apply its existing match.
 fn label(suggestion: &Suggestion) -> String {
     let size = format!("{:#x}", suggestion.size);
     let (ours, engine) = (

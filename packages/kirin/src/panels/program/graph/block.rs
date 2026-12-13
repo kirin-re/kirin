@@ -83,8 +83,9 @@ pub(crate) fn Block(laid: Laid, index: usize, cx: Ctx, requests: Requests) -> im
     }
 }
 
-/// Shows instruction row `line` of block `node`. The label of the instruction, if it has one, is
-/// shown in a row above it.
+/// Shows instruction row `line` of block `node`.
+///
+/// If the instruction has a label, it is shown in a row above the instruction.
 #[component]
 fn Row(laid: Laid, node: usize, line: usize, cx: Ctx, requests: Requests) -> impl IntoView {
     let block = &laid.graph.nodes[node];

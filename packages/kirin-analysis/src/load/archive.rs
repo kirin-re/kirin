@@ -28,9 +28,8 @@ pub struct Member {
 
 /// Returns the content identity of an archive member.
 ///
-/// The identity is built from the identity of the archive and the member selector. Members of
-/// different archives, or with different selectors, therefore have different identities, and caches
-/// and project knowledge never mix them up.
+/// Combines the archive identity and member selector so that members from different archives or
+/// with different selectors have distinct identities and caches never collide.
 pub fn identity(member: &ArchiveMember) -> String {
     let mut hash = Sha256::new();
     hash.update(b"kirin archive member\0");
@@ -47,7 +46,7 @@ pub fn is_archive(bytes: &[u8]) -> bool {
     bytes.starts_with(b"!<arch>\n") || bytes.starts_with(b"!<thin>\n")
 }
 
-/// Returns the file that a member of a thin archive refers to.
+/// Returns the target file of a thin archive member.
 ///
 /// A thin archive contains paths instead of members. The engine loads such a member exactly as
 /// it loads the file itself, so the import uses the file in its place.

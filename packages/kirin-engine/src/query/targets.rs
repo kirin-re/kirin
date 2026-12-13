@@ -1,4 +1,4 @@
-//! Targets for which a raw image can be imported.
+//! Available targets for raw image import.
 //!
 //! They are the byte-addressed SLEIGH languages of the embedded specs that load as a raw image.
 
@@ -9,8 +9,8 @@ use kuna_decomp::kuna_memoryspecs::SpecRoot;
 use kuna_decomp::sleigh_arch::{LanguageDatabase, LanguageDescription, register_sleigh_arch_ids};
 use std::collections::BTreeSet;
 
-// Each thread loads its share of the languages, and each load builds an architecture of its
-// own. The count is a fixed limit, not one that depends on the machine.
+// Each thread loads its share of the languages, and each load builds its own architecture.
+// The thread count is capped at a fixed limit rather than scaling with CPU cores.
 const THREADS: usize = 4;
 
 /// Lists every language of the embedded specs that loads as a byte-addressed raw image.
@@ -42,7 +42,7 @@ pub fn run() -> Result<Vec<Target>, String> {
         .map(target)
         .collect();
 
-    // Kuna sizes the automatic analysis mode from the size of the file, even when a memory map
+    // Kuna sizes automatic analysis mode from the file size, even when a memory map
     // replaces the file. The probes therefore use the engine executable as their file, because it
     // always exists.
     let file = std::env::current_exe().map_err(|error| error.to_string())?;

@@ -48,10 +48,10 @@ pub struct LoadAddressGuess {
 // Maximum number of bytes read from a file when guessing its load address.
 const READ_LIMIT: u64 = 64 << 20;
 
-// Smallest number of matches above chance for which a guess is offered.
+// Minimum matches above chance required before offering a guess.
 const MIN_EXCESS: f64 = 8.0;
 
-// Factor by which the best base must beat the next one.
+// Minimum ratio between the best base's score and the runner-up's.
 const MARGIN: f64 = 1.5;
 
 // Counting stops at this many candidate-base votes so that a guess does bounded work.
@@ -110,7 +110,7 @@ fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
     }
 
     // Most ARM instruction words start with 0xe, since their condition is "always". Treating
-    // such values as pointers gives many chance hits. Code is also rarely loaded in the 0xe…
+    // such values as pointers produces many chance hits. Code is also rarely loaded in the 0xe…
     // range, where peripherals and system registers are.
     let arm = processor == "ARM";
     let pointer = |value: u64| !(arm && value >> 28 == 0xe);
@@ -126,7 +126,7 @@ fn guess(bytes: &[u8], target: &str) -> Option<LoadAddressGuess> {
 // MARK: Calls
 //
 
-// Encodings of the call and return instructions of a processor that `by_calls` searches for.
+// Processor call and return instruction encodings searched by `by_calls`.
 struct Calls {
     opcode: &'static [u8],
     little: bool,
@@ -251,7 +251,7 @@ fn by_strings(
     values.sort_unstable();
     values.dedup();
 
-    // Highest base at which the whole file fits in the address space.
+    // Highest base where the whole file still fits in the address space.
     let limit = if width == 8 {
         u64::MAX - (n - 1)
     } else {
@@ -288,7 +288,7 @@ fn by_strings(
         }
     }
 
-    // An instruction that takes the low half of an address as an immediate (ARM `movw`, MIPS
+    // An instruction that loads the low half of an address as an immediate (ARM `movw`, MIPS
     // `addiu`, PowerPC `li`) can address strings only within one 64 KiB window. When the strings
     // are spread over several windows, a base needs hits in at least two of them.
     fn windows(mut starts: impl Iterator<Item = u64>) -> bool {
@@ -454,13 +454,12 @@ fn string_starts(bytes: &[u8]) -> Vec<u64> {
     starts
 }
 
-// Returns the base among `votes` that beats chance by the most, and its vote count.
+// Returns the winning base among `votes` and its vote count.
 //
 // Each entry of `votes` is one address that lands where it should. The chance count at a base is
 // the number of addresses in `values` (sorted) that fall inside the file at that base, multiplied
-// by `density`. `density` is the share of file offsets that are plausible targets. Only candidates
-// for which `keep` returns true are considered. The winner must beat the next kept base by
-// `MARGIN`.
+// by `density`, the share of file offsets that are plausible targets. Only candidates passing
+// `keep` are considered, and the winner must beat the next kept base by `MARGIN`.
 fn pick(
     mut votes: Vec<u64>,
     values: &[u64],

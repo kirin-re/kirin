@@ -82,8 +82,7 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
     }
 }
 
-// Returns the image and display name of each program of `project` in the order in which the project
-// lists them.
+// Returns the image and display name of each program in `project`, in project order.
 fn files(project: &crate::state::hub::Project) -> Vec<(String, String)> {
     project
         .programs
@@ -92,8 +91,8 @@ fn files(project: &crate::state::hub::Project) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Shows the name of the active program. In a multi-file project, the name opens a menu of the
-/// files of the project.
+/// Shows the active program's name. In a multi-file project, clicking it opens a menu of the
+/// project's files.
 #[component]
 fn ProgramSegment(
     workspace: Workspace,

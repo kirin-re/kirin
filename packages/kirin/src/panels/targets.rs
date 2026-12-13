@@ -1,8 +1,8 @@
-//! Follow target panel with the targets of one address.
+//! Follow target panel listing the outgoing targets of one address.
 //!
-//! Follow target opens the panel for an address that has several targets. The panel is bound to the
-//! program view from which it was opened. When that view loads a newer program, the panel lists the
-//! targets of the same address in it.
+//! Opened when an address has multiple targets. The panel is bound to the program view it was
+//! opened from, and updates to list the same address's targets when that view loads a newer
+//! program.
 
 use std::rc::Rc;
 
@@ -50,9 +50,9 @@ pub fn register() {
     bound::register(kind());
 }
 
-/// Shows the Follow target panel with the targets of the address that `context` selects.
+/// Shows the Follow target panel with the targets for `context`'s selected address.
 ///
-/// The panel is bound to the program view of `context`.
+/// The panel is bound to `context`'s program view.
 pub fn show(context: ProgramContext) {
     let app = App::get();
     let Some(window) = app.hub.window_of(context.source) else {
@@ -84,7 +84,7 @@ fn TargetsView(table: ReferenceTable, bound: Bound) -> impl IntoView {
             crate::panels::program::navigate(context.source, address);
         }
     });
-    // The table gets focus once it is mounted.
+    // Focus moves to the table once it is mounted.
     let focus = table.table.port;
     let focused = RenderEffect::new(move |_| {
         if focus.get().is_some() {

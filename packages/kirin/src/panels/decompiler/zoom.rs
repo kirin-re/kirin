@@ -17,8 +17,9 @@ pub(crate) fn zoomed(zoom: f32, factor: Option<f32>) -> f32 {
     })
 }
 
-/// Returns the top line after the lines grow by `ratio`. The top line is chosen so that `anchor`
-/// stays at the same height.
+/// Returns the top line after scaling line height by `ratio`.
+///
+/// Chooses the top line so that `anchor` remains at the same vertical position.
 ///
 /// `top` and `anchor` are fractional line numbers. The result is never negative.
 pub(crate) fn anchored_top(top: f64, anchor: f64, ratio: f64) -> f64 {

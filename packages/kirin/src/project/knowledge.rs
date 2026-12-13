@@ -142,7 +142,7 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
     });
 }
 
-/// Adopts a project opened from `file` as the project of main window `window`.
+/// Adopts a project opened from `file` into main window `window`.
 ///
 /// `file` is `None` for an untitled project (e.g. the members of a static library imported into one
 /// project). Each entry of `programs` contains an image and the path to its source.
@@ -223,13 +223,12 @@ pub fn close(image: &str) {
     }
 }
 
-/// Result of the work of an edit. The edit installs the next knowledge and gives the caller a
-/// value.
+/// Result of an edit operation that installs the next knowledge and returns a value to the caller.
 ///
 /// Work that also returns a value wraps the knowledge in an `Arc` so that the caller can keep
 /// reading the knowledge that it installed.
 pub trait Edited {
-    /// Value to which the edit resolves besides the knowledge that it installs.
+    /// Extra value returned by the edit alongside the updated knowledge.
     type Output;
 
     /// Splits the output into the next knowledge and a value for the caller.
@@ -261,8 +260,8 @@ impl<T> Edited for (Arc<Knowledge>, T) {
 ///
 /// Resolves to an error in these cases:
 ///
-/// - `work` fails. The caller shows the error. Unlike in [`change`], the error is not stored as the
-///   failure of the project.
+/// - `work` fails. The caller shows the error. Unlike [`change`], this does not mark the project
+///   as failed.
 /// - Kirin quits before the edit finishes.
 pub fn edit<E, W>(
     image: &str,
@@ -300,7 +299,7 @@ where
     }
 }
 
-/// Returns an error unless the project that contains `image` can take an edit made at `revision`.
+/// Returns an error unless the project that contains `image` can accept an edit made at `revision`.
 ///
 /// A form checks this before saving so that an edit is never made against knowledge that the user
 /// did not see.
@@ -341,19 +340,19 @@ pub fn change(
     });
 }
 
-/// Undoes the last knowledge edit of the project that contains the program of the context.
+/// Undoes the last knowledge edit in the context's project.
 pub fn undo(context: &ProgramContext) {
     change(&context.program.image, Knowledge::undo);
 }
 
-/// Redoes the last undone knowledge edit of the project that contains the program of the context.
+/// Redoes the last undone knowledge edit in the context's project.
 pub fn redo(context: &ProgramContext) {
     change(&context.program.image, Knowledge::redo);
 }
 
-/// Returns the knowledge of the project that contains `image` once the project can take an edit.
+/// Returns the knowledge of the project that contains `image` once the project can accept an edit.
 ///
-/// The project of an import may still be being created. Returns `None` if the project closed first.
+/// An imported project may still be initializing. Returns `None` if the project closed first.
 pub(crate) async fn when_ready(image: &str) -> Option<Arc<Knowledge>> {
     let waited = image.to_owned();
     tasks::until(move || ready(&waited) || !hub().projects.with(|p| p.contains_key(&waited))).await;

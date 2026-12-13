@@ -5,14 +5,14 @@
 use kirin_core::program::{Function, Program, ReferenceKind};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Marks the functions of `program` that never return, and clears the mark on the others.
+/// Marks non-returning functions in `program` and clears the mark on the others.
 ///
 /// A function never returns when every path from its start ends in a loop, or in a call or tail
 /// jump to a function that never returns.
 ///
-/// The set of non-returning functions starts with the ones that the engine reports in
-/// `Linkage::noreturn`. Functions are added until no more qualify. The result therefore depends
-/// only on the program, not on the order in which code was decoded.
+/// Starts from the non-returning functions reported in `Linkage::noreturn` and adds functions
+/// until a fixed point is reached, so the result depends only on the program and not on decode
+/// order.
 ///
 /// A function without blocks counts as returning. A function also counts as returning if any
 /// path leaves it in another way (through a computed jump or by running into the next function).
@@ -55,14 +55,14 @@ pub fn infer(program: &mut Program) {
     }
 }
 
-// Ways in which control leaves a basic block. Only the ones that matter for returning are recorded.
+// Basic-block exits relevant to whether the enclosing function can return.
 struct BlockExit {
     start: u64,
 
     // Targets of the direct calls in the block.
     calls: Vec<u64>,
 
-    // Target of a jump out of the function at the end of the block.
+    // Target of a tail jump leaving the function at the end of the block.
     tail: Option<u64>,
 
     // If true, control leaves the function at the end of the block in another way (e.g. by
@@ -179,7 +179,7 @@ mod tests {
         let mut program = kirin_core::program::sample();
         // 0x100 calls the engine's noreturn 0x900. 0x200 loops forever. 0x300 tail-jumps to
         // 0x200. 0x400 calls 0x300 and then returns. 0x500 returns on one path only. 0x600
-        // returns only through a predicated return, and otherwise calls 0x100.
+        // returns only through a predicated return and otherwise calls 0x100.
         program.linkage.noreturn = vec![0x900];
         program.instructions = vec![
             instruction(0x100, Call, Some(0x900)),

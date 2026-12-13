@@ -9,7 +9,7 @@
 //! - Up and Down move the selection.
 //! - Page Up and Page Down move the selection by a screenful.
 //! - Home and End jump to either end.
-//! - Enter activates the selected row, as a double click does.
+//! - Enter activates the selected row, just like a double-click.
 
 use std::rc::Rc;
 
@@ -51,7 +51,7 @@ pub type Empty = Option<(&'static str, String, String)>;
 ///
 /// The returned view should have the `kirin-table__td` class.
 pub type Cell = Rc<dyn Fn(usize, usize) -> AnyView>;
-/// Function that returns the program view and address of the context menu of a row.
+/// Function returning the program view and address for a row's context menu.
 pub type Menu = Rc<dyn Fn(usize) -> Option<(ProgramContext, u64)>>;
 
 /// State of the table. The code that fills the table owns it.
@@ -64,7 +64,7 @@ pub struct TableState {
     pub widths: RwSignal<Vec<f32>, LocalStorage>,
     /// Scroll container. It also takes focus.
     pub port: NodeRef,
-    /// Row for which the user opened the context menu.
+    /// Row whose context menu is currently open.
     menu_row: RwSignal<Option<usize>, LocalStorage>,
     /// Number of rows shown as the table last reported it.
     rows: StoredValue<usize, LocalStorage>,
@@ -155,7 +155,7 @@ pub fn Table(
                 .iter()
                 .enumerate()
                 .map(|(i, width)| {
-                    // The last column gets the remaining width.
+                    // The last column fills the remaining width.
                     if i + 1 == widths.len() {
                         format!("minmax({width}px, 1fr)")
                     } else {

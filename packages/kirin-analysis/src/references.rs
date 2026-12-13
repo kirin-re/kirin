@@ -34,8 +34,8 @@ pub struct Walked {
     /// of the program if `complete`.
     ///
     /// The walk settles some references only after it has walked every function. On 32-bit
-    /// ARM, it can also walk a function again from another start. The references of an
-    /// answer that is not complete are therefore provisional.
+    /// ARM, it can also walk a function again from another start. References in an incomplete
+    /// answer are provisional.
     pub references: Vec<InstructionReference>,
 
     /// If true, the walk ended.
@@ -77,9 +77,9 @@ impl WalkedCode {
     /// Adds the code of `walked` and returns the addresses where the code changed.
     ///
     /// This moves the entries, instructions, and jump tables out of `walked` and copies its
-    /// references. The returned addresses are those of the instructions that are new to `self` and
-    /// of the jump tables that are new or have other cases. After the answer that ends the walk,
-    /// they also include the sources whose references changed.
+    /// references. The returned addresses cover newly added instructions and jump tables that are
+    /// new or have different cases. After the final answer, they also include sources whose
+    /// references changed.
     pub fn add(&mut self, walked: &mut Walked) -> Vec<u64> {
         self.entries.extend(walked.entries.drain(..));
         let mut added = Vec::new();
@@ -100,7 +100,7 @@ impl WalkedCode {
         }
         // The answer that ends the walk contains every reference of the program. That includes the
         // references that the walk settles only at its end (e.g. addresses that code forms in
-        // registers). The sources whose references changed therefore count as added.
+        // registers), so sources whose references changed count as added.
         let provisional = if walked.complete {
             Some(std::mem::take(&mut self.references))
         } else {
@@ -142,7 +142,7 @@ impl WalkedCode {
         }
     }
 
-    /// Returns a copy of the code of `self` in `range`.
+    /// Returns a copy of the walked code within `range`.
     ///
     /// A decode reads only the code in its range. Copying that code lets the decode wait for
     /// its engine without holding the lock that the walk needs to add code.
@@ -168,16 +168,17 @@ impl WalkedCode {
         }
     }
 
-    /// Marks the walk as ended so that decoding stops waiting for it. This is also done when the
-    /// walk failed.
+    /// Marks the walk as ended so that decoding stops waiting for it.
+    ///
+    /// Also called when the walk fails.
     pub fn end(&mut self) {
         self.ended = true;
     }
 
     /// Returns `true` if the walk decoded all the code it reaches from `start`.
     ///
-    /// The walk reports a function only after decoding its body. A walk that has reached `start`
-    /// has therefore decoded the code reachable from it.
+    /// The walk reports a function only after decoding its body, so once it reaches `start`, it has
+    /// decoded the code reachable from it.
     pub fn ready(&self, start: u64) -> bool {
         self.ended || self.entries.contains(&start) || self.lengths.contains_key(&start)
     }
@@ -205,10 +206,9 @@ impl WalkedCode {
     }
 }
 
-/// Returns the addresses where a reference walk of `program` starts in addition to the entries that
-/// the engine finds.
+/// Returns the extra root addresses where a reference walk of `program` starts.
 ///
-/// The roots are sorted in ascending order. They are the functions in `declared`, the seeds of
+/// These are added to the entries that the engine finds. The roots are sorted in ascending order. They are the functions in `declared`, the seeds of
 /// `program`, and any raw-image entry set in the analysis options. A raw image has no
 /// entries of its own. `declared` contains the functions that the walk cannot find by itself
 /// (e.g. functions that the user created).
@@ -262,7 +262,7 @@ impl crate::Engine {
     ///
     /// # Errors
     ///
-    /// Returns the failure of the walk, or `Error::Cancelled`.
+    /// Returns the walk error, or `Error::Cancelled`.
     pub(crate) fn walked_code(
         &self,
         source: &Path,
@@ -290,8 +290,7 @@ impl ReferenceWalk {
     /// # Errors
     ///
     /// Returns the engine's failure. After a failure or the complete answer, the next call
-    /// starts a new walk from the beginning. Callers should therefore stop at the complete
-    /// answer.
+    /// starts a new walk from the beginning, so callers should stop at the complete answer.
     pub fn next(&self, first: Option<u64>, cancel: &Cancellation) -> Result<Walked> {
         // A walk runs once on its server. Stopping the server after the complete answer or a
         // failure makes the next call with the same key start over.

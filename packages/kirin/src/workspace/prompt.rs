@@ -1,4 +1,4 @@
-//! Questions that a window asks the user in a dialog.
+//! Modal confirmation prompts shown over a window.
 //!
 //! A window shows one question at a time. Questions are added with
 //! [`Frame::ask`](crate::workspace::frame::Frame::ask).
@@ -11,7 +11,7 @@ use zgui_ui::prelude::*;
 use crate::forms::frame::autofocus;
 use crate::workspace::frame::Frame;
 
-/// Style of the button of a choice.
+/// Button style for a prompt choice.
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum Emphasis {
     /// Filled button, placed last in the footer.
@@ -81,7 +81,7 @@ impl Prompt {
     }
 }
 
-/// Shows the question that `frame` asks while `frame.prompt` is set.
+/// Shows the active prompt of `frame` while `frame.prompt` is set.
 #[component]
 pub fn PromptDialog(frame: Frame) -> impl IntoView {
     let open = Binding::controlled(
@@ -112,7 +112,7 @@ fn PromptBody(frame: Frame, prompt: Prompt) -> impl IntoView {
             Emphasis::Secondary => ButtonVariant::Outline,
         };
         let run = choice.run;
-        // The primary choice gets focus so that Enter selects it.
+        // Focus the primary choice so that Enter selects it.
         let node = NodeRef::new();
         if choice.emphasis == Emphasis::Primary {
             autofocus(node);

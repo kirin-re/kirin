@@ -1,5 +1,7 @@
 //! Loading of linked containers (ELF, PE, and Mach-O) before engine analysis.
 //!
+//! Parses container headers, maps segments into program memory, and populates initial linkage,
+//! data symbols, and engine-discovered strings.
 
 use super::malformed;
 use crate::{Error, Result};

@@ -12,23 +12,22 @@ use kirin_core::program::Program;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
-/// Resolves the binding of a panel to the program context that it shows.
+/// Binding of a panel to the program context it shows.
 ///
-/// A linked panel follows the active program view of its window. An unlinked panel keeps the
-/// selection and program revision that it had when it was unlinked.
+/// A linked panel follows its window's active program view. An unlinked panel keeps the
+/// selection and program revision it had when unlinked.
 #[derive(Copy, Clone)]
 pub struct Bound {
     pub binding: RwSignal<Binding, LocalStorage>,
     /// Main window that contains the panel, as the workspace reports it.
     pub window: RwSignal<Option<WindowKey>, LocalStorage>,
-    /// Context that the panel shows. It is the context of the followed view, or the last context
-    /// kept after that view closed.
+    /// Context shown by the panel, either from the followed view or kept after that view closed.
     pub retained: RwSignal<Option<ProgramContext>, LocalStorage>,
-    /// If true, the program view of the retained context has closed.
+    /// If true, the retained context's program view has closed.
     pub source_closed: RwSignal<bool, LocalStorage>,
-    /// Program of the retained context, compared by identity.
+    /// Retained context's program, compared by identity.
     pub program: Memo<Option<Shared<Program>>>,
-    /// Address of the retained context.
+    /// Retained context's address.
     pub address: Memo<u64>,
 }
 
@@ -115,7 +114,7 @@ impl Bound {
         }
     }
 
-    /// Applies the Follow or Unfollow choice of a source toggle.
+    /// Applies the Follow or Unfollow choice from a source toggle.
     pub fn apply(self, mode: SourceMode) {
         self.set_linked(mode == SourceMode::Linked);
     }
@@ -126,8 +125,7 @@ impl Bound {
     }
 }
 
-/// Returns `true` if two contexts have the same source and selection, and point to the same program
-/// and references.
+/// Returns `true` if two contexts share the same source, selection, program, and references.
 fn same(a: &ProgramContext, b: &ProgramContext) -> bool {
     a.source == b.source
         && Arc::ptr_eq(&a.program, &b.program)

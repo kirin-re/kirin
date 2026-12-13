@@ -1,7 +1,8 @@
-//! Analysis options dialog, which asks the user how to analyze a program.
+//! Analysis options dialog for configuring program analysis.
 //!
-//! Importing only loads a program. The dialog then asks which debug information, signature files,
-//! and discovery lanes to use. For a raw image, it also asks where analysis starts.
+//! Importing only loads a program. The dialog lets the user choose which debug information,
+//! signature files, and discovery lanes to use. For a raw image, it also lets the user set where
+//! analysis starts.
 //!
 //! [`crate::analysis::runs`] carries out the choice in the background through `start` or `apply`.
 //! That module also opens the dialog through `prompt` and `after_import`.

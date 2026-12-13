@@ -29,7 +29,7 @@ struct Mapping {
     permissions: Permissions,
     segment: bool,
 
-    /// If true, the permissions of the segment are narrowed to those of this mapping.
+    /// If true, the segment's permissions are narrowed to this mapping's permissions.
     ///
     /// This is true for sections. For example, Mach-O `__cstring` in an executable `__TEXT` and ELF
     /// `.rodata` in an executable `PT_LOAD` are not executable.
@@ -232,7 +232,7 @@ fn resolve_mappings(
     bytes: &Bytes,
     format: &str,
 ) -> Result<(Vec<Region>, Vec<MemoryBlock>, Vec<MemoryOverlay>)> {
-    // The sweep visits each mapping start, end, and initialized-tail boundary. Its work grows
+    // The sweep visits each mapping start, end, and initialized-tail boundary. Its work scales
     // with the number of mappings and overlaps, not with the size of the address space.
     let mut events: BTreeMap<u64, Vec<(usize, bool)>> = BTreeMap::new();
 
@@ -380,8 +380,8 @@ fn resolve_mappings(
     Ok((regions, memory, overlays))
 }
 
-// Returns the permissions of `segment`. If `owner.narrows` is true, they are narrowed to the
-// permissions of `owner`.
+// Returns `segment`'s permissions, narrowed to `owner`'s permissions when `owner.narrows` is
+// true.
 fn narrowed(segment: Permissions, owner: &Mapping) -> Permissions {
     if !owner.narrows {
         return segment;

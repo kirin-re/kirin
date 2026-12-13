@@ -11,10 +11,10 @@ pub struct Match {
     /// Description of the match. The address is not part of it, because it is shown separately.
     pub description: String,
 
-    /// Kind of item that the match refers to.
+    /// Category of the matched item.
     pub kind: MatchKind,
 
-    /// Location that the match navigates to.
+    /// Location to navigate to when this match is chosen.
     pub destination: Location,
 }
 

@@ -9,7 +9,7 @@ use zgui_ui::prelude::*;
 use super::rows::CompletionRowsProps;
 use super::{TypeCompletion, TypeSource, Vocabulary, accept, offer};
 
-/// A text field for a type. It offers the program's type names for the word at the caret.
+/// Shows a text field for a type with completion suggestions for the word at the caret.
 ///
 /// While suggestions are showing:
 ///
@@ -152,8 +152,8 @@ pub fn TypeInput(
         }
     };
 
-    // The rows are an overlay of their own, anchored under the field. A press outside them closes
-    // them, as Escape does.
+    // The rows are their own overlay anchored under the field. Pressing outside or pressing Escape
+    // closes them.
     let surface = OverlayState::new(
         Binding::controlled(
             Signal::derive_local(move || state.showing()),

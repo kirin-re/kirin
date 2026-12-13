@@ -35,7 +35,7 @@ pub enum Category {
 }
 
 impl Category {
-    /// Returns the title of the inventory group of this category.
+    /// Returns the inventory group title for this category.
     pub fn title(self) -> String {
         match self {
             Self::Code => tr!("inventory-code"),
@@ -50,7 +50,7 @@ impl Category {
     }
 }
 
-/// Kind of symbol that an inventory row shows. The kind selects the row icon.
+/// Kind of symbol that an inventory row shows, used to choose the row icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Symbol {
     /// Function that analysis found.
@@ -132,7 +132,7 @@ pub fn rows_with_knowledge(
     };
     let linkage = crate::linkage::resolve(program);
 
-    // Imports and exports get the icon of the item that they point at, so a stub is shown as a
+    // Imports and exports use the icon of the item that they point at, so a stub is shown as a
     // function and a slot as data. Imports also show their library in the aside.
     let data_symbol = |address: u64| {
         let index = program.data.partition_point(|data| data.address < address);
@@ -231,7 +231,7 @@ pub fn rows_with_knowledge(
     );
 
     // Labels are user names and loader symbols. Only addresses that start neither a function nor a
-    // data item get a label row, because the rows of functions and data items already show their
+    // data item have a label row, because the rows of functions and data items already show their
     // names.
     let executable = |address: u64| {
         program

@@ -165,7 +165,7 @@ fn matches(command: &kirin_app::commands::Command, keys: &[String], query: &str)
             .any(|key| display(key).to_lowercase().contains(query))
 }
 
-/// Creates the rows of the commands of a section.
+/// Creates the command rows for a section.
 fn command_rows(ids: &[String], state: State) -> Vec<AnyView> {
     let app = App::get();
     ids.iter()

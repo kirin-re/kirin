@@ -13,7 +13,7 @@ const PIXELS_PER_NOTCH: f32 = 40.0;
 
 /// Returns the zoom factor that a Ctrl+wheel event requests.
 ///
-/// Scrolling up gives a factor above 1, which zooms in.
+/// Scrolling up returns a factor above 1, which zooms in.
 pub fn zoom(delta: &ScrollDelta) -> f32 {
     let notches = match *delta {
         ScrollDelta::Lines { y, .. } => y,

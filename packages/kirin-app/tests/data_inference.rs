@@ -97,8 +97,8 @@ fn installed_binaries_gain_typed_data_without_breaking_the_listing() {
     }
 }
 
-/// A flat binary has no object file, so it has no symbols or relocations. Its data is typed
-/// from instruction references. Its strings come from a scan of its memory.
+// A flat binary has no object file, so it has no symbols or relocations. Its data is typed
+// from instruction references. Its strings come from a scan of its memory.
 #[test]
 #[ignore = "requires kirin-engine"]
 fn raw_images_type_data_from_instruction_references() {
@@ -108,7 +108,7 @@ fn raw_images_type_data_from_instruction_references() {
         target: "x86:LE:64:default:gcc".into(),
         isa: None,
         source_identity: kirin_app::analysis::open::source_identity(&input).unwrap(),
-        // The image is split into code and read-only data, the same way as in the import wizard.
+        // The image is split into code and read-only data, matching the import wizard.
         regions: vec![
             kirin_core::raw_image::RawRegion {
                 name: "code".into(),
@@ -151,7 +151,7 @@ fn raw_images_type_data_from_instruction_references() {
     // Background decoding starts from the entry that `analyze_raw` turns into a function.
     let mut program = decoded(&input, program);
 
-    // When a raw image is opened, its strings come from a scan of the memory, because a raw image
+    // When a raw image is opened, its strings come from scanning memory, because a raw image
     // has no object sections for Kuna's string inventory.
     program.evidence.strings = kirin_analysis::data::scan_strings(&program);
     kirin_analysis::data::infer(&mut program);
@@ -178,9 +178,9 @@ fn raw_images_type_data_from_instruction_references() {
     );
 }
 
-/// A fixed-address executable refers to its data by absolute immediates, and it has relocations
-/// only for its import slots. Linked with `-z noseparate-code`, GNU ld places `.rodata` in the
-/// executable load segment.
+// A fixed-address executable addresses its data by absolute immediates, and it has relocations
+// only for its import slots. Linked with `-z noseparate-code`, GNU ld places `.rodata` in the
+// executable load segment.
 #[test]
 #[ignore = "requires kirin-engine and an x86-64 C toolchain"]
 fn fixed_address_executables_type_strings_and_pointer_tables() {
@@ -244,7 +244,7 @@ int main(int argc, char **argv) {
         .unwrap()
         .program;
 
-    // Background decoding gives each instruction its memory references, which inference reads.
+    // Background decoding attaches memory references to each instruction for inference to read.
     let mut program = decoded(&binary, program);
     kirin_analysis::data::infer(&mut program);
     let kind = |address| {

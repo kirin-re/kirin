@@ -5,17 +5,14 @@
 //! means the window whose modal host registered last. The user's decision is passed to a callback
 //! on the UI thread. Cancelling calls nothing.
 //!
-//! - [`raw::open`] runs the raw-import wizard, which asks for the processor and then the memory
-//!   map. [`raw::choose`] picks the file to import.
+//! - [`raw::open`] runs the raw-import wizard, which lets the user choose the processor and then
+//!   the memory map. [`raw::choose`] picks the file to import.
 //! - [`archive::pick`] lets the user pick members of a static library to import into one project.
-//! - [`target::ask`] asks whether to add an import to the project of the window or open it in a new
-//!   window.
+//! - [`target::ask`] prompts whether to add an import to the window's project or open it in a
+//!   new window.
 //! - [`analysis::ask`] shows the Analysis options dialog.
 //! - [`recovery::check`] offers crash reports and unsaved working copies at startup.
 //! - [`signatures::export`] exports FLIRT signatures and Function ID databases from File ▸ Export.
-
-// `view!` needs a closure wherever a value changes, as in `if move || shown()`. Clippy would
-// call those closures redundant, so the crate allows `clippy::redundant_closure`.
 
 pub mod analysis;
 pub mod archive;
@@ -30,10 +27,10 @@ use kirin_app::commands;
 use kirin_core::analysis::SignatureKind;
 use zgui::prelude::*;
 
-/// Registers the import commands (`kirin.import-raw`, `kirin.analyze`, `kirin.memory-blocks`,
-/// `kirin.export-flirt`, and `kirin.export-fid`).
+/// Registers the import commands.
 ///
-/// Called once at startup.
+/// Registers `kirin.import-raw`, `kirin.analyze`, `kirin.memory-blocks`, `kirin.export-flirt`, and
+/// `kirin.export-fid`. Called once at startup.
 pub fn register() {
     let app = App::get();
     app.commands

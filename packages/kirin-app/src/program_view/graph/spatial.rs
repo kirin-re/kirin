@@ -1,6 +1,6 @@
 //! Index of graph nodes and edges by their rectangles.
 //!
-//! The graph view uses it to find the ones inside a rectangle.
+//! The graph view uses it to find nodes and edges inside a rectangle.
 //!
 //! `Graph::layout` builds both indexes off the GUI thread. A built index is never changed, and
 //! queries only read it.

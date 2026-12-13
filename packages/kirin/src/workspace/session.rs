@@ -4,7 +4,7 @@
 //! `workspace.json` in the state directory. It saves shortly after a change, and once more when
 //! Kirin quits.
 //!
-//! A layout contains the arrangement of the dock, which refers to panels by ID only, plus the kind
+//! A layout contains the arrangement of the dock, which lists panels by ID only, plus the kind
 //! and saved state of each panel. Each panel kind restores its own panels from that state.
 
 use std::collections::BTreeSet;
@@ -204,7 +204,7 @@ impl SessionFile {
 
     /// Returns the project files that program views had open.
     ///
-    /// Each file appears once, in the order in which it was first seen.
+    /// Each file appears once, in the order it was first seen.
     fn sources(&self) -> Vec<PathBuf> {
         let mut paths = Vec::new();
         for record in self.records() {

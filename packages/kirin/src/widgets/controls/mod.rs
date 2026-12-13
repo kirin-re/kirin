@@ -72,7 +72,7 @@ pub fn SwitchPill(#[prop(into)] index: Signal<usize, LocalStorage>) -> impl Into
 #[component]
 pub fn ToolButton(
     #[prop(into)] icon: Signal<&'static str, LocalStorage>,
-    /// Name of the action of the button for assistive technology.
+    /// Accessible name for the button's action.
     #[prop(into)]
     label: Signal<String, LocalStorage>,
     #[prop(into)] tooltip: Signal<String, LocalStorage>,

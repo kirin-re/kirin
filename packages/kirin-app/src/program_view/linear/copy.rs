@@ -1,5 +1,4 @@
 //! Copying a selection of the program as raw bytes or listing text.
-//!
 
 use crate::program_view::linear::{Listing, Row};
 use crate::{
@@ -11,7 +10,7 @@ use kirin_core::{Selection, program::Program};
 
 /// Returns the selected bytes in address order for copying.
 ///
-/// Bytes between the ranges of the selection are not read.
+/// Bytes between the selection's ranges are not read.
 ///
 /// # Returns
 ///
@@ -40,7 +39,7 @@ pub fn selected_bytes(program: &Program, selection: &Selection) -> Option<Vec<u8
 /// Returns the listing rows in `selection` as plain text for copying. Each row is copied as one
 /// line.
 ///
-/// Each line contains the address, text, and comment (if any) of the row.
+/// Each line contains the row's address, text, and comment (if any).
 ///
 /// # Returns
 ///

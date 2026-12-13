@@ -1,8 +1,7 @@
-//! Context menu of the decompiled code.
+//! Context menu for the decompiled code.
 //!
-//! The menu starts with the actions for the clicked token, which may be a name, a local, a
-//! constant, a union field, or a call. The items for the places where the token leads come next.
-//! The signature items follow. Clipboard items come last.
+//! Lists actions for the clicked token first (a name, local, constant, union field, or call),
+//! followed by navigation targets, signature items, and finally clipboard items.
 
 use crate::state::App;
 use kirin_app::decompile::references::Target;
@@ -125,8 +124,7 @@ impl Decompiler {
             });
         }
         if let Some((edge, forced)) = self.union_edge_at(offset) {
-            // A field is checked when it is forced, or when its name is the one that the code
-            // prints.
+            // Check a field when it is forced or when its name matches what the code prints.
             let printed = self.token_text(offset).unwrap_or_default();
             let mut fields = vec![
                 Entry::check(tr!("automatic"), forced.is_none(), move || {
@@ -149,7 +147,7 @@ impl Decompiler {
             });
         }
         entries.push(Entry::Separator);
-        // The places to which Ctrl+click leads from the token.
+        // Navigation targets reached by Ctrl+clicking the token.
         let context = self.context.get_untracked();
         let knowledge = context
             .as_ref()
@@ -178,8 +176,8 @@ impl Decompiler {
                 ));
                 entries.push(Entry::Separator);
             }
-            // The name of the shown function in its declaration links nowhere, but its references
-            // are the callers of the function.
+            // The shown function's name in its declaration has no target link, but its references are
+            // the function's callers.
             (None, Some(context))
                 if !self.source_closed.get_untracked() && self.on_declaration_name(offset) =>
             {
@@ -203,9 +201,8 @@ impl Decompiler {
             _ => {}
         }
         if self.can_edit_knowledge() {
-            // Edit function is offered on the name of a function: the callee of a call, or the
-            // shown function in its declaration. The Edit function command edits the shown
-            // function from anywhere.
+            // Offer "Edit function" on a function name (either a call's callee or the shown function in
+            // its declaration). The Edit function command edits the shown function from anywhere.
             let callee = self.callee_at(offset);
             if callee.is_some() || self.on_declaration_name(offset) {
                 let callee_name = callee.zip(context.as_ref()).map(|(callee, context)| {
@@ -294,7 +291,7 @@ impl Decompiler {
             )
             .disabled_if(!constant.has_character(language) && current != character),
         );
-        // Enumerations whose members name the value.
+        // Enumerations with a member matching the value.
         let types = self
             .context
             .with_untracked(|c| {
@@ -333,7 +330,7 @@ impl Decompiler {
         entries
     }
 
-    /// Returns the window in which the panel is shown. Toasts and forms use it.
+    /// Returns the window where the panel is shown, for toasts and forms.
     pub(crate) fn here(self) -> Option<WindowHandle> {
         self.here.get_value().or_else(|| {
             let _app = App::get();

@@ -21,19 +21,19 @@ pub enum Error {
     Sql(rusqlite::Error),
     /// A file system error.
     Io(std::io::Error),
-    /// The file is an SQLite database, but not a Kirin project of schema [`PROJECT_VERSION`].
+    /// The file is an SQLite database, but not a Kirin project with schema [`PROJECT_VERSION`].
     ///
     /// `application` and `schema` are the application ID and schema version of the file.
     NotAProject { application: i64, schema: i64 },
-    /// The project is no longer at the revision that the caller expects.
+    /// The project is no longer at the caller's expected revision.
     StaleRevision,
-    /// An assertion differs from the `before` value of a change to commit.
+    /// An assertion differs from a change's `before` value.
     AssertionChanged,
     /// There is no transaction to undo.
     NothingToUndo,
     /// There is no undone transaction to redo.
     NothingToRedo,
-    /// An assertion differs from the value that the transaction to undo or redo expects.
+    /// An assertion no longer matches the value recorded in the transaction being undone or redone.
     HistoryConflict,
     /// A transaction changes the same assertion key more than once.
     DuplicateKey,
@@ -43,11 +43,11 @@ pub enum Error {
     Payload(serde_json::Error),
     /// The project has no source file with this identity.
     MissingSource(String),
-    /// The size of a source file differs from the length of its bytes.
+    /// A source file's declared size differs from its actual byte length.
     SourceSizeMismatch,
     /// A source file is larger than SQLite can store.
     SourceTooLarge,
-    /// The path to save a project to has no file name.
+    /// The destination path has no file name.
     MissingFileName,
     /// The revision counter reached its maximum.
     RevisionExhausted,
@@ -417,8 +417,8 @@ impl Store {
 
     /// Adds `image` to the project in one transaction.
     ///
-    /// The `extensions` payloads are written with it, and so are the files of `added` that the
-    /// store does not have yet. The addition is not an undo step.
+    /// Writes `extensions` payloads alongside the image, along with any files in `added` that
+    /// are not already in the store. Adding an image is not an undo step.
     pub fn add_image(
         &mut self,
         expected: u64,
@@ -498,7 +498,7 @@ impl Store {
         let result = (|| {
             self.connection
                 .execute("VACUUM INTO ?1", [temporary.to_string_lossy()])?;
-            // Windows flushes only through a handle that may write.
+            // Windows requires write access on a file handle to flush it.
             std::fs::OpenOptions::new()
                 .write(true)
                 .open(&temporary)?

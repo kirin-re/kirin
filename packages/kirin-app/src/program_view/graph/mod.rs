@@ -1,4 +1,4 @@
-//! Layout of the control-flow graph of one function and geometry queries about it.
+//! Control-flow graph layout and geometry queries for a function.
 //!
 //! `Graph::layout` makes a `Node` for each block, including its instruction rows. It then places
 //! the nodes and routes the edges with triskel. The `overview` submodule scales the drawing for the
@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 //
 // MARK: Graph model
 //
-/// Height of the heading of a block in layout coordinates.
+/// Height of a block's heading in layout coordinates.
 pub const BLOCK_HEADER_HEIGHT: f32 = 36.;
 
 /// Height of one instruction row in layout coordinates.
@@ -46,14 +46,15 @@ pub struct Node {
     /// Width and height in layout coordinates.
     pub size: [f32; 2],
 
-    /// Heading above the block. It shows the name and start address, or `Block` with the address
-    /// when the block has no name.
+    /// Heading above the block.
+    ///
+    /// Shows the name and start address, or `Block` with the address when the block has no name.
     pub title: String,
 
     /// Instruction rows in address order.
     pub lines: Vec<InstructionLine>,
 
-    /// Comment shown below the heading of the entry block.
+    /// Comment shown below the entry block's heading.
     pub function_comment: Option<String>,
 }
 
@@ -82,7 +83,7 @@ pub enum Hit {
     /// Heading of the block.
     Header,
 
-    /// Function comment below the heading of the entry block.
+    /// Function comment below the entry block's heading.
     Comment,
 
     /// Instruction row or the label above it, as an index into `Node::lines`.
@@ -160,7 +161,7 @@ pub struct Edge {
 /// Laid-out control-flow graph of one function.
 #[derive(Clone, Debug)]
 pub struct Graph {
-    /// Blocks in the order of `Function::blocks`.
+    /// Blocks in `Function::blocks` order.
     pub nodes: Vec<Node>,
 
     /// Routed edges grouped by source block in block order.
@@ -188,7 +189,7 @@ impl Graph {
         Self::layout_with_knowledge(program, function, None)
     }
 
-    /// Lays out the graph of `function` in `program`. `knowledge` is applied if it is given.
+    /// Lays out `function`'s graph in `program`, applying `knowledge` if provided.
     pub fn layout_with_knowledge(
         program: &Program,
         function: &Function,
@@ -564,8 +565,8 @@ fn place(
     (edges, [layout.size.width as f32, layout.size.height as f32])
 }
 
-// Stacks the blocks in one column in the order of `function.blocks` and joins each edge with a
-// straight line from the bottom of the source to the top of the target.
+// Stacks the blocks in one column in `function.blocks` order and joins each edge with a
+// straight line from the source's bottom to the target's top.
 //
 // This layout is the fallback when triskel fails.
 fn stacked(

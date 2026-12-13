@@ -1,7 +1,7 @@
-//! Publishing the state of a program view and following newer baselines.
+//! Publishing a program view's state and following newer baselines.
 //!
-//! The published state is the context of the view for companion panels, the window that contains
-//! the view, and whether the view is the active one.
+//! Publishes the view's context for companion panels, its containing window, and whether it is
+//! the active program view.
 
 use crate::state::App;
 use std::sync::Arc;
@@ -14,18 +14,18 @@ use zgui::reactive::RenderEffect;
 use super::ProgramModel;
 
 impl ProgramModel {
-    /// Publishes the context of the view.
+    /// Publishes the view's context.
     ///
-    /// If `active` is true, the view also becomes the active program view of its window and takes
+    /// If `active` is true, also makes this view its window's active program view and claims
     /// ownership of the shared selection.
     pub fn publish(self, active: bool) {
         self.publish_context(active, active);
     }
 
-    /// Publishes the context of the view to the hub.
+    /// Publishes the view's context to the hub.
     ///
-    /// If `active` is true, the view also becomes the active program view of its window. If
-    /// `claim_selection` is true, the view also becomes the owner of the shared selection.
+    /// If `active` is true, makes this view its window's active program view. If `claim_selection`
+    /// is true, also claims ownership of the shared selection.
     pub(crate) fn publish_context(self, active: bool, claim_selection: bool) {
         // Nothing is published until the dock has placed the view in a window.
         let Some(window) = self.window.get_untracked() else {
@@ -69,9 +69,9 @@ impl ProgramModel {
     }
 }
 
-/// Keeps the published context of the view current and follows newer baselines of its program.
+/// Keeps the view's published context current and follows newer program baselines.
 ///
-/// The effects end when the reactive owner of the panel is disposed, which closes the view.
+/// Effects stop when the panel's reactive owner is disposed on close.
 pub(super) fn start(model: ProgramModel) {
     // The context follows the program, its references, and its selection.
     let context = RenderEffect::new(move |_| {
@@ -124,9 +124,8 @@ pub(super) fn start(model: ProgramModel) {
             });
         });
     }
-    // A newer program from background decoding or a classification replaces the program of the
-    // view. Projections run one at a time, and a newer result is projected once the running one
-    // finishes.
+    // Replace the view's program when background decoding or a classification produces a newer
+    // one. Project one update at a time, queuing any newer result until the running one finishes.
     let projecting = StoredValue::new_local(false);
     let landed = RwSignal::new_local(0u64);
     let follow = {

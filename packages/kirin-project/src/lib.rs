@@ -27,8 +27,9 @@ pub enum Origin {
     User,
     /// Recorded by an extension.
     Extension(String),
-    /// Imported from another source. The string is the label of that source, such as a header
-    /// file, `pasted C`, or `debug info`.
+    /// Imported from another source.
+    ///
+    /// The string is the label of that source, such as a header file, `pasted C`, or `debug info`.
     Imported(String),
 }
 
@@ -41,7 +42,7 @@ pub struct Assertion {
     pub origin: Origin,
 }
 
-/// Identifies an [`Assertion`] by the location it describes and its property name.
+/// Key of an [`Assertion`], combining its location and property name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct AssertionKey {
     /// Location that the assertion describes.
@@ -64,7 +65,7 @@ pub struct Change {
 /// Group of assertion changes that is undone and redone as one step.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Transaction {
-    /// Name of the step that the undo and redo menu items show.
+    /// Step name shown in the undo and redo menus.
     pub label: String,
     /// Changes to apply in order. Each key may appear only once.
     pub changes: Vec<Change>,
@@ -73,7 +74,7 @@ pub struct Transaction {
 /// Binary image that a project describes.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ImageIdentity {
-    /// Content identity of the image. The `image` part of its [`Location`]s refers to it.
+    /// Content identity of the image, matched by the `image` field of its [`Location`]s.
     pub id: String,
     /// Path of the file the image was imported from, or empty if there is none.
     pub original_path: String,
@@ -99,8 +100,9 @@ pub struct SourceFile {
     /// File name. Kirin uses it when it unpacks the file.
     pub name: String,
 
-    /// Path the file had when it was added. Kirin reads the file from this path only if it
-    /// still matches `id`.
+    /// Path the file had when it was added.
+    ///
+    /// Kirin reads the file from this path only if it still matches `id`.
     pub original_path: String,
     /// Size of the contents in bytes. It must match the embedded bytes.
     pub size: u64,

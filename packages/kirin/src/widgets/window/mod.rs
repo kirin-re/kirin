@@ -61,7 +61,7 @@ fn install() {
     install_stylesheet("kirin-window", include_str!("window.css"));
 }
 
-/// If false, the window cannot be resized, so it has no resize edges and no Maximize button.
+/// Controls whether the window can be resized (with resize edges and a Maximize button).
 #[derive(Clone, Copy)]
 struct Resizable(bool);
 
@@ -89,7 +89,7 @@ pub fn WindowFrame(#[prop(default = true)] resizable: bool, children: Children) 
 
 /// Creates a window title bar with the title.
 ///
-/// The window buttons are on the sides that the button layout of the desktop picks. Dragging the
+/// The window buttons follow the desktop's button layout. Dragging the
 /// bar moves the window, and double-clicking it maximizes or restores the window.
 #[component]
 pub fn WindowBar(

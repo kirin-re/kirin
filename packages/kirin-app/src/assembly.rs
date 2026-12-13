@@ -84,10 +84,9 @@ pub fn data(name: &str, display: &str) -> Line {
     line
 }
 
-/// Returns a field line in aligned columns. The columns are `name`, `type_text`, and the tokenized
-/// `value`.
+/// Returns a field line in aligned columns.
 ///
-/// `name` follows a `│ ` guide for each level of `depth`. The first element of `columns` is the
+/// The columns are `name`, `type_text`, and the tokenized `value`. `name` follows a `│ ` guide for each level of `depth`. The first element of `columns` is the
 /// width of the name column, guides included. The second element is the width of the type column.
 pub fn field(
     depth: usize,
@@ -109,8 +108,9 @@ pub fn field(
     line
 }
 
-/// Returns an array line. The element index is right-aligned in `width` columns and followed by the
-/// tokenized `values`.
+/// Returns an array line.
+///
+/// The element index is right-aligned in `width` columns and followed by the tokenized `values`.
 pub fn elements(index: &str, width: usize, values: &str) -> Line {
     let mut line = Line {
         text: String::new(),

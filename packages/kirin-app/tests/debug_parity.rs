@@ -228,7 +228,7 @@ fn compare(name: &str, binary: &Path, report: &Path) -> Tally {
     let opened = Engine::discover()
         .analyze_with(binary, None, &Default::default(), &cancel)
         .unwrap();
-    // Functions are decompiled after background decoding has decoded them, as in the app.
+    // Functions are decompiled after background decoding finishes, matching the app.
     let background = kirin_app::analysis::decode::background::BackgroundAnalysis::default();
     let mut shared = std::sync::Arc::new(opened.program);
     while !background.idle() {
@@ -361,10 +361,10 @@ fn kirins_debug_info_reads_as_well_as_the_engines() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Debug info in a language that Kirin's C model cannot express is left to the engine.
-///
-/// Its types are listed but cannot be edited. The names in the decompiled output still come
-/// from the engine's reading of the debug info.
+// Debug info in a language that Kirin's C model cannot express is left to the engine.
+//
+// Its types are listed but cannot be edited. The names in the decompiled output still come
+// from the engine's reading of the debug info.
 #[test]
 #[ignore = "requires kirin-engine and g++ or rustc"]
 fn other_languages_debug_info_is_the_engines() {
@@ -493,8 +493,8 @@ fn other_languages_debug_info_is_the_engines() {
 // MARK: PDBs
 //
 
-/// The PDB of a PE is stored in its project. The project finds the PDB again after the program
-/// moves without it.
+// The PDB of a PE is stored in its project. The project finds the PDB again after the program
+// moves without it.
 #[test]
 #[ignore = "requires kirin-engine, clang-cl and rust-lld"]
 fn a_pdb_travels_with_its_project() {
@@ -560,11 +560,10 @@ fn a_pdb_travels_with_its_project() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A PE whose PDB is not at the path in the program is reported as missing with the name of the
-/// PDB.
-///
-/// A PDB that the user chooses is read only if the program was linked with it. After the PDB is
-/// chosen, the analysis reads it.
+// A PE whose PDB is not at its recorded path is reported as missing with the PDB's filename.
+//
+// A PDB that the user chooses is read only if the program was linked with it. After the PDB is
+// chosen, the analysis reads it.
 #[test]
 #[ignore = "requires kirin-engine, clang-cl and rust-lld"]
 fn a_chosen_pdb_must_match_its_program() {
@@ -625,7 +624,7 @@ fn a_chosen_pdb_must_match_its_program() {
     let read = layer(&program, &binary).unwrap();
     assert!(read.from_kirin(), "the chosen PDB was not read");
 
-    // Functions that the engine named `sub_*` get their names from the debug info.
+    // Functions that the engine named `sub_*` are named from the debug info.
     let mut named = program.clone();
     for function in named.functions.iter_mut() {
         function.name = format!("sub_{:x}", function.start);
@@ -635,7 +634,7 @@ fn a_chosen_pdb_must_match_its_program() {
     kirin_app::types::debug::name_functions(&mut named);
     assert!(named.functions.iter().any(|f| f.name == "sum"));
 
-    // An ELF with DWARF has only DWARF debug info, and a stripped copy has none.
+    // An ELF with DWARF has only DWARF debug info, while a stripped copy has no debug info.
     let elf = exe("gcc-x86_64-O0");
     let program = Engine::discover()
         .analyze_with(&elf, None, &Default::default(), &cancel)

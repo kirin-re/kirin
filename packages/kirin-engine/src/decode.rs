@@ -21,7 +21,7 @@ impl Decoder {
     ///
     /// # Errors
     ///
-    /// Returns the message of the loader.
+    /// Returns the loader's error message.
     pub fn open(input: &Input) -> Result<Self, String> {
         Ok(Decoder {
             image: crate::input::load(input)?.code_image()?,

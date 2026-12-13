@@ -55,7 +55,7 @@ impl Decompiler {
             EditTarget::Symbol { address } => Some(address),
             _ => None,
         };
-        // An adopted record becomes the type of the existing match, or the next new type.
+        // An adopted record takes the existing match's type, or becomes the next new type.
         let member_field = match &target {
             EditTarget::Member { owner, index, .. } => Some((*owner, *index)),
             EditTarget::Recovered {
@@ -285,8 +285,8 @@ impl Decompiler {
                     .min_by_key(|member| member.range.start.abs_diff(position))
                     .map(|member| member.range)
             });
-            // The panel saves the revision of the saved output before it closes the draft so that
-            // the installed knowledge is not decompiled again.
+            // Record the saved output's revision before closing the draft so that installing the
+            // knowledge does not trigger a redundant decompile.
             self.inner
                 .update_value(|inner| inner.annotation_revision = Some(knowledge.revision()));
             let fields = decompile::fields::local_fields(&output.display).unwrap_or_default();

@@ -16,14 +16,15 @@ pub struct RawImage {
     /// ID of the [`Target`] in the form `processor:endian:size:variant:compiler`.
     pub target: String,
 
-    /// Instruction set chosen from [`Target::instruction_sets`]. It is required if the target has
-    /// instruction sets.
+    /// Instruction set chosen from [`Target::instruction_sets`].
+    ///
+    /// Required if the target has instruction sets.
     pub isa: Option<String>,
 
     /// Content identity of the imported file.
     pub source_identity: String,
 
-    /// Memory regions into which file bytes or zeros are loaded.
+    /// Memory regions where file bytes or zeros are loaded.
     ///
     /// The initial entry point is stored separately in `AnalysisOptions::entry`.
     pub regions: Vec<RawRegion>,
@@ -38,7 +39,7 @@ pub struct RawRegion {
     /// Name of the region. It must not be blank or contain control characters.
     pub name: String,
 
-    /// File offset of the first byte of the region.
+    /// Starting file offset of the region.
     pub offset: u64,
     /// Size of the region in memory in bytes.
     pub length: u64,
@@ -49,7 +50,7 @@ pub struct RawRegion {
     /// If true, the region can contain code. An image needs at least one executable region.
     pub executable: bool,
 
-    /// Load address of the first byte of the region.
+    /// Starting load address of the region.
     pub address: u64,
 
     /// Number of bytes read from `offset`. The rest of the region is filled with zeros.
@@ -64,7 +65,7 @@ pub struct RawRegion {
     #[serde(default)]
     pub source: Option<String>,
 
-    /// If true, the region is device memory in which every read and write has an effect.
+    /// If true, the region is device memory where every read and write has side effects.
     ///
     /// The decompiler does not fold repeated reads of a volatile region or drop writes that are
     /// never read back. Only a zero-filled region can be volatile, because it has no bytes from a
@@ -97,8 +98,9 @@ impl RawRegion {
         self.initialized.unwrap_or(self.length)
     }
 
-    /// Returns the identity of the file that this region's bytes come from. Returns `None` if that
-    /// is the imported file.
+    /// Returns the identity of the file that this region's bytes come from.
+    ///
+    /// Returns `None` if that is the imported file.
     pub fn other_source<'a>(&'a self, raw: &RawImage) -> Option<&'a str> {
         self.source
             .as_deref()
@@ -147,8 +149,9 @@ pub struct Target {
 }
 
 impl Target {
-    /// Returns the language ID without its compiler part. The result has the form
-    /// `processor:endian:size:variant`.
+    /// Returns the language ID without its compiler part.
+    ///
+    /// The result has the form `processor:endian:size:variant`.
     pub fn language(&self) -> &str {
         language(&self.id)
     }
@@ -184,10 +187,11 @@ impl Targets {
         self.0.iter().position(|target| target.id == id)
     }
 
-    /// Returns indices of the targets matching `query`, best match first.
+    /// Returns indices of the targets matching `query`.
     ///
-    /// Every word of the query must match the start of a word in the description or language ID of
-    /// an entry. For `ARM:LE:32:v7`, the words are `ARM`, `LE`, `32`, and `v7`. Word order does not
+    /// Results are ordered from best to worst match. Every query word must match the prefix of a
+    /// word in an entry's description or language ID. For `ARM:LE:32:v7`, the words are `ARM`,
+    /// `LE`, `32`, and `v7`. Word order does not
     /// matter. Endianness may be abbreviated or spelled out, and common names such as `x86-64` or
     /// `arm64` stand for their processors.
     ///
@@ -313,7 +317,7 @@ pub enum RawImageProblem {
     SourceUnavailable,
     /// A memory region reads bytes past the end of its file.
     OutsideFile,
-    /// A memory region ends past the address space of the target.
+    /// A memory region extends past the target's address space.
     OutsideAddressSpace,
     /// Two memory regions overlap.
     Overlap,
@@ -329,15 +333,16 @@ pub enum EntryPointProblem {
 }
 
 impl RawImage {
-    /// Returns the address width in bits from the language ID of the target.
+    /// Returns the address width in bits from the target's language ID.
     ///
     /// Returns `None` if the target is not spelled `processor:endian:size:variant:compiler`.
     pub fn address_bits(&self) -> Option<u32> {
         self.target.split(':').nth(2)?.parse().ok()
     }
 
-    /// Returns the identities of the other files that the regions' bytes come from. The result is
-    /// sorted and unique.
+    /// Returns the content identities of any additional source files referenced by regions.
+    ///
+    /// The result is sorted and unique.
     pub fn other_sources(&self) -> Vec<&str> {
         let mut sources: Vec<&str> = self
             .regions

@@ -2,9 +2,8 @@
 //!
 //! Kirin decodes each function in its own instruction-set mode.
 //!
-//! A 32-bit ARM raw image has one default mode for the whole image. Analysis therefore records the
-//! mode of each function, and each decode server request is sent with the mode of the code it
-//! decodes.
+//! A 32-bit ARM raw image has one default mode for the whole image, so analysis records each
+//! function's mode and sends each decode server request with the mode for the code it decodes.
 
 use kirin_core::program::{Instruction, Program, ReferenceKind};
 
@@ -15,7 +14,7 @@ pub fn modal(program: &Program) -> bool {
     program.raw_image.is_some() && program.arm32()
 }
 
-// Returns the mode of the image. This is the mode in which its entry was imported.
+// Returns the image's default mode (the mode used when its entry was imported).
 fn image(program: &Program) -> String {
     program
         .raw_image
@@ -26,7 +25,7 @@ fn image(program: &Program) -> String {
 
 /// Returns the ISA mode used to decode `address`, or `None` if `program` is not modal.
 ///
-/// Uses the mode of the enclosing function if known, or else the image default.
+/// Uses the enclosing function's mode if known, or falls back to the image default.
 pub fn at(program: &Program, address: u64) -> Option<String> {
     modal(program).then(|| of_function(program, address))
 }
@@ -38,7 +37,7 @@ fn of_function(program: &Program, address: u64) -> String {
             .clone()
             .or_else(|| guess(program, function.start, function.end))
             .unwrap_or_else(|| image(program)),
-        // Code outside functions starts at a seed and is decoded in the mode of that seed.
+        // Code outside functions starts at a seed and is decoded in that seed's mode.
         None => program
             .seeds
             .get(&address)
@@ -48,7 +47,7 @@ fn of_function(program: &Program, address: u64) -> String {
     }
 }
 
-// Returns the mode that the bytes of a function suggest, when they are clear.
+// Returns the mode suggested by a function's bytes, when clear.
 fn guess(program: &Program, start: u64, end: u64) -> Option<String> {
     let length = (end.saturating_sub(start) / 4).clamp(1, 16) * 4;
     let bytes: Vec<u8> = (0..length)
@@ -73,7 +72,7 @@ pub(crate) fn seed(program: &Program, seeds: &[u64], start: u64) -> Option<Strin
     }
 }
 
-/// Returns the mode that the target of a direct call runs in, based on the caller mode.
+/// Returns the mode a direct call's target runs in, based on the caller's mode.
 ///
 /// An ARM `blx` with an immediate target switches between ARM and Thumb, and `bl` keeps the
 /// caller's mode.

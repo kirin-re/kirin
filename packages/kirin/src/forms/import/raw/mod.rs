@@ -58,7 +58,7 @@ pub fn open(
     });
 }
 
-/// Asks for a file to import as a raw binary and passes the first file picked to `then`.
+/// Prompts for a file to import as a raw binary and passes the first file picked to `then`.
 ///
 /// The Import as raw binary command uses this.
 pub fn choose(then: impl FnOnce(PathBuf) + 'static) {

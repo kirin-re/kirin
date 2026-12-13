@@ -7,9 +7,9 @@
 //! file or zero-filled memory that may be volatile. The engine reads the bytes from the files
 //! itself, so Kirin verifies each file against its content hash before it adds the file to a map.
 //!
-//! A memory map has no functions of its own. The engine discovers functions only from the ones that
-//! an input declares (`Input::functions`). A run without declared functions therefore reads the
-//! image without the cost of discovery.
+//! A memory map has no functions of its own; the engine discovers functions only from those
+//! declared in `Input::functions`. A run with no declared functions reads the image without
+//! paying for discovery.
 
 use crate::{Cancellation, Error, Result};
 use kirin_core::{
@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 ///
 /// # Errors
 ///
-/// Returns an error if the file of a region is unavailable or no longer has its content hash.
+/// Returns an error if a region's file is unavailable or no longer matches its content hash.
 pub(super) fn raw_image(
     raw: &RawImage,
     primary: &Path,
@@ -70,8 +70,7 @@ pub(super) fn code(target: &str, regions: &[RawRegion], file: &Path) -> MemoryMa
     }
 }
 
-/// Returns the absolute path of `path` after checking that the file still has the content identity
-/// `identity`.
+/// Returns the absolute path of `path` after verifying its content identity.
 ///
 /// # Errors
 ///
@@ -81,8 +80,8 @@ pub(super) fn verified(path: &Path, identity: &str, cancel: &Cancellation) -> Re
     Ok(std::path::absolute(path)?)
 }
 
-// Returns the memory-map regions of `region`. The first part reads its bytes from `file`. The
-// second part is its zero fill.
+// Splits `region` into memory-map regions. The first part reads its bytes from `file`, and
+// the second part is its zero fill.
 fn parts(region: &RawRegion, file: Option<&Path>) -> Vec<Region> {
     let loaded = region.file_length();
     let mut parts = Vec::new();

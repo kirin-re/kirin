@@ -14,7 +14,7 @@ use crate::workspace::frame::{Frame, Workspace};
 /// Returns the detail line shown under the name of a tab in the tab search, or `None` if there is
 /// none.
 ///
-/// A program in a multi-file project gets the line "in" followed by the title of the project. In a
+/// For a program in a multi-file project, returns "in" followed by the title of the project. In a
 /// single-file project, the line is the name of the program. The line appears only when that name
 /// differs from the title of the project.
 pub fn detail(id: PanelId) -> Option<String> {
@@ -49,7 +49,7 @@ pub fn modified(id: PanelId) -> bool {
         .with(|projects| projects.get(&image).is_some_and(|p| p.modified()))
 }
 
-/// Returns the title of the main window of `workspace` (e.g. "libfoo › util.o • — Kirin").
+/// Returns the title for `workspace`'s main window (e.g. "libfoo › util.o • — Kirin").
 ///
 /// The title shows the project of the active program. In a multi-file project, the title also shows
 /// the program. Without an active program, the title is just "Kirin".
@@ -88,7 +88,7 @@ pub fn window_title_effect(workspace: Workspace) -> RenderEffect<()> {
     })
 }
 
-/// Closes the focused panel, as its close button does.
+/// Closes the focused panel, matching its close button.
 ///
 /// If no panel in the window has focus, closes the active program view of the window.
 pub fn close(frame: Frame, workspace: Workspace) {

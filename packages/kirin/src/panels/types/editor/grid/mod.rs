@@ -25,7 +25,7 @@ use kirin_core::{
 
 use super::numbers::{parse_number, parse_signed};
 
-/// Key of a row of the layout table for the cursor and selection.
+/// Row key in the layout table, used for cursor and selection tracking.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Key {
     /// Field or member, by index.
@@ -47,7 +47,7 @@ pub(crate) enum Column {
     Comment,
 }
 
-/// Cell on which the cursor is.
+/// Cell currently under the cursor.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Cursor {
     pub key: Key,
@@ -71,7 +71,7 @@ pub(crate) struct Row {
     pub cells: Vec<(Column, String)>,
 }
 
-/// Returns the columns that the rows of `def` show.
+/// Returns the columns shown for `def`'s rows.
 ///
 /// Returns no columns for a kind that has no table. The columns are:
 ///
@@ -97,7 +97,7 @@ pub(crate) fn editable(def: &TypeDef) -> Vec<Column> {
         .collect()
 }
 
-/// Returns the column in which the cursor starts when it has no column yet.
+/// Returns the initial cursor column when no column is set yet.
 ///
 /// An enumeration has no type column, so its cursor starts in the name column.
 pub(crate) fn first_column(def: &TypeDef) -> Column {
@@ -107,7 +107,7 @@ pub(crate) fn first_column(def: &TypeDef) -> Column {
     }
 }
 
-/// Returns the heading of `column` in the table of `def`.
+/// Returns the heading for `column` in `def`'s table.
 ///
 /// The offset column of an enumeration is headed "Value".
 pub(crate) fn title(def: &TypeDef, column: Column) -> String {
@@ -197,19 +197,18 @@ pub(crate) fn rows(table: &TypeTable, def: &TypeDef, layout: DataLayout) -> Vec<
     rows
 }
 
-/// Returns the edit that `text` makes to the cell at `cursor` in `def`.
+/// Computes the edit produced by setting the cell at `cursor` in `def` to `text`.
 ///
 /// # Returns
 ///
-/// - Returns `Ok(None)` if the edit changes nothing. That happens when the text equals the value of
-///   the cell, when the text is empty on a gap or the blank row, and for a column that cannot be
-///   edited (e.g. the offset of a union).
-/// - Otherwise, returns the new definition, the key of the edited row in it, and the undo step.
+/// - Returns `Ok(None)` if the edit changes nothing (the text matches the cell's current value,
+///   the text is empty on a gap or blank row, or the column is read-only such as a union offset).
+/// - Otherwise, returns the new definition, the edited row's key, and the undo step.
 ///
 /// # Errors
 ///
 /// Returns a message for the user if `text` is not valid for the cell (e.g. an offset that is not a
-/// number or a type that the table does not know).
+/// number or a type not in the table).
 pub(crate) fn edit_cell(
     table: &TypeTable,
     def: &TypeDef,
@@ -281,7 +280,7 @@ pub(crate) fn edit_cell(
             let length = table
                 .size_of(&field.ty, layout)
                 .map_err(|error| size_error_text(&error))?;
-            // The record grows to fit, as in a layout editor when a field passes the end.
+            // Expand the record size to fit when a field passes the end, as in a layout editor.
             *size = (*size).max(field.offset.saturating_add(length));
             fields.sort_by_key(|f| (f.offset, f.bits.map_or(0, |b| b.start)));
             let index = fields.iter().position(|f| *f == field).unwrap_or(0);
@@ -462,7 +461,7 @@ mod tests {
         assert_eq!(key, Key::Item(0));
         assert_eq!(label.text(), "add field field_0x0");
         assert_eq!(def.kind.fields()[0].offset, 0);
-        // The blank row appends a field after the last one. The record grows to fit it.
+        // The blank row appends a field after the last one, expanding the record to fit.
         let cursor = Cursor {
             key: Key::New,
             column: Column::Type,

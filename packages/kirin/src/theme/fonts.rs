@@ -14,7 +14,7 @@ use kirin_app::preferences::FontChoice;
 /// The font is embedded unmodified (see `fonts/README.md`).
 pub const MONO_FAMILY: &str = "JetBrains Mono";
 
-/// Embedded faces of the bundled code font in the order in which they are registered.
+/// Embedded faces of the bundled code font, in registration order.
 const FACES: [&[u8]; 8] = [
     include_bytes!("../../fonts/jetbrains-mono/JetBrainsMono-Regular.ttf"),
     include_bytes!("../../fonts/jetbrains-mono/JetBrainsMono-Italic.ttf"),
@@ -49,16 +49,16 @@ impl Fonts {
 
     /// Lists the installed families and queries the desktop for the fonts that it uses.
     ///
-    /// The families come from fontique, the font library with which zgui draws text, so zgui can
+    /// The families come from fontique (the font library zgui uses to draw text), so zgui can
     /// find every listed family. Kirin reads them once at startup, so the user must restart Kirin
-    /// after installing a font or changing the fonts of the desktop.
+    /// after installing a font or changing the desktop's fonts.
     pub fn installed() -> Self {
         let mut collection = Collection::new(CollectionOptions {
             shared: false,
             system_fonts: true,
         });
-        // A family is listed under every name that its fonts give it (e.g. "Montserrat Light"
-        // beside "Montserrat"), so each name is replaced by the name of its family.
+        // A family is listed under every name declared by its fonts (e.g. "Montserrat Light"
+        // beside "Montserrat"), so each name is normalized to its family name.
         let names: Vec<String> = collection.family_names().map(str::to_owned).collect();
         let mut families: Vec<String> = names
             .iter()
@@ -140,7 +140,7 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
     (output.status.success() && !text.is_empty()).then_some(text)
 }
 
-/// Asks the desktop for its interface and monospace fonts.
+/// Queries the desktop for its interface and monospace fonts.
 ///
 /// fontconfig's `system-ui` is not the font of the desktop. On Fedora, for example, it prefers
 /// Cantarell while GNOME uses Adwaita Sans.
@@ -168,7 +168,7 @@ fn desktop_fonts() -> (Option<String>, Option<String>) {
     (None, None)
 }
 
-/// Returns the family of the `key` entry in the `[General]` group of a `kdeglobals` file.
+/// Returns the font family for `key` in the `[General]` section of a `kdeglobals` file.
 ///
 /// The entry is a KDE font setting such as `font=Noto Sans,10,-1,5,400,0,0,0,0,0`. Only its family
 /// is returned.

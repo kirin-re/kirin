@@ -15,7 +15,7 @@ use kuna_cli::kirin::Load;
 use kuna_console::engine::ConsoleProgram;
 use object::{Object, ObjectSection as _, ObjectSegment};
 
-/// Returns the load facts of `prog`, the program that `load` loaded.
+/// Returns the load facts for `prog` (loaded via `load`).
 ///
 /// A memory map has no file metadata, so the facts of a memory map contain no fixups or pointers.
 pub fn of(prog: &ConsoleProgram, load: &Load, memory_map: bool) -> LoadFacts {
@@ -112,8 +112,8 @@ fn object_layout(prog: &ConsoleProgram) -> Option<ObjectLayout> {
     })
 }
 
-// Returns the runs of bytes in which each laid-out section of a relocatable object differs
-// from its file content. These runs are the relocations that Kuna applied.
+// Returns the byte runs where a relocatable object's laid-out sections differ from their
+// file contents. These runs are the relocations Kuna applied.
 fn relocations(prog: &ConsoleProgram, file: &object::File) -> Vec<LoadFixup> {
     let mut fixups = Vec::new();
     for (index, vma, size) in prog.kirin_object_sections() {

@@ -1,5 +1,4 @@
 //! Downsampled overview of each address space in the memory map.
-//!
 
 use crate::memory::layout::Layout;
 use std::{collections::BTreeMap, sync::Arc};
@@ -10,7 +9,7 @@ const BIN_COUNT: usize = 512;
 /// Overview of every address space in a memory layout.
 #[derive(Default)]
 pub struct Overview {
-    /// Captions of the layout blocks in the order of `Layout::blocks`.
+    /// Captions for the layout blocks in `Layout::blocks` order.
     pub labels: Arc<Vec<String>>,
 
     /// Overview of each address space keyed by space name.

@@ -1,4 +1,4 @@
-//! Context panel for the selection of a program view.
+//! Context panel for a program view's selection.
 
 mod details;
 
@@ -17,9 +17,9 @@ use crate::state::reactive::local_memo;
 /// Kind of the Context panel.
 pub const KIND: PanelKind = "context";
 
-/// Returns the description of the Context panel kind.
+/// Returns the Context panel kind description.
 ///
-/// The panel has no state of its own. It shows the context of its binding.
+/// The panel has no state of its own and shows its binding's context.
 pub fn kind() -> Kind<()> {
     Kind {
         id: KIND,
@@ -45,7 +45,7 @@ pub fn register() {
 fn ContextView(bound: Bound) -> impl IntoView {
     install_stylesheet("kirin-context", include_str!("context.css"));
     let app = App::get();
-    // The details are computed again when the context or the knowledge of the project changes.
+    // Recompute details when the context or project knowledge changes.
     let details = local_memo(move || {
         let context = bound.retained.get()?;
         let knowledge = app.hub.knowledge(&context.program.image);
@@ -76,7 +76,7 @@ fn ContextView(bound: Bound) -> impl IntoView {
     }
 }
 
-/// Inputs of the details. The details are rebuilt only when one of these inputs changes.
+/// Inputs to the details view. Details are rebuilt only when one of these changes.
 ///
 /// The program, references, and knowledge are compared by pointer, so a new snapshot of any of them
 /// counts as a change. The selection and error are compared by value.
@@ -86,12 +86,12 @@ struct DetailsKey {
     references: usize,
     selection: kirin_core::Selection,
     knowledge: Option<usize>,
-    /// Error of the project. The details show it.
+    /// Project error shown in the details view.
     error: Option<String>,
 }
 
 impl DetailsKey {
-    /// Returns the key of `context` and `knowledge`. The key has no project error.
+    /// Returns the key for `context` and `knowledge`, with no project error.
     fn of(
         context: &kirin_app::context::ProgramContext,
         knowledge: Option<&std::sync::Arc<kirin_app::knowledge::Knowledge>>,
@@ -106,7 +106,7 @@ impl DetailsKey {
     }
 }
 
-/// Context and knowledge that the details show. Two of these are equal when their keys are equal.
+/// Context and knowledge shown by the details view. Equal when their keys are equal.
 struct Shown {
     key: DetailsKey,
     context: kirin_app::context::ProgramContext,

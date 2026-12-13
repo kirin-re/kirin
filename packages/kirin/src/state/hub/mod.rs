@@ -57,8 +57,8 @@ pub struct Hub {
     pub contexts: RwSignal<BTreeMap<PanelId, ProgramContext>, LocalStorage>,
     /// Open projects.
     pub projects: RwSignal<Projects, LocalStorage>,
-    /// Latest baseline of each image, once background work replaced the program with which it was
-    /// opened.
+    /// Latest baseline for each image, once background work has replaced the initially opened
+    /// program.
     pub baselines: RwSignal<BTreeMap<String, Baseline>, LocalStorage>,
     /// Images whose background decoding is running.
     pub decoding: RwSignal<BTreeSet<String>, LocalStorage>,
@@ -143,7 +143,7 @@ impl Hub {
             .with_untracked(|c| c.get(&panel).map(|context| context.program.image.clone()))
     }
 
-    /// Returns the main window to which `panel` belongs.
+    /// Returns the main window that owns `panel`.
     pub fn window_of(self, panel: PanelId) -> Option<WindowKey> {
         self.sources.with(|s| s.programs.get(&panel).copied())
     }

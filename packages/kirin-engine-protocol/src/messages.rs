@@ -1,4 +1,8 @@
-//! Requests that one-off runs and servers read, with the results that they write.
+//! Request and response messages for one-off engine runs and persistent servers.
+//!
+//! One-off runs exchange a [`Query`] for a [`Reply`]. Servers read an [`Open`] message to load a
+//! program, reply with [`Opened`], and then exchange [`Request`] and [`Answer`] messages. Any
+//! failed operation returns a [`Failure`].
 
 use crate::{EngineTypes, Input, Op};
 use kirin_core::{
@@ -50,7 +54,7 @@ pub enum Query {
     /// Lists the members of an archive.
     ArchiveMembers { path: PathBuf },
 
-    /// Lists the targets a raw image can be imported for.
+    /// Lists the available targets for raw image import.
     Targets,
 }
 
@@ -97,7 +101,7 @@ pub struct Discovery {
 pub struct Function {
     /// Name of the function.
     pub name: String,
-    /// Address of the first byte of the function.
+    /// Starting address of the function.
     pub address: u64,
     /// Size of the function in bytes.
     pub size: u64,
@@ -129,15 +133,15 @@ pub struct LoadFacts {
     pub object: Option<ObjectLayout>,
 }
 
-/// Addresses the loader gave the sections and external symbols of a relocatable object.
+/// Section and external-symbol addresses assigned by the loader for a relocatable object.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectLayout {
     /// Sections of the object in address order.
     pub sections: Vec<ObjectSection>,
 
-    /// `(symbol index, address)` of each external symbol that a relocation references.
+    /// `(symbol index, address)` for each external symbol referenced by a relocation.
     ///
-    /// COMMON symbols are included at the addresses of their storage.
+    /// Includes COMMON symbols at their storage addresses.
     pub externals: Vec<(usize, u64)>,
 
     /// Address range of the external symbol slots, which contain no bytes.
@@ -160,7 +164,7 @@ pub enum PointerCoverage {
     /// The list contains every pointer in the metadata.
     Complete,
 
-    /// The list contains the pointers from the part of the metadata that could be read.
+    /// The list contains pointers from the readable portion of the metadata.
     Partial { reason: Option<String> },
 
     /// The program has pointer metadata of a kind the engine does not read.
@@ -174,7 +178,7 @@ pub enum PointerCoverage {
 /// String found in mapped bytes.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FoundString {
-    /// Address of the first byte of the string.
+    /// Starting address of the string.
     pub address: u64,
 
     /// Length in bytes, including the terminator.
@@ -212,7 +216,7 @@ pub struct ArchiveMember {
 pub struct Open {
     /// Program to load.
     pub input: Input,
-    /// Work that the server does with the program. How the program is loaded also depends on it.
+    /// Server mode for this program, which also determines how the engine loads it.
     pub purpose: Purpose,
 
     /// Bytes that each request may allocate beyond the loaded program.
@@ -252,7 +256,7 @@ pub enum Purpose {
     },
 }
 
-/// Message that a server writes after [`Open`] when the program loaded.
+/// Response written after [`Open`] once the program has loaded.
 ///
 /// If loading fails, the server writes a [`Failure`] instead.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -307,13 +311,13 @@ pub enum Answer {
     SignatureRecords(Vec<SignatureRecord>),
     /// Answer to [`Request::WriteSignatures`].
     SignaturesWritten(SignaturesWritten),
-    /// Answer to [`Request::Lift`]. The windows are in the order that the request lists them.
+    /// Answer to [`Request::Lift`]. Windows appear in the same order as in the request.
     Lifted(Vec<Lifted>),
     /// Answer to [`Request::Disassemble`].
     Disassembled(Vec<PlainInstruction>),
     /// Answer to [`Request::References`].
     References(WalkedReferences),
-    /// The request failed. The [`Failure`] gives the reason.
+    /// The request failed for the reason in [`Failure`].
     Failed(Failure),
 }
 
@@ -321,15 +325,17 @@ pub enum Answer {
 // MARK: References
 //
 
-/// Results that the reference walk of a [`Purpose::References`] server found since the
+/// Incremental results from a [`Purpose::References`] server's reference walk since the
 /// previous answer.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WalkedReferences {
-    /// References of the functions walked since the previous answer. When `complete` is true,
-    /// they cover the whole program.
+    /// References found in functions walked since the previous answer.
+    ///
+    /// When `complete` is true, they cover the whole program.
     pub references: Vec<InstructionReference>,
 
-    /// If true, the walk ended and `references` replaces those of earlier answers.
+    /// If true, the walk is complete and `references` replaces the provisional results from
+    /// earlier answers.
     ///
     /// Earlier answers are provisional. The walk settles some references only after it has
     /// walked every function. On 32-bit ARM, it can also walk a function again with another
@@ -381,16 +387,19 @@ pub struct Decompiled {
     /// Print language, such as `c-language`.
     pub language: String,
 
-    /// Outcome of each directive of the request. Program-scoped directives come first, and each
-    /// group is in request order.
+    /// Outcome of each directive in the request.
+    ///
+    /// Program-scoped directives come first, and each group is in request order.
     pub directives: Vec<DirectiveOutcome>,
 
-    /// One flag for each split of the request. A flag is true if the value ended up in a
-    /// variable of its own.
+    /// One flag per split in the request.
+    ///
+    /// A flag is true if the value ended up in a variable of its own.
     pub splits: Vec<bool>,
 
-    /// One flag for each facet of the request. A flag is true if the forced field is the one
-    /// read at that edge.
+    /// One flag per facet in the request.
+    ///
+    /// A flag is true if the forced field was read at that edge.
     pub facets: Vec<bool>,
 
     /// Decompiled function, or the reason that the engine could not decompile it.
@@ -481,7 +490,7 @@ pub struct LibraryName {
     /// Signature file or database that matched.
     pub file: PathBuf,
 
-    /// Library name from the header of the FLIRT file, if the header has one.
+    /// Library name from the FLIRT file header, if present.
     pub library: Option<String>,
 }
 
@@ -535,11 +544,13 @@ pub struct SignatureRecord {
 /// Function-ID hashes of a function.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct FidHashes {
-    /// Operand-masked digest that does not depend on the position of the function or on its
-    /// relocations. Records in the function-ID database are indexed by this hash.
+    /// Operand-masked digest independent of function position and relocations.
+    ///
+    /// Records in the function-ID database are indexed by this hash.
     pub full_hash: u64,
-    /// Digest that also folds in usable scalar values. It is used to break ties between functions
-    /// with the same `full_hash`.
+    /// Digest that also folds in usable scalar values.
+    ///
+    /// Used to break ties between functions with the same `full_hash`.
     pub specific_hash: u64,
     /// Number of code units in the function. Calls are not counted.
     pub code_unit_size: i16,
@@ -603,14 +614,14 @@ pub struct Lifted {
 
     /// P-code operations of every instruction in the window.
     ///
-    /// The operations of each instruction follow those of the instruction before it. All
+    /// Each instruction's operations immediately follow the previous instruction's. All
     /// instructions share this one list so that a window of thousands of instructions does not
     /// allocate a list for each one.
     pub ops: Vec<Op>,
 
     /// Inputs of every operation in `ops`.
     ///
-    /// The inputs of each operation follow those of the operation before it.
+    /// Each operation's inputs immediately follow the previous operation's.
     pub inputs: Vec<crate::Varnode>,
 
     /// Decode failure that ended the window. `None` if the window ended for another reason.
@@ -652,15 +663,15 @@ pub struct Instruction {
     /// Operands as the engine prints them.
     pub operands: String,
 
-    /// Number of p-code operations of the instruction in [`Lifted::ops`].
+    /// Number of p-code operations for this instruction in [`Lifted::ops`].
     ///
-    /// The operations of each instruction follow those of the instruction before it.
+    /// Each instruction's operations immediately follow the previous instruction's.
     pub ops: u32,
 
-    /// Number of context writes that the instruction commits, such as a Thumb `it` setting the
-    /// condition of the next instructions.
+    /// Number of context writes committed by the instruction.
     ///
-    /// An instruction with no p-code and no commits does nothing.
+    /// For example, a Thumb `it` instruction commits the condition for the next instructions. An
+    /// instruction with no p-code and no commits does nothing.
     pub context_commits: u32,
 }
 

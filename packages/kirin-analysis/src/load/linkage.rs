@@ -99,7 +99,7 @@ fn elf_imports(object: &object::File) -> object::Result<Vec<Import>> {
 }
 
 // Returns one import for each thunk of every import descriptor. An import is either named or by
-// ordinal. The slot is the entry of the import address table that the loader fills.
+// ordinal. The slot is the import address table entry filled by the loader.
 fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
     file: &PeFile<'data, Pe, R>,
 ) -> object::Result<Vec<Import>> {
@@ -114,8 +114,8 @@ fn pe_imports<'data, Pe: ImageNtHeaders, R: ReadRef<'data>>(
         let library = String::from_utf8_lossy(table.name(descriptor.name.get(LE))?).into_owned();
         let first = descriptor.first_thunk.get(LE);
 
-        // The lookup table still contains the import names after the loader binds the IAT. It is
-        // therefore read first when present.
+        // The lookup table still contains the import names after the loader binds the IAT, so it
+        // is read first when present.
         let lookup = match descriptor.original_first_thunk.get(LE) {
             0 => first,
             lookup => lookup,

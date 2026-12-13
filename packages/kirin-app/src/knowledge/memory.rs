@@ -1,4 +1,4 @@
-//! Memory layouts that replace the layout of the loader for an image.
+//! Memory layouts that replace the loader's layout for an image.
 //!
 //! The whole layout is stored as one assertion, so each edit is atomic and undoable.
 

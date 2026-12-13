@@ -1,6 +1,6 @@
 //! Decoding on a decode server, one window at a time.
 //!
-//! The listings of the windows are converted into instructions.
+//! Each window's listing is converted into instructions.
 
 use super::{Linear, convert::convert_instructions, pcode::Listing};
 use crate::{Cancellation, Engine, Error, Result, engine::server};
@@ -9,7 +9,7 @@ use kirin_engine_protocol::{Answer, Input, Purpose, Request};
 use std::{ops::Range, time::Duration};
 
 impl Engine {
-    /// Returns the decode server that reads the code of `program` through `input`.
+    /// Returns the decode server that reads `program`'s code through `input`.
     ///
     /// The server runs in the ISA mode `isa` if one is given.
     pub(crate) fn decoder(
@@ -103,8 +103,7 @@ impl Engine {
 /// A window that exceeds it is lifted again with [`FOREGROUND_TIME`].
 const BACKGROUND_TIME: Duration = Duration::from_secs(2);
 
-/// Time limit for a decoding window lifted in the foreground, and for the retry of a
-/// background window.
+/// Time limit for foreground decoding windows and background window retries.
 const FOREGROUND_TIME: Duration = Duration::from_secs(120);
 
 /// Lifts each of `windows` linearly on the decode server for `decoder`.
@@ -115,7 +114,8 @@ const FOREGROUND_TIME: Duration = Duration::from_secs(120);
 ///
 /// - Returns the engine's error if the engine fails. A window that does not start in mapped memory
 ///   is one cause.
-/// - Returns `Error::Protocol` if the engine lifts another number of windows than requested.
+/// - Returns `Error::Protocol` if the engine returns a different number of windows than
+///   requested.
 pub(crate) fn lift(
     decoder: &server::Key,
     windows: &[Range<u64>],
@@ -143,8 +143,8 @@ pub(crate) fn lift(
     }) {
         // A background engine runs niced beside other engines and the user's decompiles, so a
         // window can exceed its time limit on a busy machine. A timeout is not a fault in the
-        // bytes. The window therefore runs again with the foreground limit so that the
-        // result never depends on timing.
+        // bytes. The window is retried with the foreground limit so that the result never
+        // depends on timing.
         Err(Error::TimedOut) if background => ask(FOREGROUND_TIME),
         answer => answer,
     }?;

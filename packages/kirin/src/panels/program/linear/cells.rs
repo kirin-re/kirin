@@ -9,10 +9,10 @@ use zgui::prelude::*;
 
 use super::state::Listing;
 
-/// Returns the selected columns of the line from `start` to `end`, with the column of the cursor.
+/// Returns the selected columns on the line `start..end`, along with the cursor's column.
 ///
-/// Bit `n` of the mask is set when column `n` is selected. The column of the cursor is `None` when
-/// the cursor is not on the line.
+/// Bit `n` of the mask is set when column `n` is selected. The cursor column is `None` when
+/// the cursor is not on this line.
 fn marks(
     start: u64,
     end: u64,
@@ -54,9 +54,10 @@ fn runs(mask: u16) -> Vec<(u8, u8)> {
 
 // `view!`'s `if` and `for` need a closure expression, so clippy's `redundant_closure` lint is
 // allowed here.
-/// Shows the hex column (when `hex` is true) or the text column of the bytes from `start` to `end`.
+/// Shows the hex or text column for the bytes in `start..end`.
 ///
-/// The marks for the selection and cursor are drawn on top of `text`.
+/// Renders hex when `hex` is true and text otherwise. Selection and cursor marks are drawn on top
+/// of `text`.
 #[allow(clippy::redundant_closure)]
 #[component]
 pub fn RawCells(listing: Listing, start: u64, end: u64, hex: bool, text: String) -> impl IntoView {

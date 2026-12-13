@@ -16,7 +16,7 @@ use std::{
 /// Guesses whether the raw image at `path` starts in ARM (`"arm"`) or Thumb (`"thumb"`) code.
 ///
 /// The guess reads at most 64 bytes from the lowest-addressed executable region of the imported
-/// file. If those bytes show no clear sign, the default of the target is returned. Analysis works
+/// file. If those bytes show no clear sign, the target's default is returned. Analysis works
 /// out the mode of each function later. This guess sets only the start.
 pub fn arm_mode(path: &Path, raw: &RawImage) -> &'static str {
     let code = raw

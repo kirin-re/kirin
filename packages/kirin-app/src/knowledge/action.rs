@@ -2,7 +2,7 @@
 //!
 //! Each transaction of a project is stored with the JSON of an [`Action`] as its label. The text of
 //! the Undo and Redo items is formatted from it when they are shown, so a project edited in one
-//! language shows its history in the language of the current interface.
+//! language shows its history in the current interface language.
 
 use serde::{Deserialize, Serialize};
 
@@ -137,7 +137,7 @@ impl Action {
         serde_json::to_string(self).expect("actions serialize")
     }
 
-    /// Returns the text of a stored label in the language of the interface.
+    /// Returns the text of a stored label in the interface language.
     ///
     /// A label that is not an action, such as one from a project of another Kirin build, is shown
     /// as a generic edit.
@@ -148,8 +148,7 @@ impl Action {
         }
     }
 
-    /// Returns the name of the action in the language of the interface (e.g. "rename local
-    /// variable").
+    /// Returns the action's name in the interface language (e.g. "rename local variable").
     ///
     /// The name starts in lowercase in English, because it follows "Undo" or "Redo".
     pub fn text(&self) -> String {

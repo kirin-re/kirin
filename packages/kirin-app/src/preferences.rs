@@ -194,7 +194,7 @@ pub fn path() -> PathBuf {
 /// # Errors
 ///
 /// Returns the reason if the file cannot be read or parsed. The caller formats the message, because
-/// the preferences choose the language that it is shown in.
+/// the display language comes from the preferences.
 pub fn load() -> Result<Preferences, String> {
     match std::fs::read(path()) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),

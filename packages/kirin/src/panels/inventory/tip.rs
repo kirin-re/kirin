@@ -14,7 +14,7 @@ use zgui::view::TimeoutHandle;
 /// Time that the pointer must rest on a row before its tooltip appears.
 const DELAY: Duration = Duration::from_millis(600);
 
-/// Tooltip on screen. `top` and `left` are in CSS pixels relative to the area of the groups.
+/// Active tooltip on screen, with `top` and `left` in CSS pixels relative to the groups area.
 #[derive(Clone, PartialEq)]
 pub struct Shown {
     pub text: String,
@@ -22,11 +22,11 @@ pub struct Shown {
     pub left: f32,
 }
 
-/// Shared tooltip of the Inventory. Rows call `enter` and `leave` as the pointer moves over them.
+/// Shared tooltip for the Inventory. Rows call `enter` and `leave` as the pointer moves over them.
 #[derive(Copy, Clone)]
 pub struct Tip {
     pub shown: RwSignal<Option<Shown>, LocalStorage>,
-    /// Area in which the bubble is placed.
+    /// Container area where the bubble is placed.
     pub area: NodeRef,
     timers: StoredValue<Option<Timers>, LocalStorage>,
     /// Timeout that will show the tooltip.

@@ -5,8 +5,8 @@
 //! of a project.
 //!
 //! Every view uses the same model. The layout editor edits [`TypeDef`]s, the C view prints and
-//! parses them, and the listing reads bytes through [`TypeTable::lines`]. The engine receives them
-//! through `kirin-engine-protocol`.
+//! parses them, and the listing reads bytes through [`TypeTable::lines`]. They are sent to the
+//! engine through `kirin-engine-protocol`.
 //!
 //! Offsets are explicit, because a reverse engineer often learns where a field is before learning
 //! the whole type. C packing is therefore an operation ([`TypeTable::pack`]), not the only way to
@@ -67,8 +67,8 @@ pub struct Param {
     pub ty: TypeExpr,
 }
 
-// Returns the position of `bits` in the declaration order of its unit. On a big-endian target, C
-// compilers fill a unit from its high bit.
+// Returns the declaration-order position of `bits` within its storage unit. On a big-endian
+// target, C compilers fill a unit from its high bit.
 fn declared(bits: Bits, layout: DataLayout) -> u8 {
     if layout.big_endian {
         u8::MAX - bits.start
@@ -80,7 +80,7 @@ fn declared(bits: Bits, layout: DataLayout) -> u8 {
 /// Position of a bit-field within its storage unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bits {
-    /// Position of the lowest bit of the field. Bits are counted from the low bit of the unit.
+    /// Bit offset of the field's lowest bit, counted from the unit's least significant bit.
     pub start: u8,
     /// Number of bits in the field.
     pub width: u8,
@@ -175,12 +175,13 @@ pub enum Provenance {
     /// Adopted from an engine suggestion. The string is the type's original name.
     Adopted(String),
 
-    /// Imported from a source. The string is the name of that source (e.g. a header file,
-    /// `pasted C`, or `debug info`).
+    /// Imported from a source.
+    ///
+    /// The string is the name of that source (e.g. a header file, `pasted C`, or `debug info`).
     Imported(String),
 }
 
-/// Definition of a type that other types refer to by its [`TypeId`].
+/// Definition of a type, addressed by its [`TypeId`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TypeDef {
     /// Name of the type. It should be unique within its table.
@@ -205,8 +206,10 @@ pub enum Spelling {
     /// Standard C names (`unsigned int`). The C view uses them.
     C,
 
-    /// C text for the engine. Aliases and named signatures are expanded, because Kuna accepts
-    /// neither a plain alias nor a function typedef.
+    /// C text for the engine.
+    ///
+    /// Aliases and named signatures are expanded, because Kuna accepts neither a plain alias nor a
+    /// function typedef.
     Engine,
 }
 
@@ -226,7 +229,7 @@ pub enum ProblemKind {
     InvalidTypeName,
     /// Another type of the table has the same name.
     DuplicateTypeName { name: String },
-    /// The definition refers to a type that the table does not contain.
+    /// The definition uses a type that the table does not contain.
     MissingType(TypeId),
     /// A structure or union is declared with a size of 0 bytes.
     ZeroSize,
@@ -242,7 +245,7 @@ pub enum ProblemKind {
     UnionOffset,
     /// A bit field has a type other than an integer or an enumeration.
     BitFieldType,
-    /// Bits `start..end` of a bit field do not fit in the `bytes` of its type.
+    /// Bit-field range `start..end` exceeds the `bytes`-byte size of its underlying type.
     BitsOutOfRange { start: u32, end: u32, bytes: u64 },
     /// The field `name` ends at offset `end`, past the `size` of its record.
     PastEnd { name: String, end: u64, size: u64 },
@@ -258,7 +261,7 @@ pub enum ProblemKind {
     InvalidName { name: String },
     /// Two members of one enumeration have the same name.
     DuplicateMember { name: String },
-    /// The alias `name` refers to itself.
+    /// The alias `name` expands to itself.
     AliasOfItself { name: String },
 }
 
@@ -273,7 +276,7 @@ pub enum SizeError {
     Function,
     /// The type `name` is a function signature. Only a pointer to it has a size.
     NamedFunction { name: String },
-    /// The type refers to a type that the table does not contain.
+    /// The type depends on a type that the table does not contain.
     MissingType(TypeId),
     /// The type `name` is opaque and its size is unknown.
     Unknown { name: String },
@@ -311,8 +314,9 @@ pub fn identifier(name: &str) -> bool {
 }
 
 impl TypeKind {
-    /// Returns the keyword shown for this kind. The keywords are `struct`, `union`, `enum`,
-    /// `typedef`, `function`, and `opaque`.
+    /// Returns the keyword shown for this kind.
+    ///
+    /// The keywords are `struct`, `union`, `enum`, `typedef`, `function`, and `opaque`.
     pub fn keyword(&self) -> &'static str {
         match self {
             Self::Struct { .. } => "struct",
@@ -389,7 +393,8 @@ pub struct DebugInfo {
     /// Language whose debug info only the engine can model, such as C++, Rust, or Go.
     ///
     /// When set, the engine reads the debug info itself and [`DebugInfo::types`] is kept only for
-    /// reference. `None` means C, in which case the decompiler uses [`DebugInfo::types`] directly.
+    /// reference. When `None`, the language is C and the decompiler uses [`DebugInfo::types`]
+    /// directly.
     pub engine_language: Option<String>,
 }
 
@@ -486,7 +491,7 @@ impl TypeTable {
         self.types.remove(&id)
     }
 
-    /// Returns the spelling of a use of `id`.
+    /// Returns the C-style reference spelling for `id`.
     ///
     /// A structure or opaque type is spelled `struct Name`, a union `union Name`, and an
     /// enumeration `enum Name`. An alias or function type is spelled by its name alone. A missing
@@ -514,7 +519,7 @@ impl TypeTable {
     ///
     /// - `ty` has no size. This is the case for `void`, a function, and an opaque type of unknown
     ///   size.
-    /// - `ty` refers to a type that the table does not contain.
+    /// - `ty` depends on a type that the table does not contain.
     /// - An array is too large to size.
     /// - `ty` contains itself.
     pub fn size_of(&self, ty: &TypeExpr, layout: DataLayout) -> Result<u64, SizeError> {
@@ -582,7 +587,7 @@ impl TypeTable {
         }
     }
 
-    /// Returns the size in bytes of one item of type `id`.
+    /// Returns the byte size of one value of type `id`.
     ///
     /// # Errors
     ///
@@ -612,7 +617,7 @@ impl TypeTable {
         }
     }
 
-    // Collects every type that `ty` refers to. Types behind pointers are included.
+    // Collects every named type appearing in `ty`. Types behind pointers are included.
     fn named(ty: &TypeExpr, out: &mut Vec<TypeId>) {
         match ty {
             TypeExpr::Named(id) => out.push(*id),
@@ -628,7 +633,7 @@ impl TypeTable {
         }
     }
 
-    /// Returns the types that `def` refers to directly.
+    /// Returns the types directly used in `def`.
     ///
     /// Types behind pointers are included. The result is sorted and unique.
     pub fn references(def: &TypeDef) -> Vec<TypeId> {
@@ -652,7 +657,7 @@ impl TypeTable {
         out
     }
 
-    /// Returns the other types in this table whose definitions refer to `id`.
+    /// Returns the other types in this table whose definitions use `id`.
     pub fn users(&self, id: TypeId) -> Vec<TypeId> {
         self.iter()
             .filter(|(other, def)| *other != id && Self::references(def).contains(&id))
@@ -874,11 +879,10 @@ impl TypeTable {
         problems
     }
 
-    /// Repacks the records that use a `changed` type so that a structure is laid out again when a
-    /// member grows.
+    /// Repacks records that use a `changed` type when a member's size changes.
     ///
-    /// Only records whose fields are laid out the way C lays them out under `before` are packed
-    /// again. Fields placed by hand are not moved. Repacking a record can resize its users, and
+    /// Only records whose fields match standard C layout under `before` are repacked. Fields
+    /// placed by hand are not moved. Repacking a record can resize its users, and
     /// those users are then repacked in turn.
     ///
     /// # Returns
@@ -947,8 +951,8 @@ impl TypeTable {
 
     /// Mirrors bit-field positions within their storage units on a big-endian target.
     ///
-    /// A field in bits `start..start + width` of a unit of `unit` bits is moved to `unit - start -
-    /// width`. On a little-endian target, nothing changes.
+    /// A field occupying bits `start..start + width` in a `unit`-bit storage unit moves to
+    /// `unit - start - width`. On a little-endian target, nothing changes.
     pub fn storage_order(&self, fields: &mut [Field], layout: DataLayout) {
         if !layout.big_endian {
             return;
@@ -1237,9 +1241,6 @@ impl TypeTable {
         out
     }
 
-    //
-    // MARK: Dependencies
-    //
     /// Returns `roots` and every type that they need. Types behind pointers are included.
     ///
     /// The result is sorted by identity.
@@ -1261,7 +1262,7 @@ impl TypeTable {
     //
     // MARK: Field lines
     //
-    /// Returns the listing lines of one item of type `id` in byte order.
+    /// Returns the listing lines for one value of type `id` in byte order.
     ///
     /// Nested records are flattened. The result has at most [`MAX_LINES`] lines.
     pub fn lines(&self, id: TypeId, layout: DataLayout) -> Vec<FieldLine> {
@@ -1523,7 +1524,7 @@ impl TypeTable {
     //
     // MARK: Values
     //
-    /// Reads the value of `line` from the bytes of its item and returns it as text.
+    /// Reads the value for `line` from its item's bytes and formats it as text.
     ///
     /// `bytes[0]` is the first byte of the item. Returns `?` when `bytes` is too short.
     pub fn value_text(&self, line: &FieldLine, bytes: &[u8], layout: DataLayout) -> String {
@@ -1592,7 +1593,7 @@ impl TypeTable {
         }
     }
 
-    /// Returns the spelling of `value` as members of the enumeration `id`.
+    /// Formats `value` using member names from enumeration `id`.
     ///
     /// The spelling is one of these:
     ///
@@ -1639,7 +1640,7 @@ impl TypeTable {
         names(value & mask).or_else(|| names(!value & mask).map(|names| format!("~{names}")))
     }
 
-    /// Returns the listing text of `value` in the enumeration `id`.
+    /// Returns the listing text for `value` in enumeration `id`.
     ///
     /// Returns a member name, or members joined by ` | ` when `flags` is set. Bits that no
     /// flag member covers are appended in hex.
@@ -1689,7 +1690,7 @@ impl TypeTable {
 // MARK: Listing lines
 //
 
-/// One line of the listing of a composite item. A line shows a field, an array element, or a gap.
+/// One listing line for a composite item, showing a field, an array element, or a gap.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldLine {
     /// Byte offset from the start of the item.
@@ -1697,7 +1698,7 @@ pub struct FieldLine {
     /// Number of bytes shown on the line.
     pub size: u64,
 
-    /// Nesting level. The fields of the item itself are at level 0.
+    /// Nesting level (top-level fields are at level 0).
     pub depth: u8,
 
     /// Field path (e.g. `name`, `header.flags`, or `entries[3].next`). It is empty for a
@@ -1706,14 +1707,14 @@ pub struct FieldLine {
 
     /// Type in short spelling (e.g. `u32`, `struct Node *`, or `char[16]`).
     pub type_text: String,
-    /// Interpretation of the bytes of the line.
+    /// How this line's bytes are interpreted.
     pub value: Value,
 
     /// Field comment from the type definition.
     pub comment: String,
 }
 
-/// Interpretation of the bytes of a [`FieldLine`].
+/// How a [`FieldLine`]'s bytes are interpreted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
     /// Nested record or array. Its members follow on the next level.
@@ -1723,7 +1724,7 @@ pub enum Value {
 
     /// Bit-field read from a storage unit of this scalar type.
     Bits(Scalar, Bits),
-    /// Enumeration value, read as `scalar` and shown with the member names of the enumeration `id`.
+    /// Enumeration value, read as `scalar` and displayed using member names from enumeration `id`.
     Enum {
         /// Identity of the enumeration whose members are shown.
         id: TypeId,
@@ -1767,8 +1768,9 @@ impl FieldLine {
     }
 }
 
-/// Returns the last part of a field path. This is `flags` for `header.flags` and `[3]` for
-/// `entries[3]`.
+/// Returns the last part of a field path.
+///
+/// This is `flags` for `header.flags` and `[3]` for `entries[3]`.
 pub fn path_name(path: &str) -> &str {
     match path.rfind(['.', '[']) {
         Some(index) if path.as_bytes()[index] == b'.' => &path[index + 1..],

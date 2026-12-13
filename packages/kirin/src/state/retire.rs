@@ -1,4 +1,4 @@
-//! Freeing of large shared values on a background thread.
+//! Freeing large shared values on a background thread.
 //!
 //! Dropping a large program snapshot on the UI thread can stall the interface, so this module
 //! passes such values to a worker instead.
@@ -21,7 +21,7 @@ pub fn one<T: Send + Sync + 'static>(value: T) {
 
 /// Frees shared values on a background thread once nothing else refers to them.
 ///
-/// Retirement has no deadline, since a snapshot to which a stale element still refers can stay
+/// Retirement has no deadline, since a snapshot still referenced by a stale element can stay
 /// alive indefinitely. The worker keeps one reference per allocation until its last reader drops
 /// it. Queueing never waits for a sweep of older snapshots.
 pub fn retire(values: impl IntoIterator<Item = Shared>) {

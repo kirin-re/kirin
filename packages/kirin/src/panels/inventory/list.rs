@@ -1,4 +1,4 @@
-//! Lists of the Inventory groups, in which only the rows in view exist.
+//! Virtualized lists for the Inventory groups, rendering only rows in view.
 //!
 //! In Symbols, the list also contains the subgroup headers. The current header is pinned to the top
 //! until the next one pushes it up.
@@ -28,8 +28,8 @@ pub fn GroupList(context: Context, index: usize) -> impl IntoView {
     let items = local_memo(move || arranged.with(|a| Rc::clone(&a.items[index])));
     let count = Signal::derive_local(move || items.with(|i| i.len()));
     let height = move || arranged.with(|a| a.placed[index].list);
-    // The gutter is decided from the layout instead of being measured so that it cannot flip while
-    // the group animates.
+    // Derive the gutter from the layout instead of measuring it so that it cannot flip while the
+    // group animates.
     let gutter = move || arranged.with(|a| a.placed[index].list + 0.5 < a.demand[index]);
     let port = context.inventory.ports[index];
     let seen = Virtualize::new(port, count, ROW, 4);
@@ -77,7 +77,7 @@ pub fn GroupList(context: Context, index: usize) -> impl IntoView {
     }
 }
 
-/// Creates one position of the list, which is an entry or a subgroup header.
+/// Creates one list slot, rendering either an entry or a subgroup header.
 ///
 /// While a subgroup above the position opens or closes, the position is drawn higher than its slot.
 #[component]
@@ -111,7 +111,7 @@ fn Slot(
     }
 }
 
-/// Shows the current subgroup header of Symbols, pinned to the top of the list.
+/// Shows the current Symbols subgroup header pinned to the top of the list.
 ///
 /// The next header pushes it up as it scrolls into view.
 #[component]
@@ -129,8 +129,8 @@ fn Sticky(
         if top <= 0. {
             return None;
         }
-        // Rows are laid out from the first row of the window, which is at `lead`. A list too long
-        // for its container maps its scroll range onto the rows, so positions come from the window.
+        // Rows are laid out from the window's first row at `lead`. A list too tall for its
+        // container maps its scroll range onto the rows, so positions come from the window.
         let shown = window.get();
         let row_top = |index: usize| shown.lead + (index as f32 - shown.first as f32) * ROW;
         items.with(|items| {
@@ -157,7 +157,7 @@ fn Sticky(
     }
 }
 
-/// Creates the header row of a subgroup in the list of Symbols. The row collapses or expands it.
+/// Creates a Symbols subgroup header row that expands or collapses the subgroup.
 #[component]
 fn SubgroupHeader(
     context: Context,
@@ -220,10 +220,10 @@ fn SubgroupHeader(
     }))
 }
 
-/// Creates the context menu of a list row.
+/// Creates the context menu for a list row.
 ///
-/// Rows in Types get the type menu, entries get the location menu, and subgroup headers get their
-/// own menu.
+/// Rows in Types show the type menu, entries show the location menu, and subgroup headers show
+/// their own menu.
 #[component]
 fn RowMenu(context: Context, target: MenuTarget) -> impl IntoView {
     let inventory = context.inventory;
@@ -272,10 +272,10 @@ fn RowMenu(context: Context, target: MenuTarget) -> impl IntoView {
     }
 }
 
-/// Creates the menu of the Types row for the type with ID `id`.
+/// Creates the context menu for the Types row with ID `id`.
 #[component]
 fn TypeMenu(context: Context, id: u64) -> impl IntoView {
-    // The C keyword of the kind selects the wording of the items.
+    // The kind's C keyword determines the wording of the menu items.
     let kind = context
         .bound
         .context()

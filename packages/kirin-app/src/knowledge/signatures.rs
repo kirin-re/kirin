@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 const LOCAL_PREFIX: &str = "annotation.local-type.";
 const SIGNATURE: &str = "annotation.signature";
 
-/// Cancellable request for the C declarations of the saved signatures. The listing shows them in
-/// function headings.
+/// Cancellable request for the C declarations of saved signatures.
+///
+/// The listing shows these declarations in function headings.
 #[derive(Clone, Default)]
 pub struct DeclarationRequest {
     cancellation: kirin_analysis::Cancellation,
@@ -118,7 +119,7 @@ impl Knowledge {
         serde_json::from_str(&self.project.assertion(&key)?.value).ok()
     }
 
-    /// Returns each saved signature of `program` with the start address of its function.
+    /// Returns each saved signature of `program` with its function's start address.
     pub fn signatures(&self, program: &Program) -> Vec<(u64, Signature)> {
         self.project
             .assertions()
@@ -182,9 +183,8 @@ impl Knowledge {
 
     /// Saves a declaration edited in the decompiler as one undo step.
     ///
-    /// The edit may change the name and signature of the function, the type of a local,
-    /// and the names of locals. `baseline` must be the unannotated output that the variables and
-    /// selectors come from.
+    /// The edit may change the function's name and signature, a local's type, and local names.
+    /// `baseline` must be the unannotated output that the variables and selectors come from.
     ///
     /// # Errors
     ///
@@ -289,7 +289,7 @@ impl Knowledge {
 
     /// Sets the type of a local variable, or clears it with `None`.
     ///
-    /// `baseline` must be the unannotated output in which `variable` is printed as `selector`.
+    /// `baseline` must be the unannotated output where `variable` is printed as `selector`.
     ///
     /// # Errors
     ///
@@ -390,7 +390,7 @@ impl Knowledge {
         })
     }
 
-    /// Adds `def` as type `id` and gives each listed local of `baseline` its type.
+    /// Adds `def` as type `id` and assigns each listed local of `baseline` its type.
     ///
     /// Both happen in a single undo step. The undo label starts with "Use type" if `id` already has
     /// the definition `def`, and with "Adopt type" otherwise.

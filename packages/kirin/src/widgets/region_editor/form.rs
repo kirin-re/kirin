@@ -1,6 +1,6 @@
 //! Form of the region page, which edits, creates, or splits a region.
 //!
-//! The editor owns the fields, which live as long as the editor does. Opening a page fills them
+//! The editor owns the fields for its entire lifetime. Opening a page fills them
 //! from the region.
 
 use zgui::prelude::*;
@@ -9,7 +9,7 @@ use kirin_app::memory::layout::Backing;
 
 use super::model::Values;
 
-/// Operation for which a region page is open.
+/// Operation a region page is open for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Edit,
@@ -42,7 +42,7 @@ pub struct Form {
     /// Read, Write, and Execute flags. Index 0 is Read, 1 is Write, and 2 is Execute.
     pub permissions: RwSignal<[bool; 3], LocalStorage>,
     pub backing: RwSignal<BackingKind, LocalStorage>,
-    /// Index of the file of the editor that backs the region.
+    /// Index of the editor file backing this region.
     pub file: RwSignal<usize, LocalStorage>,
     /// Value of `initialized` that the editor last set or accepted, or `None`.
     ///

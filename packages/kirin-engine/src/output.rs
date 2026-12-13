@@ -30,8 +30,8 @@ pub fn take() -> File {
     std::io::stdout().flush().expect("flush stdout");
     let stdout = std::io::stdout().as_raw_handle();
     let stderr = std::io::stderr().as_raw_handle();
-    // SAFETY: the stdout handle stays open because the returned file owns it from here on. The
-    // process's standard output now refers to the stderr handle.
+    // SAFETY: the stdout handle remains open because the returned file owns it from here on. The
+    // process's standard output now points to the stderr handle.
     unsafe {
         assert!(
             SetStdHandle(STD_OUTPUT_HANDLE, stderr) != 0,

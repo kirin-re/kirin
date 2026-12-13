@@ -1,4 +1,4 @@
-//! Conversion of a type table into the form that the engine installs.
+//! Converting a type table into the layout format the engine installs.
 //!
 //! The engine reads enumerations and forward declarations as C text. It reads each structure
 //! and union as an exact layout, because C text cannot place every field at the offset that
@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 /// Types that [`EngineTypes::build`] prepares for the engine to install.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EngineTypes {
-    /// C declarations in the order that the engine installs them.
+    /// C declarations in installation order.
     pub declarations: Vec<String>,
-    /// Record layouts in the order that the engine installs them.
+    /// Record layouts in installation order.
     pub records: Vec<EngineRecord>,
 }
 
@@ -44,14 +44,14 @@ pub struct EngineField {
     pub name: String,
     /// C declaration of the field's type that uses `_` as the name, such as `struct node *_`.
     pub ty: String,
-    /// Offset of the field in bytes. It is zero for a field of a union.
+    /// Byte offset of the field (always zero for union fields).
     pub offset: u64,
 }
 
 /// Bit-field of an [`EngineRecord`].
 ///
-/// The storage unit is `size` bytes at `offset`. The field contains bits
-/// `lsb..lsb + width` of the value of that unit.
+/// The storage unit is `size` bytes at `offset`. The field occupies bits
+/// `lsb..lsb + width` within that unit.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EngineBits {
     /// Name of the field.
@@ -71,8 +71,8 @@ pub struct EngineBits {
 impl EngineTypes {
     /// Returns the types the engine needs for `roots`.
     ///
-    /// The types are in the order that the engine installs them. C declarations, which are
-    /// forward declarations and enumerations, come first. Record layouts follow, and each comes
+    /// Types are returned in installation order. C declarations (forward declarations and
+    /// enumerations) come first. Record layouts follow, and each comes
     /// after the records it contains by value.
     ///
     /// `engine_has` reports whether the engine already has the exact layout of a record. If
@@ -283,8 +283,8 @@ fn record(table: &TypeTable, id: TypeId, layout: DataLayout) -> (EngineRecord, V
         _ => unreachable!(),
     };
 
-    // The alignment divides the size, so it is the largest field alignment that does.
-    // It is at most 16.
+    // Record alignment must divide `size` and stay at most 16, so clamp the largest field
+    // alignment to the highest power-of-two divisor of `size` (up to 16).
     let limit = 1u64 << size.max(1).trailing_zeros().min(4);
     let align = fields
         .iter()
@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn records_keep_misaligned_fields_and_bit_order() {
-        // A record with a misaligned field keeps its layout and its field types.
+        // A misaligned field does not alter the record's layout or field types.
         let mut table = TypeTable::default();
         table.insert(
             TypeId(1),

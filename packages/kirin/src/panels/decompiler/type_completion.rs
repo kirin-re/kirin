@@ -1,6 +1,6 @@
 //! Type name completion in declarations.
 //!
-//! While the user edits a declaration (the prototype or the declaration of a local), the decompiler
+//! While the user edits a declaration (the prototype or a local's declaration), the decompiler
 //! suggests type names in a popup under the caret.
 //!
 //! The panel keeps a [`Scope`] up to date with the declarations in the shown code or in the draft
@@ -13,10 +13,10 @@ use crate::widgets::type_input::{Vocabulary, offer};
 use kirin_core::program::Program;
 use kirin_core::types::TypeTable;
 
-/// Declarations in which type names can be completed: the shown code and an open draft.
+/// Declarations where type names can be completed: the shown code and any open draft.
 #[derive(Default)]
 pub(crate) struct Scope {
-    /// Program of the shown code. The names come from its types and layout.
+    /// Shown code's program, whose types and layout supply the completion names.
     program: Option<Arc<Program>>,
     /// Declaration ranges in the shown code.
     regions: Vec<Range<usize>>,
@@ -91,7 +91,7 @@ impl Scope {
         })
     }
 
-    /// Returns the type names from `table` to offer at `offset` of `text`.
+    /// Returns the type names from `table` to offer at `offset` in `text`.
     ///
     /// The names come from `crate::widgets::type_input::offer`, which every type field uses.
     pub(crate) fn complete(

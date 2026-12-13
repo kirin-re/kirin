@@ -37,18 +37,19 @@ pub struct Import {
     /// Library that provides the symbol. It is `None` if the image does not specify one.
     #[serde(default)]
     pub library: Option<String>,
-    /// Kind of the symbol (code or data). It is `Unknown` when the image does not record it.
+    /// Kind of the symbol (code or data). It is `Unknown` when the image headers omit it.
     #[serde(default)]
     pub kind: SymbolKind,
 
     /// Address of the GOT or import address table entry that the loader fills in for this import.
+    ///
     /// It is `None` if the address is unknown.
     #[serde(default)]
     pub slot: Option<u64>,
 
-    /// Address of the stub through which code calls this import.
+    /// Address of the stub that code calls to reach this import.
     ///
-    /// Only some formats record stubs. Mach-O records them in the `__stubs` section. When this is
+    /// Only some formats include stubs, such as Mach-O's `__stubs` section. When this is
     /// `None`, the import is matched to a function with the same name if one exists.
     #[serde(default)]
     pub stub: Option<u64>,
@@ -82,7 +83,7 @@ pub struct Export {
     pub name: String,
     /// Address of the symbol in the image.
     pub address: u64,
-    /// Kind of the symbol (code or data). It is `Unknown` when the image does not record it.
+    /// Kind of the symbol (code or data). It is `Unknown` when the image headers omit it.
     #[serde(default)]
     pub kind: SymbolKind,
 
@@ -105,12 +106,12 @@ impl Export {
 /// Kind of an imported or exported symbol.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SymbolKind {
-    /// The symbol refers to code.
+    /// Symbol for code.
     Function,
-    /// The symbol refers to data.
+    /// Symbol for data.
     Data,
 
-    /// The image does not record the kind.
+    /// Symbol kind is absent from the image headers.
     #[default]
     Unknown,
 }

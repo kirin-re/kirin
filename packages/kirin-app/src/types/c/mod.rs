@@ -1,4 +1,4 @@
-//! Parsing of C declarations for the type editor, header import, and engine suggestions.
+//! C declaration parser for the type editor, header import, and engine suggestions.
 //!
 //! The parser accepts the C that headers and the C view contain. That covers records, enums,
 //! typedefs, function prototypes, pointers, arrays, function pointers, bit fields,
@@ -20,7 +20,7 @@ use kirin_core::{data::DataLayout, types::*};
 use parser::Parser;
 use std::collections::HashMap;
 
-/// Error in C text at the line and column of the offending token.
+/// Error in C text with the offending token's line and column.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
     /// 1-based line of the offending token.
@@ -29,7 +29,7 @@ pub struct ParseError {
     /// 1-based column of the offending token.
     pub column: usize,
 
-    /// Description of the error. The user sees it.
+    /// User-facing error description.
     pub message: String,
 }
 impl std::fmt::Display for ParseError {
@@ -50,8 +50,9 @@ impl std::fmt::Display for ParseError {
 /// its definition. A new name is assigned a new identity.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parsed {
-    /// Defined types in ascending identity order. Tags that were used but not defined are included
-    /// as opaque types.
+    /// Defined types in ascending identity order.
+    ///
+    /// Tags that were used but not defined are included as opaque types.
     pub types: Vec<(TypeId, TypeDef)>,
 
     /// User-facing notes about skipped directives, variables, and undefined tags.
@@ -89,7 +90,7 @@ pub fn parse(
     Ok(parser.finish())
 }
 
-/// Parses C declarations as [`parse`] does, but numbers new types from `first`.
+/// Parses C declarations like [`parse`], numbering new types from `first`.
 ///
 /// Loading debug info passes [`DERIVED_BASE`] as `first`. This keeps those types apart from user
 /// types, which are numbered from 1.
@@ -183,7 +184,7 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// Parses a single declaration as [`parse_declaration`] does.
+    /// Parses a single declaration like [`parse_declaration`], reusing this scope.
     ///
     /// # Errors
     ///
@@ -222,7 +223,7 @@ pub fn function_name_span(text: &str, name: &str) -> Option<std::ops::Range<usiz
 ///
 /// Analysis names (e.g. `std::walk`) are not always C identifiers. When `text` contains
 /// `name` as a function name, that occurrence is replaced by a C identifier before parsing. The
-/// name that the text itself declares is not compared with `name`.
+/// name declared in `text` is not compared with `name`.
 ///
 /// # Errors
 ///
@@ -379,8 +380,8 @@ mod tests {
         }
     }
 
-    /// Imports a 30-type header with forward declarations and function pointers and checks that it
-    /// round-trips through Kirin C. Editing one type in C then changes only that type.
+    // Imports a 30-type header with forward declarations and function pointers and checks that it
+    // round-trips through Kirin C. Editing one type in C then changes only that type.
     #[test]
     fn thirty_type_header_round_trips() {
         let header = r#"
@@ -613,7 +614,7 @@ struct port { u16_t number; struct stats stats; };
 
     #[test]
     fn engine_definitions_parse() {
-        // Records in the form that Kuna prints for recovered types.
+        // Records formatted the way Kuna prints recovered types.
         let (table, _) = parse_ok(
             "struct struct_26 {\n    char *field_0x0;\n    char field_0x8[104];\n    long field_0x70;\n    long field_0x78;\n    char field_0x80[40];\n    int field_0xa8;\n    unsigned int field_0xac;\n};\n",
         );

@@ -7,7 +7,7 @@
 //! example). On Unix, each request therefore runs in a forked child on a copy of the loaded
 //! program, which is discarded with the child (`fork`). As a result:
 //!
-//! - Answers match those of a freshly loaded program.
+//! - Answers match a freshly loaded program.
 //! - Requests run in parallel.
 //! - `Cancel` kills one child.
 //! - A crash or allocation failure loses only its own request.
@@ -15,7 +15,7 @@
 //! Elsewhere, requests run in the server itself, one at a time (`serial`).
 //!
 //! A reference server walks the program on a separate thread. A fork would not copy that thread, so
-//! a reference server runs its requests itself on every platform.
+//! a reference server handles requests in-process on every platform.
 
 #[cfg(unix)]
 mod fork;

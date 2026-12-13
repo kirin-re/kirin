@@ -1,6 +1,6 @@
 //! Context menu of rows in the Inventory, Context, Strings, and References.
 //!
-//! The menu offers the same items as the listing does for the address of the row. These items show
+//! The menu offers the same items as the listing for the row's address. These items show
 //! the address in the program view and its references, copy the address or name, rename and comment
 //! the address, and edit a function or data item. Place [`LocationMenuItems`] inside the
 //! `ContextMenuContent` of the caller.

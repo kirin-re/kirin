@@ -41,8 +41,8 @@ pub fn start(
     let current = model.hover.get_untracked();
     if let Some(hover) = &current {
         if hover.address == address && hover.references == references {
-            // The pointer is still on this source, so a pending hide is cancelled, and a pending
-            // show keeps its delay.
+            // The pointer is still on this source. Cancel any pending hide, and leave any pending
+            // show running.
             if hover.visible {
                 model.hover_timer.set_value(None);
             }
@@ -115,8 +115,9 @@ pub fn leave(model: ProgramModel, timers: Option<Timers>) {
     model.hover_timer.set_value(Some(handle));
 }
 
-/// Handles a pointer move to `(x, y)`. If `(x, y)` is outside the area of the card text, the
-/// pointer leaves it.
+/// Handles a pointer move to `(x, y)`.
+///
+/// Treats moving outside the card text area as leaving the source.
 pub fn moved(model: ProgramModel, timers: Option<Timers>, x: f32, y: f32) {
     let outside = model.hover.with_untracked(|hover| {
         hover.as_ref().is_some_and(|h| {

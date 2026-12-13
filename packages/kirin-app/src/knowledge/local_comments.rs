@@ -85,9 +85,9 @@ impl Knowledge {
             .collect()
     }
 
-    /// Sets the comment on `variable` in the function of `baseline`, or clears it if blank.
+    /// Sets the comment on `variable` in `baseline`'s function, or clears it if blank.
     ///
-    /// `baseline` must be the unannotated output in which `variable` is printed as `selector`.
+    /// `baseline` must be the unannotated output where `variable` is printed as `selector`.
     ///
     /// # Errors
     ///

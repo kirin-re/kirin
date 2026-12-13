@@ -10,8 +10,8 @@ use std::path::PathBuf;
 pub struct Input {
     /// File that the engine loads.
     ///
-    /// When `memory_map` is set, the file only identifies the program. The bytes come from the
-    /// files of the map's regions.
+    /// When `memory_map` is set, the engine uses this path only as the program's identity; the
+    /// bytes come from the map's region files.
     pub file: PathBuf,
 
     /// Selector of the archive member to load, which is `name` or `name#K`.
@@ -36,7 +36,7 @@ pub struct Input {
 }
 
 impl Input {
-    /// Returns the input that loads `file` with the engine defaults.
+    /// Returns an `Input` that loads `file` with default engine settings.
     pub fn file(file: impl Into<PathBuf>) -> Self {
         Input {
             file: file.into(),
@@ -66,9 +66,9 @@ pub struct MemoryMap {
 /// Region of a [`MemoryMap`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Region {
-    /// Address of the first byte of the region.
+    /// Starting address of the region.
     pub address: u64,
-    /// Where the bytes of the region come from.
+    /// Source of the region's bytes.
     pub backing: Backing,
     /// If true, the program may write to the region.
     pub write: bool,

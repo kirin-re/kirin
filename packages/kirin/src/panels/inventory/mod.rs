@@ -29,7 +29,7 @@ use crate::state::panels::{PanelKind, Placement};
 pub use model::Inventory;
 use view::InventoryViewProps;
 
-/// Kind of the Inventory panel. The dock and session use it.
+/// Kind of the Inventory panel, used by the dock and session.
 pub const KIND: PanelKind = "inventory";
 
 /// Returns the description of the Inventory panel kind.

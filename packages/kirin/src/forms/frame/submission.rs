@@ -39,7 +39,7 @@ impl Submission {
         self.error.set(Some(error));
     }
 
-    /// Runs `save` with the form disabled, and then calls `saved` or shows the error.
+    /// Runs `save` with the form disabled and then calls `saved` or shows the error.
     ///
     /// `saved` usually closes the form. If the form has closed in the meantime, neither `saved` nor
     /// the error runs.

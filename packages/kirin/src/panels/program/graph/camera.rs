@@ -1,9 +1,9 @@
-//! Camera of the graph and the values derived from it.
+//! Graph camera and values derived from it.
 //!
-//! The camera of the graph is the layout point at the center of the surface together with the zoom.
+//! The graph camera consists of the layout point at the center of the surface and the zoom level.
 //!
-//! This module also computes the values that follow from a camera: device-pixel snapping, fitting
-//! the graph into the view, and placing the overview.
+//! This module also computes derived camera geometry: device-pixel snapping, fitting the graph
+//! into the view, and placing the overview.
 
 use kirin_app::navigation::Navigation;
 use kirin_app::program_view::graph::{Graph, overview};
@@ -12,13 +12,13 @@ use kirin_app::program_view::graph::{Graph, overview};
 pub const MIN_SCALE: f32 = 0.05;
 /// Largest zoom that the graph allows.
 pub const MAX_SCALE: f32 = 3.0;
-/// Zoom below which blocks are drawn as rectangles with their text drawn as bars.
+/// Minimum zoom for detailed blocks; below this, blocks render as rectangles with text bars.
 pub const DETAIL_SCALE: f32 = 0.3;
-/// Zoom from which edge labels are shown.
+/// Minimum zoom where edge labels are shown.
 pub const LABEL_SCALE: f32 = 0.55;
 /// Width of one monospace character at 14 pixels, in layout units.
 pub const CHARACTER_WIDTH: f32 = 8.5;
-/// Height of the header of the overview in pixels.
+/// Height of the overview header in pixels.
 pub const OVERVIEW_HEADER: f32 = 24.;
 /// Size of the overview in pixels, including its padding and header.
 pub const OVERVIEW_SIZE: [f32; 2] = [
@@ -37,8 +37,8 @@ pub struct Camera {
     /// Zoom in world pixels per layout unit. A saved session can contain a value outside the
     /// limits, so read it through [`Camera::zoom`].
     pub scale: f32,
-    /// Function on which this camera was last used. Entering the graph of a different function fits
-    /// the graph to the view.
+    /// Function this camera was last used on. Entering a different function's graph fits it to the
+    /// view.
     pub function: Option<u64>,
 }
 
@@ -128,10 +128,10 @@ pub fn snap_to_device(value: f32, device: f32) -> f32 {
     ((value * device).abs() - 0.5).ceil().copysign(value) / device
 }
 
-/// Returns the top-left corner of the overview in a surface of `size`.
+/// Returns the overview's top-left corner in a surface of `size`.
 ///
-/// This is the position to which the overview was dragged, or the bottom-right corner if it has not
-/// been dragged. The result leaves a margin of 8 pixels to the edges of the surface.
+/// Uses the position where the overview was dragged, or the bottom-right corner if it has not
+/// been dragged. Leaves an 8-pixel margin from the surface edges.
 pub fn overview_position(dragged: Option<[f32; 2]>, size: [f32; 2]) -> [f32; 2] {
     let position = dragged.unwrap_or([
         size[0] - OVERVIEW_SIZE[0] - 12.,
@@ -143,7 +143,7 @@ pub fn overview_position(dragged: Option<[f32; 2]>, size: [f32; 2]) -> [f32; 2] 
     ]
 }
 
-/// Returns the number of overview pixels that one layout unit of `graph` takes.
+/// Returns the number of overview pixels per layout unit of `graph`.
 pub fn overview_scale(graph: &Graph) -> f32 {
     ((OVERVIEW_SIZE[0] - 16.) / graph.size[0])
         .min((OVERVIEW_SIZE[1] - OVERVIEW_HEADER - 16.) / graph.size[1])
@@ -151,9 +151,9 @@ pub fn overview_scale(graph: &Graph) -> f32 {
 
 /// Returns the center and zoom that fit the whole graph in the surface.
 ///
-/// If the overview at `overview` covers the fitted graph, the graph is fitted into the free area on
-/// one side of the overview instead. The chosen side is the one that allows the largest zoom out of
-/// the areas left, right, above, and below the overview.
+/// If the overview at `overview` covers the fitted graph, fits the graph into the free area on
+/// one side of the overview instead, choosing whichever side (left, right, above, or below)
+/// allows the largest zoom.
 pub fn fit(graph: &Graph, size: [f32; 2], overview: Option<[f32; 2]>) -> ([f32; 2], f32) {
     let whole = graph.fit(size);
     let Some([x, y]) = overview else {

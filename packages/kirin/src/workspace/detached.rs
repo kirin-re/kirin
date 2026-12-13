@@ -98,8 +98,7 @@ pub fn restore(main: Workspace, state: DetachedState) {
     }
 }
 
-/// Moves panel `id` out of the window of `frame` into a new detached window of the same main
-/// window.
+/// Moves panel `id` out of `frame`'s window into a new detached window for the same main window.
 pub fn detach(frame: Frame, id: PanelId) {
     let workspaces = Workspaces::get();
     let Some(main) = workspaces.workspace_untracked(frame.main) else {
@@ -127,7 +126,7 @@ pub fn open_panel(main: WindowKey, id: PanelId, size: (f32, f32)) {
     }
 }
 
-/// Detaches the focused panel of the window of `frame`.
+/// Detaches the focused panel from `frame`'s window.
 pub fn detach_focused(frame: Frame) {
     match frame.dock.focused().filter(|p| frame.dock.contains(*p)) {
         Some(panel) => detach(frame, panel),
@@ -215,8 +214,7 @@ pub fn dropped_outside(frame: Frame, id: PanelId, _at: (f32, f32)) {
     });
 }
 
-/// Moves panel `id` from the window of `from` to the window of `target` and drops it at `(x, y)` in
-/// CSS pixels.
+/// Moves panel `id` from `from` to `target`, dropping it at `(x, y)` in CSS pixels.
 fn move_into(from: Frame, target: Frame, id: PanelId, x: f32, y: f32) {
     if !from.dock.contains(id) {
         return;
@@ -251,7 +249,7 @@ pub fn gather(main: Workspace) {
     }
 }
 
-/// Closes detached window `frame`, as its close button does.
+/// Closes detached window `frame`, matching its close button.
 ///
 /// Each panel closes as if its tab were closed. If the window contains the last open view of a
 /// project with unsaved changes, the user is asked first, and choosing Cancel keeps the window

@@ -9,12 +9,12 @@ use std::sync::OnceLock;
 
 use zgui_editor::{LanguageConfig, LanguageRegistry};
 
-/// Name under which C is registered. Pass it as the `language` of an editor.
+/// Language name used to register C with an editor.
 pub const C: &str = "c";
 
-/// Returns a registry that contains C. Every editor that shows C uses the same registry.
+/// Returns the shared highlighting registry for C.
 ///
-/// The C view of the Types panel and its Import C page use it.
+/// Used by the Types panel's C view and Import C page.
 pub fn registry() -> LanguageRegistry {
     static REGISTRY: OnceLock<LanguageRegistry> = OnceLock::new();
     REGISTRY

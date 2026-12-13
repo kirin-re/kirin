@@ -128,7 +128,7 @@ pub fn next_data(program: &Program, from: u64) -> Option<u64> {
     program.data.get(index).map(|d| d.address)
 }
 
-/// Returns the address of the first instruction of a run of code that starts after `from`.
+/// Returns the first instruction address of the next code run after `from`.
 ///
 /// Contiguous instructions form one run. If `from` is inside a run, the search skips the rest
 /// of that run.
@@ -330,7 +330,7 @@ mod tests {
         assert_eq!(go(0x1035, Move::Down), None);
         assert_eq!(go(0x103f, Move::Right), None);
 
-        // An interior byte of an item moves as the item does.
+        // Moving from an item's interior byte behaves like moving from the item itself.
         assert_eq!(go(0x1001, Move::Right), Some(0x1003));
     }
 

@@ -1,5 +1,4 @@
 //! Project labels shown in decompiler output in place of the names from the engine.
-//!
 
 use crate::knowledge::{Knowledge, Property};
 use kirin_core::{
@@ -50,8 +49,7 @@ fn name_warning(error: &str) -> String {
     tr!("decompile-saved-function-name-not-applied", error = error)
 }
 
-/// Returns `true` if `warning` is the warning that [`apply`] adds when the saved function name
-/// cannot be applied.
+/// Returns `true` if `warning` is the warning added by [`apply`] for an unapplied function name.
 pub(super) fn is_name_warning(warning: &str) -> bool {
     super::is_message(warning, &name_warning(super::ARGUMENT))
 }

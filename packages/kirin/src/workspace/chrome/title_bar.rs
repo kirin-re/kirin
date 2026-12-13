@@ -18,7 +18,7 @@ use crate::workspace::menus::{MenuBarProps, MenuOverflowProps};
 /// collapsed too. The width is compared with the room that the title bar leaves for them.
 ///
 /// Collapsing puts the ☰ button before the wordmark, and that button needs some room. The menus are
-/// therefore shown again only once the window is wider than the width at which they collapsed.
+/// therefore shown again only once the window is wider than the threshold where they collapsed.
 /// Otherwise they would flicker between the two states.
 fn collapsed(natural: Option<f32>, available: Option<f32>) -> bool {
     match (natural, available) {
@@ -66,7 +66,7 @@ pub fn TitleBar(workspace: Workspace) -> impl IntoView {
                         MenuBar(workspace = workspace)
                     }
                 }
-                // Hidden copy of the menu titles. It is used to measure their natural width while
+                // Hidden copy of the menu titles for measuring their natural width while
                 // the menus are collapsed.
                 row(class = "kirin-titlebar__measure", node_ref = measure, a11y:hidden = true) {
                     {kirin_app::commands::MENUS

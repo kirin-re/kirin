@@ -1,8 +1,8 @@
-//! Decompilation of one function per request with the types of Kirin installed.
+//! Single-function decompilation with Kirin's types installed.
 //!
-//! - `types` installs the types of Kirin while the program loads.
-//! - `marks` applies the splits and union facets of a request and marks each token.
-//! - `function` converts the result of the engine to the protocol.
+//! - `types` installs Kirin's types while the program loads.
+//! - `marks` applies a request's splits and union facets and marks each token.
+//! - `function` converts the engine's output into protocol types.
 
 mod function;
 mod marks;
@@ -29,7 +29,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// Loads `input` with the Kirin types of `types` installed before the load-time passes run.
+    /// Loads `input` with `types` installed before the load-time passes run.
     ///
     /// The directives and the `svd` registers are program-scoped. They are applied
     /// while the program loads so that debug info can adopt the types.
@@ -40,7 +40,7 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// Returns the message of the loader, or the first directive that does not parse.
+    /// Returns the loader's error message, or the first directive that fails to parse.
     pub fn open(
         input: &Input,
         types: &EngineTypes,
@@ -72,7 +72,7 @@ impl Session {
         Ok((session, refused))
     }
 
-    /// Decompiles the function at the address of the request.
+    /// Decompiles the function at `request.address`.
     ///
     /// # Errors
     ///

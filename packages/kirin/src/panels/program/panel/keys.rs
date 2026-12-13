@@ -1,8 +1,7 @@
 //! Keys that the program view handles itself (e.g. cursor movement, zoom, and copy).
 //!
 //! These keys are not commands, so users cannot rebind them. A key bound to a command runs that
-//! command instead. Any other key that the view does not handle goes on to the key bindings of the
-//! workspace.
+//! command instead. Any other unhandled key falls through to the workspace key bindings.
 
 use crate::state::App;
 use crate::widgets::alerts::Tone;
@@ -11,7 +10,7 @@ use zgui::prelude::*;
 
 use crate::panels::program::model::{Motion, ProgramModel};
 
-/// Handles `ev` if it is one of the keys of the view. Returns `true` if it did.
+/// Handles `ev` if it is a view-specific key, returning `true` if handled.
 pub fn handle(
     model: ProgramModel,
     ev: &EventCx<'_, events::KeyDown>,

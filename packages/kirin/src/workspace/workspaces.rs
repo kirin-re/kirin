@@ -30,15 +30,15 @@ pub struct Pointer {
     pub at: std::time::Instant,
 }
 
-/// Registry of the windows of the application. It is provided once, above every window.
+/// Registry of the application's windows, provided once above every window.
 ///
 /// Getter methods read their signals without tracking them, unless their documentation says
 /// otherwise.
 #[derive(Copy, Clone)]
 pub struct Workspaces {
-    /// Main windows in the order in which they were opened.
+    /// Main windows in the order they were opened.
     pub main: RwSignal<Vec<Workspace>, LocalStorage>,
-    /// Detached windows in the order in which they were opened.
+    /// Detached windows in the order they were opened.
     pub detached: RwSignal<Vec<Detached>, LocalStorage>,
     /// Main window that was focused last. Focusing a detached window counts as focusing its main
     /// window.
@@ -58,9 +58,9 @@ pub struct Workspaces {
     pub pointer: RwSignal<Option<Pointer>, LocalStorage>,
     /// Key that [`Workspaces::mint`] returns next.
     next: StoredValue<WindowKey, LocalStorage>,
-    /// Owner under which [`Workspaces::mount`] creates owners.
+    /// Parent owner used by [`Workspaces::mount`] to create child owners.
     scope: StoredValue<Rc<Scope>, LocalStorage>,
-    /// Owners of the state of the windows, keyed by window.
+    /// Reactive owners for each window's state, keyed by window.
     owners: StoredValue<HashMap<WindowKey, Mounted>, LocalStorage>,
 }
 
@@ -124,7 +124,7 @@ impl Workspaces {
 
     /// Returns a new owner above every window. The caller decides when to unmount it.
     ///
-    /// Use an owner for reactive state that must outlive the window in which it was created (e.g.
+    /// Use an owner for reactive state that must outlive the window where it was created (e.g.
     /// a watch that reports when that window closes).
     pub fn mount(self) -> Mounted {
         self.scope.with_value(|s| s.mount())
@@ -218,10 +218,10 @@ impl Workspaces {
         frames
     }
 
-    /// Returns the frame of the window in which `invocation` was requested.
+    /// Returns the frame for the window where `invocation` was requested.
     ///
-    /// The frame belongs to a detached window of the main window of the invocation, or to the main
-    /// window itself.
+    /// The frame belongs to a detached window of `invocation`'s main window, or to the main window
+    /// itself.
     pub fn asked_in(self, invocation: &crate::state::commands::Invocation) -> Option<Frame> {
         let here = invocation.here.as_ref().map(WindowHandle::id);
         here.and_then(|id| {
@@ -242,7 +242,7 @@ impl Workspaces {
         self.frames().into_iter().find(|f| f.own == own)
     }
 
-    /// Returns the main window in which to run an app-wide command.
+    /// Returns the main window that should handle an app-wide command.
     ///
     /// That is the window focused last. If no window is focused, it is the first main window.
     pub fn frontmost(self) -> Option<Workspace> {

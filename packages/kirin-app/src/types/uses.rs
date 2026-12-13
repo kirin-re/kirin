@@ -1,4 +1,4 @@
-//! Record layouts recovered from the way one function uses a pointer.
+//! Record layouts recovered from how a function uses a pointer.
 //!
 //! This is the equivalent of Ghidra's *Create structure from uses* and *Auto fill*. The function is
 //! decompiled with the pointer retyped as `void *`. The decompiler then prints every access through
@@ -51,8 +51,8 @@ pub fn accesses(
     table: &TypeTable,
     layout: DataLayout,
 ) -> Vec<Access> {
-    // Element sizes come from the declared types of the printed locals, so the elements of `char
-    // *v1` are 1 byte long.
+    // Element sizes come from the printed locals' declared types, so `char *v1` has 1-byte
+    // elements.
     let printed: BTreeMap<String, Option<String>> = local_fields(result)
         .unwrap_or_default()
         .into_iter()
@@ -122,7 +122,7 @@ pub fn accesses(
     found
 }
 
-/// Decompiles the function of `baseline` with the local `selector` typed as `void *`.
+/// Decompiles `baseline`'s function with `selector` typed as `void *`.
 ///
 /// Returns the accesses found in that decompilation. The retype replaces any record that the engine
 /// made for the local. Otherwise the decompiler would print named fields of that record instead of
@@ -215,7 +215,7 @@ pub fn structure(
 /// Result of filling an existing structure from accesses.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fill {
-    /// Updated structure. It is `None` if no field was added and the size did not grow.
+    /// Updated structure. It is `None` if no field was added and the size did not increase.
     pub def: Option<TypeDef>,
 
     /// Number of fields added in bytes that no field covers.
@@ -425,7 +425,7 @@ fn access_at(
 }
 
 // Returns the pointee of the pointer cast at the end of `before`. The opener is `*(` or `((`. For
-// example, `*(int *)` gives `int`, and `((void **)` gives `void *`.
+// example, `*(int *)` yields `int`, and `((void **)` yields `void *`.
 fn cast<'a>(before: &'a str, opener: &str) -> Option<&'a str> {
     let inner = before.strip_suffix(')')?;
     let open = inner.rfind(opener)?;
@@ -536,8 +536,8 @@ mod tests {
         shape
     }
 
-    /// Finds the fields of `struct Node { struct Node *next; long val; int kind; short tag; }` from
-    /// a loop that walks the list through `a0`. The self link is found too.
+    // Finds the fields of `struct Node { struct Node *next; long val; int kind; short tag; }` from
+    // a loop that walks the list through `a0`. The self link is found too.
     #[test]
     fn loop_walkers_give_fields_and_a_self_link() {
         let code = "long walk(void *a0)\n{\n  long v1; // rax\n  \n  v1 = 0;\n  while (a0) {\n    if (((int *)a0)[4] == 3)\n      v1 += ((short *)a0)[10];\n    v1 += ((long *)a0)[1];\n    a0 = *(void **)a0;\n  }\n  return v1;\n}\n";

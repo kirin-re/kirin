@@ -1,4 +1,4 @@
-//! Embedding of the translation catalogs into the library.
+//! Embedding translation catalogs into the library.
 //!
 //! The catalogs are `locales/<locale>/*.ftl`. Adding a locale folder or a file bundles it without
 //! further changes.

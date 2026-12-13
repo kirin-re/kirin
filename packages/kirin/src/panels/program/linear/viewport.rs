@@ -12,7 +12,7 @@ pub use kirin_app::program_view::linear::scroll::Position;
 /// Height of a listing row in CSS pixels at 100 % zoom, before it is snapped to device pixels.
 pub const ROW_HEIGHT: f32 = 24.0;
 
-/// Way in which a row is brought into view.
+/// How a row is brought into view.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Reveal {
     /// Moves the row to the top edge, wherever it was.
@@ -32,8 +32,8 @@ pub struct Viewport {
     pub height: f32,
     /// Height of one row in CSS pixels.
     ///
-    /// It is a whole number of device pixels, as explained in [`row_height`]. That holds only when
-    /// the listing is shown at the zoom at which it is laid out.
+    /// Snapped to whole device pixels (see [`row_height`]) whenever the listing is shown at its
+    /// layout zoom.
     pub row_height: f32,
 }
 
@@ -90,9 +90,7 @@ impl Viewport {
         }
     }
 
-    /// Returns the distance by which the built rows are shifted up in CSS pixels.
-    ///
-    /// That distance is the hidden part of the top row.
+    /// Returns the upward shift of the built rows in CSS pixels (the hidden part of the top row).
     pub fn offset(&self) -> f32 {
         (self.top.fraction() * f64::from(self.row_height)) as f32
     }
@@ -106,7 +104,7 @@ impl Viewport {
         self.clamp(self.top.advance(delta, self.rows))
     }
 
-    /// Returns the top that brings `row` into view in the way that `how` selects.
+    /// Returns the top position that brings `row` into view using `how`.
     pub fn reveal(&self, row: u64, how: Reveal) -> Position {
         if self.rows == 0 {
             return Position::default();
@@ -167,10 +165,10 @@ pub fn shown_row_height(zoom: f32, layout: f32, scale: f32) -> f32 {
     row_height(layout, scale) * zoom / layout
 }
 
-/// Returns the rows that a drag scroll uses while a selection is dragged past an edge.
+/// Returns the rows used by a drag scroll when dragging past an edge.
 ///
-/// The result is `(top, next, edge)`. These are the current top row, the top row after one step up
-/// (if `up` is true) or down, and the row at the edge to which the selection extends.
+/// Returns `(top, next, edge)`: the current top row, the top row after stepping one row up (if
+/// `up` is true) or down, and the row at the edge the selection extends to.
 ///
 /// `count` is the number of rows in the listing, and `visible` is the number of whole rows on
 /// screen.

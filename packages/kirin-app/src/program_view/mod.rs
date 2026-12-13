@@ -28,7 +28,7 @@ pub enum Jump {
     /// Start of the next function after the selected address.
     NextFunction,
 
-    /// Start of the function before the one that contains the selection.
+    /// Start of the function before the current function.
     PreviousFunction,
 
     /// Next basic block start in the function that contains the selection.
@@ -46,7 +46,7 @@ pub enum Jump {
     /// Start of the next data item after the selected address.
     NextData,
 
-    /// First instruction of the next run of code after the run at the selected address.
+    /// First instruction of the next code run after the run at the selected address.
     NextCode,
 }
 
@@ -63,17 +63,16 @@ pub struct ProgramView {
     /// otherwise.
     pub address_digits: usize,
 
-    /// Index of the references of the program. The view uses it to find the targets of an
-    /// instruction.
+    /// Program's reference index. The view uses it to find an instruction's targets.
     pub references: Arc<crate::references::Index>,
 
     /// Rows of the linear presentation with the current folds applied.
     pub listing: Arc<Listing>,
 
-    /// Minimap overview of the listing. It is rebuilt whenever the rows of the listing change.
+    /// Minimap overview of the listing, rebuilt whenever the listing's rows change.
     pub overview: Arc<crate::program_view::linear::minimap::Overview>,
 
-    /// Position of the user in this view. It includes the selection, visit history, and viewport.
+    /// User's position in this view, including selection, visit history, and viewport.
     pub navigation: Navigation,
 
     /// Cached destinations of the walking jumps keyed by jump and address.
@@ -83,7 +82,7 @@ pub struct ProgramView {
     walks: Arc<std::sync::Mutex<Vec<Walk>>>,
 }
 
-/// Instruction count at which a snapshot builds the references index on a second thread.
+/// Instruction count threshold for building the references index on a second thread.
 const PARALLEL_SNAPSHOT: usize = 50_000;
 
 impl ProgramView {
@@ -219,8 +218,7 @@ impl ProgramView {
         }
     }
 
-    /// Carries over the folds of the `previous` view. Folds of items that no longer exist are
-    /// dropped.
+    /// Carries over folds from `previous`, dropping any for items that no longer exist.
     pub fn keep_folds(&mut self, previous: &ProgramView) {
         if Arc::make_mut(&mut self.listing).keep_folds(&previous.listing) {
             self.overview = Arc::new(crate::program_view::linear::minimap::Overview::new(
@@ -741,8 +739,7 @@ mod tests {
     fn structural_navigation_handles_function_interiors_data_and_unmapped_targets() {
         let mut program = kirin_core::program::sample();
 
-        // The order of destinations must come from addresses, not from the order of the engine
-        // vectors.
+        // Destination order must come from addresses, not from the engine vectors' order.
         program.functions.reverse();
 
         for function in &mut program.functions {

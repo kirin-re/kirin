@@ -20,7 +20,7 @@ pub enum FieldKind {
     /// Comment text. It may have several lines.
     Comment,
 
-    /// Prototype or local declaration, in which types and names are edited together.
+    /// Prototype or local declaration where types and names are edited together.
     Declaration,
 }
 
@@ -120,7 +120,7 @@ impl Draft {
     ///
     /// Checking the proposed text alone cannot always show whether an edit is at a boundary or
     /// inside the field. When the text next to the field is the same whitespace, deleting one
-    /// space gives the same document either way. The check then uses the caret position to tell
+    /// space produces the same document either way. The check then uses the caret position to tell
     /// the two cases apart.
     pub fn contains_proposed_selection(&self, document: &str, selection: Range<usize>) -> bool {
         let Some(value) = document
@@ -195,7 +195,7 @@ impl Draft {
     ///
     /// # Errors
     ///
-    /// Returns a user-facing message that explains why the text cannot be committed.
+    /// Returns a user-facing message describing why the text cannot be committed.
     pub fn validate_commit(&self) -> Result<(), String> {
         match self.kind {
             FieldKind::Name => super::labels::validate_local_label(&self.value)?,

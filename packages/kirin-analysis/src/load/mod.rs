@@ -1,10 +1,9 @@
-//! Loading of files into memory the way the system or device lays them out.
+//! Loading files into memory as the system or device lays them out.
 //!
 //! Each submodule handles one kind of input:
 //!
 //! - `container` maps the segments of an ELF, PE, or Mach-O file. `segment_memory` does the ELF and
-//!   Mach-O mapping. `linkage` and `data_evidence` read the imports, exports, and data symbols of
-//!   the same file.
+//!   Mach-O mapping. `linkage` and `data_evidence` read its imports, exports, and data symbols.
 //! - `relocatable` reads an ELF or COFF object at the addresses where the engine placed it.
 //! - `archive` reads the members of a static library, and `raw_image` builds the regions of a raw
 //!   image.
@@ -34,7 +33,7 @@ use kirin_engine_protocol::ObjectLayout;
 use std::path::Path;
 
 impl Engine {
-    /// Returns the identity that the member `selector` of the archive at `archive` will have.
+    /// Returns the content identity for member `selector` of `archive`.
     pub fn member_identity(archive: &Path, selector: &str) -> Result<String> {
         Ok(archive::identity(&kirin_core::program::ArchiveMember {
             archive: source::identity(archive, &Cancellation::default())?,
@@ -72,11 +71,11 @@ impl Engine {
         Ok(source::verified(input, expected_image, &Cancellation::default())?.bytes)
     }
 
-    /// Returns the memory of `program` again, read from `input`.
+    /// Rebuilds `program`'s memory from `input`.
     ///
     /// The load fixups of `program` are applied to the memory, so the memory matches the
     /// bytes that the decompiler reads. The sections of an object are placed at the addresses
-    /// that `program` records.
+    /// stored in `program`.
     ///
     /// # Errors
     ///
@@ -91,8 +90,8 @@ impl Engine {
             program.member.as_ref().map(|m| m.selector.as_str()),
         )?;
 
-        // The memory of an object depends only on where its sections are placed. The program
-        // records those places.
+        // The memory of an object depends only on where its sections are placed. Those placements
+        // are stored in the program.
         let layout = ObjectLayout {
             sections: program.object_sections.clone(),
             ..ObjectLayout::default()
@@ -167,8 +166,9 @@ impl Object {
         })
     }
 
-    /// Returns `true` if the object is relocatable. Such an object has no addresses until the
-    /// engine places it.
+    /// Returns `true` if the object is relocatable.
+    ///
+    /// A relocatable object has no addresses until the engine places its sections.
     pub(crate) fn is_relocatable(&self) -> bool {
         self.relocatable
     }
@@ -227,7 +227,7 @@ fn parse(bytes: &Bytes) -> Result<object::File<'_>> {
 // symbols). If several symbols have the same address, a global one is preferred over a
 // local one. On ARM, the mode bit of a Thumb function address is cleared.
 //
-// `sections` contains the placement of the sections of a relocatable object. It is empty for other
+// `sections` contains section placements for a relocatable object and is empty for other
 // objects.
 fn labels(
     object: &object::File,

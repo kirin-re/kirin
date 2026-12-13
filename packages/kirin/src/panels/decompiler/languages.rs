@@ -1,7 +1,7 @@
 //! Tree-sitter syntax highlighting for the code editor.
 //!
-//! It uses the grammars with which `kirin_app::decompile` parses the output. This module registers
-//! them under the language IDs of the engine.
+//! Uses the same grammars that `kirin_app::decompile` parses output with, registered under the
+//! engine's language IDs.
 
 use zgui_editor::{LanguageConfig, LanguageRegistry};
 
@@ -25,12 +25,12 @@ thread_local! {
     };
 }
 
-/// Returns the highlighting registry that the decompiler editors on this thread use.
+/// Returns the highlighting registry used by decompiler editors on this thread.
 pub fn registry() -> LanguageRegistry {
     REGISTRY.with(LanguageRegistry::clone)
 }
 
-/// Returns the registry name of an output language that the engine reported.
+/// Returns the registry name for an engine-reported output language.
 ///
 /// Languages other than Rust and Go are registered as `c`.
 pub fn name(language: &str) -> &'static str {

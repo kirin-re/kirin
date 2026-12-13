@@ -16,11 +16,10 @@ use zgui_ui::prelude::*;
 use crate::widgets::{IconProps, icons};
 use kirin_app::text::{ago, tilde};
 
-/// Looks for unseen crash reports and abandoned working copies, and then asks about them over
-/// `window`.
+/// Looks for unseen crash reports and abandoned working copies and opens the recovery dialog.
 ///
-/// Without a window, the window whose modal host registered last is used. The search runs off the
-/// UI thread.
+/// Shows the dialog over `window`, or over the window whose modal host registered last if `window`
+/// is `None`. The search runs off the UI thread.
 pub fn check(window: Option<WindowId>) {
     let app = App::get();
     let _ = app;

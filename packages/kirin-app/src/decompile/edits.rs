@@ -145,7 +145,7 @@ pub struct RecoveredRename<'a> {
     /// Record to adopt.
     pub suggestion: &'a crate::types::suggest::Suggestion,
 
-    /// Position of the field among the fields of the definition of `suggestion`.
+    /// Index of the field in `suggestion`'s type definition.
     pub index: usize,
 
     /// New name for the field. It is checked before the type is saved.
@@ -157,7 +157,7 @@ pub struct CommentEdit<'a> {
     /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
     pub baseline: &'a DecompilerOutput,
 
-    /// Address of the instruction to which the comment is attached.
+    /// Address of the instruction the comment is attached to.
     pub address: u64,
 
     /// New comment. Blank text removes the comment.
@@ -589,9 +589,8 @@ impl DecompileRequest {
 
     /// Adopts a record that the engine recovered and renames one of its fields in the same step.
     ///
-    /// The adoption is the same as the one that the suggestion offers: it creates the type or uses
-    /// the existing type that matches, and gives the type to the locals that used the record. Then
-    /// the function is decompiled again.
+    /// Creates the type or reuses a matching existing type and applies it to the locals that used
+    /// the record. Then decompiles the function again.
     ///
     /// # Errors
     ///
@@ -890,8 +889,8 @@ impl DecompileRequest {
 
     /// Saves a declaration edited as text (see [`declarations`]) as a single undo step.
     ///
-    /// The edit can change the type of a local, the names of locals, and the name and prototype of
-    /// the function. If the engine fails after the save, the edit stands. The result shown in the
+    /// The edit can change a local's type, local names, and the function's name and prototype.
+    /// If the engine fails after the save, the edit stands. The result shown in the
     /// panel is returned instead.
     ///
     /// # Errors

@@ -2,8 +2,8 @@
 //!
 //! - `c` parses and prints C declarations.
 //! - `complete` completes type names as the user types them.
-//! - `debug` imports the types of DWARF and PDB debug info that `kirin_analysis::debug_info` reads.
-//! - `problems` describes the problems that `kirin_core` finds in types, for the user.
+//! - `debug` imports DWARF and PDB types read by `kirin_analysis::debug_info`.
+//! - `problems` formats user-facing descriptions of the problems that `kirin_core` finds in types.
 //! - `suggest` offers the records that the engine recovers.
 //! - `uses` recovers record layouts from how a function uses a pointer.
 //!
@@ -28,7 +28,7 @@ pub struct FieldTarget {
     /// Structure or union that declares the field.
     pub owner: TypeId,
 
-    /// Position of the field among the members of `owner`.
+    /// Index of the field in `owner`'s member list.
     pub index: usize,
 
     /// Listing path of the field (e.g. `header.flags`).
@@ -55,8 +55,8 @@ fn item_at(
 
 /// Returns the innermost named field that starts at `address` inside a typed item.
 ///
-/// Returns `None` at the start of the item, because that address is the address of the item as a
-/// whole. For arrays, the offset is taken within the element that contains `address`.
+/// Returns `None` at the item's start address, which refers to the item as a whole. For arrays,
+/// the offset is taken within the element containing `address`.
 pub fn field_at(program: &Program, table: &TypeTable, address: u64) -> Option<FieldTarget> {
     let (item, _) = item_at(program, address)?;
     if address == item.address {

@@ -7,8 +7,8 @@ struct Database(PathBuf);
 impl Database {
     // Returns a database path unique to this call.
     //
-    // Tests run in parallel and the macOS clock reads in microseconds, so the time alone
-    // can give two tests the same file.
+    // Tests run in parallel and the macOS clock reads in microseconds, so two tests can
+    // collide on the same timestamp.
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self(std::env::temp_dir().join(format!(

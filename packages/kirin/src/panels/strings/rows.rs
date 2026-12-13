@@ -24,16 +24,16 @@ pub fn columns() -> Vec<Column> {
     .collect()
 }
 
-/// Strings of a program, filtered and sorted into the order that the table shows.
+/// Strings in a program, filtered and sorted into display order.
 #[derive(Default)]
 pub struct Rows {
-    /// Every string of the program.
+    /// Every string in the program.
     pub rows: Vec<Row>,
     /// Lowercase text of each row. `filter` matches against it.
     search: Vec<String>,
-    /// Row indices in the order in which they are shown.
+    /// Row indices in display order.
     pub visible: Vec<usize>,
-    /// Sorted column and its direction. `None` leaves the rows in their own order.
+    /// Sort column and direction, or `None` to keep the original order.
     pub sort: Option<(usize, Sort)>,
     /// Address of the selected string, or `None` if no string is selected.
     pub selected: Option<u64>,
@@ -89,8 +89,7 @@ impl Rows {
         });
     }
 
-    /// Returns the position of the row at `address` among the visible rows, or `None` if it is
-    /// hidden.
+    /// Returns the position of the row at `address` among visible rows, or `None` if hidden.
     pub fn position(&self, address: u64) -> Option<usize> {
         self.visible
             .iter()

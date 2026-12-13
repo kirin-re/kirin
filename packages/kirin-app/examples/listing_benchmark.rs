@@ -1,7 +1,7 @@
-//! Benchmark of building and querying the listing of a dense program.
+//! Benchmark for building and querying a dense program's listing.
 //!
 //! It needs no engine or GUI. The optional first two arguments are the instruction count and the
-//! region count. The example prints the resident memory of the process from `/proc`.
+//! region count. Prints the process's resident memory from `/proc`.
 
 use kirin_app::program_view::linear::Listing;
 use kirin_core::program::{Instruction, Region, sample};

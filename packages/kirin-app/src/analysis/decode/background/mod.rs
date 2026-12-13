@@ -31,7 +31,7 @@ struct Queue {
     /// Functions excluded from decoding by a user classification.
     excluded: BTreeSet<u64>,
 
-    /// Classified ranges with which the queue was last reconciled.
+    /// Classified ranges the queue was last reconciled against.
     ranges: Vec<ClassifiedRange>,
 
     /// If true, analysis is paused because it reached its memory allowance.
@@ -211,10 +211,9 @@ impl BackgroundAnalysis {
         self.cancel.is_cancelled()
     }
 
-    /// Sets the address of the job to run next. It is usually the function that the user is
-    /// viewing.
+    /// Sets the address of the job to run next.
     ///
-    /// Passing `None` clears the priority. After eight consecutive priority jobs, the next job
+    /// This is usually the function that the user is viewing. Passing `None` clears the priority. After eight consecutive priority jobs, the next job
     /// comes from queue order instead so that the rest of the queue moves.
     pub fn prioritize(&self, address: Option<u64>) {
         self.queue.lock().unwrap().priority = address;
@@ -338,8 +337,7 @@ impl BackgroundAnalysis {
         self.queue.lock().unwrap().stopped = true;
     }
 
-    /// Returns `true` once the queue is initialized and either has no work left or analysis is
-    /// stopped.
+    /// Returns `true` once the queue is initialized and either empty or stopped.
     pub fn idle(&self) -> bool {
         let q = self.queue.lock().unwrap();
         q.initialized
@@ -640,7 +638,7 @@ impl BackgroundAnalysis {
 
         // Inference reads the whole program. Between runs, it waits at least 2 s and eight times
         // the duration of its last run. The wait is skipped when the queue is empty or the session
-        // is starting. A program that was only loaded gets no data analysis, although code that the
+        // is starting. Data analysis is skipped for a program that was only loaded, although code that the
         // user disassembles there is still decoded.
         if program.analysis.is_some()
             && (initializing

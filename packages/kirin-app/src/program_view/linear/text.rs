@@ -16,8 +16,9 @@ pub struct WidthHint {
     /// Estimated width of the widest row text in character cells.
     pub text_columns: usize,
 
-    /// If true, the listing has unclassified or unmapped rows. The layout reserves room for the
-    /// raw bytes beside their text.
+    /// If true, the listing has unclassified or unmapped rows.
+    ///
+    /// The layout reserves room for the raw bytes beside their text.
     pub raw_rows: bool,
 
     /// If true, some region ends above 4 GiB, so addresses need 16 hex digits.
@@ -213,14 +214,14 @@ pub fn data_text(
 
 /// Returns the comment shown on `row`.
 ///
-/// A function heading shows the comment of the function. The instruction at the entry address shows
-/// the comment of that address. A field row shows the comment from its type.
+/// A function heading shows the function's comment. The entry instruction shows the comment at its
+/// address. A field row shows the comment from its type.
 pub fn row_comment<'a>(
     program: &Program,
     row: &'a crate::program_view::linear::Row,
     knowledge: Option<&'a Knowledge>,
 ) -> Option<&'a str> {
-    // The comment of a field comes from its type, so it is not looked up by address.
+    // A field's comment comes from its type, so it is not looked up by address.
     if let crate::program_view::linear::Row::Field { comment, .. } = row {
         return (!comment.is_empty()).then_some(comment.as_str());
     }
@@ -324,8 +325,7 @@ pub fn label_name(
     }
 }
 
-/// Returns the sources of the references to `address` as text (e.g. `from 4010ab, 4010b5,
-/// +3`).
+/// Formats the reference sources pointing to `address` (e.g. `from 4010ab, 4010b5, +3`).
 ///
 /// At most three sources are listed. The rest are counted as `+N`.
 ///

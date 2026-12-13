@@ -38,7 +38,7 @@ pub fn set_engine_path(path: Option<PathBuf>) {
     *ENGINE_PATH.write().unwrap() = path;
 }
 
-/// Handle to a `kirin-engine` executable, through which every engine request runs.
+/// Handle to a `kirin-engine` executable used to run engine requests.
 #[derive(Clone)]
 pub struct Engine {
     /// Path of the engine executable, or a bare name to search for on the search path.
@@ -98,7 +98,7 @@ impl Engine {
         )
     }
 
-    /// Runs function discovery on `input` and returns the load facts of the program with it.
+    /// Runs function discovery on `input` and returns the program's load facts alongside it.
     ///
     /// `lanes` is the number of decode lanes, or `None` for the engine to choose. When discovery
     /// finds no function, the returned [`Discovery`] still contains the load facts, and its `error`
@@ -120,8 +120,8 @@ impl Engine {
     //
     // Container names are linker names, so the engine turns `__ZNSt3__14coutE` into
     // `std::__1::cout`. Mach-O prefixes every symbol with `_`. The engine also drops that prefix
-    // from names that it does not demangle, so `_printf` becomes `printf`. Imports and exports keep
-    // their link names and get a `demangled` spelling. Labels are only displayed, so their names
+    // from names that it does not demangle, so `_printf` becomes `printf`. Imports and exports
+    // retain their link names with a populated `demangled` spelling. Labels are only displayed, so their names
     // are replaced. The engine demangles all the names in one run that loads no program.
     pub(crate) fn demangle_names(
         &self,
@@ -185,7 +185,7 @@ impl Engine {
     }
 }
 
-/// Reads the engine's first frame and checks that the engine uses the protocol of this build.
+/// Reads the engine's first frame and checks that it uses this build's protocol.
 ///
 /// # Errors
 ///

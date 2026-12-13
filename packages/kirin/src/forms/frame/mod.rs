@@ -3,7 +3,7 @@
 //! A form opens either as a popover anchored at the item that it edits ([`popover`]), or in a
 //! window of its own (e.g. Preferences).
 //!
-//! [`FormFrame`] gives a form its title and closes it on Escape. It lays out the children of the
+//! [`FormFrame`] displays a form's title and closes it on Escape. It lays out the children of the
 //! form, usually a `FormBody` and a `FormFooter`. A form cannot be closed while it is saving, so a
 //! save always finishes.
 
@@ -22,11 +22,10 @@ use zgui::reactive::{RenderEffect, UnsyncCallback};
 use crate::forms::style;
 use crate::widgets::window::{WindowBarProps, WindowFrameProps};
 
-/// Opens the form that `view` builds in a popover over `window`, or over the focused window if
-/// `window` is `None`.
+/// Opens the form built by `view` in a popover over `window`.
 ///
-/// The popover is `width` CSS pixels wide. It is placed at the item that the focused panel or the
-/// last context menu marks.
+/// Falls back to the focused window if `window` is `None`. The popover is `width` CSS pixels wide
+/// and is placed at the item marked by the focused panel or the last context menu.
 pub fn popover<V: IntoView + 'static>(
     window: Option<WindowId>,
     width: f32,
@@ -37,8 +36,7 @@ pub fn popover<V: IntoView + 'static>(
     }
 }
 
-/// Way in which the form of a component closes: through its popover, or through its window
-/// otherwise.
+/// How a form closes: through its popover, or through its window.
 #[derive(Clone)]
 pub enum Close {
     Popover(Form),
@@ -57,7 +55,7 @@ impl Close {
     }
 }
 
-/// Returns the way in which the calling form closes.
+/// Returns how the calling form closes.
 pub fn use_close() -> Close {
     match Form::current() {
         Some(form) => Close::Popover(form),
@@ -80,7 +78,7 @@ pub fn FormFrame(
     /// Set it for a window without a field to start in.
     #[prop(default = false)]
     focus_window: bool,
-    /// If false, the window has no resize edges and no Maximize button. Match the window options.
+    /// If true, the window has resize edges and a Maximize button. Match the window options.
     #[prop(default = true)]
     resizable: bool,
     children: Children,

@@ -6,8 +6,9 @@
 //! address space cannot be told apart as `f64` values. Only the offsets inside a [`Window`] are
 //! converted to pixels.
 
-/// Scroll position in a listing. It consists of the top row and how much of that row is above
-/// the viewport, as a fraction.
+/// Scroll position in a listing.
+///
+/// Consists of the top row and the fraction of that row above the viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Position {
     row: u64,
@@ -82,7 +83,7 @@ pub struct Window {
 impl Window {
     /// Maximum number of rows in a window.
     pub const CAPACITY: u64 = 8192;
-    /// Distance in rows from a window edge at which the window is recentered.
+    /// Row margin from a window edge that triggers recentering.
     const MARGIN: u64 = Self::CAPACITY / 4;
 
     /// Returns the global row of the first window row.
@@ -145,7 +146,7 @@ impl Window {
             .map(|local| local as usize)
     }
 
-    /// Returns the pixel offset of `position` from the top of this window of rows.
+    /// Returns `position`'s pixel offset from the top of this window.
     ///
     /// Only the row offset inside the window is converted to a float. The window has at most
     /// `CAPACITY` rows so that offset is small enough for the float to be precise.
@@ -162,7 +163,7 @@ impl Window {
         pixels.is_finite().then_some(pixels)
     }
 
-    /// Returns the exact global position at `pixels` from the top of this window of rows.
+    /// Returns the exact global position at `pixels` from the top of this window.
     ///
     /// # Returns
     ///

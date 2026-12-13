@@ -1,5 +1,4 @@
 //! Unique IDs of persisted panel instances.
-//!
 
 use std::{collections::BTreeSet, sync::Mutex};
 // Next ID to try, plus the set of IDs that are already allocated or reserved.

@@ -1,7 +1,7 @@
 //! Mapping between decompiled text and the addresses that it was decompiled from.
 //!
-//! The functions here cover the selection of a span of text, the function in which an address is
-//! decompiled, and bytes that the user marked unclassified.
+//! The functions here handle text-span selections, finding the function that decompiles an
+//! address, and bytes the user marked unclassified.
 
 use kirin_core::{decompiler::DecompilerOutput, program::Program};
 
@@ -63,10 +63,10 @@ pub(super) fn unclassified_warning(
     })
 }
 
-/// Returns the selection of the instructions that the text range `text` maps to.
+/// Returns the instruction selection that `text` maps to.
 ///
 /// Every mapped instruction is selected in full. This includes the bytes of the last one.
-/// Sparse mappings give separate ranges, so unrelated code between them stays out of the selection.
+/// Sparse mappings produce separate ranges, excluding unrelated code between them from the selection.
 /// For an empty `text`, the object at its first address is selected if that address is mapped.
 ///
 /// # Returns
@@ -117,7 +117,7 @@ pub fn selection_for_text(
 
 /// Returns the start of the function to decompile for `address`.
 ///
-/// The function of `preferred` (the result already on screen) is returned when all of these
+/// `preferred`'s function (the result already on screen) is returned when all of these
 /// conditions hold:
 ///
 /// - `preferred` is from the same image and address space, and it contains `address`.

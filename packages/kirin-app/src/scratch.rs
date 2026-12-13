@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Returns a file-name fragment that no other call in any running process returns.
 ///
 /// The fragment combines the process ID, a per-process counter, and the current time.
-/// Each call takes a new counter value, so two calls differ even when the clock reads the
+/// Each call increments the counter, so two calls differ even when the clock reads the
 /// same time. That can happen when tests run in parallel.
 #[doc(hidden)]
 pub fn unique() -> String {

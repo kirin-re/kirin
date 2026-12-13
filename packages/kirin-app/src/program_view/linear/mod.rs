@@ -45,7 +45,7 @@ pub struct Listing {
     collapsed_items: BTreeSet<u64>,
 }
 
-/// Category of a run of listing rows. The minimap and text width estimates use it.
+/// Category for a run of listing rows, used by the minimap and text width estimates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListingKind {
     /// Function headings.
@@ -191,7 +191,7 @@ impl Listing {
         Some(index)
     }
 
-    /// Returns the fold that row `index` opens and closes, or `None` if it has none.
+    /// Returns the fold opened or closed by row `index`, or `None` if the row is not foldable.
     ///
     /// A padding run opens a fold on its first row, and an array or user-typed item opens one on
     /// its heading. Other rows have no fold.
@@ -404,8 +404,7 @@ impl Listing {
         }
     }
 
-    /// Returns the byte range of the fold of `kind` that contains `address` and whether the fold is
-    /// expanded.
+    /// Returns the byte range and expansion state of the `kind` fold containing `address`.
     pub fn fold_at(&self, kind: FoldKind, address: u64) -> Option<(Range<u64>, bool)> {
         match kind {
             FoldKind::Item => self.item_at(address),
@@ -430,8 +429,7 @@ impl Listing {
         changed
     }
 
-    /// Returns the byte range of the array or user-typed item that contains `address` and whether
-    /// the item is expanded.
+    /// Returns the byte range and expansion state of the array or user-typed item at `address`.
     pub fn item_at(&self, address: u64) -> Option<(Range<u64>, bool)> {
         let index = self
             .spans
@@ -503,7 +501,7 @@ impl Listing {
         self.apply_folds()
     }
 
-    /// Takes over the folds of `previous`, a listing of an earlier snapshot of the program.
+    /// Carries over folds from `previous`, a listing for an earlier program snapshot.
     ///
     /// Folds whose padding run or item no longer starts at the same address are dropped. Returns
     /// `true` if the listing changed.
@@ -571,8 +569,8 @@ impl Listing {
         changed
     }
 
-    // Applies `change` to the first span at `start` that accepts it, and then moves the later spans
-    // by the change in the row count of that span. Nothing else is rebuilt.
+    // Applies `change` to the first span at `start` that accepts it, and then moves later spans
+    // by that span's row-count change. Nothing else is rebuilt.
     fn reshape(&mut self, start: u64, mut change: impl FnMut(&mut Span) -> bool) -> bool {
         let first = self
             .spans
@@ -638,11 +636,11 @@ impl Listing {
     }
 }
 
-/// Returns `true` if `address` gets a label row in the listing.
+/// Returns `true` if `address` has a label row in the listing.
 ///
-/// Branch targets, loader labels, and user names get one, unless a function starts at `address`.
-/// Call [`Listing::set_label`] with the result after a user name changes so that the listing stays
-/// in step with the program.
+/// Branch targets, loader labels, and user names have a label row unless a function starts at
+/// `address`. Call [`Listing::set_label`] with the result after a user name changes so that
+/// the listing matches the program.
 pub fn has_label_row(program: &Program, address: u64) -> bool {
     let named = program.labels.contains_key(&address)
         || program.user_labels.contains(&address)
@@ -1134,8 +1132,7 @@ mod tests {
         let plain = Listing::new(&sample()).unwrap().len();
         let mut listing = Listing::new(&program).unwrap();
 
-        // The heading comes first, and then the row of each element followed by a row for each of
-        // its fields.
+        // The heading comes first, followed by each element row and its field rows.
         assert_eq!(listing.len(), plain + 6);
         let heading = listing.row_for_address(0x2000).unwrap();
         assert!(matches!(

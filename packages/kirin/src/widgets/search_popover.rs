@@ -57,7 +57,7 @@ pub struct Options {
 
 /// Shows a trigger button that contains `children` and opens a search over `entries`.
 ///
-/// `label` is the accessible name of the trigger. The search field gets focus when the popover
+/// `label` is the accessible name of the trigger. The search field is focused when the popover
 /// opens. Each opening starts a new search.
 #[component]
 pub fn SearchPopover(

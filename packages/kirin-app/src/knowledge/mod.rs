@@ -179,7 +179,7 @@ impl Knowledge {
         &self.project.sources
     }
 
-    /// Returns the programs of the project in the order in which they were added.
+    /// Returns the project's programs in the order they were added.
     pub fn images(&self) -> &[kirin_project::ImageIdentity] {
         &self.project.images
     }

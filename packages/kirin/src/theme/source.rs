@@ -1,4 +1,4 @@
-//! Parsing of theme files.
+//! Theme file parsing.
 //!
 //! A theme file is a stylesheet. Its `:root` rule defines zgui-ui's `--zui-*` tokens and Kirin's
 //! `--kirin-*` colors for syntax, the listing, the graph, and the minimap. Its `color-scheme`
@@ -16,7 +16,7 @@
 //!
 //! Every part is optional:
 //!
-//! - A `name:` line in a comment gives the theme its name. Without one, the theme is named after
+//! - A `name:` line in a comment sets the theme's name. Without one, the theme is named after
 //!   its file.
 //! - A theme without `color-scheme: light` is dark.
 //! - Rules for other selectors are applied as written after Kirin's own styles.
@@ -24,7 +24,7 @@
 
 use std::path::PathBuf;
 
-/// Surface brightness that a theme is made for.
+/// Surface brightness a theme targets.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
     Light,
@@ -38,7 +38,7 @@ pub enum Origin {
     File(PathBuf),
 }
 
-/// Theme of the catalog.
+/// Parsed theme entry in the catalog.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeSource {
     /// File stem. Kirin stores it in preferences to select the theme.

@@ -1,4 +1,7 @@
-//! One-query mode, which reads a [`Query`] from stdin and writes a [`Reply`] to stdout.
+//! One-query mode over stdin and stdout.
+//!
+//! [`run`] reads a single [`Query`] frame from stdin, dispatches it to the matching submodule, and
+//! writes a [`Reply`] or [`Failure`] frame to stdout.
 
 mod discover;
 mod facts;
