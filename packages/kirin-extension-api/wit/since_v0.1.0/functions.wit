@@ -1,8 +1,8 @@
 package kirin:extension@0.1.0;
 
-/// Reading functions and their basic-block address ranges.
+/// Reading and editing functions, their basic-block address ranges, and their C signatures.
 interface functions {
-    use common.{address, address-range};
+    use common.{address, address-range, error};
 
     /// Function found by analysis or created by the user.
     record function {
@@ -27,4 +27,41 @@ interface functions {
     /// Returns the disjoint address ranges of the function starting at `entry`, in ascending
     /// address order. Returns an empty list if no function starts at `entry`.
     function-blocks: func(entry: address) -> list<address-range>;
+
+    /// Returns the function's C prototype if a signature is known, or `none` (RFC 0013).
+    signature: func(entry: address) -> option<string>;
+
+    /// Returns whether the function at `entry` is marked noreturn, or `none` if no function
+    /// starts at `entry` (RFC 0013).
+    is-noreturn: func(entry: address) -> option<bool>;
+
+    /// Creates a function starting at `entry` with an optional exclusive `end` address and
+    /// optional `name`. Stages the `FunctionEdit` assertion; background decoding runs after
+    /// commit (RFC 0013).
+    ///
+    /// Needs `permission.edit-project`. Fails with `invalid` if `entry` is unmapped,
+    /// `end` is present and `<= entry`, or `name` is invalid.
+    create-function: func(
+        entry: address,
+        end: option<address>,
+        name: option<string>,
+    ) -> result<_, error>;
+
+    /// Marks `entry` as not starting a function (the decoded instructions are kept) (RFC 0013).
+    ///
+    /// Needs `permission.edit-project`.
+    delete-function: func(entry: address) -> result<_, error>;
+
+    /// Sets the C prototype of the function at `entry` (for example,
+    /// `"int parse(const char *buf, size_t len)"`), or clears the saved signature if
+    /// `prototype` is empty (RFC 0013).
+    ///
+    /// Needs `permission.edit-project`. Parses against the snapshot plus any types staged
+    /// earlier in the same run.
+    set-signature: func(entry: address, prototype: string) -> result<_, error>;
+
+    /// Sets whether the function at `entry` never returns to its caller (RFC 0013).
+    ///
+    /// Needs `permission.edit-project`.
+    set-noreturn: func(entry: address, noreturn: bool) -> result<_, error>;
 }

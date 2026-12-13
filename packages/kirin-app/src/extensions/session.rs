@@ -112,6 +112,8 @@ impl<'a> Session<'a> {
             Call::Preferences(call) => Return::Preferences(self.answer_preferences(call)),
             Call::Storage(call) => Return::Storage(self.answer_storage(call)),
             Call::Dialogs(call) => Return::Dialogs(self.answer_dialogs(call)),
+            Call::Types(call) => Return::Types(self.answer_types(call)),
+            Call::Data(call) => Return::Data(self.answer_data(call)),
         }
     }
 

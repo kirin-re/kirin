@@ -1,14 +1,34 @@
 //! Messages for the `functions` section.
 
+use crate::common::CallError;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
 /// Call of the `functions` section.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
-    Functions { start: u64, limit: u32 },
+    Functions {
+        start: u64,
+        limit: u32,
+    },
     FunctionAt(u64),
     FunctionBlocks(u64),
+    Signature(u64),
+    IsNoreturn(u64),
+    CreateFunction {
+        entry: u64,
+        end: Option<u64>,
+        name: Option<String>,
+    },
+    DeleteFunction(u64),
+    SetSignature {
+        entry: u64,
+        prototype: String,
+    },
+    SetNoreturn {
+        entry: u64,
+        noreturn: bool,
+    },
 }
 
 /// Answer to a `functions` [`Call`].
@@ -17,6 +37,9 @@ pub enum Return {
     Functions(Vec<Function>),
     Function(Option<Function>),
     Blocks(Vec<Range<u64>>),
+    Signature(Option<String>),
+    IsNoreturn(Option<bool>),
+    Edited(Result<(), CallError>),
 }
 
 /// Function as extensions see it.

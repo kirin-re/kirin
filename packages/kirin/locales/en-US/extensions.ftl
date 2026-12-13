@@ -26,7 +26,7 @@ extension-permission-description = { $extension } asks to { $permissions }. With
 extension-permission-deny = Run without
 extension-permission-allow = Allow
 # Completes "{ $extension } asks to …".
-extension-permission-edit-project = change names and comments in the project
+extension-permission-edit-project = change names, comments, types, functions, and data in the project
 
 ## Extensions management window and reloading (RFC 0010).
 

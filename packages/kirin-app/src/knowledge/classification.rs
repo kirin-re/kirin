@@ -241,6 +241,121 @@ impl Knowledge {
         }
         Ok(diff(program, previous, &normalized))
     }
+
+    /// Returns the user classifications of `program` with `batch`'s staged changes overlaid.
+    pub fn classifications_with_batch(
+        &self,
+        program: &Program,
+        batch: &Batch,
+    ) -> Result<Vec<ClassifiedRange>, String> {
+        let mut merged: BTreeMap<AssertionKey, Assertion> = self
+            .project
+            .assertions()
+            .filter(|(k, _)| {
+                matches!(k.property.as_str(), KIND | END)
+                    && k.location.image == program.image
+                    && k.location.address_space == program.address_space
+            })
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        for (k, change) in &batch.changes {
+            if matches!(k.property.as_str(), KIND | END)
+                && k.location.image == program.image
+                && k.location.address_space == program.address_space
+            {
+                match &change.after {
+                    Some(a) => {
+                        merged.insert(k.clone(), a.clone());
+                    }
+                    None => {
+                        merged.remove(k);
+                    }
+                }
+            }
+        }
+        let entries: Vec<(&AssertionKey, &Assertion)> = merged.iter().collect();
+        parse_ranges(entries)
+    }
+
+    /// Stages classification of `ranges` into `batch` (RFC 0007, 0013), validating against both
+    /// the snapshot and any types/classifications already staged in `batch`.
+    pub fn batch_classify(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        ranges: &[Range<u64>],
+        classification: Option<Classification>,
+    ) -> Result<(), String> {
+        if ranges.is_empty() {
+            return Err(tr!("knowledge-no-range"));
+        }
+        let mut overlaid = program.clone();
+        overlaid.types = Arc::new(self.types_with_batch(program, batch));
+        for range in ranges {
+            validate_range(&overlaid, range)?;
+            if let Some(Classification::Data(kind)) = classification {
+                validate_data(&overlaid, range, kind)?;
+            }
+        }
+        let previous = self.classifications_with_batch(&overlaid, batch)?;
+        let mut next = previous.clone();
+        for range in ranges {
+            let mut updated = Vec::new();
+            for existing in &next {
+                if existing.range.end <= range.start || existing.range.start >= range.end {
+                    updated.push(existing.clone());
+                    continue;
+                }
+                for rem in existing
+                    .classification
+                    .remainder(&overlaid, &existing.range, range)
+                {
+                    if !rem.is_empty() {
+                        updated.push(ClassifiedRange {
+                            range: rem,
+                            classification: existing.classification,
+                        });
+                    }
+                }
+            }
+            if let Some(classification) = classification {
+                updated.push(ClassifiedRange {
+                    range: range.clone(),
+                    classification,
+                });
+            }
+            next = updated;
+        }
+        next.sort_by_key(|r| r.range.start);
+        let mut normalized: Vec<ClassifiedRange> = Vec::new();
+        for current in next {
+            if let Some(last) = normalized.last_mut()
+                && last.range.end == current.range.start
+                && last.classification == current.classification
+                && !matches!(current.classification, Classification::Data(DataType::String(_)))
+                && validate_range(&overlaid, &(last.range.start..current.range.end)).is_ok()
+            {
+                last.range.end = current.range.end;
+            } else {
+                normalized.push(current);
+            }
+        }
+        let changes = diff(&overlaid, &previous, &normalized);
+        batch.apply_changes(self, changes)?;
+        for range in ranges {
+            batch.record_classification_range(&overlaid, range.clone());
+        }
+        if let Some(Classification::Data(DataType::Typed { id, .. })) = classification {
+            batch.record_referenced_type(self, &overlaid, id);
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn parse_ranges_pub(
+    entries: Vec<(&AssertionKey, &Assertion)>,
+) -> Result<Vec<ClassifiedRange>, String> {
+    parse_ranges(entries)
 }
 
 // Returns the assertion changes that turn the `previous` classifications into `next`.

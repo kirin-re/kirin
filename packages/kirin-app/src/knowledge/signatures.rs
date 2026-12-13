@@ -110,6 +110,71 @@ impl Knowledge {
         (!cancellation.is_cancelled()).then_some(declarations)
     }
 
+    /// Returns the saved signature of `function` with `batch`'s staged changes overlaid.
+    pub fn signature_with_batch(&self, function: &Location, batch: &Batch) -> Option<Signature> {
+        if let Some(staged) = batch.raw_value(function, SIGNATURE) {
+            return staged.and_then(|v| serde_json::from_str(v).ok());
+        }
+        self.signature(function)
+    }
+
+    /// Stages setting or clearing the signature of `function` into `batch` (RFC 0007, 0013).
+    ///
+    /// Validates that a function starts at `function` (in `program` or staged in `batch`) and
+    /// that every referenced type exists in the snapshot + `batch`.
+    pub fn batch_declaration(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        function: u64,
+        signature: Option<Signature>,
+    ) -> Result<(), String> {
+        let edits = self.function_edits_with_batch(program, batch)?;
+        let exists = match edits.get(&function) {
+            Some(edit) => !edit.deleted,
+            None => program.functions.starting_at(function).is_some(),
+        };
+        if !exists {
+            return Err(tr!("no-function-starts-here"));
+        }
+        let types = self.types_with_batch(program, batch);
+        let mut referenced = Vec::new();
+        if let Some(sig) = &signature {
+            let ty = TypeExpr::Function(Box::new(sig.clone()));
+            if let Some(missing) = missing_type(&types, &ty) {
+                return Err(missing);
+            }
+            if sig
+                .params
+                .iter()
+                .any(|p| !p.name.is_empty() && !kirin_core::types::identifier(&p.name))
+            {
+                return Err(tr!("knowledge-parameter-name-invalid"));
+            }
+            referenced = named_types(&ty);
+        }
+        let key = AssertionKey {
+            location: program.location(function),
+            property: SIGNATURE.into(),
+        };
+        let before = self.project.assertion(&key).cloned();
+        let after = signature
+            .as_ref()
+            .map(|sig| {
+                serde_json::to_string(sig).map(|value| Assertion {
+                    value,
+                    origin: batch.origin.clone(),
+                })
+            })
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        batch.apply_changes(self, vec![Change { key, before, after }])?;
+        for id in referenced {
+            batch.record_referenced_type(self, program, id);
+        }
+        Ok(())
+    }
+
     /// Returns the saved signature of `function`.
     pub fn signature(&self, function: &Location) -> Option<Signature> {
         let key = AssertionKey {

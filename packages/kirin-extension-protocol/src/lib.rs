@@ -23,6 +23,7 @@
 pub mod annotations;
 pub mod commands;
 pub mod common;
+pub mod data;
 pub mod dialogs;
 pub mod functions;
 pub mod instructions;
@@ -31,6 +32,7 @@ pub mod preferences;
 pub mod program;
 pub mod references;
 pub mod storage;
+pub mod types;
 pub mod ui;
 
 pub use annotations::AnnotationKind;
@@ -38,6 +40,7 @@ pub use commands::{
     AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Subject,
 };
 pub use common::{CallError, Permission};
+pub use data::{ArrayType, Classification as DataClassification, ClassifiedRange as DataClassifiedRange, DataType as ExtensionDataType, Scalar as DataScalar, StringEncoding, TypedData};
 pub use dialogs::{DialogFile, Form as DialogForm};
 pub use functions::Function;
 pub use instructions::Instruction;
@@ -49,6 +52,7 @@ pub use preferences::{
 pub use program::{ProgramInfo, Region};
 pub use references::Reference;
 pub use storage::Scope;
+pub use types::{EnumBody, EnumMember, MAX_TYPE_SOURCE_BYTES, RecordBody, StructField, TypeBody, TypeDefinition, TypeKind as ExtensionTypeKind, TypeSummary};
 pub use ui::{
     AddressLink, ButtonNode, ButtonStyle, CheckboxNode, ChoiceField, EmptyStateNode, Field,
     FieldKind, FieldValue, MAX_TREE_DEPTH, MAX_TREE_NODES, NodeKind, NumberField, NumberInputNode,
@@ -64,7 +68,7 @@ use std::path::PathBuf;
 /// Postcard is not self-describing, so Kirin and the host must be built from the same message
 /// definitions. Raise this version whenever the encoded form of a message changes, including a
 /// change to a `kirin-core` type that a message carries.
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7;
 
 /// First frame the host writes. Its encoding does not change across protocol versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,6 +282,8 @@ pub enum Call {
     Preferences(preferences::Call),
     Storage(storage::Call),
     Dialogs(dialogs::Call),
+    Types(types::Call),
+    Data(data::Call),
 }
 
 /// Answer to a [`Call`], grouped by API section.
@@ -291,4 +297,6 @@ pub enum Return {
     Preferences(preferences::Return),
     Storage(storage::Return),
     Dialogs(dialogs::Return),
+    Types(types::Return),
+    Data(data::Return),
 }

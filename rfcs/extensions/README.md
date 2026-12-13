@@ -20,6 +20,7 @@ Extensions are also a test of Kirin itself. Every area that extensions touch has
 | [0010](0010-management.md) | Installing and managing extensions | Draft. Only startup discovery exists. |
 | [0011](0011-panels.md) | Panels | Draft. Not built. Needs the lazy-resident host of 0001. |
 | [0012](0012-preferences-and-storage.md) | Preferences and storage | Draft. Not built. |
+| [0013](0013-types-functions-and-data.md) | Types, function edits, and data classification | Accepted. |
 
 Parts 0001 to 0005 are the foundation. They define the shape of every later section, so they should be settled before more sections are built.
 

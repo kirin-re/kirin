@@ -166,6 +166,54 @@ impl Knowledge {
         self.commit_changes(expected_revision, action, changes)
     }
 
+    /// Returns the type table of `program` with `batch`'s staged type edits overlaid.
+    pub fn types_with_batch(&self, program: &Program, batch: &Batch) -> TypeTable {
+        let mut table = (*self.types(program)).clone();
+        for (key, change) in &batch.changes {
+            if key.property != PROPERTY
+                || key.location.image != program.image
+                || key.location.address_space != SPACE
+            {
+                continue;
+            }
+            let Ok(id) = u32::try_from(key.location.virtual_address) else {
+                continue;
+            };
+            let id = TypeId(id);
+            match &change.after {
+                Some(a) if a.value == DELETED => {
+                    table.remove(id);
+                }
+                Some(a) => {
+                    if let Ok(def) = serde_json::from_str::<TypeDef>(&a.value) {
+                        table.insert(id, def);
+                    }
+                }
+                None => match program.debug.types.get(id) {
+                    Some(def) => table.insert(id, def.clone()),
+                    None => {
+                        table.remove(id);
+                    }
+                },
+            }
+        }
+        table
+    }
+
+    /// Stages `edits` into `batch` (RFC 0007, 0013), validating against the snapshot plus any
+    /// types and classifications already staged in `batch`.
+    pub fn batch_types(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        edits: &[TypeEdit],
+    ) -> Result<(), String> {
+        let before = self.types_with_batch(program, batch);
+        let previous = self.classifications_with_batch(program, batch)?;
+        let changes = self.type_changes_from(program, &before, &previous, edits)?;
+        batch.apply_changes(self, changes)
+    }
+
     /// Validates `edits` the same way as [`Self::edit_types`] and returns their assertion changes.
     pub(super) fn type_changes(
         &self,
@@ -173,6 +221,17 @@ impl Knowledge {
         edits: &[TypeEdit],
     ) -> Result<Vec<Change>, String> {
         let before = self.types(program);
+        let previous = self.classifications(program)?;
+        self.type_changes_from(program, &before, previous, edits)
+    }
+
+    fn type_changes_from(
+        &self,
+        program: &Program,
+        before: &TypeTable,
+        previous: &[ClassifiedRange],
+        edits: &[TypeEdit],
+    ) -> Result<Vec<Change>, String> {
 
         // When the engine reads the debug info itself, the decompiler never sees an edit to
         // those types, so such edits are refused.
@@ -198,7 +257,7 @@ impl Knowledge {
                 ));
             }
         }
-        let mut after = (*before).clone();
+        let mut after = before.clone();
         let mut removed = Vec::new();
 
         for edit in edits {
@@ -221,7 +280,7 @@ impl Knowledge {
                 _ => None,
             })
             .collect();
-        for (id, def) in after.reflow(&before, &set, program.layout) {
+        for (id, def) in after.reflow(before, &set, program.layout) {
             if !set.contains(&id) {
                 after.insert(id, def);
             }
@@ -281,7 +340,7 @@ impl Knowledge {
                 }),
                 None => None,
             };
-            if old != new {
+            if old != new || before.get(id) != after.get(id) {
                 changes.push(Change {
                     key,
                     before: old,
@@ -293,7 +352,6 @@ impl Knowledge {
         // Typed data is resized along with its type. Data of removed types is released.
         let mut typed = program.clone();
         typed.types = std::sync::Arc::new(after.clone());
-        let previous = self.classifications(program)?;
         let mut next = Vec::new();
 
         for entry in previous {
@@ -305,7 +363,7 @@ impl Knowledge {
             if after.get(id).is_none() {
                 continue;
             }
-            let old = kind.unit(program.layout, &before);
+            let old = kind.unit(program.layout, before);
             let new = kind.unit(program.layout, &after);
 
             match (old, new) {

@@ -2,7 +2,7 @@
 
 use crate::{
     State,
-    sections::unexpected,
+    sections::{common_v0_1_0::error_of, unexpected},
     worlds::v0_1_0::kirin::extension::{common, functions},
 };
 use kirin_extension_protocol::{Call, Return, functions as proto};
@@ -45,6 +45,71 @@ impl functions::Host for State {
                     end: range.end,
                 })
                 .collect()),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    fn signature(&mut self, entry: u64) -> wasmtime::Result<Option<String>> {
+        match self.call(Call::Functions(proto::Call::Signature(entry)))? {
+            Return::Functions(proto::Return::Signature(sig)) => Ok(sig),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    fn is_noreturn(&mut self, entry: u64) -> wasmtime::Result<Option<bool>> {
+        match self.call(Call::Functions(proto::Call::IsNoreturn(entry)))? {
+            Return::Functions(proto::Return::IsNoreturn(nr)) => Ok(nr),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    fn create_function(
+        &mut self,
+        entry: u64,
+        end: Option<u64>,
+        name: Option<String>,
+    ) -> wasmtime::Result<Result<(), common::Error>> {
+        match self.call(Call::Functions(proto::Call::CreateFunction {
+            entry,
+            end,
+            name,
+        }))? {
+            Return::Functions(proto::Return::Edited(res)) => Ok(res.map_err(error_of)),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    fn delete_function(&mut self, entry: u64) -> wasmtime::Result<Result<(), common::Error>> {
+        match self.call(Call::Functions(proto::Call::DeleteFunction(entry)))? {
+            Return::Functions(proto::Return::Edited(res)) => Ok(res.map_err(error_of)),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    fn set_signature(
+        &mut self,
+        entry: u64,
+        prototype: String,
+    ) -> wasmtime::Result<Result<(), common::Error>> {
+        match self.call(Call::Functions(proto::Call::SetSignature {
+            entry,
+            prototype,
+        }))? {
+            Return::Functions(proto::Return::Edited(res)) => Ok(res.map_err(error_of)),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    fn set_noreturn(
+        &mut self,
+        entry: u64,
+        noreturn: bool,
+    ) -> wasmtime::Result<Result<(), common::Error>> {
+        match self.call(Call::Functions(proto::Call::SetNoreturn {
+            entry,
+            noreturn,
+        }))? {
+            Return::Functions(proto::Return::Edited(res)) => Ok(res.map_err(error_of)),
             other => Err(unexpected(other)),
         }
     }

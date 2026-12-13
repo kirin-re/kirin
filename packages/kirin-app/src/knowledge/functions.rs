@@ -178,6 +178,80 @@ impl Knowledge {
         }
         self.commit_changes(expected_revision, action, changes)
     }
+
+    /// Returns the function edits of `program` with `batch`'s staged changes overlaid.
+    pub fn function_edits_with_batch(
+        &self,
+        program: &Program,
+        batch: &Batch,
+    ) -> Result<BTreeMap<u64, FunctionEdit>, String> {
+        let mut edits = self.function_edits(program)?.clone();
+        for (key, change) in &batch.changes {
+            if key.property != KIND
+                || key.location.image != program.image
+                || key.location.address_space != program.address_space
+            {
+                continue;
+            }
+            match &change.after {
+                Some(a) => {
+                    let edit: FunctionEdit = serde_json::from_str(&a.value)
+                        .map_err(|_| "Invalid project function edit")?;
+                    edits.insert(key.location.virtual_address, edit);
+                }
+                None => {
+                    edits.remove(&key.location.virtual_address);
+                }
+            }
+        }
+        Ok(edits)
+    }
+
+    /// Stages a function edit (and optional name/signature) into `batch` (RFC 0007, 0013).
+    pub fn batch_function(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        start: u64,
+        edit: Option<FunctionEdit>,
+        prototype: Prototype,
+    ) -> Result<(), String> {
+        if !program.regions.iter().any(|r| r.contains(start)) {
+            return Err(tr!("knowledge-function-start-unmapped"));
+        }
+        if let Some(edit) = &edit {
+            if edit.end.is_some_and(|end| end <= start) {
+                return Err(tr!("knowledge-function-end-before-start"));
+            }
+            if edit
+                .isa
+                .as_deref()
+                .is_some_and(|isa| !matches!(isa, "arm" | "thumb"))
+            {
+                return Err(tr!("unknown-instruction-set"));
+            }
+        }
+        let key = AssertionKey {
+            location: program.location(start),
+            property: KIND.into(),
+        };
+        let before = self.project.assertion(&key).cloned();
+        let end = edit.as_ref().and_then(|e| e.end);
+        let after = edit.map(|edit| Assertion {
+            value: serde_json::to_string(&edit).expect("function edits serialize"),
+            origin: batch.origin.clone(),
+        });
+        batch.apply_changes(self, vec![Change { key, before, after }])?;
+        batch.record_function_range(program, start, end);
+
+        if let Some(name) = prototype.name {
+            self.batch_annotation(batch, program, program.location(start), Property::Name, name)?;
+        }
+        if let Some(signature) = prototype.signature {
+            self.batch_declaration(batch, program, start, signature)?;
+        }
+        Ok(())
+    }
 }
 
 /// Applies `edits` to `program.functions`.

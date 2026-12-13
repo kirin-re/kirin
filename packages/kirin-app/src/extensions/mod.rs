@@ -13,6 +13,7 @@
 //! `agents/docs/extensions.md` describes the whole design and the API.
 
 mod annotations;
+mod data;
 pub mod dialogs;
 mod functions;
 mod instructions;
@@ -22,6 +23,7 @@ mod program;
 mod references;
 mod session;
 pub mod storage;
+mod types;
 
 pub use kirin_analysis::{
     Cancellation,
