@@ -87,7 +87,7 @@ pub fn WindowFrame(#[prop(default = true)] resizable: bool, children: Children) 
     }
 }
 
-/// Creates a window title bar with the title followed by `children` as extra actions.
+/// Creates a window title bar with the title.
 ///
 /// The window buttons are on the sides that the button layout of the desktop picks. Dragging the
 /// bar moves the window, and double-clicking it maximizes or restores the window.
@@ -96,7 +96,6 @@ pub fn WindowBar(
     #[prop(into)] title: Signal<String, LocalStorage>,
     on_close: UnsyncCallback<()>,
     #[prop(into, default = Signal::stored_local(false))] close_disabled: Signal<bool, LocalStorage>,
-    #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
     install();
     let window = use_window();
@@ -104,9 +103,6 @@ pub fn WindowBar(
         row(class = "kirin-window__bar", on:pointer_down = window.move_drag_handler()) {
             WindowControls(side = Side::Start, on_close = on_close, close_disabled = close_disabled)
             text(class = "kirin-window__title kirin-ellipsis") {{move || title.get()}}
-            row(class = "kirin-window__actions", on:pointer_down = window.no_drag_handler()) {
-                {children.map(|children| children.into_view_once())}
-            }
             WindowControls(side = Side::End, on_close = on_close, close_disabled = close_disabled)
         }
     }

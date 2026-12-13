@@ -101,15 +101,15 @@ impl Decompiler {
         if let Some((id, name)) = self.type_at(offset)
             && let Some(context) = self.context.get_untracked()
         {
-            // On a field name, the Types window opens at the field.
+            // On a field name, the Types panel opens at the field.
             let field = member
                 .filter(|member| member.owner == id)
                 .map(|member| member.index);
             entries.push(Entry::item(
                 tr!("decompiler-edit-type", name = name),
                 move || match field {
-                    Some(index) => crate::windows::types::open_field(context.clone(), id, index),
-                    None => crate::windows::types::open(context.clone(), Some(id)),
+                    Some(index) => crate::panels::types::open_field(context.clone(), id, index),
+                    None => crate::panels::types::open(context.clone(), Some(id)),
                 },
             ));
         }

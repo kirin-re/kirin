@@ -78,11 +78,7 @@ pub fn register() {
             let Some(context) = app.hub.contexts.with_untracked(|c| c.get(&panel).cloned()) else {
                 return;
             };
-            crate::windows::memory_regions::open(
-                context,
-                crate::panels::program::source(panel),
-                false,
-            );
+            crate::panels::memory_regions::open(context, false);
         });
     for (command, kind) in [
         (&commands::EXPORT_FLIRT, SignatureKind::Flirt),

@@ -128,9 +128,10 @@ panel-references = References
 panel-decompiler = Decompiler
 panel-program-view = Program view
 panel-welcome = Welcome
-window-types = Types
-window-strings = Strings
-window-memory-regions = Memory regions
+panel-types = Types
+panel-strings = Strings
+panel-follow-target = Follow target
+panel-memory-regions = Memory regions
 
 type-kind-structure = Structure
 type-kind-union = Union

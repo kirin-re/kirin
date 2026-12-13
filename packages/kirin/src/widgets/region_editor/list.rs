@@ -1,73 +1,63 @@
 //! List of regions in the region editor under a header that counts them.
 
+use std::rc::Rc;
+
 use zgui::prelude::*;
+use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 use super::chips::PermissionLettersProps;
 use super::detail::Action;
 use super::form::Page;
 use super::model::RegionEditor;
-use crate::widgets::scroll::follow_row;
+use crate::widgets::master_list::{MasterListProps, RowView};
 use crate::widgets::{IconProps, icons};
 
 const ROW: f32 = 44.0;
 
-/// Shows the regions of `editor` in a virtual list with a header and a context menu per row.
+/// Shows the regions of `editor` in a list whose header counts them.
+///
+/// The children go at the end of the header, after New region.
 #[component]
-pub fn RegionList(editor: RegionEditor) -> impl IntoView {
-    let port = NodeRef::new();
-    // Row whose context menu is open.
-    let menu = RwSignal::new_local(None::<usize>);
+pub fn RegionList(editor: RegionEditor, children: Children) -> impl IntoView {
     let count = Signal::derive_local(move || editor.layout.with(|l| l.blocks.len()));
-    follow_row(port, ROW, editor.reveal, move || {
-        editor.selected.get_untracked()
-    });
     let locked = move || editor.busy.get() || editor.editing();
-    let header = move || tr!("region-count", count = count.get());
+    let row: RowView = Rc::new(move |index| AnyView::new(view! { RegionRow(editor, index) }));
+    let menu: RowView = Rc::new(move |index| AnyView::new(view! { RegionMenu(editor, index) }));
     view! {
-        column(class = "ki-region-list") {
-            row(class = "ki-region-list__head") {
-                text(class = "ki-region-list__count") {{header}}
-                if move || editor.options.structure {
-                    Button(
-                        variant = ButtonVariant::Ghost,
-                        size = ButtonSize::Sm,
-                        disabled = Signal::derive_local(move || !editor.ready.get() || locked()),
-                        on:click = move |_| editor.open(Page::Create)
-                    ) {
-                        Icon(icon = icons::PLUS) {}
-                        {{tr!("region-new")}}
-                    }
-                } else {}
-            }
-            ContextMenu {
-                ContextMenuTrigger(class = "ki-region-list__menu-area") {
-                    VirtualList(
-                        count = count,
-                        row_size = ROW,
-                        label = tr!("window-memory-regions"),
-                        node_ref = port,
-                        class = "ki-region-list__rows",
-                        row = move |index: usize| view! { RegionRow(editor, index, menu) }
-                    )
+        MasterList(
+            summary = Signal::derive_local(move || tr!("region-count", count = count.get())),
+            count = count,
+            row_size = ROW,
+            row_class = "ki-region-row",
+            label = tr!("panel-memory-regions"),
+            selected = Signal::derive_local(move || editor.selected.get()),
+            reveal = editor.reveal,
+            locked = Signal::derive_local(locked),
+            // Selecting does nothing while a page is open or the host is busy.
+            on_select = UnsyncCallback::new(move |index| editor.select(index)),
+            row = row,
+            menu = menu
+        ) {
+            if move || editor.options.structure {
+                Button(
+                    variant = ButtonVariant::Ghost,
+                    size = ButtonSize::Sm,
+                    disabled = Signal::derive_local(move || !editor.ready.get() || locked()),
+                    on:click = move |_| editor.open(Page::Create)
+                ) {
+                    Icon(icon = icons::PLUS) {}
+                    {{tr!("region-new")}}
                 }
-                ContextMenuContent {
-                    {move || menu.get().map(|index| view! { RegionMenu(editor, index) }.into_view())}
-                }
-            }
+            } else {}
+            {children.into_view_once()}
         }
     }
 }
 
-/// Shows the row of the region at `index`.
+/// Shows the name, permissions, and address range of the region at `index`.
 #[component]
-fn RegionRow(
-    editor: RegionEditor,
-    index: usize,
-    menu: RwSignal<Option<usize>, LocalStorage>,
-) -> impl IntoView {
-    let selected = move || editor.selected.get() == Some(index);
-    let disabled = move || (editor.busy.get() || editor.editing()) && !selected();
+fn RegionRow(editor: RegionEditor, index: usize) -> impl IntoView {
     let label = move || {
         editor
             .overview
@@ -90,29 +80,11 @@ fn RegionRow(
         })
     };
     view! {
-        control(
-            class = "kirin-list-row ki-region-row",
-            attr:data-selected = move || selected().then(String::new),
-            tabindex = {Focus::Programmatic},
-            a11y:role = {Role::ListItem},
-            a11y:selected = selected,
-            a11y:disabled = disabled,
-            // Selecting does nothing while a page is open or the host is busy.
-            on:click = move |_| editor.select(index),
-            // A right click selects the row too so that its menu acts on it.
-            on:pointer_down = move |ev| {
-                if ev.button == Some(PointerButton::Secondary) {
-                    editor.select(index);
-                    menu.set(Some(index));
-                }
-            }
-        ) {
-            row(class = "ki-region-row__top") {
-                text(class = "ki-region-row__name kirin-ellipsis") {{label}}
-                {move || block().map(|b| view! { PermissionLetters(flags = [b.readable, b.writable, b.executable]) }.into_view())}
-            }
-            text(class = "ki-region-row__span kirin-mono kirin-ellipsis") {{move || span().unwrap_or_default()}}
+        row(class = "ki-region-row__top") {
+            text(class = "ki-region-row__name kirin-ellipsis") {{label}}
+            {move || block().map(|b| view! { PermissionLetters(flags = [b.readable, b.writable, b.executable]) }.into_view())}
         }
+        text(class = "ki-region-row__span kirin-mono kirin-ellipsis") {{move || span().unwrap_or_default()}}
     }
 }
 

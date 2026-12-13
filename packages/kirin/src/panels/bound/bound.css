@@ -1,0 +1,34 @@
+/* Frame and toolbar of the bound panels, and the colours of symbol kinds that their rows share.
+   Colours are theme tokens only. */
+
+/* Scrolled areas reach both side edges of the panel so that their scrollbars sit flush against
+   them. Everything else insets itself by `--kirin-sidebar-inset`. A kind that pads its top and
+   bottom, or uses another inset, sets that in its own stylesheet. */
+.kirin-bound {
+    --kirin-sidebar-inset: 8px;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    gap: var(--zui-space-sm);
+    background-color: var(--kirin-panel);
+    color: var(--zui-color-foreground);
+    font-size: var(--zui-type-size-sm);
+}
+
+.kirin-bound__bar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    min-width: 0;
+    padding: 0 var(--kirin-sidebar-inset);
+}
+.kirin-bound__bar > .kirin-filter { flex: 1; min-width: 0; }
+
+/* Symbol kinds, from the theme's base palette, whose hues stay distinct in every theme. */
+.kirin-symbol-function, .kirin-symbol-library { color: var(--zui-color-primary); }
+.kirin-symbol-data { color: var(--zui-color-info); }
+.kirin-symbol-string { color: var(--zui-color-success); }
+.kirin-symbol-label { color: var(--zui-color-warning); }

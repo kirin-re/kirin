@@ -227,18 +227,18 @@ fn TypeForm(
                 TypeEdit::Set(id, def),
                 TypeEdit::Apply(range, DataType::Typed { id, count: 1 }),
             ];
-            let program = crate::windows::types::program_untracked(&context.program);
+            let program = crate::panels::types::program_untracked(&context.program);
             let window = window.clone();
             let opened = context.clone();
             submission.run(
-                crate::windows::types::commit(
+                crate::panels::types::commit(
                     program,
                     Action::CreateType { name: name.clone() },
                     edits,
                 ),
                 move || {
                     window.close();
-                    crate::windows::types::open(opened, Some(id));
+                    crate::panels::types::open(opened, Some(id));
                 },
             );
         }

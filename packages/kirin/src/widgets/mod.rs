@@ -10,6 +10,7 @@ pub mod dialogs;
 pub mod filter;
 mod icon;
 pub mod location_menu;
+pub mod master_list;
 pub mod panel_state;
 pub mod press;
 pub mod region_editor;

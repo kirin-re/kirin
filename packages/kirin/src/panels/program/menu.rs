@@ -513,7 +513,7 @@ pub fn ListingMenu(
         items.push(
             view! {
                 ActionItem(label = tr!("listing-edit-type"), action = action(move || {
-                    crate::windows::types::open_field(model.context(), owner, index)
+                    crate::panels::types::open_field(model.context(), owner, index)
                 }))
             }
             .boxed(),

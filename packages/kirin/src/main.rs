@@ -114,8 +114,13 @@ fn register() {
     panels::unavailable::register();
     panels::program::register();
     panels::decompiler::register();
-    panels::sidebar::register();
-    windows::types::register();
+    panels::inventory::register();
+    panels::context::register();
+    panels::references::register();
+    panels::strings::register();
+    panels::targets::register();
+    panels::memory_regions::register();
+    panels::types::register();
     forms::register();
     forms::import::register();
     workspace::workspaces::Workspaces::provide();

@@ -1,4 +1,4 @@
-//! Sidebar list row content shared by the Inventory and the Types window.
+//! Sidebar list row content shared by the Inventory and the Types panel.
 //!
 //! The row lays out an optional colored icon, an optional muted kind, and a name. A muted value
 //! (e.g. an address or a size) ends the row.

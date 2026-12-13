@@ -2,7 +2,7 @@
 
 use crate::state::App;
 use crate::state::hub::{Reveal, ViewsClosed, WindowKey};
-use crate::state::panels::PanelKind;
+use crate::state::panels::{PanelKind, Placement};
 use kirin_app::navigation::PanelId;
 use zdock::{Dock, Place};
 use zgui::prelude::*;
@@ -90,6 +90,37 @@ pub fn add_panel(window: WindowKey, id: PanelId) {
     dock.add(id, place_for(dock, id));
     placed(id, window);
     dock.activate(id);
+}
+
+/// Shows the first panel of `kind` in main window `window`.
+///
+/// If the window has no such panel, `create` creates the model of a new one, which opens where the
+/// [`Placement`] of `kind` puts it. Returns the panel that is shown.
+pub fn show_or_open(
+    window: WindowKey,
+    kind: PanelKind,
+    create: impl FnOnce() -> PanelId,
+) -> PanelId {
+    let found = panels_of(window, kind).into_iter().next();
+    let id = match found {
+        Some(id) => id,
+        None => {
+            let id = create();
+            let spec = App::get()
+                .panels
+                .spec(kind)
+                .expect("a panel kind is registered before its panels are revealed");
+            match spec.placement {
+                Placement::Docked => add_panel(window, id),
+                Placement::Detached(width, height) => {
+                    crate::workspace::detached::open_panel(window, id, (width, height));
+                }
+            }
+            id
+        }
+    };
+    show_panel(id);
+    id
 }
 
 /// Returns the place where panel `id` goes when it is added to `dock`.

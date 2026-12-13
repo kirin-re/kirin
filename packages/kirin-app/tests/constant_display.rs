@@ -71,7 +71,7 @@ fn constants_display_as_formats_and_enumerations() {
     let knowledge =
         Knowledge::load_at(&program, Some(&binary), fixture.0.join("project.kirin")).unwrap();
 
-    // Defines a user enumeration, as the Types window does.
+    // Defines a user enumeration, as the Types panel does.
     let parsed = kirin_app::types::c::parse(
         "enum mode { READ = 1, WRITE = 2, EXEC = 4 };",
         &knowledge.types(&program),

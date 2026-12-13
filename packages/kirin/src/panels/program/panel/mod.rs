@@ -47,6 +47,7 @@ pub fn register() {
             menu: None,
             save: Rc::new(move |id| session::save(id)),
             restore: Rc::new(move |id, value| session::restore(id, value)),
+            placement: crate::state::panels::Placement::Docked,
             placed: Some(Rc::new(move |id, window| placed(id, window))),
         },
     );

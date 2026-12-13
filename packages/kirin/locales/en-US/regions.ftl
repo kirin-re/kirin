@@ -1,4 +1,4 @@
-# Messages of the memory region editor, which the Memory regions window and the raw import wizard
+# Messages of the memory region editor, which the Memory regions panel and the raw import wizard
 # share.
 
 region-split-ellipsis = Split…

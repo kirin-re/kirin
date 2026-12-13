@@ -115,7 +115,7 @@ impl Decompiler {
 
     /// Gives the type of the record of the suggestion to the locals that used the record.
     ///
-    /// If this creates a type, the Types window opens for it.
+    /// If this creates a type, the Types panel opens for it.
     fn adopt(self, suggestion: Suggestion) {
         let (Some(baseline), Some(context)) =
             (self.baseline.get_untracked(), self.context.get_untracked())
@@ -138,7 +138,7 @@ impl Decompiler {
         self.spawn(async move {
             match edit.await {
                 Ok(()) if created => {
-                    crate::windows::types::open(context, Some(id));
+                    crate::panels::types::open(context, Some(id));
                 }
                 Ok(()) => {}
                 Err(error) => App::get().toasts.show(

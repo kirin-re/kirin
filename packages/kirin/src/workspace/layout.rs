@@ -12,8 +12,9 @@ use std::collections::BTreeMap;
 use zdock::{DockState, Edge, Place};
 use zgui::prelude::*;
 
+use crate::panels::{bound, context, inventory, references};
 use crate::workspace::frame::Workspace;
-use crate::workspace::panel_kinds::{CONTEXT, DECOMPILER, INVENTORY, PROGRAM, REFERENCES, WELCOME};
+use crate::workspace::panel_kinds::{DECOMPILER, PROGRAM, WELCOME};
 use crate::workspace::session::{Layout, PanelRecord};
 
 /// Panels for which a layout has a default place.
@@ -71,9 +72,9 @@ pub fn role_of(id: PanelId) -> Option<Role> {
     match App::get().panels.kind(id)? {
         WELCOME => Some(Role::Welcome),
         DECOMPILER => Some(Role::Decompiler),
-        INVENTORY => Some(Role::Inventory),
-        CONTEXT => Some(Role::Context),
-        REFERENCES => Some(Role::References),
+        inventory::KIND => Some(Role::Inventory),
+        context::KIND => Some(Role::Context),
+        references::KIND => Some(Role::References),
         _ => None,
     }
 }
@@ -86,17 +87,9 @@ pub fn role_of(id: PanelId) -> Option<Role> {
 pub fn add(workspace: Workspace, role: Role) -> Option<PanelId> {
     let app = App::get();
     let id = match role {
-        Role::Inventory => crate::panels::sidebar::add_panel(
-            crate::panels::sidebar::Role::Inventory,
-            workspace.key,
-        ),
-        Role::Context => {
-            crate::panels::sidebar::add_panel(crate::panels::sidebar::Role::Context, workspace.key)
-        }
-        Role::References => crate::panels::sidebar::add_panel(
-            crate::panels::sidebar::Role::References,
-            workspace.key,
-        ),
+        Role::Inventory => bound::add(&inventory::kind(), workspace.key),
+        Role::Context => bound::add(&context::kind(), workspace.key),
+        Role::References => bound::add(&references::kind(), workspace.key),
         Role::Decompiler => crate::panels::decompiler::add(&workspace.invocation(None)),
         Role::Welcome => {
             let id = identity::allocate();
