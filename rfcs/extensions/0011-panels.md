@@ -1,6 +1,6 @@
 # 0011: Panels
 
-**Status:** Draft. Not built. Depends on the lazy-resident host (0001), which does not exist yet.
+**Status:** Implemented.
 
 ## Summary
 

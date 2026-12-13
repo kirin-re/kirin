@@ -23,8 +23,18 @@ wasmtime::component::bindgen!({
     imports: { default: trappable },
 });
 
+mod panels_world {
+    wasmtime::component::bindgen!({
+        path: "../kirin-extension-api/wit/since_v0.1.0",
+        world: "kirin-panels",
+        imports: { default: trappable },
+    });
+}
+
 use exports::kirin::extension::extension;
-use kirin::extension::{commands, common, preferences};
+use kirin::extension::{commands, common, preferences, ui as wit_panels};
+use panels_world::exports::kirin::extension::panels as panel_guest;
+use panels_world::kirin::extension::ui as panel_ui;
 
 /// Instantiates `component` in a store with `state` and serves requests until shutdown or trap.
 pub fn serve(engine: &Engine, component: &Component, state: State) {
@@ -42,14 +52,25 @@ pub fn serve(engine: &Engine, component: &Component, state: State) {
     }
     let mut store = Store::new(engine, state);
     store.limiter(|state| &mut state.limits);
-    let instance = match Kirin::instantiate(&mut store, component, &linker).map_err(load) {
+    let raw_instance = match linker.instantiate(&mut store, component).map_err(load) {
         Ok(instance) => instance,
         Err(failure) => {
             fail_first_request(failure);
             return;
         }
     };
+    let instance = match Kirin::new(&mut store, &raw_instance).map_err(load) {
+        Ok(instance) => instance,
+        Err(failure) => {
+            fail_first_request(failure);
+            return;
+        }
+    };
+    let panels_instance = panels_world::KirinPanels::new(&mut store, &raw_instance).ok();
     let ext = instance.kirin_extension_extension();
+    let panels = panels_instance
+        .as_ref()
+        .map(|p| p.kirin_extension_panels());
 
     loop {
         let envelope = match connection::read_request() {
@@ -64,7 +85,7 @@ pub fn serve(engine: &Engine, component: &Component, state: State) {
             return;
         }
         store.data_mut().request_id = envelope.id;
-        let (result, poisoned) = handle_request(&mut store, &ext, envelope.payload);
+        let (result, poisoned) = handle_request(&mut store, &ext, panels, envelope.payload);
         connection::send_message(envelope.id, Message::Done(result));
         if poisoned {
             // A Wasmtime trap poisons the instance; exit so Kirin starts a fresh host next time.
@@ -76,13 +97,17 @@ pub fn serve(engine: &Engine, component: &Component, state: State) {
 fn handle_request(
     store: &mut Store<State>,
     ext: &extension::Guest,
+    panels: Option<&panel_guest::Guest>,
     request: Request,
 ) -> (Result<Outcome, Failure>, bool) {
     match request {
         Request::Manifest => {
             store.data_mut().running = false;
             match ext.call_manifest(&mut *store) {
-                Ok(manifest) => (manifest_of(manifest).map(Outcome::Manifest), false),
+                Ok(manifest) => (
+                    manifest_of(manifest, panels.is_some()).map(Outcome::Manifest),
+                    false,
+                ),
                 Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
             }
         }
@@ -100,7 +125,273 @@ fn handle_request(
             store.data_mut().running = false;
             outcome
         }
+        Request::OpenPanel { panel, state } => {
+            let Some(panels) = panels else {
+                return (
+                    Err(Failure::Command(
+                        "Extension does not export the panels interface".into(),
+                    )),
+                    false,
+                );
+            };
+            store.data_mut().running = true;
+            let outcome = match panels.call_open_panel(&mut *store, &panel, state.as_deref()) {
+                Ok(Ok(tree)) => {
+                    let tree = protocol_view_tree(tree);
+                    match tree.validate() {
+                        Ok(()) => (Ok(Outcome::PanelTree(tree)), false),
+                        Err(reason) => (Err(Failure::Command(reason)), false),
+                    }
+                }
+                Ok(Err(message)) => (Err(Failure::Command(message)), false),
+                Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
+            };
+            store.data_mut().running = false;
+            outcome
+        }
+        Request::PanelEvent { panel, event } => {
+            let Some(panels) = panels else {
+                return (
+                    Err(Failure::Command(
+                        "Extension does not export the panels interface".into(),
+                    )),
+                    false,
+                );
+            };
+            store.data_mut().running = true;
+            let wit_event = wit_panel_event(event);
+            let outcome = match panels.call_panel_event(&mut *store, &panel, &wit_event) {
+                Ok(Ok(tree)) => {
+                    let tree = protocol_view_tree(tree);
+                    match tree.validate() {
+                        Ok(()) => (Ok(Outcome::PanelTree(tree)), false),
+                        Err(reason) => (Err(Failure::Command(reason)), false),
+                    }
+                }
+                Ok(Err(message)) => (Err(Failure::Command(message)), false),
+                Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
+            };
+            store.data_mut().running = false;
+            outcome
+        }
+        Request::PanelRows {
+            panel,
+            key,
+            start,
+            count,
+            sort,
+        } => {
+            let Some(panels) = panels else {
+                return (Ok(Outcome::PanelRows(Vec::new())), false);
+            };
+            store.data_mut().running = true;
+            let wit_sort = sort.map(|s| panel_ui::TableSort {
+                column: s.column,
+                descending: s.descending,
+            });
+            let outcome =
+                match panels.call_panel_rows(&mut *store, &panel, &key, start, count, wit_sort) {
+                    Ok(rows) => (
+                        Ok(Outcome::PanelRows(
+                            rows.into_iter().map(protocol_table_row).collect(),
+                        )),
+                        false,
+                    ),
+                    Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
+                };
+            store.data_mut().running = false;
+            outcome
+        }
+        Request::SavePanel { panel } => {
+            let Some(panels) = panels else {
+                return (Ok(Outcome::PanelState(None)), false);
+            };
+            store.data_mut().running = true;
+            let outcome = match panels.call_save_panel(&mut *store, &panel) {
+                Ok(state) => (Ok(Outcome::PanelState(state)), false),
+                Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
+            };
+            store.data_mut().running = false;
+            outcome
+        }
+        Request::ClosePanel { panel } => {
+            let Some(panels) = panels else {
+                return (Ok(Outcome::PanelClosed), false);
+            };
+            store.data_mut().running = true;
+            let outcome = match panels.call_close_panel(&mut *store, &panel) {
+                Ok(()) => (Ok(Outcome::PanelClosed), false),
+                Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
+            };
+            store.data_mut().running = false;
+            outcome
+        }
         Request::Shutdown => (Ok(Outcome::Ran(None)), false),
+    }
+}
+
+fn wit_panel_event(event: protocol::PanelEvent) -> panel_guest::Event {
+    match event {
+        protocol::PanelEvent::Button(key) => panel_guest::Event::Button(key),
+        protocol::PanelEvent::TextChanged { key, value } => {
+            panel_guest::Event::TextChanged((key, value))
+        }
+        protocol::PanelEvent::NumberChanged { key, value } => {
+            panel_guest::Event::NumberChanged((key, value))
+        }
+        protocol::PanelEvent::CheckboxChanged { key, checked } => {
+            panel_guest::Event::CheckboxChanged((key, checked))
+        }
+        protocol::PanelEvent::ChoiceChanged { key, value } => {
+            panel_guest::Event::ChoiceChanged((key, value))
+        }
+        protocol::PanelEvent::CursorMoved(address) => panel_guest::Event::CursorMoved(address),
+        protocol::PanelEvent::Refresh => panel_guest::Event::Refresh,
+    }
+}
+
+fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
+    protocol::ViewTree {
+        root: tree.root,
+        nodes: tree
+            .nodes
+            .into_iter()
+            .map(|node| protocol::ViewNode {
+                key: node.key,
+                kind: match node.kind {
+                    panel_ui::NodeKind::Column(c) => protocol::NodeKind::Column(c),
+                    panel_ui::NodeKind::Row(c) => protocol::NodeKind::Row(c),
+                    panel_ui::NodeKind::Heading(h) => protocol::NodeKind::Heading(h),
+                    panel_ui::NodeKind::Text(t) => protocol::NodeKind::Text(protocol::TextNode {
+                        text: t.text,
+                        style: match t.style {
+                            panel_ui::TextStyle::Normal => protocol::TextStyle::Normal,
+                            panel_ui::TextStyle::Muted => protocol::TextStyle::Muted,
+                            panel_ui::TextStyle::Monospace => protocol::TextStyle::Monospace,
+                            panel_ui::TextStyle::Error => protocol::TextStyle::Error,
+                        },
+                    }),
+                    panel_ui::NodeKind::AddressLink(l) => {
+                        protocol::NodeKind::AddressLink(protocol::AddressLink {
+                            address: l.address,
+                            label: l.label,
+                        })
+                    }
+                    panel_ui::NodeKind::Table(t) => {
+                        protocol::NodeKind::Table(protocol::TableNode {
+                            columns: t
+                                .columns
+                                .into_iter()
+                                .map(|c| protocol::TableColumn {
+                                    label: c.label,
+                                    sortable: c.sortable,
+                                })
+                                .collect(),
+                            row_count: t.row_count,
+                            sort: t.sort.map(|s| protocol::TableSort {
+                                column: s.column,
+                                descending: s.descending,
+                            }),
+                        })
+                    }
+                    panel_ui::NodeKind::Tree(t) => protocol::NodeKind::Tree(protocol::TreeNode {
+                        roots: t.roots,
+                        items: t
+                            .items
+                            .into_iter()
+                            .map(|item| protocol::TreeItem {
+                                key: item.key,
+                                label: item.label,
+                                detail: item.detail,
+                                address: item.address,
+                                children: item.children,
+                            })
+                            .collect(),
+                    }),
+                    panel_ui::NodeKind::Button(b) => {
+                        protocol::NodeKind::Button(protocol::ButtonNode {
+                            label: b.label,
+                            style: match b.style {
+                                panel_ui::ButtonStyle::Normal => protocol::ButtonStyle::Normal,
+                                panel_ui::ButtonStyle::Primary => protocol::ButtonStyle::Primary,
+                                panel_ui::ButtonStyle::Destructive => {
+                                    protocol::ButtonStyle::Destructive
+                                }
+                            },
+                            disabled: b.disabled,
+                        })
+                    }
+                    panel_ui::NodeKind::TextField(f) => {
+                        protocol::NodeKind::TextField(protocol::TextInputNode {
+                            label: f.label,
+                            value: f.value,
+                            placeholder: f.placeholder,
+                        })
+                    }
+                    panel_ui::NodeKind::NumberField(f) => {
+                        protocol::NodeKind::NumberField(protocol::NumberInputNode {
+                            label: f.label,
+                            value: f.value,
+                            min: f.min,
+                            max: f.max,
+                        })
+                    }
+                    panel_ui::NodeKind::CheckBox(c) => {
+                        protocol::NodeKind::CheckBox(protocol::CheckboxNode {
+                            label: c.label,
+                            checked: c.checked,
+                        })
+                    }
+                    panel_ui::NodeKind::Select(s) => {
+                        protocol::NodeKind::Select(protocol::SelectNode {
+                            label: s.label,
+                            value: s.value,
+                            options: s
+                                .options
+                                .into_iter()
+                                .map(|o| protocol::ui::ChoiceOption {
+                                    value: o.value,
+                                    label: o.label,
+                                })
+                                .collect(),
+                        })
+                    }
+                    panel_ui::NodeKind::Code(c) => protocol::NodeKind::Code(c),
+                    panel_ui::NodeKind::EmptyState(e) => {
+                        protocol::NodeKind::EmptyState(protocol::EmptyStateNode {
+                            title: e.title,
+                            description: e.description,
+                        })
+                    }
+                    panel_ui::NodeKind::Progress(p) => {
+                        protocol::NodeKind::Progress(protocol::ProgressNode {
+                            done: p.done,
+                            total: p.total,
+                            message: p.message,
+                        })
+                    }
+                },
+            })
+            .collect(),
+    }
+}
+
+fn protocol_table_row(row: panel_ui::TableRow) -> protocol::TableRow {
+    protocol::TableRow {
+        key: row.key,
+        cells: row
+            .cells
+            .into_iter()
+            .map(|cell| match cell {
+                panel_ui::TableCell::Text(t) => protocol::TableCell::Text(t),
+                panel_ui::TableCell::AddressLink(l) => {
+                    protocol::TableCell::AddressLink(protocol::AddressLink {
+                        address: l.address,
+                        label: l.label,
+                    })
+                }
+            })
+            .collect(),
     }
 }
 
@@ -187,7 +478,10 @@ pub(crate) fn valid_local_id(id: &str) -> bool {
 }
 
 // Checks the manifest and converts it to the protocol's form.
-fn manifest_of(manifest: extension::ExtensionManifest) -> Result<protocol::Manifest, Failure> {
+fn manifest_of(
+    manifest: extension::ExtensionManifest,
+    exports_panels: bool,
+) -> Result<protocol::Manifest, Failure> {
     if !valid_extension_id(&manifest.id) {
         return Err(Failure::Manifest(format!(
             "The extension ID {:?} must be 1 to 64 ASCII lowercase letters, digits, `-`, and `.`, \
@@ -235,7 +529,8 @@ fn manifest_of(manifest: extension::ExtensionManifest) -> Result<protocol::Manif
     for pref in manifest.preferences {
         if !valid_local_id(&pref.key) {
             return Err(Failure::Manifest(format!(
-                "The preference key {:?} must be 1 to 64 ASCII lowercase letters, digits, and `-`,                  starting and ending with a letter or digit",
+                "The preference key {:?} must be 1 to 64 ASCII lowercase letters, digits, and `-`, \
+                 starting and ending with a letter or digit",
                 pref.key
             )));
         }
@@ -360,6 +655,65 @@ fn manifest_of(manifest: extension::ExtensionManifest) -> Result<protocol::Manif
             place,
         });
     }
+
+    if !manifest.panels.is_empty() && !exports_panels {
+        return Err(Failure::Manifest(
+            "Extension declares panels in its manifest but does not export the panels interface"
+                .into(),
+        ));
+    }
+    let mut panels: Vec<protocol::Panel> = Vec::with_capacity(manifest.panels.len());
+    for panel in manifest.panels {
+        if !valid_local_id(&panel.id) {
+            return Err(Failure::Manifest(format!(
+                "The panel ID {:?} must be 1 to 64 ASCII lowercase letters, digits, and `-`, \
+                 starting and ending with a letter or digit",
+                panel.id
+            )));
+        }
+        if panels.iter().any(|other| other.id == panel.id) {
+            return Err(Failure::Manifest(format!(
+                "The panel ID {:?} appears twice",
+                panel.id
+            )));
+        }
+        if panel.title.trim().is_empty() {
+            return Err(Failure::Manifest(format!(
+                "Panel {:?} must have a non-empty title",
+                panel.id
+            )));
+        }
+        let placement = match panel.placement {
+            wit_panels::PanelPlacement::Left => protocol::PanelPlacement::Left,
+            wit_panels::PanelPlacement::Right => protocol::PanelPlacement::Right,
+            wit_panels::PanelPlacement::Bottom => protocol::PanelPlacement::Bottom,
+            wit_panels::PanelPlacement::Center => protocol::PanelPlacement::Center,
+            wit_panels::PanelPlacement::Detached(size) => {
+                if size.width == 0 || size.height == 0 {
+                    return Err(Failure::Manifest(format!(
+                        "Detached panel {:?} must have a non-zero window size",
+                        panel.id
+                    )));
+                }
+                protocol::PanelPlacement::Detached(protocol::WindowSize {
+                    width: size.width,
+                    height: size.height,
+                })
+            }
+        };
+        let scope = match panel.scope {
+            wit_panels::PanelScope::ProgramView => protocol::PanelScope::ProgramView,
+            wit_panels::PanelScope::Application => protocol::PanelScope::Application,
+        };
+        panels.push(protocol::Panel {
+            id: panel.id,
+            title: panel.title,
+            placement,
+            scope,
+            follows_cursor: panel.follows_cursor,
+        });
+    }
+
     Ok(protocol::Manifest {
         api: "0.1.0".into(),
         id: manifest.id,
@@ -370,6 +724,7 @@ fn manifest_of(manifest: extension::ExtensionManifest) -> Result<protocol::Manif
         commands,
         menu_items,
         preferences: prefs,
+        panels,
     })
 }
 

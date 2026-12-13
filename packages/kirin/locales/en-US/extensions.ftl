@@ -58,3 +58,13 @@ extension-dialog-number-invalid = { $field } must be a whole number.
 extension-dialog-number-min = { $field } must be at least { $min }.
 extension-dialog-number-max = { $field } must be at most { $max }.
 extension-dialog-file-filter = Allowed files
+
+extension-panel-show = Show { $title }
+extension-panel-loading = Loading panel…
+extension-panel-busy = Extension is running a command…
+extension-panel-reload = Reload
+extension-panel-no-program = Open a program to use this panel.
+extension-panel-rows-empty = No rows
+extension-panel-rows-range = Showing { $start }–{ $end } of { $total }
+extension-panel-prev-page = Previous
+extension-panel-next-page = Next

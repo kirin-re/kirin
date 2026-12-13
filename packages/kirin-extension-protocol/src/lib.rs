@@ -26,6 +26,7 @@ pub mod common;
 pub mod dialogs;
 pub mod functions;
 pub mod instructions;
+pub mod panels;
 pub mod preferences;
 pub mod program;
 pub mod references;
@@ -37,17 +38,23 @@ pub use commands::{
     AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Subject,
 };
 pub use common::{CallError, Permission};
+pub use dialogs::{DialogFile, Form as DialogForm};
 pub use functions::Function;
 pub use instructions::Instruction;
+pub use panels::{Panel, PanelEvent, PanelPlacement, PanelScope, WindowSize};
 pub use preferences::{
     ChoiceOption, ChoicePreference, DecimalPreference, NumberPreference, Preference,
     PreferenceKind, PreferenceValue,
 };
 pub use program::{ProgramInfo, Region};
 pub use references::Reference;
-pub use dialogs::{DialogFile, Form as DialogForm};
 pub use storage::Scope;
-pub use ui::{ChoiceField, Field, FieldKind, FieldValue, NumberField, TextField};
+pub use ui::{
+    AddressLink, ButtonNode, ButtonStyle, CheckboxNode, ChoiceField, EmptyStateNode, Field,
+    FieldKind, FieldValue, MAX_TREE_DEPTH, MAX_TREE_NODES, NodeKind, NumberField, NumberInputNode,
+    ProgressNode, SelectNode, TableCell, TableColumn, TableNode, TableRow, TableSort, TextField,
+    TextInputNode, TextNode, TextStyle, TreeItem, TreeNode, ViewNode, ViewTree,
+};
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -57,7 +64,7 @@ use std::path::PathBuf;
 /// Postcard is not self-describing, so Kirin and the host must be built from the same message
 /// definitions. Raise this version whenever the encoded form of a message changes, including a
 /// change to a `kirin-core` type that a message carries.
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 
 /// First frame the host writes. Its encoding does not change across protocol versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +120,35 @@ pub enum Request {
         command: String,
         invocation: Invocation,
     },
+    /// Opens a dockable extension panel (RFC 0011). Outcome is [`Outcome::PanelTree`].
+    OpenPanel {
+        panel: String,
+        state: Option<String>,
+    },
+    /// Delivers an event to an open extension panel (RFC 0011). Outcome is [`Outcome::PanelTree`].
+    PanelEvent {
+        panel: String,
+        event: PanelEvent,
+    },
+    /// Fetches virtualized table rows `[start, start + count)` (RFC 0011). Outcome is
+    /// [`Outcome::PanelRows`].
+    PanelRows {
+        panel: String,
+        key: String,
+        start: u32,
+        count: u32,
+        sort: Option<TableSort>,
+    },
+    /// Asks the panel for its opaque saved session state (RFC 0011). Outcome is
+    /// [`Outcome::PanelState`].
+    SavePanel {
+        panel: String,
+    },
+    /// Notifies the extension that a panel was closed (RFC 0011). Outcome is
+    /// [`Outcome::PanelClosed`].
+    ClosePanel {
+        panel: String,
+    },
     /// Asks the resident host process to exit cleanly.
     Shutdown,
 }
@@ -160,6 +196,9 @@ pub struct Manifest {
     /// Preferences declared by the extension.
     #[serde(default)]
     pub preferences: Vec<Preference>,
+    /// Dockable panels declared by the extension (RFC 0011).
+    #[serde(default)]
+    pub panels: Vec<Panel>,
 }
 
 //
@@ -198,6 +237,14 @@ pub enum Outcome {
     Manifest(Manifest),
     /// The command finished, with the message it returned for the user.
     Ran(Option<String>),
+    /// View tree returned by `open-panel` or `panel-event`.
+    PanelTree(ViewTree),
+    /// Virtualized table rows returned by `panel-rows`.
+    PanelRows(Vec<TableRow>),
+    /// Opaque saved session state returned by `save-panel`.
+    PanelState(Option<String>),
+    /// Acknowledgement of `close-panel`.
+    PanelClosed,
 }
 
 /// Reason a request failed.
@@ -212,7 +259,7 @@ pub enum Failure {
     Trap(String),
     /// The extension's manifest is malformed. The string says which field.
     Manifest(String),
-    /// The command returned an error. The string is its message for the user.
+    /// The command or panel handler returned an error. The string is its message for the user.
     Command(String),
 }
 

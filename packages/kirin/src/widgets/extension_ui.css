@@ -1,0 +1,215 @@
+.kirin-ext-ui {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.kirin-ext-ui__column {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.kirin-ext-ui__row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.kirin-ext-ui__heading {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--foreground);
+}
+
+.kirin-ext-ui__text {
+    font-size: 13px;
+    color: var(--foreground);
+}
+
+.kirin-ext-ui__text--muted {
+    font-size: 12px;
+    color: var(--muted-foreground);
+}
+
+.kirin-ext-ui__text--mono {
+    font-size: 12px;
+    font-family: var(--font-mono);
+    color: var(--foreground);
+}
+
+.kirin-ext-ui__text--error {
+    font-size: 12px;
+    color: var(--destructive);
+}
+
+.kirin-ext-ui__address {
+    font-size: 12px;
+    font-family: var(--font-mono);
+    color: var(--primary);
+    cursor: pointer;
+}
+
+.kirin-ext-ui__code {
+    font-size: 12px;
+    font-family: var(--font-mono);
+    color: var(--foreground);
+    background-color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.kirin-ext-ui__field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 140px;
+}
+
+.kirin-ext-ui__label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--foreground);
+}
+
+.kirin-ext-ui__checkbox-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}
+
+.kirin-ext-ui__table {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    width: 100%;
+}
+
+.kirin-ext-ui__table-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background-color: var(--muted);
+    border-bottom: 1px solid var(--border);
+}
+
+.kirin-ext-ui__table-col {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+}
+
+.kirin-ext-ui__table-col--sortable {
+    cursor: pointer;
+    color: var(--foreground);
+}
+
+.kirin-ext-ui__table-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--border);
+}
+
+.kirin-ext-ui__table-cell {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--foreground);
+}
+
+.kirin-ext-ui__table-footer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    background-color: var(--muted);
+    font-size: 12px;
+    color: var(--muted-foreground);
+}
+
+.kirin-ext-ui__tree {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+}
+
+.kirin-ext-ui__tree-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    border-radius: 4px;
+}
+
+.kirin-ext-ui__tree-toggle {
+    width: 16px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    cursor: pointer;
+}
+
+.kirin-ext-ui__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 24px 16px;
+}
+
+.kirin-ext-ui__progress {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background-color: var(--muted);
+}
+
+.kirin-ext-panel__banner {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    background-color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted-foreground);
+}
+
+.kirin-ext-panel__error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 16px;
+}
+
+.kirin-ext-panel__page {
+    width: 100%;
+    height: 100%;
+}

@@ -44,6 +44,15 @@ pub struct ExtensionCatalog {
     pub broken: Vec<Broken>,
 }
 
+/// Notification broadcast to open panels of an extension when a command finishes or fails.
+#[derive(Clone, Debug)]
+pub enum PanelNotice {
+    /// A command of the extension completed cleanly; panels should refresh.
+    CommandFinished,
+    /// A command on the extension's host was cancelled or crashed; panels should show Reload.
+    HostFailed(String),
+}
+
 /// Shared handles for extension discovery, reloading, and running.
 #[derive(Copy, Clone)]
 pub struct ExtensionManager {
@@ -51,6 +60,10 @@ pub struct ExtensionManager {
     pub catalog: RwSignal<ExtensionCatalog, LocalStorage>,
     pub running: RwSignal<Option<Cancellation>, LocalStorage>,
     pub reloading: RwSignal<bool, LocalStorage>,
+    /// Extension ID currently running a command (so its open panels show a busy state).
+    pub busy_extension: RwSignal<Option<String>, LocalStorage>,
+    /// Monotonic sequence + extension ID + lifecycle notice for open panels.
+    pub panel_notice: RwSignal<Option<(u64, String, PanelNotice)>, LocalStorage>,
 }
 
 thread_local! {
@@ -70,6 +83,8 @@ pub fn register() {
         catalog: RwSignal::new_local(ExtensionCatalog::default()),
         running: RwSignal::new_local(None),
         reloading: RwSignal::new_local(false),
+        busy_extension: RwSignal::new_local(None),
+        panel_notice: RwSignal::new_local(None),
     };
     MANAGER.with(|slot| slot.set(Some(mgr)));
 
@@ -347,6 +362,10 @@ fn register_extension(mgr: ExtensionManager, extension: Arc<Extension>) {
     if !menu_contributions.is_empty() {
         app.menus.extend(menu_contributions);
     }
+
+    if !manifest.panels.is_empty() {
+        crate::panels::extension_panel::register_panels(mgr, host, extension);
+    }
 }
 
 fn requirements_for(applies_to: AppliesTo) -> &'static [Requirement] {
@@ -546,6 +565,10 @@ fn start(
     }
     let cancel = Cancellation::default();
     running.set(Some(cancel.clone()));
+    let busy_ext_id = extension.manifest.id.clone();
+    if let Some(mgr) = manager() {
+        mgr.busy_extension.set(Some(busy_ext_id.clone()));
+    }
     let label = extension.manifest.commands[index].label.clone();
     app.hub.set_activity(
         ACTIVITY,
@@ -652,6 +675,18 @@ fn start(
         };
 
         running.set(None);
+        if let Some(mgr) = manager() {
+            mgr.busy_extension.set(None);
+            let next_seq = mgr
+                .panel_notice
+                .with_untracked(|n| n.as_ref().map_or(1, |(seq, _, _)| seq.wrapping_add(1)));
+            let notice = match &outcome {
+                Ok(_) => PanelNotice::CommandFinished,
+                Err(RunError::Cancelled) => PanelNotice::HostFailed(tr!("extension-cancelled")),
+                Err(RunError::Failed(reason)) => PanelNotice::HostFailed(reason.clone()),
+            };
+            mgr.panel_notice.set(Some((next_seq, busy_ext_id, notice)));
+        }
         let _ = poll.await;
         App::get().hub.set_activity(ACTIVITY, None);
         let frame = workspace.frame;

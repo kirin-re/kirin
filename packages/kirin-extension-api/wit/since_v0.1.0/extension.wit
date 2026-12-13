@@ -1,8 +1,9 @@
 /// The interface between Kirin and its extensions.
 ///
-/// An extension is a WebAssembly component that targets the world `kirin`. It exports
-/// `extension` and imports the section interfaces. Kirin runs it in a separate process with
-/// no access to the file system or the network.
+/// An extension is a WebAssembly component that targets the world `kirin` (or `kirin-panels` when
+/// it contributes dockable panels). It exports `extension` (and optionally `panels`) and imports
+/// the section interfaces. Kirin runs it in a separate process with no access to the file system
+/// or the network.
 ///
 /// This directory is frozen once the version is released. A later API version gets a
 /// directory of its own, and Kirin keeps running extensions built against this one.
@@ -12,6 +13,7 @@ package kirin:extension@0.1.0;
 interface extension {
     use common.{permission};
     use commands.{command, invocation};
+    use ui.{panel};
     use preferences.{preference};
 
     /// Named spot in a menu where an extension can place a command (RFC 0008).
@@ -44,7 +46,7 @@ interface extension {
         id: string,
         /// Name shown to the user.
         name: string,
-        /// Version of the extension, preferably in semver form.
+        /// Version of the extension itself, preferably in semver form.
         version: string,
         /// One-paragraph summary of what the extension does.
         description: string,
@@ -56,6 +58,8 @@ interface extension {
         menu-items: list<menu-item>,
         /// Preferences that Kirin shows on the extension's page in Preferences.
         preferences: list<preference>,
+        /// Dockable panels contributed by this extension (RFC 0011).
+        panels: list<panel>,
     }
 
     /// Returns the manifest.
@@ -71,7 +75,7 @@ interface extension {
     run-command: func(command: string, invocation: invocation) -> result<option<string>, string>;
 }
 
-/// World that every extension targets.
+/// World that command-only extensions target.
 world kirin {
     import log;
     import commands;
@@ -85,4 +89,11 @@ world kirin {
     import dialogs;
 
     export extension;
+}
+
+/// World that extensions contributing dockable panels target (RFC 0011).
+world kirin-panels {
+    include kirin;
+
+    export panels;
 }

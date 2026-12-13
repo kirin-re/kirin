@@ -1,8 +1,11 @@
 package kirin:extension@0.1.0;
 
-/// Shared declarative UI field and component types used by dialogs (RFC 0009) and panels (RFC 0011).
+/// Shared declarative UI field and view-tree types used by dialogs (RFC 0009) and panels
+/// (RFC 0011).
 interface ui {
-    /// One selectable option in a choice field.
+    use common.{address};
+
+    /// One selectable option in a choice field or select input.
     record choice-option {
         value: string,
         label: string,
@@ -35,7 +38,7 @@ interface ui {
         choice(choice-field),
     }
 
-    /// Declarative field shown in a dialog form or panel.
+    /// Declarative field shown in a dialog form.
     record field {
         label: string,
         description: option<string>,
@@ -48,5 +51,203 @@ interface ui {
         number(s64),
         checkbox(bool),
         choice(string),
+    }
+
+    /// Visual emphasis of a `text` node in a panel view tree.
+    enum text-style {
+        normal,
+        muted,
+        monospace,
+        error,
+    }
+
+    /// Visual variant of a `button` node in a panel view tree.
+    enum button-style {
+        normal,
+        primary,
+        destructive,
+    }
+
+    /// Address link that navigates the active program view when clicked.
+    record address-link {
+        address: address,
+        /// Optional display label; when `none`, Kirin formats the address and symbol name.
+        label: option<string>,
+    }
+
+    /// Column definition of a virtualized panel table.
+    record table-column {
+        label: string,
+        sortable: bool,
+    }
+
+    /// Sort order of a virtualized panel table.
+    record table-sort {
+        column: u32,
+        descending: bool,
+    }
+
+    /// One cell of a table row.
+    variant table-cell {
+        text(string),
+        address-link(address-link),
+    }
+
+    /// One row returned by `panel-rows`.
+    record table-row {
+        key: string,
+        cells: list<table-cell>,
+    }
+
+    /// Virtualized table declaration in a panel view tree.
+    ///
+    /// Kirin asks the extension for visible rows via `panel-rows`.
+    record table-node {
+        columns: list<table-column>,
+        row-count: u32,
+        sort: option<table-sort>,
+    }
+
+    /// One expandable item in a `tree` node, referencing child item indexes in `tree-node.items`.
+    record tree-item {
+        key: string,
+        label: string,
+        detail: option<string>,
+        address: option<address>,
+        children: list<u32>,
+    }
+
+    /// Expandable tree widget represented as an indexed list of items and root indexes.
+    record tree-node {
+        roots: list<u32>,
+        items: list<tree-item>,
+    }
+
+    /// Text node with visual style.
+    record text-node {
+        text: string,
+        style: text-style,
+    }
+
+    /// Button node that emits `panel-event.button(key)`.
+    record button-node {
+        label: string,
+        style: button-style,
+        disabled: bool,
+    }
+
+    /// Text input node that emits `panel-event.text-changed((key, value))`.
+    record text-input-node {
+        label: option<string>,
+        value: string,
+        placeholder: option<string>,
+    }
+
+    /// Number input node that emits `panel-event.number-changed((key, value))`.
+    record number-input-node {
+        label: option<string>,
+        value: s64,
+        min: option<s64>,
+        max: option<s64>,
+    }
+
+    /// Checkbox node that emits `panel-event.checkbox-changed((key, checked))`.
+    record checkbox-node {
+        label: string,
+        checked: bool,
+    }
+
+    /// Select input node that emits `panel-event.choice-changed((key, value))`.
+    record select-node {
+        label: option<string>,
+        value: string,
+        options: list<choice-option>,
+    }
+
+    /// Empty-state placeholder node.
+    record empty-state-node {
+        title: string,
+        description: option<string>,
+    }
+
+    /// Progress indicator node (`total == 0` renders an indeterminate progress indicator).
+    record progress-node {
+        done: u64,
+        total: u64,
+        message: string,
+    }
+
+    /// Kind of one node in a [`view-tree`]. Container variants (`column`, `row`) hold child node
+    /// indexes into `view-tree.nodes`.
+    variant node-kind {
+        column(list<u32>),
+        row(list<u32>),
+        heading(string),
+        text(text-node),
+        address-link(address-link),
+        table(table-node),
+        tree(tree-node),
+        button(button-node),
+        text-field(text-input-node),
+        number-field(number-input-node),
+        check-box(checkbox-node),
+        select(select-node),
+        code(string),
+        empty-state(empty-state-node),
+        progress(progress-node),
+    }
+
+    /// One node in a [`view-tree`], with an optional stable key for preserving focus, scroll, and
+    /// expansion state across updates.
+    record view-node {
+        key: option<string>,
+        kind: node-kind,
+    }
+
+    /// Declarative view tree returned by a panel.
+    ///
+    /// Represented as an indexed arena (`nodes` + `root`) because WIT forbids recursive value
+    /// types. Capped at 10,000 nodes and maximum nesting depth 64.
+    record view-tree {
+        root: u32,
+        nodes: list<view-node>,
+    }
+
+    /// Initial logical pixel size for a detached panel window.
+    record window-size {
+        width: u32,
+        height: u32,
+    }
+
+    /// Where a panel opens the first time.
+    variant panel-placement {
+        left,
+        right,
+        bottom,
+        center,
+        /// Opens in a detached window with the given initial size in logical pixels.
+        detached(window-size),
+    }
+
+    /// Controls how open panel instances are keyed.
+    enum panel-scope {
+        /// One panel instance per program view (like Strings and Types).
+        program-view,
+        /// One panel instance for the whole application.
+        application,
+    }
+
+    /// Panel declaration in the extension manifest.
+    record panel {
+        /// Unique within the extension, such as `findings`.
+        id: string,
+        /// Title of the panel's tab.
+        title: string,
+        /// Where the panel opens the first time.
+        placement: panel-placement,
+        /// Controls how open instances are keyed.
+        scope: panel-scope,
+        /// If true, Kirin sends a `cursor-moved` event when the active program view's cursor moves.
+        follows-cursor: bool,
     }
 }

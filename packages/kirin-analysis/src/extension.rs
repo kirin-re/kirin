@@ -21,7 +21,7 @@ use crate::{Cancellation, paths};
 use kirin_engine_protocol::frame;
 use kirin_extension_protocol::{
     Call, CallError, Envelope, Failure, Hello, Invocation, Level, Load, Manifest, Message, Outcome,
-    PROTOCOL, Request, Return, annotations,
+    PROTOCOL, PanelEvent, Request, Return, TableRow, TableSort, ViewTree, annotations,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -30,7 +30,11 @@ use std::{
     io::{self, BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Stdio},
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -291,13 +295,33 @@ impl Drop for ResidentProcess {
     }
 }
 
+struct ResidentSlot {
+    /// Serializes requests to the single Wasmtime instance of this component.
+    process: Mutex<Option<ResidentProcess>>,
+    /// Number of open panels pinning this host alive (skips idle reap and soft memory recycle).
+    pins: AtomicUsize,
+}
+
+impl ResidentSlot {
+    fn new() -> Self {
+        Self {
+            process: Mutex::new(None),
+            pins: AtomicUsize::new(0),
+        }
+    }
+
+    fn is_pinned(&self) -> bool {
+        self.pins.load(Ordering::Relaxed) > 0
+    }
+}
+
 /// Handle to the host executable and its pool of lazy-resident host processes.
 ///
 /// Cloning a `Host` shares the same underlying pool of warm resident processes.
 #[derive(Clone)]
 pub struct Host {
     executable: PathBuf,
-    residents: Arc<Mutex<HashMap<PathBuf, ResidentProcess>>>,
+    residents: Arc<Mutex<HashMap<PathBuf, Arc<ResidentSlot>>>>,
 }
 
 impl std::fmt::Debug for Host {
@@ -337,34 +361,90 @@ impl Host {
         Self::new(EXECUTABLE)
     }
 
-    /// Stops any resident host processes that have been idle longer than [`IDLE_TIMEOUT`].
-    pub fn reap_idle(&self) {
+    fn slot(&self, component: &Path) -> Arc<ResidentSlot> {
         let mut residents = self.residents.lock().expect("extension host pool lock");
-        residents.retain(|_, process| process.last_used.elapsed() < IDLE_TIMEOUT);
+        residents
+            .entry(component.to_path_buf())
+            .or_insert_with(|| Arc::new(ResidentSlot::new()))
+            .clone()
+    }
+
+    /// Pins the resident host for `component` alive while a panel is open (RFC 0011).
+    ///
+    /// Pinned hosts are exempt from idle shutdown and soft memory recycling until every pin is
+    /// released with [`Self::unpin`].
+    pub fn pin(&self, component: &Path) {
+        self.slot(component).pins.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Releases one open-panel pin for `component`.
+    pub fn unpin(&self, component: &Path) {
+        let slot = {
+            let residents = self.residents.lock().expect("extension host pool lock");
+            residents.get(component).cloned()
+        };
+        if let Some(slot) = slot {
+            let _ = slot
+                .pins
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                    Some(n.saturating_sub(1))
+                });
+        }
+    }
+
+    /// Returns whether `component` currently has at least one open-panel pin.
+    pub fn is_pinned(&self, component: &Path) -> bool {
+        let residents = self.residents.lock().expect("extension host pool lock");
+        residents.get(component).is_some_and(|slot| slot.is_pinned())
+    }
+
+    /// Stops any unpinned resident host processes that have been idle longer than [`IDLE_TIMEOUT`].
+    pub fn reap_idle(&self) {
+        let slots: Vec<(PathBuf, Arc<ResidentSlot>)> = {
+            let residents = self.residents.lock().expect("extension host pool lock");
+            residents
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        };
+        for (_, slot) in slots {
+            if slot.is_pinned() {
+                continue;
+            }
+            if let Ok(mut guard) = slot.process.try_lock()
+                && guard
+                    .as_ref()
+                    .is_some_and(|process| process.last_used.elapsed() >= IDLE_TIMEOUT)
+                && let Some(process) = guard.take()
+            {
+                process.shutdown();
+            }
+        }
     }
 
     /// Stops the resident host process for `component`, if one is running.
     pub fn stop(&self, component: &Path) {
-        let removed = self
-            .residents
-            .lock()
-            .expect("extension host pool lock")
-            .remove(component);
-        if let Some(process) = removed {
+        let slot = {
+            let mut residents = self.residents.lock().expect("extension host pool lock");
+            residents.remove(component)
+        };
+        if let Some(slot) = slot
+            && let Some(process) = slot.process.lock().expect("resident process lock").take()
+        {
             process.shutdown();
         }
     }
 
     /// Stops all warm resident host processes.
     pub fn stop_all(&self) {
-        let drained: Vec<_> = self
-            .residents
-            .lock()
-            .expect("extension host pool lock")
-            .drain()
-            .collect();
-        for (_, process) in drained {
-            process.shutdown();
+        let drained: Vec<_> = {
+            let mut residents = self.residents.lock().expect("extension host pool lock");
+            residents.drain().collect()
+        };
+        for (_, slot) in drained {
+            if let Some(process) = slot.process.lock().expect("resident process lock").take() {
+                process.shutdown();
+            }
         }
     }
 
@@ -429,8 +509,48 @@ impl Host {
                 }
                 Ok(manifest)
             }
-            Outcome::Ran(_) => Err(Error::Protocol("a run outcome for a manifest".into())),
+            other => Err(Error::Protocol(format!(
+                "unexpected outcome for a manifest: {other:?}"
+            ))),
         }
+    }
+
+    /// Sends one `request` to the lazy-resident host process for `component`, spawning it lazily
+    /// on first use and serializing concurrent requests on the same component.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] if the host fails, traps, crashes, or is cancelled.
+    pub fn request(
+        &self,
+        component: &Path,
+        request: Request,
+        cancel: &Cancellation,
+        answer: impl FnMut(Call) -> Return,
+        report: impl FnMut(Report),
+    ) -> Result<Outcome, Error> {
+        self.reap_idle();
+        let slot = self.slot(component);
+        let mut guard = slot.process.lock().expect("resident process lock");
+        let mut process = match guard.take() {
+            Some(existing) => existing,
+            None => ResidentProcess::spawn(&self.executable, component)?,
+        };
+
+        let result = process.exchange(request, None, cancel, answer, report);
+
+        let keep_warm = match &result {
+            Ok(_) | Err(Error::Failed(Failure::Command(_))) => {
+                slot.is_pinned() || !process.exceeds_soft_memory()
+            }
+            Err(_) => false,
+        };
+        if keep_warm {
+            *guard = Some(process);
+        } else {
+            process.shutdown();
+        }
+        result
     }
 
     /// Runs `command` of the extension at `component` and returns its message for the user.
@@ -451,44 +571,177 @@ impl Host {
         answer: impl FnMut(Call) -> Return,
         report: impl FnMut(Report),
     ) -> Result<Option<String>, Error> {
-        self.reap_idle();
-        let mut process = {
-            let mut residents = self.residents.lock().expect("extension host pool lock");
-            residents.remove(component)
-        };
-        let mut process = match process.take() {
-            Some(existing) => existing,
-            None => ResidentProcess::spawn(&self.executable, component)?,
-        };
-
-        let result = process.exchange(
+        match self.request(
+            component,
             Request::Run {
                 command: command.to_owned(),
                 invocation,
             },
-            None,
             cancel,
             answer,
             report,
-        );
-
-        let keep_warm = match &result {
-            Ok(_) => !process.exceeds_soft_memory(),
-            Err(Error::Failed(Failure::Command(_))) => !process.exceeds_soft_memory(),
-            Err(_) => false,
-        };
-        if keep_warm {
-            self.residents
-                .lock()
-                .expect("extension host pool lock")
-                .insert(component.to_path_buf(), process);
-        } else {
-            process.shutdown();
-        }
-
-        match result? {
+        )? {
             Outcome::Ran(message) => Ok(message),
-            Outcome::Manifest(_) => Err(Error::Protocol("a manifest for a run".into())),
+            other => Err(Error::Protocol(format!(
+                "unexpected outcome for a run: {other:?}"
+            ))),
+        }
+    }
+
+    /// Opens panel `panel` of the extension at `component` with its opaque saved session state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] if the host or panel handler fails.
+    pub fn open_panel(
+        &self,
+        component: &Path,
+        panel: &str,
+        state: Option<String>,
+        cancel: &Cancellation,
+        answer: impl FnMut(Call) -> Return,
+        report: impl FnMut(Report),
+    ) -> Result<ViewTree, Error> {
+        match self.request(
+            component,
+            Request::OpenPanel {
+                panel: panel.to_owned(),
+                state,
+            },
+            cancel,
+            answer,
+            report,
+        )? {
+            Outcome::PanelTree(tree) => Ok(tree),
+            other => Err(Error::Protocol(format!(
+                "unexpected outcome for open-panel: {other:?}"
+            ))),
+        }
+    }
+
+    /// Delivers `event` to open panel `panel` of the extension at `component`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] if the host or panel handler fails.
+    pub fn panel_event(
+        &self,
+        component: &Path,
+        panel: &str,
+        event: PanelEvent,
+        cancel: &Cancellation,
+        answer: impl FnMut(Call) -> Return,
+        report: impl FnMut(Report),
+    ) -> Result<ViewTree, Error> {
+        match self.request(
+            component,
+            Request::PanelEvent {
+                panel: panel.to_owned(),
+                event,
+            },
+            cancel,
+            answer,
+            report,
+        )? {
+            Outcome::PanelTree(tree) => Ok(tree),
+            other => Err(Error::Protocol(format!(
+                "unexpected outcome for panel-event: {other:?}"
+            ))),
+        }
+    }
+
+    /// Requests virtualized rows `[start, start + count)` for table `key` in panel `panel`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] if the host fails.
+    pub fn panel_rows(
+        &self,
+        component: &Path,
+        panel: &str,
+        key: &str,
+        start: u32,
+        count: u32,
+        sort: Option<TableSort>,
+        cancel: &Cancellation,
+        answer: impl FnMut(Call) -> Return,
+        report: impl FnMut(Report),
+    ) -> Result<Vec<TableRow>, Error> {
+        match self.request(
+            component,
+            Request::PanelRows {
+                panel: panel.to_owned(),
+                key: key.to_owned(),
+                start,
+                count,
+                sort,
+            },
+            cancel,
+            answer,
+            report,
+        )? {
+            Outcome::PanelRows(rows) => Ok(rows),
+            other => Err(Error::Protocol(format!(
+                "unexpected outcome for panel-rows: {other:?}"
+            ))),
+        }
+    }
+
+    /// Asks panel `panel` for its opaque session state string.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] if the host fails.
+    pub fn save_panel(
+        &self,
+        component: &Path,
+        panel: &str,
+        cancel: &Cancellation,
+        answer: impl FnMut(Call) -> Return,
+        report: impl FnMut(Report),
+    ) -> Result<Option<String>, Error> {
+        match self.request(
+            component,
+            Request::SavePanel {
+                panel: panel.to_owned(),
+            },
+            cancel,
+            answer,
+            report,
+        )? {
+            Outcome::PanelState(state) => Ok(state),
+            other => Err(Error::Protocol(format!(
+                "unexpected outcome for save-panel: {other:?}"
+            ))),
+        }
+    }
+
+    /// Notifies the extension that panel `panel` closed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] if the host fails.
+    pub fn close_panel(
+        &self,
+        component: &Path,
+        panel: &str,
+        cancel: &Cancellation,
+        answer: impl FnMut(Call) -> Return,
+        report: impl FnMut(Report),
+    ) -> Result<(), Error> {
+        match self.request(
+            component,
+            Request::ClosePanel {
+                panel: panel.to_owned(),
+            },
+            cancel,
+            answer,
+            report,
+        )? {
+            Outcome::PanelClosed => Ok(()),
+            other => Err(Error::Protocol(format!(
+                "unexpected outcome for close-panel: {other:?}"
+            ))),
         }
     }
 }
@@ -583,4 +836,26 @@ fn log_diagnostics(stderr: std::process::ChildStderr) -> thread::JoinHandle<Stri
         }
         last
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pin_and_unpin_track_open_panel_count() {
+        let host = Host::new("kirin-extension-host");
+        let path = Path::new("/tmp/example.wasm");
+        assert!(!host.is_pinned(path));
+        host.pin(path);
+        host.pin(path);
+        assert!(host.is_pinned(path));
+        host.unpin(path);
+        assert!(host.is_pinned(path));
+        host.unpin(path);
+        assert!(!host.is_pinned(path));
+        // Extra unpin saturates at 0 without underflow.
+        host.unpin(path);
+        assert!(!host.is_pinned(path));
+    }
 }

@@ -7,6 +7,7 @@ pub mod alerts;
 pub mod assembly;
 pub mod controls;
 pub mod dialogs;
+pub mod extension_ui;
 pub mod filter;
 mod icon;
 pub mod location_menu;

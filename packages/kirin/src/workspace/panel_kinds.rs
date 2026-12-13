@@ -154,7 +154,7 @@ pub fn restore(record: PanelRecord) {
 }
 
 /// Returns the `&'static str` that the panel store uses for a saved kind name.
-fn kind_name(kind: &str) -> &'static str {
+pub(crate) fn kind_name(kind: &str) -> &'static str {
     // Each distinct name is leaked once. This costs little, because a session uses few kinds.
     thread_local! {
         static NAMES: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };

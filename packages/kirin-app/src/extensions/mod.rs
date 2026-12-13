@@ -16,6 +16,7 @@ mod annotations;
 pub mod dialogs;
 mod functions;
 mod instructions;
+pub mod panels;
 pub mod preferences;
 mod program;
 mod references;
@@ -27,11 +28,19 @@ pub use kirin_analysis::{
     extension::{Host, Report, folder, sha256_hex},
 };
 pub use dialogs::{DialogAnswerer, DialogRequest, DialogResponse};
+pub use panels::{
+    PanelContext, PanelQueue, PanelWork, StagedPanelTree, close_panel_best_effort, close_panel_on_snapshot,
+    open_panel_on_snapshot, panel_event_on_snapshot, panel_kind_id, panel_rows_on_snapshot,
+    save_panel_on_snapshot, show_panel_command_id,
+};
 pub use kirin_extension_protocol::{
-    AppliesTo, CallError, ChoiceField, Command, DialogFile, DialogForm, Field, FieldKind,
-    FieldValue, NumberField, TextField, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Level,
-    Manifest, MenuItem, MenuPlace, Permission, Preference, PreferenceKind, PreferenceValue, Scope,
-    Subject,
+    AddressLink, AppliesTo, ButtonNode, ButtonStyle, CallError, CheckboxNode, ChoiceField, Command,
+    DecompilerToken, DecompilerTokenKind, DialogFile, DialogForm, EmptyStateNode, Field, FieldKind,
+    FieldValue, Invocation, InvocationSource, Level, MAX_TREE_DEPTH, MAX_TREE_NODES, Manifest,
+    MenuItem, MenuPlace, NodeKind, NumberField, NumberInputNode, Panel, PanelEvent, PanelPlacement,
+    PanelScope, Permission, Preference, PreferenceKind, PreferenceValue, ProgressNode, Scope,
+    SelectNode, Subject, TableCell, TableColumn, TableNode, TableRow, TableSort, TextField,
+    TextInputNode, TextNode, TextStyle, TreeItem, TreeNode, ViewNode, ViewTree, WindowSize,
 };
 pub use session::Session;
 pub use storage::{StagedStorage, clear_user_storage, user_storage_bytes};
