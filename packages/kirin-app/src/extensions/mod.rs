@@ -27,7 +27,7 @@ use kirin_core::program::Program;
 use kirin_extension_protocol::{Command, Failure};
 use std::path::{Path, PathBuf};
 
-/// Extension that loaded, with the manifest it described itself with.
+/// Extension that loaded, with its manifest.
 #[derive(Clone, Debug)]
 pub struct Extension {
     /// Path of the component.
@@ -75,7 +75,7 @@ pub fn discover(
     let mut extensions: Vec<Extension> = Vec::new();
     let mut broken = Vec::new();
     for path in paths {
-        match host.describe(&path, cancel) {
+        match host.manifest(&path, cancel) {
             Ok(manifest) if extensions.iter().any(|e| e.manifest.id == manifest.id) => {
                 broken.push(Broken {
                     reason: tr!("extension-duplicate-id", id = manifest.id.as_str()),

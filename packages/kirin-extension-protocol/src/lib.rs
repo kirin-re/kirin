@@ -47,8 +47,8 @@ impl Hello {
 /// Work that one host process does.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
-    /// Loads the component and returns its manifest as [`Outcome::Described`].
-    Describe(Load),
+    /// Loads the component and returns its manifest as [`Outcome::Manifest`].
+    Manifest(Load),
     /// Loads the component and runs one of its commands.
     ///
     /// The outcome is [`Outcome::Ran`] with the message for the user, if the command returned
@@ -88,7 +88,7 @@ pub struct Invocation {
 // MARK: Manifests
 //
 
-/// Description of an extension that it returns from `describe`.
+/// Description of an extension that it returns from `manifest`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     /// Version of the extension API that the component was built against, such as `0.1.0`.
@@ -156,7 +156,7 @@ pub enum Level {
 /// Successful result of a [`Request`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Outcome {
-    Described(Manifest),
+    Manifest(Manifest),
     /// The command finished, with the message it returned for the user.
     Ran(Option<String>),
 }

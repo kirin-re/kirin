@@ -28,6 +28,10 @@ wit_bindgen::generate!({
     default_bindings_module: "kirin_extension_api",
 });
 
-// wit-bindgen names the trait of every exported interface `Guest`.
-pub use exports::kirin::extension::extension::{Command, Guest as Extension, Invocation, Manifest};
+// wit-bindgen names the trait of every exported interface `Guest`. The manifest record is
+// `extension-manifest` in WIT only because a WIT interface cannot have a function and a type of
+// the same name.
+pub use exports::kirin::extension::extension::{
+    Command, ExtensionManifest as Manifest, Guest as Extension, Invocation,
+};
 pub use kirin::extension::{host, program, project, types};

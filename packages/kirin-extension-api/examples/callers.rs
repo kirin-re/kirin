@@ -14,7 +14,7 @@ use kirin_extension_api::{
 struct Callers;
 
 impl Extension for Callers {
-    fn describe() -> Manifest {
+    fn manifest() -> Manifest {
         Manifest {
             id: "example.callers".into(),
             name: "Callers".into(),

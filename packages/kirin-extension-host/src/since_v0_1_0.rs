@@ -50,9 +50,9 @@ pub fn serve(
     let instance = Kirin::instantiate(&mut store, component, &linker).map_err(load)?;
     let extension = instance.kirin_extension_extension();
     match request {
-        Request::Describe(_) => {
-            let manifest = extension.call_describe(&mut store).map_err(trap)?;
-            manifest_of(manifest).map(Outcome::Described)
+        Request::Manifest(_) => {
+            let manifest = extension.call_manifest(&mut store).map_err(trap)?;
+            manifest_of(manifest).map(Outcome::Manifest)
         }
         Request::Run {
             command,
@@ -87,7 +87,7 @@ pub fn serve(
 //
 
 // Checks the manifest and converts it to the protocol's form.
-fn manifest_of(manifest: extension::Manifest) -> Result<protocol::Manifest, Failure> {
+fn manifest_of(manifest: extension::ExtensionManifest) -> Result<protocol::Manifest, Failure> {
     let identifier = |text: &str, dots: bool| {
         !text.is_empty()
             && text.len() <= 64

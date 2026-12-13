@@ -34,7 +34,7 @@ fn main() {
 
 fn serve(request: Request) -> Result<Outcome, Failure> {
     let load = match &request {
-        Request::Describe(load) | Request::Run { load, .. } => load.clone(),
+        Request::Manifest(load) | Request::Run { load, .. } => load.clone(),
     };
     let engine = component::engine();
     let component = component::load(&engine, &load)?;

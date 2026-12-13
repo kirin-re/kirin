@@ -42,7 +42,7 @@ The program, its references and the project knowledge stay in Kirin. The host fo
 
 There are two requests:
 
-- **`Describe`** calls the `describe` export and returns the manifest. Kirin runs it for every `*.wasm` file in the extension folder at startup, with a 60-second limit. No program is open at that point. The host traps on any call into `program` or `project`, and the load of that extension fails.
+- **`Manifest`** calls the `manifest` export and returns the manifest. Kirin runs it for every `*.wasm` file in the extension folder at startup, with a 60-second limit. No program is open at that point. The host traps on any call into `program` or `project`, and the load of that extension fails.
 - **`Run`** calls the `run` export with a command ID and an `Invocation`. A run has no time limit. It ends when the extension returns, when it traps, or when the user cancels it with Analysis → Cancel extension command.
 
 ### The host
@@ -69,7 +69,7 @@ The WIT package is `kirin:extension`, and an extension targets the world `kirin`
 | `host` | import | `log` and `progress`. |
 | `program` | import | Reading the program: `info`, `regions`, `functions`, `function-at`, `instructions`, `read-bytes`, `name`, `annotation`, `references-to`, and `references-from`. |
 | `project` | import | Changing the project: `set-annotation`. |
-| `extension` | export | `describe`, which returns the manifest, and `run`, which runs one command. |
+| `extension` | export | `manifest`, which returns the manifest, and `run`, which runs one command. |
 
 The doc comments in the WIT file are the reference for each function. A few rules apply across the API:
 
@@ -86,7 +86,7 @@ An extension lists the permissions it may use in its manifest. Before the first 
 
 ### Manifest rules
 
-The host checks the manifest that `describe` returns and fails the load if it breaks a rule:
+The host checks the manifest that `manifest` returns and fails the load if it breaks a rule:
 
 - The extension ID has 1 to 64 characters of lowercase letters, digits, `-` and `.`. It must stay the same across versions of the extension, because grants are keyed by it.
 - Command IDs have 1 to 64 characters of lowercase letters, digits and `-`, and are unique within the extension.

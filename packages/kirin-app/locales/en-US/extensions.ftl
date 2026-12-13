@@ -16,7 +16,7 @@ extension-load-failed = The extension could not be loaded: { $reason }
 # $reason is a technical explanation, in English, such as the extension's panic message.
 extension-trapped = The extension crashed: { $reason }
 # $reason is a technical explanation, in English.
-extension-bad-manifest = The extension describes itself incorrectly: { $reason }
+extension-bad-manifest = The manifest of the extension is invalid: { $reason }
 extension-out-of-memory = The extension ran out of memory
 extension-timed-out = The extension took too long to load
 extension-cancelled = The extension run was cancelled

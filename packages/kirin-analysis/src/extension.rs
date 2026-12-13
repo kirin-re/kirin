@@ -34,9 +34,9 @@ const MEMORY: u64 = 1 << 30;
 /// the values that pass through the host.
 const PROCESS_MEMORY: u64 = MEMORY + (512 << 20);
 
-// Reading a manifest runs only the extension's `describe`. The limit is generous because the first
+// Reading a manifest runs only the extension's `manifest`. The limit is generous because the first
 // load compiles the component, which takes seconds for one that embeds a language runtime.
-const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(60);
+const MANIFEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Name of the host executable.
 const EXECUTABLE: &str = if cfg!(windows) {
@@ -86,7 +86,7 @@ impl std::fmt::Display for Error {
                 "The extension stopped at its memory limit of {} MiB",
                 PROCESS_MEMORY >> 20
             ),
-            Self::TimedOut => f.write_str("The extension did not describe itself in time"),
+            Self::TimedOut => f.write_str("The extension did not return its manifest in time"),
             Self::Cancelled => f.write_str("Extension run cancelled"),
         }
     }
@@ -145,13 +145,13 @@ impl Host {
     /// # Errors
     ///
     /// Returns an [`Error`] if the host cannot load the component or the manifest is malformed.
-    pub fn describe(&self, component: &Path, cancel: &Cancellation) -> Result<Manifest, Error> {
-        let request = Request::Describe(load(component));
+    pub fn manifest(&self, component: &Path, cancel: &Cancellation) -> Result<Manifest, Error> {
+        let request = Request::Manifest(load(component));
         // The host refuses calls while it reads a manifest, so only a host that misbehaves sends
         // one. An answer of the wrong kind makes the host trap the extension.
         let answer = |_: Call| Return::Edited(Err(CallError::Invalid("no program".into())));
-        match self.exchange(&request, Some(DESCRIBE_TIMEOUT), cancel, answer, |_| {})? {
-            Outcome::Described(manifest) => Ok(manifest),
+        match self.exchange(&request, Some(MANIFEST_TIMEOUT), cancel, answer, |_| {})? {
+            Outcome::Manifest(manifest) => Ok(manifest),
             Outcome::Ran(_) => Err(Error::Protocol("a run outcome for a manifest".into())),
         }
     }
@@ -181,7 +181,7 @@ impl Host {
         };
         match self.exchange(&request, None, cancel, answer, report)? {
             Outcome::Ran(message) => Ok(message),
-            Outcome::Described(_) => Err(Error::Protocol("a manifest for a run".into())),
+            Outcome::Manifest(_) => Err(Error::Protocol("a manifest for a run".into())),
         }
     }
 

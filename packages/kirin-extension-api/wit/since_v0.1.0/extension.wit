@@ -224,7 +224,7 @@ interface extension {
     }
 
     /// Description of the extension that Kirin reads when it loads the component.
-    record manifest {
+    record extension-manifest {
         /// Identifier of the extension, such as `example.rename-thunks`. It may contain
         /// lowercase letters, digits, `-`, and `.`, and it must be stable across versions
         /// because Kirin keys the user's grants by it.
@@ -253,7 +253,7 @@ interface extension {
     ///
     /// Kirin calls this without a program. A call to `program` or `project` traps, which
     /// fails the load of the extension.
-    describe: func() -> manifest;
+    manifest: func() -> extension-manifest;
 
     /// Runs the command whose ID is `command`.
     ///
