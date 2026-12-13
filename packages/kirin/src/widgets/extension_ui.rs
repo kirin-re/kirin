@@ -1,19 +1,34 @@
 //! Declarative UI tree renderer shared by RFC 0011 extension panels.
 //!
-//! Renders a validated [`ViewTree`] using Kirin's `zgui-ui` widgets and theme tokens, preserving
-//! stateful expansion, table windows, and input focus across tree updates by node key.
+//! Adapts a validated [`ViewTree`] onto Kirin's own shared widgets (`widgets::table`,
+//! `widgets::panel_state`, and `widgets::fields`) so extension panels share the exact same
+//! virtualized tables, empty/loading states, and input controls as Kirin's built-in panels.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use kirin_app::context::ProgramContext;
 use kirin_app::extensions::{
     AddressLink, ButtonStyle, NodeKind, PanelEvent, TableCell, TableNode, TableRow, TableSort,
     TextStyle, TreeNode, ViewTree,
 };
 use zgui::prelude::*;
+use zgui::reactive::{RenderEffect, on_cleanup_local};
 use zgui_ui::prelude::*;
 
-/// Default number of rows fetched per virtualized table page.
+use crate::widgets::fields::{
+    render_checkbox, render_number_input, render_select, render_text_input,
+};
+use crate::widgets::icons;
+use crate::widgets::panel_state::{
+    EmptyStateProps, LoadingProps, NoticeProps, Tone as PanelTone,
+};
+use crate::widgets::table::{Column, Sort, TableProps, TableState};
+
+/// Default column width in CSS pixels for extension table columns.
+const DEFAULT_COLUMN_WIDTH: f32 = 160.;
+
+/// Minimum rows fetched per virtualized table window request.
 pub const TABLE_PAGE_SIZE: u32 = 50;
 
 /// Cached visible window of rows for one virtualized table keyed by its node key.
@@ -22,6 +37,7 @@ pub struct TableWindow {
     pub start: u32,
     pub sort: Option<TableSort>,
     pub rows: Vec<TableRow>,
+    pub generation: u64,
 }
 
 /// Callbacks and persistent client-side state passed into [`render_tree`].
@@ -33,6 +49,8 @@ pub struct UiCallbacks {
     pub on_rows: Rc<dyn Fn(String, u32, u32, Option<TableSort>)>,
     /// Navigates the active program view to `address`.
     pub on_navigate: Rc<dyn Fn(u64)>,
+    /// Current program context (used for Kirin's native address context menu on table rows).
+    pub context: Option<ProgramContext>,
     /// Expanded tree item keys preserved across view-tree updates.
     pub expanded_trees: RwSignal<HashSet<String>, LocalStorage>,
     /// Cached visible row windows per table key.
@@ -122,87 +140,61 @@ fn render_node(tree: &ViewTree, index: usize, cb: &UiCallbacks) -> AnyView {
         }
         NodeKind::TextField(field) => {
             let sig = RwSignal::new_local(field.value.clone());
-            let label_view = field.label.clone().map(|l| {
-                view! { text(class = "kirin-ext-ui__label") {{l}} }.into_view()
-            });
             let aria_label = field.label.clone().unwrap_or_else(|| node_key.clone());
             let placeholder = field.placeholder.clone().unwrap_or_default();
             let on_event = Rc::clone(&cb.on_event);
             let key = node_key;
-            AnyView::new(view! {
-                column(class = "kirin-ext-ui__field") {
-                    {label_view}
-                    column {
-                        Input(
-                            value = sig,
-                            placeholder = placeholder,
-                            label = aria_label,
-                            on_change = UnsyncCallback::new(move |val: String| {
-                                on_event(PanelEvent::TextChanged {
-                                    key: key.clone(),
-                                    value: val,
-                                });
-                            })
-                        )
-                    }
-                }
-            })
+            render_text_input(
+                sig,
+                field.label.clone(),
+                aria_label,
+                placeholder,
+                None,
+                false,
+                Some(UnsyncCallback::new(move |value: String| {
+                    on_event(PanelEvent::TextChanged {
+                        key: key.clone(),
+                        value,
+                    });
+                })),
+            )
         }
         NodeKind::NumberField(field) => {
             let sig = RwSignal::new_local(field.value.to_string());
-            let label_view = field.label.clone().map(|l| {
-                view! { text(class = "kirin-ext-ui__label") {{l}} }.into_view()
-            });
             let aria_label = field.label.clone().unwrap_or_else(|| node_key.clone());
-            let min = field.min;
-            let max = field.max;
             let on_event = Rc::clone(&cb.on_event);
             let key = node_key;
-            AnyView::new(view! {
-                column(class = "kirin-ext-ui__field") {
-                    {label_view}
-                    column {
-                        Input(
-                            value = sig,
-                            label = aria_label,
-                            on_change = UnsyncCallback::new(move |raw: String| {
-                                if let Ok(v) = raw.trim().parse::<i64>()
-                                    && min.is_none_or(|m| v >= m)
-                                    && max.is_none_or(|m| v <= m)
-                                {
-                                    on_event(PanelEvent::NumberChanged {
-                                        key: key.clone(),
-                                        value: v,
-                                    });
-                                }
-                            })
-                        )
-                    }
-                }
-            })
+            render_number_input(
+                sig,
+                field.label.clone(),
+                aria_label,
+                None,
+                field.min,
+                field.max,
+                false,
+                Some(UnsyncCallback::new(move |value: i64| {
+                    on_event(PanelEvent::NumberChanged {
+                        key: key.clone(),
+                        value,
+                    });
+                })),
+            )
         }
         NodeKind::CheckBox(cb_node) => {
             let sig = RwSignal::new_local(cb_node.checked);
             let on_event = Rc::clone(&cb.on_event);
             let key = node_key;
-            let checked = Binding::controlled(
-                Signal::derive_local(move || if sig.get() { Checked::Yes } else { Checked::No }),
-                move |state: Checked| {
-                    let next = state.is_checked();
-                    sig.set(next);
+            render_checkbox(
+                sig,
+                cb_node.label.clone(),
+                None,
+                Some(UnsyncCallback::new(move |checked: bool| {
                     on_event(PanelEvent::CheckboxChanged {
                         key: key.clone(),
-                        checked: next,
+                        checked,
                     });
-                },
-            );
-            let label = cb_node.label.clone();
-            AnyView::new(view! {
-                row(class = "kirin-ext-ui__checkbox-row") {
-                    Checkbox(checked = checked)
-                    text(class = "kirin-ext-ui__label") {{label}}
-                }
-            })
+                })),
+            )
         }
         NodeKind::Select(sel) => {
             let initial = if sel.options.iter().any(|o| o.value == sel.value) {
@@ -214,45 +206,22 @@ fn render_node(tree: &ViewTree, index: usize, cb: &UiCallbacks) -> AnyView {
                     .unwrap_or_default()
             };
             let sig = RwSignal::new_local(initial);
-            let options = StoredValue::new_local(sel.options.clone());
-            let label_view = sel.label.clone().map(|l| {
-                view! { text(class = "kirin-ext-ui__label") {{l}} }.into_view()
-            });
             let aria_label = sel.label.clone().unwrap_or_else(|| node_key.clone());
             let on_event = Rc::clone(&cb.on_event);
             let key = node_key;
-            let value_binding = Binding::controlled(
-                Signal::derive_local(move || sig.get()),
-                move |next: String| {
-                    sig.set(next.clone());
+            render_select(
+                sig,
+                sel.label.clone(),
+                aria_label,
+                None,
+                sel.options.clone(),
+                Some(UnsyncCallback::new(move |value: String| {
                     on_event(PanelEvent::ChoiceChanged {
                         key: key.clone(),
-                        value: next,
+                        value,
                     });
-                },
-            );
-            AnyView::new(view! {
-                column(class = "kirin-ext-ui__field") {
-                    {label_view}
-                    Select(value = value_binding) {
-                        SelectTrigger(size = SelectTriggerSize::Sm, label = aria_label) {
-                            SelectValue()
-                        }
-                        SelectContent {
-                            {options
-                                .get_value()
-                                .into_iter()
-                                .map(|opt| {
-                                    view! {
-                                        SelectItem(value = opt.value, text = opt.label.clone()) {{opt.label}}
-                                    }
-                                    .into_view()
-                                })
-                                .collect::<Vec<_>>()}
-                        }
-                    }
-                }
-            })
+                })),
+            )
         }
         NodeKind::Code(source) => {
             let source = source.clone();
@@ -263,35 +232,41 @@ fn render_node(tree: &ViewTree, index: usize, cb: &UiCallbacks) -> AnyView {
             })
         }
         NodeKind::EmptyState(empty) => {
-            let title = empty.title.clone();
-            let desc = empty.description.clone().map(|d| {
-                view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view()
-            });
-            AnyView::new(view! {
-                column(class = "kirin-ext-ui__empty") {
-                    text(class = "kirin-ext-ui__heading") {{title}}
-                    {desc}
-                }
-            })
+            let title = Signal::stored_local(empty.title.clone());
+            let detail = empty
+                .description
+                .clone()
+                .map(Signal::stored_local);
+            match detail {
+                Some(detail) => AnyView::new(view! {
+                    EmptyState(icon = icons::INBOX, title = title, detail = detail)
+                }),
+                None => AnyView::new(view! {
+                    EmptyState(icon = icons::INBOX, title = title)
+                }),
+            }
         }
         NodeKind::Progress(prog) => {
-            let text = if prog.total > 0 {
+            if prog.total == 0 {
+                let title = Signal::stored_local(if prog.message.is_empty() {
+                    tr!("extension-panel-loading")
+                } else {
+                    prog.message.clone()
+                });
+                AnyView::new(view! {
+                    Loading(title = title)
+                })
+            } else {
                 let pct = prog.done.min(prog.total).saturating_mul(100) / prog.total;
-                if prog.message.is_empty() {
+                let text = if prog.message.is_empty() {
                     format!("{pct}% ({}/{})", prog.done, prog.total)
                 } else {
                     format!("{} ({pct}%)", prog.message)
-                }
-            } else if prog.message.is_empty() {
-                tr!("extension-panel-loading")
-            } else {
-                prog.message.clone()
-            };
-            AnyView::new(view! {
-                column(class = "kirin-ext-ui__progress") {
-                    text(class = "kirin-ext-ui__text--muted") {{text}}
-                }
-            })
+                };
+                AnyView::new(view! {
+                    Notice(text = Signal::stored_local(text), tone = PanelTone::Neutral, busy = true)
+                })
+            }
         }
     }
 }
@@ -309,155 +284,175 @@ fn render_address_link(link: &AddressLink, cb: &UiCallbacks) -> AnyView {
 }
 
 fn render_table(key: String, table: &TableNode, cb: &UiCallbacks) -> AnyView {
-    let columns = table.columns.clone();
-    let row_count = table.row_count;
-    let default_sort = table.sort;
-    let table_windows = cb.table_windows;
-    let on_rows = Rc::clone(&cb.on_rows);
-    let cb_rows = cb.clone();
+    let columns: Vec<Column> = table
+        .columns
+        .iter()
+        .map(|col| Column {
+            label: col.label.clone(),
+            width: DEFAULT_COLUMN_WIDTH,
+        })
+        .collect();
+    let sortable_flags: Vec<bool> = table.columns.iter().map(|c| c.sortable).collect();
+    let row_count = table.row_count as usize;
+    let state = TableState::new(&columns);
+    if let Some(sort) = table.sort {
+        state.sort.set(Some((
+            sort.column as usize,
+            if sort.descending {
+                Sort::Descending
+            } else {
+                Sort::Ascending
+            },
+        )));
+    }
 
-    // Ensure the initial visible window is requested when not cached yet.
-    let needs_fetch = table_windows.with_untracked(|m| !m.contains_key(&key));
-    if needs_fetch && row_count > 0 {
+    let table_windows = cb.table_windows;
+    let on_rows_win = Rc::clone(&cb.on_rows);
+    let on_rows_sort = Rc::clone(&cb.on_rows);
+    let key_win = key.clone();
+    let key_sort = key.clone();
+    let key_cell = key.clone();
+    let key_menu = key.clone();
+    let key_act = key.clone();
+    let key_gen = key.clone();
+    let default_sort = table.sort;
+
+    // Fetch visible rows when the virtualized table viewport shifts.
+    let sortable_for_window = sortable_flags.clone();
+    let on_window = UnsyncCallback::new(move |(start, count): (usize, usize)| {
+        if row_count == 0 {
+            return;
+        }
+        let fetch_count = (count as u32).max(TABLE_PAGE_SIZE).min(
+            (row_count as u32).saturating_sub(start as u32),
+        );
+        if fetch_count == 0 {
+            return;
+        }
+        let sort = table_sort_from_state(state.sort.get_untracked(), &sortable_for_window, default_sort);
+        on_rows_win(key_win.clone(), start as u32, fetch_count, sort);
+    });
+
+    // Re-fetch from row 0 when the user clicks a sortable column heading.
+    let last_sort = StoredValue::new_local(state.sort.get_untracked());
+    let sort_effect = RenderEffect::new(move |_| {
+        let current = state.sort.get();
+        if last_sort.try_get_value().flatten() == current {
+            return;
+        }
+        last_sort.set_value(current);
+        let sort = table_sort_from_state(current, &sortable_flags, default_sort);
+        let count = (row_count as u32).min(TABLE_PAGE_SIZE);
+        if count > 0 {
+            on_rows_sort(key_sort.clone(), 0, count, sort);
+        }
+    });
+    on_cleanup_local(move || drop(sort_effect));
+
+    // Kick off initial fetch if nothing is cached yet.
+    if row_count > 0 && table_windows.with_untracked(|m| !m.contains_key(&key)) {
         (cb.on_rows)(
             key.clone(),
             0,
-            row_count.min(TABLE_PAGE_SIZE),
+            (row_count as u32).min(TABLE_PAGE_SIZE),
             default_sort,
         );
     }
 
-    let key_for_view = key.clone();
-    AnyView::new(view! {
-        column(class = "kirin-ext-ui__table") {
-            {move || {
-                let window = table_windows
-                    .with(|m| m.get(&key_for_view).cloned())
-                    .unwrap_or_else(|| TableWindow {
-                        start: 0,
-                        sort: default_sort,
-                        rows: Vec::new(),
-                    });
-                let current_sort = window.sort.or(default_sort);
-                let header_cells: Vec<AnyView> = columns
-                    .iter()
-                    .enumerate()
-                    .map(|(col_idx, col)| {
-                        let col_u32 = col_idx as u32;
-                        let indicator = match current_sort {
-                            Some(s) if s.column == col_u32 && s.descending => " ↓",
-                            Some(s) if s.column == col_u32 => " ↑",
-                            _ => "",
-                        };
-                        let label = format!("{}{indicator}", col.label);
-                        if col.sortable {
-                            let on_rows = Rc::clone(&on_rows);
-                            let k = key_for_view.clone();
-                            let next_sort = toggle_sort(current_sort, col_u32);
-                            let count = row_count.min(TABLE_PAGE_SIZE);
-                            AnyView::new(view! {
-                                text(
-                                    class = "kirin-ext-ui__table-col kirin-ext-ui__table-col--sortable",
-                                    on:click = move |_: &mut EventCx<'_, events::Click>| {
-                                        on_rows(k.clone(), 0, count, Some(next_sort));
-                                    }
-                                ) {{label}}
-                            })
-                        } else {
-                            AnyView::new(view! {
-                                text(class = "kirin-ext-ui__table-col") {{label}}
-                            })
-                        }
-                    })
-                    .collect();
+    let generation = Signal::derive_local(move || {
+        table_windows.with(|m| m.get(&key_gen).map_or(0, |w| w.generation))
+    });
+    let count = Signal::stored_local(row_count);
+    let empty = Signal::stored_local(Some((
+        icons::INBOX,
+        tr!("extension-panel-rows-empty"),
+        String::new(),
+    )));
 
-                let row_views: Vec<AnyView> = window
-                    .rows
-                    .iter()
-                    .map(|row| {
-                        let cells: Vec<AnyView> = row
-                            .cells
-                            .iter()
-                            .map(|cell| match cell {
-                                TableCell::Text(t) => {
-                                    let t = t.clone();
-                                    AnyView::new(view! {
-                                        text(class = "kirin-ext-ui__table-cell") {{t}}
-                                    })
-                                }
-                                TableCell::AddressLink(link) => {
-                                    let link_view = render_address_link(link, &cb_rows);
-                                    AnyView::new(view! {
-                                        row(class = "kirin-ext-ui__table-cell") {
-                                            {link_view}
-                                        }
-                                    })
-                                }
-                            })
-                            .collect();
-                        AnyView::new(view! {
-                            row(class = "kirin-ext-ui__table-row") {
-                                {cells}
-                            }
-                        })
-                    })
-                    .collect();
-
-                let start = window.start;
-                let end = start.saturating_add(window.rows.len() as u32).min(row_count);
-                let has_prev = start > 0;
-                let has_next = end < row_count;
-                let prev_start = start.saturating_sub(TABLE_PAGE_SIZE);
-                let next_start = start.saturating_add(TABLE_PAGE_SIZE);
-                let on_rows_prev = Rc::clone(&on_rows);
-                let on_rows_next = Rc::clone(&on_rows);
-                let k_prev = key_for_view.clone();
-                let k_next = key_for_view.clone();
-                let range_label = if row_count == 0 {
-                    tr!("extension-panel-rows-empty")
-                } else {
-                    tr!(
-                        "extension-panel-rows-range",
-                        start = start.saturating_add(1),
-                        end = end.max(start.saturating_add(1)).min(row_count),
-                        total = row_count
-                    )
-                };
-
+    let cb_cell = cb.clone();
+    let cell: crate::widgets::table::Cell = Rc::new(move |row_idx, col_idx| {
+        let cell_value = table_windows.with_untracked(|m| {
+            let win = m.get(&key_cell)?;
+            let rel = row_idx.checked_sub(win.start as usize)?;
+            win.rows.get(rel)?.cells.get(col_idx).cloned()
+        });
+        match cell_value {
+            Some(TableCell::Text(t)) => AnyView::new(view! {
+                text(class = "kirin-table__td") {{t}}
+            }),
+            Some(TableCell::AddressLink(link)) => {
+                let link_view = render_address_link(&link, &cb_cell);
                 AnyView::new(view! {
-                    column {
-                        row(class = "kirin-ext-ui__table-header") {
-                            {header_cells}
-                        }
-                        {row_views}
-                        row(class = "kirin-ext-ui__table-footer") {
-                            text {{range_label}}
-                            row(class = "kirin-ext-ui__row") {
-                                Button(
-                                    variant = ButtonVariant::Outline,
-                                    size = ButtonSize::Sm,
-                                    disabled = !has_prev,
-                                    on:click = move |_: &mut EventCx<'_, events::Click>| {
-                                        let count = clamp_window(prev_start, row_count, TABLE_PAGE_SIZE);
-                                        on_rows_prev(k_prev.clone(), prev_start, count, current_sort);
-                                    }
-                                ) {{tr!("extension-panel-prev-page")}}
-                                Button(
-                                    variant = ButtonVariant::Outline,
-                                    size = ButtonSize::Sm,
-                                    disabled = !has_next,
-                                    on:click = move |_: &mut EventCx<'_, events::Click>| {
-                                        let count = clamp_window(next_start, row_count, TABLE_PAGE_SIZE);
-                                        on_rows_next(k_next.clone(), next_start, count, current_sort);
-                                    }
-                                ) {{tr!("extension-panel-next-page")}}
-                            }
-                        }
+                    row(class = "kirin-table__td") {
+                        {link_view}
                     }
                 })
-            }}
+            }
+            None => AnyView::new(view! {
+                text(class = "kirin-table__td") {""}
+            }),
+        }
+    });
+
+    let ctx_for_menu = cb.context.clone();
+    let menu: crate::widgets::table::Menu = Rc::new(move |row_idx| {
+        let ctx = ctx_for_menu.clone()?;
+        let addr = row_address(&table_windows, &key_menu, row_idx)?;
+        Some((ctx, addr))
+    });
+
+    let on_nav_activate = Rc::clone(&cb.on_navigate);
+    let on_activate = UnsyncCallback::new(move |row_idx: usize| {
+        if let Some(addr) = row_address(&table_windows, &key_act, row_idx) {
+            on_nav_activate(addr);
+        }
+    });
+
+    AnyView::new(view! {
+        box(class = "kirin-ext-ui__table-wrap") {
+            Table(
+                state = state,
+                columns = columns,
+                count = count,
+                generation = generation,
+                cell = cell,
+                menu = menu,
+                empty = empty,
+                on_activate = on_activate,
+                on_window = on_window,
+                label = key
+            )
         }
     })
+}
+
+fn row_address(
+    table_windows: &RwSignal<HashMap<String, TableWindow>, LocalStorage>,
+    key: &str,
+    row_idx: usize,
+) -> Option<u64> {
+    table_windows.with_untracked(|m| {
+        let win = m.get(key)?;
+        let rel = row_idx.checked_sub(win.start as usize)?;
+        win.rows.get(rel)?.cells.iter().find_map(|c| match c {
+            TableCell::AddressLink(link) => Some(link.address),
+            TableCell::Text(_) => None,
+        })
+    })
+}
+
+fn table_sort_from_state(
+    sort: Option<(usize, Sort)>,
+    sortable: &[bool],
+    fallback: Option<TableSort>,
+) -> Option<TableSort> {
+    match sort {
+        Some((col, dir)) if sortable.get(col).copied().unwrap_or(false) => Some(TableSort {
+            column: col as u32,
+            descending: matches!(dir, Sort::Descending),
+        }),
+        _ => fallback,
+    }
 }
 
 fn render_tree_widget(tree: &TreeNode, cb: &UiCallbacks) -> AnyView {
@@ -552,25 +547,6 @@ pub(crate) fn format_address(link: &AddressLink) -> String {
     }
 }
 
-/// Computes the next [`TableSort`] when clicking sortable column `column`.
-pub(crate) fn toggle_sort(current: Option<TableSort>, column: u32) -> TableSort {
-    match current {
-        Some(s) if s.column == column => TableSort {
-            column,
-            descending: !s.descending,
-        },
-        _ => TableSort {
-            column,
-            descending: false,
-        },
-    }
-}
-
-/// Clamps a requested table window size to the remaining rows from `start`.
-pub(crate) fn clamp_window(start: u32, total: u32, page_size: u32) -> u32 {
-    total.saturating_sub(start).min(page_size)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,37 +570,23 @@ mod tests {
     }
 
     #[test]
-    fn toggle_sort_cycles_direction_and_resets_on_new_column() {
-        let first = toggle_sort(None, 2);
+    fn table_sort_from_state_respects_sortable_flags() {
+        let sortable = [true, false];
         assert_eq!(
-            first,
-            TableSort {
-                column: 2,
-                descending: false
-            }
-        );
-        let second = toggle_sort(Some(first), 2);
-        assert_eq!(
-            second,
-            TableSort {
-                column: 2,
-                descending: true
-            }
-        );
-        let switched = toggle_sort(Some(second), 0);
-        assert_eq!(
-            switched,
-            TableSort {
+            table_sort_from_state(Some((0, Sort::Descending)), &sortable, None),
+            Some(TableSort {
                 column: 0,
-                descending: false
-            }
+                descending: true
+            })
         );
-    }
-
-    #[test]
-    fn clamp_window_never_exceeds_remaining_rows() {
-        assert_eq!(clamp_window(0, 120, 50), 50);
-        assert_eq!(clamp_window(100, 120, 50), 20);
-        assert_eq!(clamp_window(150, 120, 50), 0);
+        // Non-sortable column falls back to the previous/default sort.
+        let fallback = Some(TableSort {
+            column: 0,
+            descending: false,
+        });
+        assert_eq!(
+            table_sort_from_state(Some((1, Sort::Ascending)), &sortable, fallback),
+            fallback
+        );
     }
 }

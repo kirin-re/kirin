@@ -42,6 +42,7 @@ pub use kirin_extension_protocol::{
     SelectNode, Subject, TableCell, TableColumn, TableNode, TableRow, TableSort, TextField,
     TextInputNode, TextNode, TextStyle, TreeItem, TreeNode, ViewNode, ViewTree, WindowSize,
 };
+pub use kirin_extension_protocol::ui;
 pub use session::Session;
 pub use storage::{StagedStorage, clear_user_storage, user_storage_bytes};
 

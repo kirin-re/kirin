@@ -4,10 +4,15 @@
 //! (`extension.<extension-id>.<panel-id>`) owned by [`Owner::Extension`], along with a
 //! `"Show <title>"` command in the command palette and Extensions menu.
 //!
+//! - `PanelScope::ProgramView` panels register through [`crate::panels::bound::register_owned`],
+//!   inheriting Kirin's shared `Bound` state, `BoundFrame` empty/detached chrome, `SourceMenuItems`
+//!   (Follow/Pin menu), and session binding persistence.
+//! - `PanelScope::Application` panels register as lightweight app-scoped `KindSpec` panels.
+//!
 //! Open panels pin their extension's lazy-resident host alive (preventing idle shutdown and soft
 //! memory recycling), process events sequentially with `panel-rows` priority, follow the active
-//! program cursor when `follows_cursor` is true, and show a busy state while a command of the
-//! same extension runs.
+//! program cursor when `follows_cursor` is true, and show a native [`Notice`] strip while a
+//! command of the same extension runs.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -16,18 +21,20 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kirin_app::commands::{Command, ProvidedText, Target};
+use kirin_app::context::ProgramContext;
 use kirin_app::extensions::{
     self, Cancellation, Extension, Host, MenuPlace, Panel, PanelContext, PanelEvent,
-    PanelPlacement, PanelQueue, PanelWork, Permission, Ran, RunError, TableSort, ViewTree,
+    PanelPlacement, PanelQueue, PanelScope, PanelWork, Permission, RunError, TableSort, ViewTree,
     panel_kind_id, show_panel_command_id,
 };
-use kirin_app::navigation::PanelId;
+use kirin_app::navigation::Binding;
 use serde::{Deserialize, Serialize};
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, on_cleanup_local};
 use zgui_ui::prelude::*;
 
-use crate::extensions::{ExtensionManager, PanelNotice};
+use crate::extensions::{ExtensionManager, PanelNotice, commit_to_project};
+use crate::panels::bound::{self, Bound, Kind as BoundKind, State as BoundState};
 use crate::state::App;
 use crate::state::commands::CommandState;
 use crate::state::hub::{Reveal, WindowKey};
@@ -36,6 +43,10 @@ use crate::state::owner::Owner;
 use crate::state::panels::{KindSpec, PanelKind, Placement};
 use crate::state::tasks;
 use crate::widgets::extension_ui::{TableWindow, UiCallbacks, render_tree};
+use crate::widgets::icons;
+use crate::widgets::panel_state::{
+    EmptyStateProps, LoadingProps, NoticeProps, Tone as PanelTone,
+};
 use crate::workspace::panel_kinds::kind_name;
 use crate::workspace::workspaces::Workspaces;
 
@@ -46,11 +57,15 @@ struct SavedPanelState {
 }
 
 /// Reactive state of one open extension panel instance, stored under its panel reactive owner.
-#[derive(Clone)]
+///
+/// `Copy` so it can serve directly as the model type `M` for [`bound::Kind<M>`] as well as for
+/// application-scoped extension panels.
+#[derive(Copy, Clone)]
 struct ExtensionPanelModel {
-    extension: Arc<Extension>,
-    panel: Panel,
-    host: Host,
+    extension: StoredValue<Arc<Extension>, LocalStorage>,
+    panel: StoredValue<Panel, LocalStorage>,
+    host: StoredValue<Host, LocalStorage>,
+    bound: Option<Bound>,
     window: RwSignal<Option<WindowKey>, LocalStorage>,
     tree: RwSignal<Option<ViewTree>, LocalStorage>,
     error: RwSignal<Option<String>, LocalStorage>,
@@ -60,6 +75,7 @@ struct ExtensionPanelModel {
     saved_state: RwSignal<Option<String>, LocalStorage>,
     queue: StoredValue<Rc<RefCell<PanelQueue>>, LocalStorage>,
     last_cursor: RwSignal<Option<u64>, LocalStorage>,
+    last_image: RwSignal<Option<String>, LocalStorage>,
     last_notice_seq: RwSignal<u64, LocalStorage>,
     cancel: StoredValue<Cancellation, LocalStorage>,
 }
@@ -70,13 +86,15 @@ impl ExtensionPanelModel {
         panel: Panel,
         host: Host,
         initial_state: Option<String>,
+        bound: Option<Bound>,
     ) -> Self {
         host.pin(&extension.path);
         let cancel = Cancellation::default();
         let model = Self {
-            extension: Arc::clone(&extension),
-            panel: panel.clone(),
-            host: host.clone(),
+            extension: StoredValue::new_local(Arc::clone(&extension)),
+            panel: StoredValue::new_local(panel.clone()),
+            host: StoredValue::new_local(host.clone()),
+            bound,
             window: RwSignal::new_local(None),
             tree: RwSignal::new_local(None),
             error: RwSignal::new_local(None),
@@ -86,6 +104,7 @@ impl ExtensionPanelModel {
             saved_state: RwSignal::new_local(initial_state),
             queue: StoredValue::new_local(Rc::new(RefCell::new(PanelQueue::default()))),
             last_cursor: RwSignal::new_local(None),
+            last_image: RwSignal::new_local(None),
             last_notice_seq: RwSignal::new_local(0),
             cancel: StoredValue::new_local(cancel.clone()),
         };
@@ -112,9 +131,13 @@ impl ExtensionPanelModel {
         model
     }
 
-    fn workspace(&self) -> Option<crate::workspace::frame::Workspace> {
+    fn workspace(self) -> Option<crate::workspace::frame::Workspace> {
         let workspaces = Workspaces::get();
-        if let Some(win) = self.window.get_untracked()
+        let win = self
+            .bound
+            .and_then(|b| b.window.get_untracked())
+            .or_else(|| self.window.get_untracked());
+        if let Some(win) = win
             && let Some(ws) = workspaces.workspace_untracked(win)
         {
             return Some(ws);
@@ -122,20 +145,34 @@ impl ExtensionPanelModel {
         workspaces.frontmost()
     }
 
-    fn enqueue(&self, work: PanelWork) {
+    /// Reads the panel's current [`ProgramContext`] reactively (for effects/views).
+    fn context(self) -> Option<ProgramContext> {
+        if let Some(bound) = self.bound {
+            bound.retained.get()
+        } else {
+            self.workspace().and_then(|ws| ws.active_context())
+        }
+    }
+
+    /// Reads the panel's current [`ProgramContext`] without subscribing.
+    fn context_untracked(self) -> Option<ProgramContext> {
+        if let Some(bound) = self.bound {
+            bound.retained.get_untracked()
+        } else {
+            self.workspace().and_then(|ws| ws.active_context())
+        }
+    }
+
+    fn enqueue(self, work: PanelWork) {
         self.queue.with_value(|q| q.borrow_mut().push(work));
         self.pump_queue();
     }
 
-    fn open_now(&self) {
+    fn open_now(self) {
         if self.in_flight.get_untracked() {
             return;
         }
-        let Some(ws) = self.workspace() else {
-            self.error.set(Some(tr!("extension-panel-no-program")));
-            return;
-        };
-        let Some(context) = ws.active_context() else {
+        let Some(context) = self.context_untracked() else {
             self.error.set(Some(tr!("extension-panel-no-program")));
             return;
         };
@@ -145,17 +182,17 @@ impl ExtensionPanelModel {
             return;
         };
 
+        self.last_image.set(Some(image.clone()));
         self.in_flight.set(true);
         self.error.set(None);
-        let model = self.clone();
-        let host = self.host.clone();
-        let extension = Arc::clone(&self.extension);
-        let panel = self.panel.clone();
+        let host = self.host.with_value(Host::clone);
+        let extension = self.extension.with_value(Arc::clone);
+        let panel = self.panel.get_value();
         let saved = self.saved_state.get_untracked();
         let granted = granted_for(&extension.manifest.id);
         let stored_prefs = stored_prefs_for(&extension.manifest.id);
         let cancel = self.cancel.with_value(Cancellation::clone);
-        let window_id = ws.frame.window_id();
+        let window_id = self.workspace().and_then(|ws| ws.frame.window_id());
 
         tasks::run(async move {
             let (dialog_sender, dialog_runner) = crate::extension_dialogs::bridge();
@@ -187,39 +224,38 @@ impl ExtensionPanelModel {
             let _ = dialog_task.await;
 
             match res {
-                Ok(staged_tree) => {
-                    if let Err(err) = commit_panel_edits(&image, staged_tree.staged).await {
-                        model.error.set(Some(err));
-                    } else {
-                        model.table_windows.update(HashMap::clear);
-                        model.tree.set(Some(staged_tree.tree));
-                        model.error.set(None);
+                Ok(staged_tree) => match commit_to_project(&image, staged_tree.staged).await {
+                    Ok(_) => {
+                        self.table_windows.update(HashMap::clear);
+                        self.tree.set(Some(staged_tree.tree));
+                        self.error.set(None);
                     }
-                }
+                    Err(RunError::Cancelled) => {}
+                    Err(RunError::Failed(err)) => self.error.set(Some(err)),
+                },
                 Err(RunError::Cancelled) => {}
                 Err(RunError::Failed(reason)) => {
-                    model.error.set(Some(reason));
+                    self.error.set(Some(reason));
                 }
             }
-            model.in_flight.set(false);
-            model.pump_queue();
+            self.in_flight.set(false);
+            self.pump_queue();
         });
     }
 
-    fn reload(&self) {
+    fn reload(self) {
         self.queue.with_value(|q| q.borrow_mut().clear());
         self.table_windows.update(HashMap::clear);
         self.error.set(None);
-        let host = self.host.clone();
-        let path = self.extension.path.clone();
-        let model = self.clone();
+        let host = self.host.with_value(Host::clone);
+        let path = self.extension.with_value(|ext| ext.path.clone());
         tasks::run(async move {
             zgui::reactive::blocking(move || host.stop(&path)).await;
-            model.open_now();
+            self.open_now();
         });
     }
 
-    fn pump_queue(&self) {
+    fn pump_queue(self) {
         if self.in_flight.get_untracked() {
             return;
         }
@@ -227,10 +263,7 @@ impl ExtensionPanelModel {
         let Some(work) = next else {
             return;
         };
-        let Some(ws) = self.workspace() else {
-            return;
-        };
-        let Some(context) = ws.active_context() else {
+        let Some(context) = self.context_untracked() else {
             return;
         };
         let image = context.program.image.clone();
@@ -239,14 +272,13 @@ impl ExtensionPanelModel {
         };
 
         self.in_flight.set(true);
-        let model = self.clone();
-        let host = self.host.clone();
-        let extension = Arc::clone(&self.extension);
-        let panel = self.panel.clone();
+        let host = self.host.with_value(Host::clone);
+        let extension = self.extension.with_value(Arc::clone);
+        let panel = self.panel.get_value();
         let granted = granted_for(&extension.manifest.id);
         let stored_prefs = stored_prefs_for(&extension.manifest.id);
         let cancel = self.cancel.with_value(Cancellation::clone);
-        let window_id = ws.frame.window_id();
+        let window_id = self.workspace().and_then(|ws| ws.frame.window_id());
 
         tasks::run(async move {
             match work {
@@ -282,13 +314,24 @@ impl ExtensionPanelModel {
                     .await;
                     match res {
                         Ok(rows) => {
-                            model.table_windows.update(|map| {
-                                map.insert(key, TableWindow { start, sort, rows });
+                            self.table_windows.update(|map| {
+                                let generation = map
+                                    .get(&key)
+                                    .map_or(1, |prev| prev.generation.wrapping_add(1));
+                                map.insert(
+                                    key,
+                                    TableWindow {
+                                        start,
+                                        sort,
+                                        rows,
+                                        generation,
+                                    },
+                                );
                             });
                         }
                         Err(RunError::Cancelled) => {}
                         Err(RunError::Failed(reason)) => {
-                            model.error.set(Some(reason));
+                            self.error.set(Some(reason));
                         }
                     }
                 }
@@ -321,24 +364,25 @@ impl ExtensionPanelModel {
                     .await;
                     let _ = dialog_task.await;
                     match res {
-                        Ok(staged_tree) => {
-                            if let Err(err) = commit_panel_edits(&image, staged_tree.staged).await {
-                                model.error.set(Some(err));
-                            } else {
-                                model.table_windows.update(HashMap::clear);
-                                model.tree.set(Some(staged_tree.tree));
-                                model.error.set(None);
+                        Ok(staged_tree) => match commit_to_project(&image, staged_tree.staged).await
+                        {
+                            Ok(_) => {
+                                self.table_windows.update(HashMap::clear);
+                                self.tree.set(Some(staged_tree.tree));
+                                self.error.set(None);
                             }
-                        }
+                            Err(RunError::Cancelled) => {}
+                            Err(RunError::Failed(err)) => self.error.set(Some(err)),
+                        },
                         Err(RunError::Cancelled) => {}
                         Err(RunError::Failed(reason)) => {
-                            model.error.set(Some(reason));
+                            self.error.set(Some(reason));
                         }
                     }
                 }
             }
-            model.in_flight.set(false);
-            model.pump_queue();
+            self.in_flight.set(false);
+            self.pump_queue();
         });
     }
 }
@@ -363,51 +407,6 @@ pub fn register_panels(mgr: ExtensionManager, host: Host, extension: Arc<Extensi
             | PanelPlacement::Center => Placement::Docked,
         };
 
-        let title_str = panel.title.clone();
-        let tooltip_str = format!("{} — {}", manifest.name, panel.title);
-        let ext_for_restore = Arc::clone(&extension);
-        let panel_for_restore = panel.clone();
-        let host_for_restore = host.clone();
-
-        let spec = KindSpec {
-            title: Rc::new(move |_| title_str.clone()),
-            tooltip: Rc::new(move |_| Some(tooltip_str.clone())),
-            view: Rc::new(move |id| AnyView::new(view! { ExtensionPanelView(id = id, mgr = mgr) })),
-            menu: None,
-            save: Rc::new(move |id| {
-                let state = App::get()
-                    .panels
-                    .get::<ExtensionPanelModel>(id)
-                    .and_then(|m| m.saved_state.get_untracked());
-                serde_json::to_value(SavedPanelState { state }).ok()
-            }),
-            restore: Rc::new(move |id, value| {
-                let saved: SavedPanelState = serde_json::from_value(value).unwrap_or_default();
-                let ext = Arc::clone(&ext_for_restore);
-                let p = panel_for_restore.clone();
-                let h = host_for_restore.clone();
-                let model = App::get().panels.insert(id, kind, move || {
-                    ExtensionPanelModel::new(ext, p, h, saved.state)
-                });
-                model.open_now();
-                Ok(())
-            }),
-            placed: Some(Rc::new(move |id, window| {
-                if let Some(model) = App::get().panels.get::<ExtensionPanelModel>(id) {
-                    model.window.set(Some(window));
-                    if model.tree.with_untracked(Option::is_none)
-                        && !model.in_flight.get_untracked()
-                    {
-                        model.open_now();
-                    }
-                }
-            })),
-            placement,
-        };
-
-        app.panels.register_kind_owned(owner.clone(), kind, spec);
-
-        // Register `"Show <title>"` command in palette and Extensions menu.
         let cmd_id = show_panel_command_id(&manifest.id, &panel.id);
         let show_label = tr!("extension-panel-show", title = panel.title.as_str());
         let command = Command {
@@ -424,29 +423,133 @@ pub fn register_panels(mgr: ExtensionManager, host: Host, extension: Arc<Extensi
                 description: show_label.clone(),
             })),
         };
-        let ext_for_cmd = Arc::clone(&extension);
-        let panel_for_cmd = panel.clone();
-        let host_for_cmd = host.clone();
-        app.commands.register_owned(
-            owner.clone(),
-            &command,
-            move |invocation| {
-                let ext = Arc::clone(&ext_for_cmd);
-                let p = panel_for_cmd.clone();
-                let h = host_for_cmd.clone();
-                let window = invocation.window;
-                crate::workspace::shell::show_or_open(window, kind, move || {
-                    let id = kirin_app::identity::allocate();
-                    let model = App::get().panels.insert(id, kind, move || {
-                        ExtensionPanelModel::new(ext, p, h, None)
-                    });
-                    model.window.set(Some(window));
-                    model.open_now();
-                    id
-                });
-            },
-            |_| CommandState::READY,
-        );
+
+        match panel.scope {
+            PanelScope::ProgramView => {
+                let title_str = panel.title.clone();
+                let ext_for_create = Arc::clone(&extension);
+                let panel_for_create = panel.clone();
+                let host_for_create = host.clone();
+
+                let bound_kind: BoundKind<ExtensionPanelModel> = BoundKind {
+                    id: kind,
+                    title: Rc::new(move || title_str.clone()),
+                    placement,
+                    create: Rc::new(move |_id, bound| {
+                        ExtensionPanelModel::new(
+                            Arc::clone(&ext_for_create),
+                            panel_for_create.clone(),
+                            host_for_create.clone(),
+                            None,
+                            Some(bound),
+                        )
+                    }),
+                    view: Rc::new(move |model, _bound| {
+                        AnyView::new(view! { ExtensionPanelView(model = model, mgr = mgr) })
+                    }),
+                    state: Some(BoundState {
+                        save: Rc::new(|model: ExtensionPanelModel| {
+                            serde_json::to_value(SavedPanelState {
+                                state: model.saved_state.get_untracked(),
+                            })
+                            .unwrap_or(serde_json::Value::Null)
+                        }),
+                        restore: Rc::new(|model: ExtensionPanelModel, value| {
+                            let saved: SavedPanelState =
+                                serde_json::from_value(value.clone()).unwrap_or_default();
+                            model.saved_state.set(saved.state);
+                            Ok(())
+                        }),
+                    }),
+                };
+
+                bound::register_owned(owner.clone(), bound_kind.clone());
+
+                app.commands.register_owned(
+                    owner.clone(),
+                    &command,
+                    move |invocation| {
+                        bound::reveal(&bound_kind, invocation.window, Binding::FollowActive);
+                    },
+                    bound::needs_program,
+                );
+            }
+            PanelScope::Application => {
+                let title_str = panel.title.clone();
+                let tooltip_str = format!("{} — {}", manifest.name, panel.title);
+                let ext_for_restore = Arc::clone(&extension);
+                let panel_for_restore = panel.clone();
+                let host_for_restore = host.clone();
+
+                let spec = KindSpec {
+                    title: Rc::new(move |_| title_str.clone()),
+                    tooltip: Rc::new(move |_| Some(tooltip_str.clone())),
+                    view: Rc::new(move |id| {
+                        let Some(model) = App::get().panels.get::<ExtensionPanelModel>(id) else {
+                            return AnyView::new(());
+                        };
+                        AnyView::new(view! { ExtensionPanelView(model = model, mgr = mgr) })
+                    }),
+                    menu: None,
+                    save: Rc::new(move |id| {
+                        let state = App::get()
+                            .panels
+                            .get::<ExtensionPanelModel>(id)
+                            .and_then(|m| m.saved_state.get_untracked());
+                        serde_json::to_value(SavedPanelState { state }).ok()
+                    }),
+                    restore: Rc::new(move |id, value| {
+                        let saved: SavedPanelState =
+                            serde_json::from_value(value).unwrap_or_default();
+                        let ext = Arc::clone(&ext_for_restore);
+                        let p = panel_for_restore.clone();
+                        let h = host_for_restore.clone();
+                        let model = App::get().panels.insert(id, kind, move || {
+                            ExtensionPanelModel::new(ext, p, h, saved.state, None)
+                        });
+                        model.open_now();
+                        Ok(())
+                    }),
+                    placed: Some(Rc::new(move |id, window| {
+                        if let Some(model) = App::get().panels.get::<ExtensionPanelModel>(id) {
+                            model.window.set(Some(window));
+                            if model.tree.with_untracked(Option::is_none)
+                                && !model.in_flight.get_untracked()
+                            {
+                                model.open_now();
+                            }
+                        }
+                    })),
+                    placement,
+                };
+
+                app.panels.register_kind_owned(owner.clone(), kind, spec);
+
+                let ext_for_cmd = Arc::clone(&extension);
+                let panel_for_cmd = panel.clone();
+                let host_for_cmd = host.clone();
+                app.commands.register_owned(
+                    owner.clone(),
+                    &command,
+                    move |invocation| {
+                        let ext = Arc::clone(&ext_for_cmd);
+                        let p = panel_for_cmd.clone();
+                        let h = host_for_cmd.clone();
+                        let window = invocation.window;
+                        crate::workspace::shell::show_or_open(window, kind, move || {
+                            let id = kirin_app::identity::allocate();
+                            let model = App::get().panels.insert(id, kind, move || {
+                                ExtensionPanelModel::new(ext, p, h, None, None)
+                            });
+                            model.window.set(Some(window));
+                            model.open_now();
+                            id
+                        });
+                    },
+                    |_| CommandState::READY,
+                );
+            }
+        }
 
         menu_contributions.push(MenuContribution {
             owner: owner.clone(),
@@ -463,86 +566,95 @@ pub fn register_panels(mgr: ExtensionManager, host: Host, extension: Arc<Extensi
 }
 
 #[component]
-fn ExtensionPanelView(id: PanelId, mgr: ExtensionManager) -> impl IntoView {
+fn ExtensionPanelView(model: ExtensionPanelModel, mgr: ExtensionManager) -> impl IntoView {
     install_stylesheet("kirin-ext-ui", include_str!("../widgets/extension_ui.css"));
-    let Some(model) = App::get().panels.get::<ExtensionPanelModel>(id) else {
-        return AnyView::new(view! { column {} });
-    };
+
+    // Open or reopen the panel when its bound/active program image appears or switches.
+    let context_effect = RenderEffect::new(move |_| {
+        let current_image = model.context().map(|ctx| ctx.program.image.clone());
+        let Some(image) = current_image else {
+            return;
+        };
+        let needs_open = model.tree.with_untracked(Option::is_none)
+            || model.last_image.with_untracked(|prev| prev.as_deref() != Some(image.as_str()));
+        if needs_open && !model.in_flight.get_untracked() {
+            model.open_now();
+        }
+    });
+    on_cleanup_local(move || drop(context_effect));
 
     // React to command finish / host reset notices for this extension.
-    let notice_model = model.clone();
     let notice_effect = RenderEffect::new(move |_| {
         let Some((seq, ext_id, notice)) = mgr.panel_notice.get() else {
             return;
         };
-        if ext_id != notice_model.extension.manifest.id {
+        if model.extension.with_value(|ext| ext.manifest.id != ext_id) {
             return;
         }
-        if notice_model.last_notice_seq.get_untracked() >= seq {
+        if model.last_notice_seq.get_untracked() >= seq {
             return;
         }
-        notice_model.last_notice_seq.set(seq);
+        model.last_notice_seq.set(seq);
         match notice {
             PanelNotice::CommandFinished => {
-                if notice_model.tree.with_untracked(Option::is_some) {
-                    notice_model.enqueue(PanelWork::Event(PanelEvent::Refresh));
+                if model.tree.with_untracked(Option::is_some) {
+                    model.enqueue(PanelWork::Event(PanelEvent::Refresh));
                 }
             }
             PanelNotice::HostFailed(reason) => {
-                notice_model.queue.with_value(|q| q.borrow_mut().clear());
-                notice_model.error.set(Some(reason));
+                model.queue.with_value(|q| q.borrow_mut().clear());
+                model.error.set(Some(reason));
             }
         }
     });
     on_cleanup_local(move || drop(notice_effect));
 
-    // Follow active program cursor when `follows_cursor` is true.
-    if model.panel.follows_cursor {
-        let cursor_model = model.clone();
+    // Follow active/bound program cursor when `follows_cursor` is true.
+    if model.panel.with_value(|p| p.follows_cursor) {
         let cursor_effect = RenderEffect::new(move |_| {
-            let current = cursor_model
-                .workspace()
-                .and_then(|ws| ws.active_context())
+            let current = model
+                .context()
                 .map(|ctx| ctx.selection.location().virtual_address);
-            if cursor_model.last_cursor.get_untracked() != current {
-                cursor_model.last_cursor.set(current);
-                if cursor_model.tree.with_untracked(Option::is_some) {
-                    cursor_model.enqueue(PanelWork::Event(PanelEvent::CursorMoved(current)));
+            if model.last_cursor.get_untracked() != current {
+                model.last_cursor.set(current);
+                if model.tree.with_untracked(Option::is_some) {
+                    model.enqueue(PanelWork::Event(PanelEvent::CursorMoved(current)));
                 }
             }
         });
         on_cleanup_local(move || drop(cursor_effect));
     }
 
-    let model_for_view = model.clone();
     AnyView::new(view! {
         scroll(class = "kirin-ext-panel__page") {
             {move || {
-                let ext_id = model_for_view.extension.manifest.id.clone();
+                let ext_id = model.extension.with_value(|ext| ext.manifest.id.clone());
                 let command_busy = mgr
                     .busy_extension
                     .with(|b| b.as_deref() == Some(ext_id.as_str()));
                 let busy_banner = command_busy.then(|| {
                     view! {
-                        row(class = "kirin-ext-panel__banner") {
-                            text {{tr!("extension-panel-busy")}}
-                        }
+                        Notice(text = tr!("extension-panel-busy"), busy = true)
                     }
                     .into_view()
                 });
 
-                if let Some(err) = model_for_view.error.get() {
-                    let reload_model = model_for_view.clone();
+                if let Some(err) = model.error.get() {
                     return AnyView::new(view! {
                         column {
                             {busy_banner}
                             column(class = "kirin-ext-panel__error") {
-                                text(class = "kirin-ext-ui__text--error") {{err}}
+                                EmptyState(
+                                    icon = icons::TRIANGLE_ALERT,
+                                    tone = PanelTone::Warning,
+                                    title = tr!("extension-panel-reload"),
+                                    detail = err
+                                )
                                 Button(
                                     variant = ButtonVariant::Outline,
                                     size = ButtonSize::Sm,
                                     on:click = move |_: &mut EventCx<'_, events::Click>| {
-                                        reload_model.reload();
+                                        model.reload();
                                     }
                                 ) {{tr!("extension-panel-reload")}}
                             }
@@ -550,24 +662,20 @@ fn ExtensionPanelView(id: PanelId, mgr: ExtensionManager) -> impl IntoView {
                     });
                 }
 
-                let Some(tree) = model_for_view.tree.get() else {
+                let Some(tree) = model.tree.get() else {
                     return AnyView::new(view! {
                         column {
                             {busy_banner}
-                            column(class = "kirin-ext-ui__empty") {
-                                text(class = "kirin-ext-ui__text--muted") {{tr!("extension-panel-loading")}}
-                            }
+                            Loading(title = tr!("extension-panel-loading"))
                         }
                     });
                 };
 
-                let m_ev = model_for_view.clone();
-                let m_rows = model_for_view.clone();
-                let m_nav = model_for_view.clone();
+                let context = model.context_untracked();
                 let cb = UiCallbacks {
-                    on_event: Rc::new(move |ev| m_ev.enqueue(PanelWork::Event(ev))),
+                    on_event: Rc::new(move |ev| model.enqueue(PanelWork::Event(ev))),
                     on_rows: Rc::new(move |key, start, count, sort: Option<TableSort>| {
-                        m_rows.enqueue(PanelWork::Rows {
+                        model.enqueue(PanelWork::Rows {
                             key,
                             start,
                             count,
@@ -575,22 +683,29 @@ fn ExtensionPanelView(id: PanelId, mgr: ExtensionManager) -> impl IntoView {
                         });
                     }),
                     on_navigate: Rc::new(move |addr| {
-                        if let Some(ws) = m_nav.workspace()
-                            && let Some(source) = crate::workspace::shell::panels_of(
-                                ws.key,
-                                crate::workspace::panel_kinds::PROGRAM,
-                            )
-                            .into_iter()
-                            .next()
-                        {
+                        let source = model
+                            .context_untracked()
+                            .map(|ctx| ctx.source)
+                            .or_else(|| {
+                                model.workspace().and_then(|ws| {
+                                    crate::workspace::shell::panels_of(
+                                        ws.key,
+                                        crate::workspace::panel_kinds::PROGRAM,
+                                    )
+                                    .into_iter()
+                                    .next()
+                                })
+                            });
+                        if let Some(source) = source {
                             App::get().hub.reveal.emit(&Reveal {
                                 source,
                                 address: addr,
                             });
                         }
                     }),
-                    expanded_trees: model_for_view.expanded_trees,
-                    table_windows: model_for_view.table_windows,
+                    context,
+                    expanded_trees: model.expanded_trees,
+                    table_windows: model.table_windows,
                 };
                 let body = render_tree(&tree, &cb);
                 AnyView::new(view! {
@@ -619,37 +734,4 @@ fn stored_prefs_for(extension_id: &str) -> Option<BTreeMap<String, serde_json::V
         .prefs
         .values
         .with_untracked(|values| values.extension_preferences.get(extension_id).cloned())
-}
-
-async fn commit_panel_edits(
-    image: &str,
-    staged: extensions::StagedRun,
-) -> Result<(), String> {
-    if staged.has_project_changes() {
-        let Some(latest) = crate::project::knowledge::document(image) else {
-            return Err(tr!("extension-project-busy"));
-        };
-        let committed = crate::project::knowledge::edit(image, move || {
-            let res = extensions::commit_staged(&latest, staged);
-            Ok(match res {
-                Ok(Ran {
-                    knowledge: Some(edited),
-                    ..
-                }) => (Arc::new(edited), Ok(())),
-                Ok(Ran {
-                    knowledge: None, ..
-                }) => (latest, Ok(())),
-                Err(RunError::Failed(msg)) => (latest, Err(msg)),
-                Err(RunError::Cancelled) => (latest, Ok(())),
-            })
-        })
-        .await;
-        match committed {
-            Ok(res) => res,
-            Err(reason) => Err(reason),
-        }
-    } else {
-        zgui::reactive::blocking(move || staged.storage.commit_user())
-            .await
-    }
 }

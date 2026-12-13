@@ -8,6 +8,7 @@ pub mod assembly;
 pub mod controls;
 pub mod dialogs;
 pub mod extension_ui;
+pub mod fields;
 pub mod filter;
 mod icon;
 pub mod location_menu;

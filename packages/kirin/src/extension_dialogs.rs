@@ -22,6 +22,9 @@ use zgui_ui::prelude::*;
 use crate::forms::frame::autofocus;
 use crate::state::tasks;
 use crate::widgets::dialogs::{Modal, PickFile, SaveFile, pick_file, save_file, show_modal};
+use crate::widgets::fields::{
+    render_checkbox, render_number_input, render_select, render_text_input, validate_number,
+};
 
 /// How often the worker checks [`Cancellation`] while blocked on a dialog, and how often the UI
 /// polls for incoming dialog requests during an active command run.
@@ -84,6 +87,7 @@ impl DialogRunner {
     /// Processes dialog requests on the UI thread until the sender drops or `cancel` fires.
     pub async fn drive(self, window: Option<WindowId>, cancel: Cancellation) {
         install_stylesheet("kirin-ext-dialog", include_str!("extension_dialogs.css"));
+        install_stylesheet("kirin-ext-ui", include_str!("widgets/extension_ui.css"));
         loop {
             match self.rx.try_recv() {
                 Ok(pending) => {
@@ -768,43 +772,33 @@ fn FormBody(
 
 fn build_field_control(field: Field, focus: bool) -> (FieldState, AnyView) {
     let label = field.label;
-    let desc_view = field
-        .description
-        .map(|d| view! { text(class = "kirin-ext-dialog__description") {{d}} }.into_view());
+    let description = field.description;
     match field.kind {
         FieldKind::Text(t) => {
             let sig = RwSignal::new_local(t.initial);
-            let node = NodeRef::new();
-            if focus {
-                autofocus(node);
-            }
-            let placeholder = t.placeholder.unwrap_or_default();
-            let view = AnyView::new(view! {
-                column(class = "kirin-ext-dialog__field") {
-                    text(class = "kirin-ext-dialog__label") {{label.clone()}}
-                    column {
-                        Input(value = sig, node_ref = node, placeholder = placeholder, label = label)
-                    }
-                    {desc_view}
-                }
-            });
+            let view = render_text_input(
+                sig,
+                Some(label.clone()),
+                label,
+                t.placeholder.unwrap_or_default(),
+                description,
+                focus,
+                None,
+            );
             (FieldState::Text(sig), view)
         }
         FieldKind::Number(n) => {
             let sig = RwSignal::new_local(n.initial.to_string());
-            let node = NodeRef::new();
-            if focus {
-                autofocus(node);
-            }
-            let view = AnyView::new(view! {
-                column(class = "kirin-ext-dialog__field") {
-                    text(class = "kirin-ext-dialog__label") {{label.clone()}}
-                    column {
-                        Input(value = sig, node_ref = node, label = label)
-                    }
-                    {desc_view}
-                }
-            });
+            let view = render_number_input(
+                sig,
+                Some(label.clone()),
+                label,
+                description,
+                n.min,
+                n.max,
+                focus,
+                None,
+            );
             (
                 FieldState::Number {
                     text: sig,
@@ -816,25 +810,7 @@ fn build_field_control(field: Field, focus: bool) -> (FieldState, AnyView) {
         }
         FieldKind::Checkbox(initial) => {
             let sig = RwSignal::new_local(initial);
-            let checked = Binding::controlled(
-                Signal::derive_local(move || {
-                    if sig.get() {
-                        Checked::Yes
-                    } else {
-                        Checked::No
-                    }
-                }),
-                move |state: Checked| sig.set(matches!(state, Checked::Yes)),
-            );
-            let view = AnyView::new(view! {
-                column(class = "kirin-ext-dialog__field") {
-                    row(class = "kirin-ext-dialog__checkbox-row") {
-                        Checkbox(checked = checked)
-                        text(class = "kirin-ext-dialog__label") {{label}}
-                    }
-                    {desc_view}
-                }
-            });
+            let view = render_checkbox(sig, label, description, None);
             (FieldState::Checkbox(sig), view)
         }
         FieldKind::Choice(c) => {
@@ -847,30 +823,7 @@ fn build_field_control(field: Field, focus: bool) -> (FieldState, AnyView) {
                     .unwrap_or_default()
             };
             let sig = RwSignal::new_local(initial);
-            let options = StoredValue::new_local(c.options);
-            let view = AnyView::new(view! {
-                column(class = "kirin-ext-dialog__field") {
-                    text(class = "kirin-ext-dialog__label") {{label.clone()}}
-                    Select(value = sig) {
-                        SelectTrigger(size = SelectTriggerSize::Sm, label = label) {
-                            SelectValue()
-                        }
-                        SelectContent {
-                            {options
-                                .get_value()
-                                .into_iter()
-                                .map(|opt| {
-                                    view! {
-                                        SelectItem(value = opt.value, text = opt.label.clone()) {{opt.label}}
-                                    }
-                                    .into_view()
-                                })
-                                .collect::<Vec<_>>()}
-                        }
-                    }
-                    {desc_view}
-                }
-            });
+            let view = render_select(sig, Some(label.clone()), label, description, c.options, None);
             (FieldState::Choice(sig), view)
         }
     }
@@ -885,38 +838,6 @@ fn filter_items(items: &[String], query: &str) -> Vec<(usize, String)> {
         .filter(|(_, item)| needle.is_empty() || item.to_lowercase().contains(&needle))
         .map(|(idx, item)| (idx, item.clone()))
         .collect()
-}
-
-/// Validates a number form field input against optional inclusive `min`/`max` bounds.
-fn validate_number(
-    raw: &str,
-    label: &str,
-    min: Option<i64>,
-    max: Option<i64>,
-) -> Result<i64, String> {
-    let value = raw
-        .trim()
-        .parse::<i64>()
-        .map_err(|_| tr!("extension-dialog-number-invalid", field = label))?;
-    if let Some(min) = min
-        && value < min
-    {
-        return Err(tr!(
-            "extension-dialog-number-min",
-            field = label,
-            min = min
-        ));
-    }
-    if let Some(max) = max
-        && value > max
-    {
-        return Err(tr!(
-            "extension-dialog-number-max",
-            field = label,
-            max = max
-        ));
-    }
-    Ok(value)
 }
 
 #[cfg(test)]

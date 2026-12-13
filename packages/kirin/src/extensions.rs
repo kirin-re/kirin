@@ -637,40 +637,7 @@ fn start(
         let _ = dialog_task.await;
 
         let outcome: Result<Option<String>, RunError> = match staged {
-            Ok(staged) if staged.has_project_changes() => {
-                match crate::project::knowledge::document(&image) {
-                    Some(latest) => {
-                        let committed = crate::project::knowledge::edit(&image, move || {
-                            let res = extensions::commit_staged(&latest, staged);
-                            Ok(match res {
-                                Ok(Ran {
-                                    message,
-                                    knowledge: Some(edited),
-                                }) => (Arc::new(edited), Ok(message)),
-                                Ok(Ran {
-                                    message,
-                                    knowledge: None,
-                                }) => (latest, Ok(message)),
-                                Err(error) => (latest, Err(error)),
-                            })
-                        })
-                        .await;
-                        match committed {
-                            Ok(result) => result,
-                            Err(reason) => Err(RunError::Failed(reason)),
-                        }
-                    }
-                    None => Err(RunError::Failed(tr!("extension-project-busy"))),
-                }
-            }
-            Ok(staged) => {
-                // Only user storage (or no edits) — commit user storage without touching project.
-                zgui::reactive::blocking(move || {
-                    staged.storage.commit_user().map_err(RunError::Failed)?;
-                    Ok(staged.message)
-                })
-                .await
-            }
+            Ok(staged) => commit_to_project(&image, staged).await,
             Err(error) => Err(error),
         };
 
@@ -700,6 +667,45 @@ fn start(
             ),
         }
     });
+}
+
+
+/// Commits staged edits from a snapshot extension command or panel callback onto the latest
+/// project knowledge (with conflict checking) and persists user-scoped storage (RFC 0007, 0011).
+pub(crate) async fn commit_to_project(
+    image: &str,
+    staged: extensions::StagedRun,
+) -> Result<Option<String>, RunError> {
+    if staged.has_project_changes() {
+        let Some(latest) = crate::project::knowledge::document(image) else {
+            return Err(RunError::Failed(tr!("extension-project-busy")));
+        };
+        let committed = crate::project::knowledge::edit(image, move || {
+            let res = extensions::commit_staged(&latest, staged);
+            Ok(match res {
+                Ok(Ran {
+                    message,
+                    knowledge: Some(edited),
+                }) => (Arc::new(edited), Ok(message)),
+                Ok(Ran {
+                    message,
+                    knowledge: None,
+                }) => (latest, Ok(message)),
+                Err(error) => (latest, Err(error)),
+            })
+        })
+        .await;
+        match committed {
+            Ok(result) => result,
+            Err(reason) => Err(RunError::Failed(reason)),
+        }
+    } else {
+        zgui::reactive::blocking(move || {
+            staged.storage.commit_user().map_err(RunError::Failed)?;
+            Ok(staged.message)
+        })
+        .await
+    }
 }
 
 // Resolves the extension `Invocation` from the desktop `CommandInvocation` and active selection.

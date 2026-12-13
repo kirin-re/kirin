@@ -65,6 +65,3 @@ extension-panel-busy = Extension is running a command…
 extension-panel-reload = Reload
 extension-panel-no-program = Open a program to use this panel.
 extension-panel-rows-empty = No rows
-extension-panel-rows-range = Showing { $start }–{ $end } of { $total }
-extension-panel-prev-page = Previous
-extension-panel-next-page = Next
