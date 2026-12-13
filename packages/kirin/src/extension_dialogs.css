@@ -1,0 +1,98 @@
+.kirin-ext-dialog {
+    width: 440px;
+    max-width: 90vw;
+}
+
+.kirin-ext-dialog__attribution {
+    font-size: var(--zgui-text-xs);
+    color: var(--zgui-muted-foreground);
+    margin-bottom: 2px;
+}
+
+.kirin-ext-dialog__body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 8px 0;
+}
+
+.kirin-ext-dialog__error {
+    color: var(--zgui-destructive);
+    font-size: var(--zgui-text-sm);
+}
+
+.kirin-ext-dialog__field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.kirin-ext-dialog__label {
+    font-size: var(--zgui-text-sm);
+    font-weight: 500;
+}
+
+.kirin-ext-dialog__description {
+    font-size: var(--zgui-text-xs);
+    color: var(--zgui-muted-foreground);
+}
+
+.kirin-ext-dialog__checkbox-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}
+
+.kirin-ext-dialog__list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 280px;
+    overflow-y: auto;
+    border: 1px solid var(--zgui-border);
+    border-radius: var(--zgui-radius-md);
+    padding: 4px;
+}
+
+.kirin-ext-dialog__item {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--zgui-radius-sm);
+    cursor: pointer;
+    font-size: var(--zgui-text-sm);
+}
+
+.kirin-ext-dialog__item:hover {
+    background: var(--zgui-accent);
+}
+
+.kirin-ext-dialog__item[data-selected="true"] {
+    background: var(--zgui-accent);
+    font-weight: 500;
+}
+
+.kirin-ext-dialog__empty {
+    padding: 12px;
+    font-size: var(--zgui-text-sm);
+    color: var(--zgui-muted-foreground);
+}
+
+.kirin-ext-dialog__footer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+}
+
+.kirin-ext-dialog__actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}

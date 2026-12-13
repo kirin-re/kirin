@@ -1,0 +1,45 @@
+package kirin:extension@0.1.0;
+
+/// Modal dialogs and user-chosen file pickers that a running command can show (RFC 0009).
+interface dialogs {
+    use common.{error};
+    use ui.{field, field-value};
+
+    /// Declarative form dialog specification.
+    ///
+    /// Named `dialog-form` in WIT because an interface cannot have a type and a function with the
+    /// same name (`form`).
+    record dialog-form {
+        title: string,
+        /// Optional error message shown above the fields when re-prompting.
+        error: option<string>,
+        fields: list<field>,
+    }
+
+    /// File chosen by the user in `open-file`.
+    record file {
+        /// Base file name, without any directory path.
+        name: string,
+        content: list<u8>,
+    }
+
+    /// Asks a question with buttons. Returns the index of the chosen button, or `none` if the
+    /// user dismissed the dialog.
+    confirm: func(title: string, message: string, buttons: list<string>) -> result<option<u32>, error>;
+
+    /// Asks for one line of text. Returns `none` if the user cancelled.
+    input: func(title: string, label: string, initial: string) -> option<string>;
+
+    /// Asks the user to choose items from a list. Returns the indexes of the chosen items.
+    choose: func(title: string, items: list<string>, multiple: bool) -> result<option<list<u32>>, error>;
+
+    /// Shows a form. Returns one value per field (matching `form.fields` order), or `none` if the
+    /// user cancelled.
+    form: func(form: dialog-form) -> result<option<list<field-value>>, error>;
+
+    /// Asks the user to choose a file and returns its base name and content.
+    open-file: func(title: string, extensions: list<string>) -> result<option<file>, error>;
+
+    /// Asks the user where to save `content`, and saves it there.
+    save-file: func(title: string, name: string, content: list<u8>) -> result<bool, error>;
+}

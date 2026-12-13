@@ -46,3 +46,15 @@ extensions-disable = Disable
 extensions-reload = Reload
 extensions-clear-storage = Clear storage
 extensions-remove = Remove
+
+## Extension dialogs (RFC 0009).
+
+extension-dialog-attribution = Extension: { $extension }
+extension-dialog-stop = Stop extension
+extension-dialog-ok = OK
+extension-dialog-filter = Filter items…
+extension-dialog-no-matches = No matching items
+extension-dialog-number-invalid = { $field } must be a whole number.
+extension-dialog-number-min = { $field } must be at least { $min }.
+extension-dialog-number-max = { $field } must be at most { $max }.
+extension-dialog-file-filter = Allowed files

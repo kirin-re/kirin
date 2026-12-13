@@ -1,0 +1,52 @@
+package kirin:extension@0.1.0;
+
+/// Shared declarative UI field and component types used by dialogs (RFC 0009) and panels (RFC 0011).
+interface ui {
+    /// One selectable option in a choice field.
+    record choice-option {
+        value: string,
+        label: string,
+    }
+
+    /// Single-line text field.
+    record text-field {
+        initial: string,
+        placeholder: option<string>,
+    }
+
+    /// Integer number field with optional bounds.
+    record number-field {
+        initial: s64,
+        min: option<s64>,
+        max: option<s64>,
+    }
+
+    /// Choice (select) field with an initial value and list of options.
+    record choice-field {
+        initial: string,
+        options: list<choice-option>,
+    }
+
+    /// Input kind and initial value of a form field.
+    variant field-kind {
+        text(text-field),
+        number(number-field),
+        checkbox(bool),
+        choice(choice-field),
+    }
+
+    /// Declarative field shown in a dialog form or panel.
+    record field {
+        label: string,
+        description: option<string>,
+        kind: field-kind,
+    }
+
+    /// Submitted value of a form field, matching the order and kind of its `field`.
+    variant field-value {
+        text(string),
+        number(s64),
+        checkbox(bool),
+        choice(string),
+    }
+}

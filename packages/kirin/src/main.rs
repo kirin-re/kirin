@@ -22,6 +22,7 @@ macro_rules! tr {
 
 pub mod analysis;
 mod desktop;
+mod extension_dialogs;
 mod extensions;
 mod forms;
 #[cfg(feature = "headless")]

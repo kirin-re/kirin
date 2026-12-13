@@ -13,6 +13,7 @@
 //! `agents/docs/extensions.md` describes the whole design and the API.
 
 mod annotations;
+pub mod dialogs;
 mod functions;
 mod instructions;
 pub mod preferences;
@@ -25,8 +26,10 @@ pub use kirin_analysis::{
     Cancellation,
     extension::{Host, Report, folder, sha256_hex},
 };
+pub use dialogs::{DialogAnswerer, DialogRequest, DialogResponse};
 pub use kirin_extension_protocol::{
-    AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Level,
+    AppliesTo, CallError, ChoiceField, Command, DialogFile, DialogForm, Field, FieldKind,
+    FieldValue, NumberField, TextField, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Level,
     Manifest, MenuItem, MenuPlace, Permission, Preference, PreferenceKind, PreferenceValue, Scope,
     Subject,
 };
@@ -228,6 +231,9 @@ pub struct Run<'a> {
     pub preferences: Option<&'a BTreeMap<String, serde_json::Value>>,
     /// Folder containing per-extension user storage (`storage.json`). Defaults to [`folder`].
     pub storage_folder: Option<&'a Path>,
+    /// Optional answerer for RFC 0009 modal dialogs and file pickers. When `None`, dialogs
+    /// immediately return dismissed (`None` / `false`).
+    pub dialogs: Option<DialogAnswerer<'a>>,
 }
 
 /// Output of a command that finished on a snapshot, before committing to the project.
@@ -288,6 +294,7 @@ pub fn run_on_snapshot(
         granted,
         preferences: stored_prefs,
         storage_folder,
+        dialogs,
     } = run;
     let manifest = &extension.manifest;
     let resolved_prefs = preferences::resolve(manifest, stored_prefs);
@@ -309,6 +316,9 @@ pub fn run_on_snapshot(
         resolved_prefs,
         storage_root,
     );
+    if let Some(answerer) = dialogs {
+        session = session.with_dialogs(manifest.name.clone(), cancel.clone(), answerer);
+    }
     let message = host
         .run(
             &extension.path,

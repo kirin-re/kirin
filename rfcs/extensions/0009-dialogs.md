@@ -13,7 +13,7 @@ interface dialogs {
     use common.{error};
     use ui.{field, field-value};
 
-    record form {
+    record dialog-form {
         title: string,
         /// Optional error message shown above the fields when re-prompting.
         error: option<string>,
@@ -38,7 +38,7 @@ interface dialogs {
 
     /// Shows a form. Returns one value per field (matching `form.fields` order), or `none` if the
     /// user cancelled.
-    form: func(form: form) -> result<option<list<field-value>>, error>;
+    form: func(form: dialog-form) -> result<option<list<field-value>>, error>;
 
     /// Asks the user to choose a file and returns its base name and content.
     open-file: func(title: string, extensions: list<string>) -> result<option<file>, error>;

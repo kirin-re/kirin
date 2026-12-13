@@ -82,6 +82,7 @@ world kirin {
     import annotations;
     import preferences;
     import storage;
+    import dialogs;
 
     export extension;
 }

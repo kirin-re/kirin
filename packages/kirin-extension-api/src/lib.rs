@@ -42,6 +42,6 @@ pub use kirin::extension::preferences::{
     PreferenceKind, PreferenceValue,
 };
 pub use kirin::extension::{
-    annotations, commands, common, functions, instructions, log, preferences, program, references,
-    storage,
+    annotations, commands, common, dialogs, functions, instructions, log, preferences, program,
+    references, storage, ui,
 };

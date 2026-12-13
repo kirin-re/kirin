@@ -23,12 +23,14 @@
 pub mod annotations;
 pub mod commands;
 pub mod common;
+pub mod dialogs;
 pub mod functions;
 pub mod instructions;
 pub mod preferences;
 pub mod program;
 pub mod references;
 pub mod storage;
+pub mod ui;
 
 pub use annotations::AnnotationKind;
 pub use commands::{
@@ -43,7 +45,9 @@ pub use preferences::{
 };
 pub use program::{ProgramInfo, Region};
 pub use references::Reference;
+pub use dialogs::{DialogFile, Form as DialogForm};
 pub use storage::Scope;
+pub use ui::{ChoiceField, Field, FieldKind, FieldValue, NumberField, TextField};
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -53,7 +57,7 @@ use std::path::PathBuf;
 /// Postcard is not self-describing, so Kirin and the host must be built from the same message
 /// definitions. Raise this version whenever the encoded form of a message changes, including a
 /// change to a `kirin-core` type that a message carries.
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 
 /// First frame the host writes. Its encoding does not change across protocol versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,6 +230,7 @@ pub enum Call {
     Annotations(annotations::Call),
     Preferences(preferences::Call),
     Storage(storage::Call),
+    Dialogs(dialogs::Call),
 }
 
 /// Answer to a [`Call`], grouped by API section.
@@ -238,4 +243,5 @@ pub enum Return {
     Annotations(annotations::Return),
     Preferences(preferences::Return),
     Storage(storage::Return),
+    Dialogs(dialogs::Return),
 }

@@ -564,6 +564,12 @@ fn start(
     let reported = Arc::clone(&progress);
     let cancel_worker = cancel.clone();
 
+    let (dialog_sender, dialog_runner) = crate::extension_dialogs::bridge();
+    let dialog_task = tasks::run_with_reply(dialog_runner.drive(
+        workspace.frame.window_id(),
+        cancel.clone(),
+    ));
+
     let shown = label.clone();
     let poll = tasks::run_with_reply(async move {
         while running.with_untracked(Option::is_some) {
@@ -584,6 +590,8 @@ fn start(
     tasks::run(async move {
         let staged = zgui::reactive::blocking(move || {
             let command = &extension.manifest.commands[index];
+            let mut answer_dialog =
+                |req, cancel: &Cancellation| dialog_sender.answer(req, cancel);
             extensions::run_on_snapshot(
                 &host,
                 Run {
@@ -596,12 +604,14 @@ fn start(
                     granted: &granted,
                     preferences: stored_prefs.as_ref(),
                     storage_folder: None,
+                    dialogs: Some(&mut answer_dialog),
                 },
                 &cancel_worker,
                 |report| record(&extension.manifest.id, report, &reported),
             )
         })
         .await;
+        let _ = dialog_task.await;
 
         let outcome: Result<Option<String>, RunError> = match staged {
             Ok(staged) if staged.has_project_changes() => {

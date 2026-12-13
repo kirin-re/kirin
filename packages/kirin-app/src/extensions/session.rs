@@ -8,11 +8,12 @@
 //! Each API section implements its own `impl Session` block in a sibling module.
 
 use crate::{
-    extensions::storage::StagedStorage,
+    extensions::{dialogs::DialogAnswerer, storage::StagedStorage},
     knowledge::{Batch, Knowledge, Property},
     references::Index,
     symbols,
 };
+use kirin_analysis::Cancellation;
 use kirin_core::program::Program;
 use kirin_extension_protocol::{Call, Function, Permission, PreferenceValue, Return};
 use kirin_project::Origin;
@@ -31,6 +32,9 @@ pub struct Session<'a> {
     pub(crate) preferences: BTreeMap<String, PreferenceValue>,
     pub(crate) storage: StagedStorage,
     pub(crate) batch: Batch,
+    pub(crate) extension_name: String,
+    pub(crate) cancel: Cancellation,
+    pub(crate) dialogs: Option<DialogAnswerer<'a>>,
 }
 
 impl<'a> Session<'a> {
@@ -68,7 +72,23 @@ impl<'a> Session<'a> {
             preferences,
             storage,
             batch: Batch::new(Origin::Extension(extension.to_owned())),
+            extension_name: extension.to_owned(),
+            cancel: Cancellation::default(),
+            dialogs: None,
         }
+    }
+
+    /// Attaches a dialog answerer, extension display name, and cancellation handle for RFC 0009.
+    pub fn with_dialogs(
+        mut self,
+        extension_name: impl Into<String>,
+        cancel: Cancellation,
+        dialogs: DialogAnswerer<'a>,
+    ) -> Self {
+        self.extension_name = extension_name.into();
+        self.cancel = cancel;
+        self.dialogs = Some(dialogs);
+        self
     }
 
     /// Returns `true` if `permission` was both declared by the manifest and granted by the user.
@@ -91,6 +111,7 @@ impl<'a> Session<'a> {
             Call::Annotations(call) => Return::Annotations(self.answer_annotations(call)),
             Call::Preferences(call) => Return::Preferences(self.answer_preferences(call)),
             Call::Storage(call) => Return::Storage(self.answer_storage(call)),
+            Call::Dialogs(call) => Return::Dialogs(self.answer_dialogs(call)),
         }
     }
 

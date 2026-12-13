@@ -50,6 +50,13 @@ pub struct Modal {
 }
 
 impl Modal {
+    /// Registers `callback` to run once when the dialog closes.
+    pub fn on_close(self, callback: impl FnOnce() + 'static) {
+        self.closed.update_value(|callbacks| {
+            callbacks.push(Box::new(callback));
+        });
+    }
+
     /// Closes the dialog in the same way as Escape or its close button.
     pub fn close(self) {
         if self.open.try_get_untracked() == Some(true) {
