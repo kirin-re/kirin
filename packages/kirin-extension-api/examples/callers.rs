@@ -4,14 +4,16 @@
 //! The component is `target/wasm32-wasip2/debug/examples/callers.wasm`.
 
 use kirin_extension_api::{
-    AppliesTo, Command, Extension, Invocation, Manifest, Subject,
+    AppliesTo, Command, Extension, Invocation, Manifest, Preference, PreferenceKind,
+    PreferenceValue, Subject,
     annotations::{self, AnnotationKind},
     commands,
     common::Permission,
     export, functions,
     log::{self, Level},
-    program,
+    preferences, program,
     references::{self, ReferenceKind},
+    storage::{self, Scope},
 };
 
 struct Callers;
@@ -40,6 +42,12 @@ impl Extension for Callers {
                     applies_to: AppliesTo::Function,
                 },
             ],
+            preferences: vec![Preference {
+                key: "comment-prefix".into(),
+                label: "Comment prefix".into(),
+                description: "Text placed before the list of callers in generated comments.".into(),
+                kind: PreferenceKind::Text("Called from".into()),
+            }],
         }
     }
 
@@ -79,6 +87,7 @@ fn summary() -> String {
         commands::progress(count as u64, 0, "Counting functions");
     }
     let regions = program::regions().len();
+    let _ = storage::set(Scope::User, "last-summary-program", &info.name);
     format!(
         "{} ({}) has {count} functions in {regions} regions.",
         info.name, info.architecture
@@ -113,12 +122,20 @@ fn comment_callers(address: u64) -> Result<String, String> {
         Level::Info,
         &format!("{} has {} callers", function.name, callers.len()),
     );
+    let prefix = match preferences::get("comment-prefix") {
+        Some(PreferenceValue::Text(prefix)) if !prefix.is_empty() => prefix,
+        _ => "Called from".to_owned(),
+    };
     let comment = if callers.is_empty() {
         "No known callers.".to_owned()
     } else {
-        format!("Called from {}.", callers.join(", "))
+        format!("{prefix} {}.", callers.join(", "))
     };
     annotations::set_annotation(function.entry, AnnotationKind::FunctionComment, &comment)
+        .map_err(|error| format!("{error:?}"))?;
+    storage::set_address_data(function.entry, "caller-count", &callers.len().to_string())
+        .map_err(|error| format!("{error:?}"))?;
+    storage::set(Scope::Project, "last-commented", &function.name)
         .map_err(|error| format!("{error:?}"))?;
     Ok(format!("{}: {comment}", function.name))
 }

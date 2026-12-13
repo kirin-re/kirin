@@ -50,6 +50,10 @@ pub struct Preferences {
     /// Kirin asks again if a different file name claims an already-granted ID or if the extension
     /// declares a permission that is not granted here.
     pub extension_grants: std::collections::BTreeMap<String, ExtensionGrant>,
+
+    /// User-chosen values for extension preferences, keyed by extension ID then preference key.
+    pub extension_preferences:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
 }
 
 /// Permissions granted to an extension together with the component identity at grant time.
@@ -176,6 +180,7 @@ impl Default for Preferences {
             analysis_memory: AnalysisMemory::Automatic,
             analysis: Default::default(),
             extension_grants: Default::default(),
+            extension_preferences: Default::default(),
         }
     }
 }

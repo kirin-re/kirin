@@ -1,30 +1,35 @@
 //! Answers to the calls of one extension run.
 //!
 //! A [`Session`] answers from the program snapshot and the knowledge snapshot of the moment the
-//! command started. Edits go into a [`Batch`], and the session reads its own batch first, so the
-//! extension sees its edits before they are committed.
+//! command started. Edits go into a [`Batch`], and storage writes are staged in [`StagedStorage`],
+//! so the extension sees its edits before they are committed and a failed run leaves no partial
+//! state behind.
 //!
 //! Each API section implements its own `impl Session` block in a sibling module.
 
 use crate::{
+    extensions::storage::StagedStorage,
     knowledge::{Batch, Knowledge, Property},
     references::Index,
     symbols,
 };
 use kirin_core::program::Program;
-use kirin_extension_protocol::{Call, Function, Permission, Return};
+use kirin_extension_protocol::{Call, Function, Permission, PreferenceValue, Return};
 use kirin_project::Origin;
+use std::{collections::BTreeMap, path::Path};
 
 /// Most items one call returns. A page can be shorter than the limit the extension asks for.
 pub(crate) const PAGE: u32 = 4096;
 
-/// State of one extension run: the snapshots it reads, its effective permissions, and the edits
-/// it has staged.
+/// State of one extension run: the snapshots it reads, its effective permissions, resolved
+/// preferences, staged storage, and staged knowledge edits.
 pub struct Session<'a> {
     pub(crate) program: &'a Program,
     pub(crate) references: &'a Index,
     pub(crate) knowledge: &'a Knowledge,
     effective_permissions: Vec<Permission>,
+    pub(crate) preferences: BTreeMap<String, PreferenceValue>,
+    pub(crate) storage: StagedStorage,
     pub(crate) batch: Batch,
 }
 
@@ -33,6 +38,7 @@ impl<'a> Session<'a> {
     ///
     /// Effective permissions are the intersection of `declared` (from the manifest) and `granted`
     /// (from the user's preferences), so a permission missing from the manifest is always denied.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         program: &'a Program,
         references: &'a Index,
@@ -40,17 +46,27 @@ impl<'a> Session<'a> {
         extension: &str,
         declared: &[Permission],
         granted: &[Permission],
+        preferences: BTreeMap<String, PreferenceValue>,
+        extensions_folder: &Path,
     ) -> Self {
         let effective_permissions = declared
             .iter()
             .copied()
             .filter(|permission| granted.contains(permission))
             .collect();
+        let namespace = format!("extension.{extension}");
+        let storage = StagedStorage::load(
+            extensions_folder,
+            extension,
+            knowledge.extension_payload(&namespace),
+        );
         Self {
             program,
             references,
             knowledge,
             effective_permissions,
+            preferences,
+            storage,
             batch: Batch::new(Origin::Extension(extension.to_owned())),
         }
     }
@@ -60,9 +76,9 @@ impl<'a> Session<'a> {
         self.effective_permissions.contains(&permission)
     }
 
-    /// Returns the edits that the run has made.
-    pub fn into_batch(self) -> Batch {
-        self.batch
+    /// Returns the staged knowledge edits and staged storage of the run.
+    pub fn into_staged(self) -> (Batch, StagedStorage) {
+        (self.batch, self.storage)
     }
 
     /// Answers `call` by dispatching to the corresponding section service.
@@ -73,6 +89,8 @@ impl<'a> Session<'a> {
             Call::Instructions(call) => Return::Instructions(self.answer_instructions(call)),
             Call::References(call) => Return::References(self.answer_references(call)),
             Call::Annotations(call) => Return::Annotations(self.answer_annotations(call)),
+            Call::Preferences(call) => Return::Preferences(self.answer_preferences(call)),
+            Call::Storage(call) => Return::Storage(self.answer_storage(call)),
         }
     }
 

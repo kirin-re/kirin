@@ -1,0 +1,65 @@
+package kirin:extension@0.1.0;
+
+/// Extension preferences declared in the manifest and edited by the user in Preferences.
+interface preferences {
+    /// One selectable option of a `choice` preference.
+    record choice-option {
+        value: string,
+        label: string,
+    }
+
+    /// Integer preference with optional bounds and step.
+    record number-preference {
+        default: s64,
+        min: option<s64>,
+        max: option<s64>,
+        step: option<u64>,
+    }
+
+    /// Floating-point preference with optional bounds and step.
+    record decimal-preference {
+        default: f64,
+        min: option<f64>,
+        max: option<f64>,
+        step: option<f64>,
+    }
+
+    /// Choice preference with a default value and list of options.
+    record choice-preference {
+        default: string,
+        options: list<choice-option>,
+    }
+
+    /// Type and default value of a declared preference.
+    variant preference-kind {
+        toggle(bool),
+        number(number-preference),
+        decimal(decimal-preference),
+        text(string),
+        choice(choice-preference),
+    }
+
+    /// Preference declared in an extension's manifest.
+    record preference {
+        /// Unique within the extension, such as `min-length`.
+        key: string,
+        label: string,
+        /// One sentence that Preferences shows under the label.
+        description: string,
+        kind: preference-kind,
+    }
+
+    /// Current value of a declared preference.
+    variant preference-value {
+        toggle(bool),
+        number(s64),
+        decimal(f64),
+        text(string),
+        choice(string),
+    }
+
+    /// Returns the value of the preference `key` of this extension.
+    ///
+    /// Returns `none` only for a key that the manifest does not declare.
+    get: func(key: string) -> option<preference-value>;
+}

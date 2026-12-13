@@ -37,6 +37,11 @@ pub use exports::kirin::extension::extension::{
 pub use kirin::extension::commands::{
     AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Subject,
 };
+pub use kirin::extension::preferences::{
+    ChoiceOption, ChoicePreference, DecimalPreference, NumberPreference, Preference,
+    PreferenceKind, PreferenceValue,
+};
 pub use kirin::extension::{
-    annotations, commands, common, functions, instructions, log, program, references,
+    annotations, commands, common, functions, instructions, log, preferences, program, references,
+    storage,
 };

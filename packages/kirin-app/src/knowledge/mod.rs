@@ -32,7 +32,8 @@ use kirin_core::{
     types::{DebugInfo, TypeDef, TypeId, TypeTable},
 };
 use kirin_project::{
-    Assertion, AssertionKey, Change, ImageIdentity, Origin, Project, Store, Transaction,
+    Assertion, AssertionKey, Change, ExtensionData, ImageIdentity, Origin, Project, Store,
+    Transaction,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -122,6 +123,36 @@ impl Batch {
         self.changes
             .get(&key)
             .map(|change| change.after.as_ref().map(|after| after.value.as_str()))
+    }
+
+    /// Returns the staged value of an arbitrary assertion `property` at `location`.
+    pub fn raw_value(&self, location: &Location, property: &str) -> Option<Option<&str>> {
+        let key = AssertionKey {
+            location: location.clone(),
+            property: property.into(),
+        };
+        self.changes
+            .get(&key)
+            .map(|change| change.after.as_ref().map(|after| after.value.as_str()))
+    }
+
+    /// Returns `(virtual_address, present)` pairs for staged changes matching `property` in
+    /// `image` and `space`.
+    pub fn staged_addresses_for_property(
+        &self,
+        image: &str,
+        address_space: &str,
+        property: &str,
+    ) -> Vec<(u64, bool)> {
+        self.changes
+            .iter()
+            .filter(|(key, _)| {
+                key.property == property
+                    && key.location.image == image
+                    && key.location.address_space == address_space
+            })
+            .map(|(key, change)| (key.location.virtual_address, change.after.is_some()))
+            .collect()
     }
 
     /// Returns `true` if the batch changes nothing.
@@ -486,6 +517,107 @@ impl Knowledge {
         Ok(())
     }
 
+    /// Returns the value of an arbitrary assertion `property` at `location`.
+    pub fn raw_value(&self, location: &Location, property: &str) -> Option<&str> {
+        self.project
+            .assertion(&AssertionKey {
+                location: location.clone(),
+                property: property.into(),
+            })
+            .map(|a| a.value.as_str())
+    }
+
+    /// Returns all virtual addresses in `program` that have an assertion for `property`, in
+    /// ascending order.
+    pub fn addresses_with_property(&self, program: &Program, property: &str) -> Vec<u64> {
+        let mut addresses: Vec<u64> = self
+            .project
+            .assertions()
+            .filter(|(key, _)| {
+                key.property == property
+                    && key.location.image == program.image
+                    && key.location.address_space == program.address_space
+            })
+            .map(|(key, _)| key.location.virtual_address)
+            .collect();
+        addresses.sort_unstable();
+        addresses.dedup();
+        addresses
+    }
+
+    /// Returns the JSON payload stored in the project's `extension_data` table under `namespace`.
+    pub fn extension_payload(&self, namespace: &str) -> Option<&serde_json::Value> {
+        self.project.extensions.get(namespace).map(|data| &data.value)
+    }
+
+    /// Writes `value` into the project's `extension_data` table under `namespace` and returns the
+    /// refreshed snapshot. Extension payloads are not undo steps.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if the revision is stale or the store write fails.
+    pub fn set_extension_payload(
+        &self,
+        expected_revision: u64,
+        namespace: &str,
+        value: serde_json::Value,
+    ) -> Result<Self, String> {
+        if expected_revision != self.revision() {
+            return Err(tr!("project-changed-retry"));
+        }
+        let mut store = Store::open(&self.path).map_err(|e| store_error_text(&e))?;
+        store
+            .set_extension(
+                expected_revision,
+                namespace,
+                &ExtensionData { schema: 1, value },
+            )
+            .map_err(|e| store_error_text(&e))?;
+        Ok(Self {
+            project: store.snapshot().map_err(|e| store_error_text(&e))?,
+            path: self.path.clone(),
+            index: Arc::default(),
+        })
+    }
+
+    /// Stages an extension address-data assertion under `property` at `location` into `batch`.
+    ///
+    /// `Some(value)` sets the value (including empty strings); `None` deletes the assertion.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if `location` is unmapped in `program`.
+    pub fn batch_extension_data(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        location: Location,
+        property: String,
+        value: Option<String>,
+    ) -> Result<(), String> {
+        if location.image != program.image
+            || location.address_space != program.address_space
+            || !program
+                .regions
+                .iter()
+                .any(|r| r.contains(location.virtual_address))
+        {
+            return Err(tr!("address-not-mapped-here"));
+        }
+        let key = AssertionKey { location, property };
+        let before = self.project.assertion(&key).cloned();
+        let after = value.map(|value| Assertion {
+            value,
+            origin: batch.origin.clone(),
+        });
+        if before == after {
+            batch.changes.remove(&key);
+        } else {
+            batch.changes.insert(key.clone(), Change { key, before, after });
+        }
+        Ok(())
+    }
+
     /// Commits the changes of `batch` as one undoable step named by `action`.
     ///
     /// Returns an unchanged snapshot if the batch is empty.
@@ -502,6 +634,44 @@ impl Knowledge {
     ) -> Result<Self, String> {
         self.commit_changes(
             expected_revision,
+            action,
+            batch.changes.into_values().collect(),
+        )
+    }
+
+    /// Commits `batch` (staged against `base_revision`) onto `self`, allowing concurrent edits to
+    /// disjoint assertions per RFC 0007.
+    ///
+    /// If `self` is at a newer revision than `base_revision`, every staged change's `before`
+    /// value must still match the current assertion in `self`; otherwise a conflict error is
+    /// returned and nothing is committed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if a staged assertion changed concurrently or the commit
+    /// fails.
+    pub fn commit_batch_merging(
+        &self,
+        base_revision: u64,
+        action: Action,
+        batch: Batch,
+    ) -> Result<Self, String> {
+        if batch.is_empty() {
+            return Ok(self.clone());
+        }
+        let current_revision = self.revision();
+        if current_revision != base_revision {
+            for change in batch.changes.values() {
+                if self.project.assertion(&change.key) != change.before.as_ref() {
+                    return Err(
+                        "The project changed in a conflicting area while the extension was running."
+                            .into(),
+                    );
+                }
+            }
+        }
+        self.commit_changes(
+            current_revision,
             action,
             batch.changes.into_values().collect(),
         )

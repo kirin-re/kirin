@@ -1,0 +1,49 @@
+package kirin:extension@0.1.0;
+
+/// Extension-owned key-value storage per user, per project, and per address.
+interface storage {
+    use common.{address, error};
+
+    /// Where a stored value is kept.
+    enum scope {
+        /// Kirin's data folder, for this user. It is the same for every project.
+        user,
+        /// The project file. It travels with the project.
+        project,
+    }
+
+    /// Returns the stored value for `key` in `scope`, or `none` if unset.
+    get: func(scope: scope, key: string) -> option<string>;
+
+    /// Sets `key` in `scope` to `value`.
+    ///
+    /// Writing to `project` scope needs `permission.edit-project`.
+    set: func(scope: scope, key: string, value: string) -> result<_, error>;
+
+    /// Removes `key` from `scope`.
+    ///
+    /// Writing to `project` scope needs `permission.edit-project`.
+    remove: func(scope: scope, key: string) -> result<_, error>;
+
+    /// Returns up to `limit` keys starting with `prefix` in lexicographical order, strictly after
+    /// `after` (pass `""` for the first page).
+    keys: func(scope: scope, prefix: string, after: string, limit: u32) -> list<string>;
+
+    /// Returns the value of `key` at `address`.
+    address-data: func(address: address, key: string) -> option<string>;
+
+    /// Sets the value of `key` at `address`. Empty strings are stored as-is; use
+    /// `remove-address-data` to delete a key.
+    ///
+    /// Needs `permission.edit-project`.
+    set-address-data: func(address: address, key: string, value: string) -> result<_, error>;
+
+    /// Removes `key` at `address`.
+    ///
+    /// Needs `permission.edit-project`.
+    remove-address-data: func(address: address, key: string) -> result<_, error>;
+
+    /// Returns up to `limit` addresses that have a value for `key` in ascending order, starting
+    /// at or after `start`.
+    addresses-with: func(key: string, start: address, limit: u32) -> list<address>;
+}

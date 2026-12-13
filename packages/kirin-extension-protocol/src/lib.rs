@@ -25,8 +25,10 @@ pub mod commands;
 pub mod common;
 pub mod functions;
 pub mod instructions;
+pub mod preferences;
 pub mod program;
 pub mod references;
+pub mod storage;
 
 pub use annotations::AnnotationKind;
 pub use commands::{
@@ -35,8 +37,13 @@ pub use commands::{
 pub use common::{CallError, Permission};
 pub use functions::Function;
 pub use instructions::Instruction;
+pub use preferences::{
+    ChoiceOption, ChoicePreference, DecimalPreference, NumberPreference, Preference,
+    PreferenceKind, PreferenceValue,
+};
 pub use program::{ProgramInfo, Region};
 pub use references::Reference;
+pub use storage::Scope;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -46,7 +53,7 @@ use std::path::PathBuf;
 /// Postcard is not self-describing, so Kirin and the host must be built from the same message
 /// definitions. Raise this version whenever the encoded form of a message changes, including a
 /// change to a `kirin-core` type that a message carries.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// First frame the host writes. Its encoding does not change across protocol versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,7 +84,7 @@ pub struct Load {
 }
 
 /// Request-tagged frame exchanged between Kirin and a resident host process.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Envelope<T> {
     /// Request identifier assigned by Kirin.
     pub id: u64,
@@ -111,7 +118,7 @@ pub enum Request {
 //
 
 /// Description of an extension that it returns from `manifest`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
     /// Version of the extension API that the component was built against, such as `0.1.0`.
     pub api: String,
@@ -124,6 +131,9 @@ pub struct Manifest {
     /// Permissions the extension may ask for.
     pub permissions: Vec<Permission>,
     pub commands: Vec<Command>,
+    /// Preferences declared by the extension.
+    #[serde(default)]
+    pub preferences: Vec<Preference>,
 }
 
 //
@@ -192,14 +202,18 @@ pub enum Call {
     Instructions(instructions::Call),
     References(references::Call),
     Annotations(annotations::Call),
+    Preferences(preferences::Call),
+    Storage(storage::Call),
 }
 
 /// Answer to a [`Call`], grouped by API section.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Return {
     Program(program::Return),
     Functions(functions::Return),
     Instructions(instructions::Return),
     References(references::Return),
     Annotations(annotations::Return),
+    Preferences(preferences::Return),
+    Storage(storage::Return),
 }

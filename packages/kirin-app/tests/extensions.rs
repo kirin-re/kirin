@@ -12,10 +12,11 @@ use kirin_app::{
 };
 use kirin_core::program::Program;
 use kirin_extension_protocol::{
-    AnnotationKind, AppliesTo, Call, CallError, Invocation, InvocationSource, Permission, Return,
-    Subject, annotations, functions, instructions, references,
+    AnnotationKind, AppliesTo, Call, CallError, Invocation, InvocationSource, Permission,
+    PreferenceValue, Return, Scope, Subject, annotations, functions, instructions, preferences,
+    references, storage,
 };
-use std::{path::PathBuf, process::Command, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, process::Command, sync::Arc};
 
 struct Fixture(PathBuf);
 impl Drop for Fixture {
@@ -147,6 +148,8 @@ fn an_extension_reads_the_program_and_edits_it_in_one_undo_step() {
         &manifest.id,
         &[],
         &[Permission::EditProject],
+        BTreeMap::new(),
+        &folder,
     );
     // Granted in preferences but omitted from manifest => denied.
     assert_eq!(
@@ -211,6 +214,8 @@ fn an_extension_reads_the_program_and_edits_it_in_one_undo_step() {
                 references: &references,
                 knowledge: &knowledge,
                 granted,
+                preferences: None,
+                storage_folder: Some(&folder),
             },
             &Cancellation::default(),
             |report| reports.push(report),
@@ -291,16 +296,41 @@ fn lazy_resident_host_and_sections_on_sample_program() {
     let [extension]: [Extension; 1] = found.try_into().unwrap();
     assert_eq!(extension.manifest.id, "example.callers");
     assert_eq!(extension.sha256.len(), 64);
+    assert_eq!(extension.manifest.preferences.len(), 1);
+    assert_eq!(extension.manifest.preferences[0].key, "comment-prefix");
 
     let (cached, _) = extensions::discover(&host, &folder, &Cancellation::default());
     assert_eq!(cached.len(), 1);
     assert_eq!(cached[0].manifest, extension.manifest);
 
-    let first_fn = program.functions.iter().next().unwrap().start;
     let references = kirin_app::references::Index::new(&program);
+    let first_fn = program
+        .functions
+        .iter()
+        .find(|f| !references.incoming(f.start).is_empty())
+        .unwrap_or_else(|| program.functions.iter().next().unwrap())
+        .start;
+    let second_fn = program
+        .functions
+        .iter()
+        .find(|f| f.start != first_fn)
+        .unwrap()
+        .start;
     let knowledge = Knowledge::load_at(&program, None, fixture.0.join("sample.kirin")).unwrap();
 
-    // Verify effective permission intersection (manifest ∩ granted).
+    // Verify effective permission intersection (manifest ∩ granted), preferences resolution,
+    // and storage service calls directly.
+    let invalid_stored = BTreeMap::from([(
+        "comment-prefix".to_owned(),
+        serde_json::json!(42), // wrong type -> falls back to default
+    )]);
+    let resolved_default =
+        extensions::preferences::resolve(&extension.manifest, Some(&invalid_stored));
+    assert_eq!(
+        resolved_default.get("comment-prefix"),
+        Some(&PreferenceValue::Text("Called from".into()))
+    );
+
     let mut session = Session::new(
         &program,
         &references,
@@ -308,6 +338,8 @@ fn lazy_resident_host_and_sections_on_sample_program() {
         &extension.manifest.id,
         &[],
         &[Permission::EditProject],
+        resolved_default,
+        &folder,
     );
     assert_eq!(
         session.answer(Call::Annotations(annotations::Call::SetAnnotation {
@@ -318,6 +350,116 @@ fn lazy_resident_host_and_sections_on_sample_program() {
         Return::Annotations(annotations::Return::Edited(Err(CallError::Denied(
             Permission::EditProject
         ))))
+    );
+    assert_eq!(
+        session.answer(Call::Preferences(preferences::Call::Get(
+            "comment-prefix".into()
+        ))),
+        Return::Preferences(preferences::Return::Value(Some(PreferenceValue::Text(
+            "Called from".into()
+        ))))
+    );
+    assert_eq!(
+        session.answer(Call::Preferences(preferences::Call::Get("missing".into()))),
+        Return::Preferences(preferences::Return::Value(None))
+    );
+    // Project storage requires EditProject; user storage does not.
+    assert_eq!(
+        session.answer(Call::Storage(storage::Call::Set {
+            scope: Scope::Project,
+            key: "k".into(),
+            value: "v".into(),
+        })),
+        Return::Storage(storage::Return::Edited(Err(CallError::Denied(
+            Permission::EditProject
+        ))))
+    );
+    assert_eq!(
+        session.answer(Call::Storage(storage::Call::Set {
+            scope: Scope::User,
+            key: "u".into(),
+            value: "hello".into(),
+        })),
+        Return::Storage(storage::Return::Edited(Ok(())))
+    );
+    assert_eq!(
+        session.answer(Call::Storage(storage::Call::Get {
+            scope: Scope::User,
+            key: "u".into(),
+        })),
+        Return::Storage(storage::Return::Value(Some("hello".into())))
+    );
+    assert_eq!(
+        session.answer(Call::Storage(storage::Call::Keys {
+            scope: Scope::User,
+            prefix: "u".into(),
+            after: String::new(),
+            limit: 16,
+        })),
+        Return::Storage(storage::Return::Keys(vec!["u".into()]))
+    );
+    assert_eq!(
+        session.answer(Call::Storage(storage::Call::Remove {
+            scope: Scope::User,
+            key: "u".into(),
+        })),
+        Return::Storage(storage::Return::Edited(Ok(())))
+    );
+    assert_eq!(
+        session.answer(Call::Storage(storage::Call::Get {
+            scope: Scope::User,
+            key: "u".into(),
+        })),
+        Return::Storage(storage::Return::Value(None))
+    );
+
+    // Verify address-data distinguishes empty string from absent.
+    let mut write_session = Session::new(
+        &program,
+        &references,
+        &knowledge,
+        &extension.manifest.id,
+        &[Permission::EditProject],
+        &[Permission::EditProject],
+        BTreeMap::new(),
+        &folder,
+    );
+    assert_eq!(
+        write_session.answer(Call::Storage(storage::Call::SetAddressData {
+            address: first_fn,
+            key: "tag".into(),
+            value: String::new(),
+        })),
+        Return::Storage(storage::Return::Edited(Ok(())))
+    );
+    assert_eq!(
+        write_session.answer(Call::Storage(storage::Call::AddressData {
+            address: first_fn,
+            key: "tag".into(),
+        })),
+        Return::Storage(storage::Return::Value(Some(String::new())))
+    );
+    assert_eq!(
+        write_session.answer(Call::Storage(storage::Call::AddressesWith {
+            key: "tag".into(),
+            start: 0,
+            limit: 16,
+        })),
+        Return::Storage(storage::Return::Addresses(vec![first_fn]))
+    );
+    assert_eq!(
+        write_session.answer(Call::Storage(storage::Call::RemoveAddressData {
+            address: first_fn,
+            key: "tag".into(),
+        })),
+        Return::Storage(storage::Return::Edited(Ok(())))
+    );
+    assert_eq!(
+        write_session.answer(Call::Storage(storage::Call::AddressData {
+            address: first_fn,
+            key: "tag".into(),
+        })),
+        Return::Storage(storage::Return::Value(None))
     );
 
     // Verify function-blocks and function-instructions.
@@ -348,7 +490,7 @@ fn lazy_resident_host_and_sections_on_sample_program() {
             .unwrap()
     };
 
-    // Run 1: summary (starts lazy-resident host).
+    // Run 1: summary (starts lazy-resident host and writes user storage).
     let mut reports = Vec::new();
     let summary = extensions::run(
         &host,
@@ -363,6 +505,8 @@ fn lazy_resident_host_and_sections_on_sample_program() {
             references: &references,
             knowledge: &knowledge,
             granted: &[],
+            preferences: None,
+            storage_folder: Some(&folder),
         },
         &Cancellation::default(),
         |report| reports.push(report),
@@ -376,6 +520,9 @@ fn lazy_resident_host_and_sections_on_sample_program() {
     };
     assert!(message.contains("functions"), "{message}");
     assert!(!reports.is_empty());
+    assert!(extensions::user_storage_bytes(&folder, &extension.manifest.id) > 0);
+    extensions::clear_user_storage(&folder, &extension.manifest.id).unwrap();
+    assert_eq!(extensions::user_storage_bytes(&folder, &extension.manifest.id), 0);
 
     // Run 2 on the same warm host: denied without permission.
     let denied = extensions::run(
@@ -391,13 +538,20 @@ fn lazy_resident_host_and_sections_on_sample_program() {
             references: &references,
             knowledge: &knowledge,
             granted: &[],
+            preferences: None,
+            storage_folder: Some(&folder),
         },
         &Cancellation::default(),
         |_| {},
     );
     assert!(matches!(&denied, Err(RunError::Failed(t)) if t.contains("Denied")));
 
-    // Run 3 on the same warm host: succeeds with permission and commits one undo step.
+    // Run 3 on the same warm host with an overridden preference: succeeds, commits one undo step,
+    // writes project storage + address data, and undoes comment + address data together.
+    let custom_prefs = BTreeMap::from([(
+        "comment-prefix".to_owned(),
+        serde_json::json!("Invoked by:"),
+    )]);
     let ok = extensions::run(
         &host,
         Run {
@@ -411,6 +565,8 @@ fn lazy_resident_host_and_sections_on_sample_program() {
             references: &references,
             knowledge: &knowledge,
             granted: &[Permission::EditProject],
+            preferences: Some(&custom_prefs),
+            storage_folder: Some(&folder),
         },
         &Cancellation::default(),
         |_| {},
@@ -422,19 +578,136 @@ fn lazy_resident_host_and_sections_on_sample_program() {
         }) => edited,
         other => panic!("{:?}", other.err()),
     };
+    let comment = edited
+        .value(&program.location(first_fn), Property::FunctionComment)
+        .unwrap();
     assert!(
-        edited
-            .value(&program.location(first_fn), Property::FunctionComment)
-            .is_some()
+        comment.starts_with("Invoked by:") || comment == "No known callers.",
+        "{comment}"
     );
     assert_eq!(
         edited.undo_label().as_deref(),
         Some("Comment on callers (Callers)")
     );
+    assert!(
+        edited
+            .raw_value(
+                &program.location(first_fn),
+                "extension.example.callers.caller-count"
+            )
+            .is_some()
+    );
+    assert!(
+        edited
+            .extension_payload("extension.example.callers")
+            .and_then(|v| v.get("last-commented"))
+            .is_some()
+    );
     let undone = edited.undo(edited.revision()).unwrap();
     assert_eq!(
         undone.value(&program.location(first_fn), Property::FunctionComment),
         None
+    );
+    assert_eq!(
+        undone.raw_value(
+            &program.location(first_fn),
+            "extension.example.callers.caller-count"
+        ),
+        None
+    );
+
+    // Run 4 (RFC 0007): non-blocking snapshot execution + disjoint concurrent user edit merges
+    // cleanly while conflicting concurrent user edit is rejected.
+    let base = undone;
+    let staged_disjoint = extensions::run_on_snapshot(
+        &host,
+        Run {
+            extension: &extension,
+            command: command("comment-callers"),
+            invocation: Invocation {
+                subject: Subject::Address(first_fn),
+                source: InvocationSource::Palette,
+            },
+            program: &program,
+            references: &references,
+            knowledge: &base,
+            granted: &[Permission::EditProject],
+            preferences: None,
+            storage_folder: Some(&folder),
+        },
+        &Cancellation::default(),
+        |_| {},
+    )
+    .unwrap();
+
+    // User edits a disjoint function while the extension was running.
+    let concurrent_disjoint = base
+        .edit(
+            base.revision(),
+            &program,
+            program.location(second_fn),
+            Property::FunctionComment,
+            "User concurrent note".into(),
+        )
+        .unwrap();
+    assert_ne!(concurrent_disjoint.revision(), base.revision());
+
+    let merged = extensions::commit_staged(&concurrent_disjoint, staged_disjoint)
+        .unwrap()
+        .knowledge
+        .expect("expected merged knowledge");
+    assert_eq!(
+        merged.value(&program.location(second_fn), Property::FunctionComment),
+        Some("User concurrent note")
+    );
+    assert!(
+        merged
+            .value(&program.location(first_fn), Property::FunctionComment)
+            .is_some()
+    );
+
+    // Now stage a run on `base_conflict`, then have the user edit the SAME assertion.
+    let base_conflict = merged.undo(merged.revision()).unwrap();
+    let staged_conflict = extensions::run_on_snapshot(
+        &host,
+        Run {
+            extension: &extension,
+            command: command("comment-callers"),
+            invocation: Invocation {
+                subject: Subject::Address(first_fn),
+                source: InvocationSource::Palette,
+            },
+            program: &program,
+            references: &references,
+            knowledge: &base_conflict,
+            granted: &[Permission::EditProject],
+            preferences: None,
+            storage_folder: Some(&folder),
+        },
+        &Cancellation::default(),
+        |_| {},
+    )
+    .unwrap();
+
+    let concurrent_conflict = base_conflict
+        .edit(
+            base_conflict.revision(),
+            &program,
+            program.location(first_fn),
+            Property::FunctionComment,
+            "User edited same comment".into(),
+        )
+        .unwrap();
+
+    let conflict_err = extensions::commit_staged(&concurrent_conflict, staged_conflict);
+    assert!(
+        matches!(conflict_err, Err(RunError::Failed(_))),
+        "expected conflict error, got {:?}",
+        conflict_err.map(|_| "Ok")
+    );
+    assert_eq!(
+        concurrent_conflict.value(&program.location(first_fn), Property::FunctionComment),
+        Some("User edited same comment")
     );
 
     host.stop_all();

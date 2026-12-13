@@ -24,7 +24,7 @@ wasmtime::component::bindgen!({
 });
 
 use exports::kirin::extension::extension;
-use kirin::extension::{commands, common};
+use kirin::extension::{commands, common, preferences};
 
 /// Instantiates `component` in a store with `state` and serves requests until shutdown or trap.
 pub fn serve(engine: &Engine, component: &Component, state: State) {
@@ -231,6 +231,106 @@ fn manifest_of(manifest: extension::ExtensionManifest) -> Result<protocol::Manif
         .collect();
     permissions.sort();
     permissions.dedup();
+    let mut prefs: Vec<protocol::Preference> = Vec::with_capacity(manifest.preferences.len());
+    for pref in manifest.preferences {
+        if !valid_local_id(&pref.key) {
+            return Err(Failure::Manifest(format!(
+                "The preference key {:?} must be 1 to 64 ASCII lowercase letters, digits, and `-`,                  starting and ending with a letter or digit",
+                pref.key
+            )));
+        }
+        if prefs.iter().any(|other| other.key == pref.key) {
+            return Err(Failure::Manifest(format!(
+                "The preference key {:?} appears twice",
+                pref.key
+            )));
+        }
+        let kind = match pref.kind {
+            preferences::PreferenceKind::Toggle(default) => {
+                protocol::PreferenceKind::Toggle(default)
+            }
+            preferences::PreferenceKind::Number(n) => {
+                if let (Some(min), Some(max)) = (n.min, n.max)
+                    && min > max
+                {
+                    return Err(Failure::Manifest(format!(
+                        "Preference {:?} has min ({min}) greater than max ({max})",
+                        pref.key
+                    )));
+                }
+                if n.min.is_some_and(|min| n.default < min)
+                    || n.max.is_some_and(|max| n.default > max)
+                {
+                    return Err(Failure::Manifest(format!(
+                        "Preference {:?} default {} is outside its min/max bounds",
+                        pref.key, n.default
+                    )));
+                }
+                protocol::PreferenceKind::Number(protocol::NumberPreference {
+                    default: n.default,
+                    min: n.min,
+                    max: n.max,
+                    step: n.step,
+                })
+            }
+            preferences::PreferenceKind::Decimal(d) => {
+                if !d.default.is_finite() {
+                    return Err(Failure::Manifest(format!(
+                        "Preference {:?} default must be finite",
+                        pref.key
+                    )));
+                }
+                if let (Some(min), Some(max)) = (d.min, d.max)
+                    && min > max
+                {
+                    return Err(Failure::Manifest(format!(
+                        "Preference {:?} has min ({min}) greater than max ({max})",
+                        pref.key
+                    )));
+                }
+                if d.min.is_some_and(|min| d.default < min)
+                    || d.max.is_some_and(|max| d.default > max)
+                {
+                    return Err(Failure::Manifest(format!(
+                        "Preference {:?} default {} is outside its min/max bounds",
+                        pref.key, d.default
+                    )));
+                }
+                protocol::PreferenceKind::Decimal(protocol::DecimalPreference {
+                    default: d.default,
+                    min: d.min,
+                    max: d.max,
+                    step: d.step,
+                })
+            }
+            preferences::PreferenceKind::Text(default) => protocol::PreferenceKind::Text(default),
+            preferences::PreferenceKind::Choice(c) => {
+                if !c.options.iter().any(|opt| opt.value == c.default) {
+                    return Err(Failure::Manifest(format!(
+                        "Preference {:?} default {:?} is not in its options",
+                        pref.key, c.default
+                    )));
+                }
+                protocol::PreferenceKind::Choice(protocol::ChoicePreference {
+                    default: c.default,
+                    options: c
+                        .options
+                        .into_iter()
+                        .map(|opt| protocol::ChoiceOption {
+                            value: opt.value,
+                            label: opt.label,
+                        })
+                        .collect(),
+                })
+            }
+        };
+        prefs.push(protocol::Preference {
+            key: pref.key,
+            label: pref.label,
+            description: pref.description,
+            kind,
+        });
+    }
     Ok(protocol::Manifest {
         api: "0.1.0".into(),
         id: manifest.id,
@@ -239,6 +339,7 @@ fn manifest_of(manifest: extension::ExtensionManifest) -> Result<protocol::Manif
         description: manifest.description,
         permissions,
         commands,
+        preferences: prefs,
     })
 }
 

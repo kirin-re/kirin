@@ -15,9 +15,11 @@
 mod annotations;
 mod functions;
 mod instructions;
+pub mod preferences;
 mod program;
 mod references;
 mod session;
+pub mod storage;
 
 pub use kirin_analysis::{
     Cancellation,
@@ -25,15 +27,20 @@ pub use kirin_analysis::{
 };
 pub use kirin_extension_protocol::{
     AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Level,
-    Manifest, Permission, Subject,
+    Manifest, Permission, Preference, PreferenceKind, PreferenceValue, Scope, Subject,
 };
 pub use session::Session;
+pub use storage::{StagedStorage, clear_user_storage, user_storage_bytes};
 
-use crate::{knowledge::Knowledge, knowledge::action::Action, references::Index};
+use crate::{
+    knowledge::{Batch, Knowledge, action::Action},
+    references::Index,
+};
 use kirin_analysis::extension::Error;
 use kirin_core::program::Program;
 use kirin_extension_protocol::Failure;
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -157,13 +164,35 @@ pub struct Run<'a> {
     pub knowledge: &'a Knowledge,
     /// Permissions that the user granted the extension.
     pub granted: &'a [Permission],
+    /// Stored preference values for this extension from `preferences.json`.
+    pub preferences: Option<&'a BTreeMap<String, serde_json::Value>>,
+    /// Folder containing per-extension user storage (`storage.json`). Defaults to [`folder`].
+    pub storage_folder: Option<&'a Path>,
 }
 
-/// Result of a command that finished.
+/// Output of a command that finished on a snapshot, before committing to the project.
+pub struct StagedRun {
+    pub extension_name: String,
+    pub command_label: String,
+    pub base_revision: u64,
+    pub message: Option<String>,
+    pub batch: Batch,
+    pub storage: StagedStorage,
+}
+
+impl StagedRun {
+    /// Returns `true` if the run staged any project knowledge or project storage changes.
+    pub fn has_project_changes(&self) -> bool {
+        !self.batch.is_empty() || self.storage.project_dirty
+    }
+}
+
+/// Result of a command that finished and committed its changes.
 pub struct Ran {
     /// Message for the user that the command returned.
     pub message: Option<String>,
-    /// Snapshot with the command's changes committed, or `None` if it changed nothing.
+    /// Snapshot with the command's changes committed, or `None` if it changed nothing in the
+    /// project.
     pub knowledge: Option<Knowledge>,
 }
 
@@ -175,21 +204,20 @@ pub enum RunError {
     Failed(String),
 }
 
-/// Runs a command and commits its changes as one undo step.
+/// Executes a command against its snapshots without mutating the project or disk yet.
 ///
-/// `report` receives the log lines and progress of the extension. The call blocks until the
-/// command finishes, so callers run it on a worker thread.
+/// Call [`commit_staged`] on the latest project [`Knowledge`] to commit the staged edits with
+/// RFC 0007 conflict checking.
 ///
 /// # Errors
 ///
-/// Returns `RunError::Failed` if the extension fails or returns an error, or if the project changed
-/// while the command ran. Nothing is committed then.
-pub fn run(
+/// Returns `RunError::Cancelled` if cancelled or `RunError::Failed` if the extension fails.
+pub fn run_on_snapshot(
     host: &Host,
     run: Run<'_>,
     cancel: &Cancellation,
     report: impl FnMut(Report),
-) -> Result<Ran, RunError> {
+) -> Result<StagedRun, RunError> {
     let Run {
         extension,
         command,
@@ -198,8 +226,19 @@ pub fn run(
         references,
         knowledge,
         granted,
+        preferences: stored_prefs,
+        storage_folder,
     } = run;
     let manifest = &extension.manifest;
+    let resolved_prefs = preferences::resolve(manifest, stored_prefs);
+    let default_folder;
+    let storage_root = match storage_folder {
+        Some(path) => path,
+        None => {
+            default_folder = folder();
+            &default_folder
+        }
+    };
     let mut session = Session::new(
         program,
         references,
@@ -207,6 +246,8 @@ pub fn run(
         &manifest.id,
         &manifest.permissions,
         granted,
+        resolved_prefs,
+        storage_root,
     );
     let message = host
         .run(
@@ -221,24 +262,71 @@ pub fn run(
             Error::Cancelled => RunError::Cancelled,
             error => RunError::Failed(error_text(&error)),
         })?;
-    let batch = session.into_batch();
-    if batch.is_empty() {
-        return Ok(Ran {
-            message,
-            knowledge: None,
-        });
-    }
-    let action = Action::RunExtension {
-        extension: manifest.name.clone(),
-        command: command.label.clone(),
-    };
-    let committed = knowledge
-        .commit_batch(knowledge.revision(), action, batch)
-        .map_err(RunError::Failed)?;
-    Ok(Ran {
+    let (batch, storage) = session.into_staged();
+    Ok(StagedRun {
+        extension_name: manifest.name.clone(),
+        command_label: command.label.clone(),
+        base_revision: knowledge.revision(),
         message,
-        knowledge: Some(committed),
+        batch,
+        storage,
     })
+}
+
+/// Commits the staged edits and storage of a completed [`StagedRun`] onto `current_knowledge`,
+/// checking for concurrent assertion conflicts per RFC 0007.
+///
+/// # Errors
+///
+/// Returns `RunError::Failed` if a concurrent edit conflicted or persisting storage failed.
+pub fn commit_staged(current_knowledge: &Knowledge, staged: StagedRun) -> Result<Ran, RunError> {
+    let mut updated: Option<Knowledge> = None;
+
+    if !staged.batch.is_empty() {
+        let action = Action::RunExtension {
+            extension: staged.extension_name,
+            command: staged.command_label,
+        };
+        let committed = current_knowledge
+            .commit_batch_merging(staged.base_revision, action, staged.batch)
+            .map_err(RunError::Failed)?;
+        updated = Some(committed);
+    }
+
+    if let Some((namespace, payload)) = staged.storage.project_update() {
+        let base = updated.as_ref().unwrap_or(current_knowledge);
+        let committed = base
+            .set_extension_payload(base.revision(), &namespace, payload)
+            .map_err(RunError::Failed)?;
+        updated = Some(committed);
+    }
+
+    staged.storage.commit_user().map_err(RunError::Failed)?;
+
+    Ok(Ran {
+        message: staged.message,
+        knowledge: updated,
+    })
+}
+
+/// Runs a command and commits its changes as one undo step.
+///
+/// `report` receives the log lines and progress of the extension. The call blocks until the
+/// command finishes, so callers run it on a worker thread.
+///
+/// # Errors
+///
+/// Returns `RunError::Failed` if the extension fails or returns an error, or if the project changed
+/// in a conflicting area while the command ran. Nothing is committed then.
+pub fn run(
+    host: &Host,
+    run: Run<'_>,
+    cancel: &Cancellation,
+    report: impl FnMut(Report),
+) -> Result<Ran, RunError> {
+    let knowledge = run.knowledge;
+    let staged = run_on_snapshot(host, run, cancel, report)?;
+    commit_staged(knowledge, staged)
 }
 
 /// Returns the text that tells the user why an extension request failed.

@@ -6,10 +6,11 @@
 //!
 //! Running a command first asks the user for the permissions that the extension declares and that
 //! were not granted yet (or re-asks if a different `.wasm` file name claims an already-granted
-//! ID). The command then runs on a worker in the extension's lazy-resident host process. One
-//! extension command runs at a time, and Cancel extension command stops it.
+//! ID). The command runs on a worker against a snapshot without blocking the project, and commits
+//! its staged edits onto the latest knowledge with conflict checking (RFC 0007).
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -83,9 +84,9 @@ pub fn register() {
 fn requirements_for(applies_to: AppliesTo) -> &'static [Requirement] {
     match applies_to {
         AppliesTo::Always => &[],
-        AppliesTo::Program => &[Requirement::Program, Requirement::Knowledge],
-        AppliesTo::Function => &[Requirement::InFunction, Requirement::Knowledge],
-        AppliesTo::Selection => &[Requirement::Selection, Requirement::Knowledge],
+        AppliesTo::Program => &[Requirement::Program],
+        AppliesTo::Function => &[Requirement::InFunction],
+        AppliesTo::Selection => &[Requirement::Selection],
     }
 }
 
@@ -149,9 +150,7 @@ fn ask_then_run(
     let file_name = component_file_name(&extension);
     let granted: Vec<Permission> = prefs.values.with_untracked(|values| {
         match values.extension_grants.get(&manifest.id) {
-            Some(record)
-                if record.file_name.is_empty() || record.file_name == file_name =>
-            {
+            Some(record) if record.file_name.is_empty() || record.file_name == file_name => {
                 record.permissions.clone()
             }
             _ => Vec::new(),
@@ -225,7 +224,8 @@ fn permission_text(permission: Permission) -> String {
     }
 }
 
-// Runs command `index` on the active program of `workspace` with the permissions in `granted`.
+// Runs command `index` on a snapshot of the active program without marking the project busy, then
+// commits staged edits onto the latest knowledge with conflict checking (RFC 0007).
 fn start(
     host: Host,
     workspace: Workspace,
@@ -239,7 +239,7 @@ fn start(
         return;
     };
     let image = context.program.image.clone();
-    let Some(knowledge) = crate::project::knowledge::document(&image) else {
+    let Some(snapshot) = crate::project::knowledge::snapshot(&image) else {
         workspace
             .frame
             .toast(Tone::Warning, tr!("extension-project-busy"));
@@ -256,39 +256,18 @@ fn start(
         Some(tr!("extension-running", command = label.as_str())),
     );
 
+    let stored_prefs: Option<BTreeMap<String, serde_json::Value>> = app
+        .prefs
+        .values
+        .with_untracked(|values| values.extension_preferences.get(&extension.manifest.id).cloned());
+
     // The worker writes the latest progress here, and the UI copies it into the status bar.
     let progress: Arc<Mutex<Option<String>>> = Arc::default();
     let invocation = invocation(&context.selection);
     let extension = Arc::clone(extension);
     let reported = Arc::clone(&progress);
-    let edit = crate::project::knowledge::edit(&image, move || {
-        let command = &extension.manifest.commands[index];
-        let result = extensions::run(
-            &host,
-            Run {
-                extension: &extension,
-                command,
-                invocation,
-                program: &context.program,
-                references: &context.references,
-                knowledge: &knowledge,
-                granted: &granted,
-            },
-            &cancel,
-            |report| record(&extension.manifest.id, report, &reported),
-        );
-        Ok(match result {
-            Ok(Ran {
-                message,
-                knowledge: Some(edited),
-            }) => (Arc::new(edited), Ok(message)),
-            Ok(Ran {
-                message,
-                knowledge: None,
-            }) => (knowledge, Ok(message)),
-            Err(error) => (knowledge, Err(error)),
-        })
-    });
+    let cancel_worker = cancel.clone();
+
     let shown = label.clone();
     let poll = tasks::run_with_reply(async move {
         while running.with_untracked(Option::is_some) {
@@ -305,17 +284,77 @@ fn start(
             tasks::sleep(Duration::from_millis(200)).await;
         }
     });
+
     tasks::run(async move {
-        let result = edit.await;
+        let staged = zgui::reactive::blocking(move || {
+            let command = &extension.manifest.commands[index];
+            extensions::run_on_snapshot(
+                &host,
+                Run {
+                    extension: &extension,
+                    command,
+                    invocation,
+                    program: &context.program,
+                    references: &context.references,
+                    knowledge: &snapshot,
+                    granted: &granted,
+                    preferences: stored_prefs.as_ref(),
+                    storage_folder: None,
+                },
+                &cancel_worker,
+                |report| record(&extension.manifest.id, report, &reported),
+            )
+        })
+        .await;
+
+        let outcome: Result<Option<String>, RunError> = match staged {
+            Ok(staged) if staged.has_project_changes() => {
+                match crate::project::knowledge::document(&image) {
+                    Some(latest) => {
+                        let committed = crate::project::knowledge::edit(&image, move || {
+                            let res = extensions::commit_staged(&latest, staged);
+                            Ok(match res {
+                                Ok(Ran {
+                                    message,
+                                    knowledge: Some(edited),
+                                }) => (Arc::new(edited), Ok(message)),
+                                Ok(Ran {
+                                    message,
+                                    knowledge: None,
+                                }) => (latest, Ok(message)),
+                                Err(error) => (latest, Err(error)),
+                            })
+                        })
+                        .await;
+                        match committed {
+                            Ok(result) => result,
+                            Err(reason) => Err(RunError::Failed(reason)),
+                        }
+                    }
+                    None => Err(RunError::Failed(tr!("extension-project-busy"))),
+                }
+            }
+            Ok(staged) => {
+                // Only user storage (or no edits) — commit user storage without touching project.
+                let committed = zgui::reactive::blocking(move || {
+                    staged.storage.commit_user().map_err(RunError::Failed)?;
+                    Ok(staged.message)
+                })
+                .await;
+                committed
+            }
+            Err(error) => Err(error),
+        };
+
         running.set(None);
         let _ = poll.await;
         App::get().hub.set_activity(ACTIVITY, None);
         let frame = workspace.frame;
-        match result {
-            Ok(Ok(Some(message))) => frame.toast(Tone::Info, message),
-            Ok(Ok(None)) => frame.toast(Tone::Info, tr!("extension-finished", command = label)),
-            Ok(Err(RunError::Cancelled)) => {}
-            Ok(Err(RunError::Failed(reason))) | Err(reason) => frame.toast(
+        match outcome {
+            Ok(Some(message)) => frame.toast(Tone::Info, message),
+            Ok(None) => frame.toast(Tone::Info, tr!("extension-finished", command = label)),
+            Err(RunError::Cancelled) => {}
+            Err(RunError::Failed(reason)) => frame.toast(
                 Tone::Error,
                 tr!("extension-failed", command = label, reason = reason),
             ),
