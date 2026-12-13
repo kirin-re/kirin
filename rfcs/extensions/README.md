@@ -8,9 +8,9 @@ Extensions are also a test of Kirin itself. Every area that extensions touch has
 
 | Part | Title | Status |
 | --- | --- | --- |
-| [0001](0001-foundation.md) | Foundation: goals, layers, and the process model | Draft. The process model exists on the `extensions` branch. |
+| [0001](0001-foundation.md) | Foundation: goals, layers, and the process model | Draft. One-shot transport exists on the `extensions` branch; lazy-resident host is not built yet. |
 | [0002](0002-ui-model.md) | Kirin's UI model and vocabulary | Draft. Changes to Kirin itself. Commands and panel kinds already have registries. |
-| [0003](0003-versioning.md) | Versioning and compatibility | Draft. The frozen-directory scheme exists with one version, `0.1.0`. |
+| [0003](0003-versioning.md) | Versioning and compatibility | Draft. One unreleased version, `0.1.0`, exists; per-interface composition is not built yet. |
 | [0004](0004-api-sections.md) | API sections and conventions | Draft. Not built: the branch has one WIT file. |
 | [0005](0005-permissions.md) | Permissions | Draft. One permission, `edit-project`, exists. |
 | [0006](0006-commands.md) | Commands | Draft. Palette commands exist. |
@@ -18,8 +18,8 @@ Extensions are also a test of Kirin itself. Every area that extensions touch has
 | [0008](0008-menus.md) | Menus | Draft. Not built. |
 | [0009](0009-dialogs.md) | Dialogs | Draft. Not built. |
 | [0010](0010-management.md) | Installing and managing extensions | Draft. Only startup discovery exists. |
-| [0011](0011-panels.md) | Panels | Draft. Not built. Needs the resident host of 0001. |
-| [0012](0012-settings-and-storage.md) | Settings and storage | Draft. Not built. |
+| [0011](0011-panels.md) | Panels | Draft. Not built. Needs the lazy-resident host of 0001. |
+| [0012](0012-preferences-and-storage.md) | Preferences and storage | Draft. Not built. |
 
 Parts 0001 to 0005 are the foundation. They define the shape of every later section, so they should be settled before more sections are built.
 
@@ -39,11 +39,11 @@ These areas are expected but not yet specified. Each will get a part of its own 
 | Term | Meaning |
 | --- | --- |
 | Extension | A WebAssembly component that targets Kirin's world and exports the `extension` interface. |
-| Host | The `kirin-extension-host` process, which runs one extension request in Wasmtime. |
+| Host | The lazy-resident `kirin-extension-host` process, which runs an extension's requests in Wasmtime and exits when idle. |
 | Manifest | The description an extension returns from `manifest`: its ID, name, permissions, and contributions. |
-| Contribution | Something the manifest adds to Kirin: a command, a menu item, a panel, a settings page, and later a pass. |
+| Contribution | Something the manifest adds to Kirin: a command, a menu item, a panel, a Preferences page, and later a pass. |
 | Section | One interface of the API, covering one area of Kirin, such as `functions` or `dialogs`. |
-| Run | One execution of an extension command, from the user's action to the commit or discard of its edits. |
+| Run | One execution of an extension command or panel event, from the user's action to the commit or discard of its edits. |
 | Grant | A permission the user has given an extension. |
 
 ## How to change this RFC

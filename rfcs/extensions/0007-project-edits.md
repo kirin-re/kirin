@@ -4,7 +4,7 @@
 
 ## Summary
 
-Every edit an extension makes is staged during the run and committed as one transaction when the command succeeds. The user undoes it in one step, labelled with the command and the extension. To make this possible for every kind of edit, and not just names and comments, Kirin's knowledge edits are split into two steps: computing the changes, and committing them. Kirin's own forms use the same two steps.
+Every edit an extension makes is staged during the run and committed as one transaction when the command succeeds. The user undoes it in one step, labelled with the command and the extension. To make this possible for every kind of edit, and not just names and comments, Kirin's knowledge edits are split into two steps: computing the changes and committing them. Kirin's own forms use the same two steps.
 
 ## Kirin today
 
@@ -34,7 +34,7 @@ Staging must read the batch as well as the snapshot. For example, an extension t
 
 ### Origin
 
-Each assertion records its origin. Edits from a run are recorded as `Origin::Extension(id)`, so that Kirin can later show which extension made a change, or offer to remove everything an extension did.
+Each assertion records its origin. Edits from a run are recorded as `Origin::Extension(id)` so that Kirin can later show which extension made a change, or offer to remove everything an extension did.
 
 ### Undo label
 
@@ -44,12 +44,15 @@ The undo step is labelled `Action::RunExtension { extension, command }`, which s
 
 Today the project is busy while a command runs, so the user cannot edit anything until it finishes. That is safe but blocks the user for as long as the extension takes.
 
-Instead, a run reads its snapshot without blocking the project. At commit time, Kirin compares each staged change's *before* value with the current value of the same assertion:
+Instead, a run reads its snapshot without blocking the project. At commit time, Kirin validates two kinds of conflicts against the current knowledge:
 
-- If every *before* still matches, the batch commits on top of whatever the user changed in the meantime. Edits to different assertions do not conflict.
-- If any *before* differs, the user or another run changed the same assertion, and the run fails with a message that the project changed while the command ran. Nothing is committed.
+1. **Assertion conflicts:** Every staged change's *before* value must still match the current value of the same assertion.
+2. **Structural conflicts:** Any staged range or structural edit (such as `data::classify` or `functions::create-function`) must not overlap a byte range or function modified concurrently since the run's snapshot revision, even when the assertions have different start addresses.
 
-This keeps the user's work and the extension's work independent, and it is the rule that later allows several runs at once (0006).
+- If both checks pass, the batch commits on top of whatever the user changed in the meantime. Edits to disjoint assertions and non-overlapping ranges do not conflict.
+- If either check fails, the run fails with a message explaining that the project changed in a conflicting area while the command ran, and nothing is committed.
+
+This keeps the user's work and the extension's work independent without allowing overlapping structural edits to corrupt layout, and it is the rule that later allows several runs at once (0006).
 
 ## Sections that edit
 
@@ -68,4 +71,4 @@ Each row is a separate piece of work, done when the section is added.
 ## Open questions
 
 1. Should a successful command with no edits create an undo step? Today it does not.
-2. Should the user be able to review a run's staged edits before they are committed, for runs that change many assertions?
+2. Should the user be able to review a run's staged edits—or retry after a conflict on a long run—before they are discarded?

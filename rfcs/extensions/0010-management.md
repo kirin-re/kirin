@@ -4,7 +4,7 @@
 
 ## Summary
 
-An extension is installed by placing its `.wasm` file in the extension folder. An Extensions window lists the installed extensions, shows why one failed to load, and lets the user enable, disable, reload, and revoke permissions without restarting Kirin.
+An extension is installed by placing its `.wasm` file in the extension folder. Startup discovery runs in parallel and reuses cached manifests for unchanged components (0001). An Extensions window lists the installed extensions, shows why one failed to load, and lets the user enable, disable, reload, clear storage, and revoke permissions without restarting Kirin.
 
 ## Installing
 
@@ -20,18 +20,19 @@ An extension is a single component file. A package format with an icon, a readme
 | --- | --- |
 | Name and version | From the manifest. |
 | Status | Loaded, disabled, or failed with the reason. |
-| Permissions | Declared permissions, with the granted ones checked. Unchecking revokes the grant. |
-| Contributions | The commands, menu items, panels, and settings the extension adds. |
+| Permissions | Declared permissions, with the granted ones checked, plus an indicator if the component's SHA-256 changed since permissions were granted (0005). Unchecking revokes the grant. |
+| Contributions | The commands, menu items, panels, and preferences the extension adds. |
+| Storage | Bytes used in user storage (0012), with a **Clear storage** action. |
 
-Actions: **Enable** or **Disable**, **Reload**, **Remove** (deletes the file after confirming), and **Reload all**.
+Actions: **Enable** or **Disable**, **Reload**, **Clear storage**, **Remove** (deletes the file after confirming), and **Reload all**.
 
 Disabled extensions are stored in the preferences by ID.
 
 ## Reloading
 
-Reloading reads the extension's manifest again and replaces its contributions. To support this, every registry that takes contributions (commands in 0006, menus in 0008) records the owner of each contribution and can remove all contributions of one owner. Kirin watches the extension folder and offers to reload when a file changes, which makes developing an extension quick.
+Reloading reads the extension's manifest again (bypassing the manifest cache) and replaces its contributions. To support this, every registry that takes contributions (commands in 0006, menus in 0008, panel kinds in 0011, Preferences pages in 0012) records the owner of each contribution and can remove all contributions of one owner. Kirin watches the extension folder and offers to reload when a file changes, which makes developing an extension quick.
 
-A command of an extension that is reloaded while it runs finishes with the old component.
+A command of an extension that is reloaded while it runs finishes with the old component. Any resident host for the extension's open panels is restarted on reload.
 
 ## Packaging
 
@@ -45,4 +46,4 @@ Release packages ship `kirin-extension-host` next to `kirin-engine`:
 ## Open questions
 
 1. Should Kirin offer a catalog of extensions? A catalog would allow updates and signed components (0005 open question 1), but it needs hosting and review.
-2. Should projects record the extensions that changed them, so that opening a project can say which extensions it was edited with?
+2. Should projects record the extensions that changed them so that opening a project can say which extensions it was edited with?

@@ -4,7 +4,7 @@
 
 ## Summary
 
-Extensions can only contribute to Kirin through places that are described as data. This part defines the small model that those places share: the kinds of surface Kirin shows, the subject a command acts on, registries whose entries have owners, and one set of UI components. Kirin's own features use the same model, so the extension points are exercised every day by Kirin itself. The part also makes Kirin's terminology a contract, because every term the API uses becomes a name that extension authors depend on.
+Extensions can only contribute to Kirin through places that are described as data. This part defines the small model that those places share: the kinds of surface Kirin shows, the subject a command acts on, registries whose entries have owners, and one set of UI components. Kirin's own features use the same model so the extension points are exercised every day by Kirin itself. The part also makes Kirin's terminology a contract, because every term the API uses becomes a name that extension authors depend on.
 
 ## Where data replaces code
 
@@ -39,20 +39,22 @@ Today, Types, Strings, Memory regions, and Follow target are separate windows. E
 
 To support this, a panel kind's specification gains:
 
-- a **default placement**: an area of the main window, or a detached window with a size, and
-- a **key** that decides when two requests open the same panel, such as "one Strings panel per program view". Opening a panel with a key that is already open focuses that panel instead.
+- a **default placement**: an area of the main window (`left`, `right`, `bottom`, `center`), or a detached window with a default size, and
+- a **key** that decides when two requests open the same panel, such as "one Strings panel per program view" or "one panel per application". Opening a panel with a key that is already open focuses that panel instead.
 
-Extension panels (0011) use the same two fields, so an extension panel can open detached as easily as Kirin's own.
+Extension panels (0011) use the same two fields so an extension panel can open detached as easily as Kirin's own.
 
 ## Subjects
 
 The **subject** of a command is what it acts on:
 
-- the cursor of the active program view, when the command comes from the palette, a shortcut, or the menu bar,
-- the item the user right-clicked, when it comes from a context menu: an address, a function, a decompiler token, or a sidebar row, or
-- the selected ranges, when the command applies to a selection.
+- **None**, for commands that do not require an open program (such as a utility or importer).
+- **An address**, from the cursor of the active program view (palette, shortcut, or menu bar) or a right-clicked address in the listing, graph, or sidebar.
+- **A function**, when the user invokes a command on a function header, function name, or Inventory function row.
+- **Selected byte ranges**, when the command applies to a selection in the listing.
+- **A decompiler token**, when the user right-clicks a token in the decompiler—which may identify a function, global, address, local variable, parameter, struct field, or type.
 
-Today the command registry's `Invocation` contains only the window. Context menus pass the right-clicked address to their actions through closures, so a command in a context menu cannot know what was clicked. The invocation therefore gains the subject, and a command's requirements and state functions are evaluated against it. Extension commands receive the subject in their `invocation` record (0006).
+Today the command registry's `Invocation` contains only the window. Context menus pass the right-clicked item to their actions through closures, so a command in a context menu cannot inspect what was clicked. The invocation therefore gains the subject, and a command's requirements and state functions are evaluated against it. Extension commands receive the subject in their `invocation` record (0006).
 
 "Target" is not used for this, because Kirin already uses it for the target of a reference or a jump.
 
@@ -74,7 +76,7 @@ Registries are reactive: menus, the palette, and Preferences update when an entr
 One set of components, the `ui` section of the API, describes all content that is built from data:
 
 - the fields of a form (0009),
-- the rows of a settings page (0012), and
+- the rows of a Preferences page (0012), and
 - the content of an extension panel (0011).
 
 Kirin renders them with its own widgets, following `agents/docs/ui.md`, so data-built content looks like the rest of Kirin. Kirin's own simple forms, such as the annotation form, move to the same components over time. That keeps the renderer tested by real use, not only by extensions.
@@ -102,7 +104,7 @@ The glossary is the Terminology table of `agents/docs/architecture.md`, extended
 | Command | An action the user runs from the palette, a menu, or a shortcut. |
 | Place | A named spot in a menu where commands appear. |
 | Extension, manifest, permission, grant | As defined in the README of this RFC. |
-| Setting | A value the user chooses for an extension in Preferences. |
+| Preference | A value the user chooses for an extension in Preferences. |
 
 Before `0.1.0` is released, the WIT and the UI text are checked against this table, and any disagreement is resolved in one direction or the other.
 
