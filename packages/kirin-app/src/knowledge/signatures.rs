@@ -205,6 +205,7 @@ impl Knowledge {
                 baseline.function.clone(),
                 super::Property::Name,
                 name.into(),
+                Origin::User,
             )?);
         }
         if let Some(signature) = parts.signature {

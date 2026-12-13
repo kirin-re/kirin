@@ -43,6 +43,12 @@ pub struct Preferences {
     ///
     /// Signature files chosen for a single program are not remembered here.
     pub analysis: kirin_core::analysis::AnalysisOptions,
+
+    /// Permissions that the user granted each extension, keyed by the extension's ID.
+    ///
+    /// Kirin asks again when an extension declares a permission that is not granted here.
+    pub extension_grants:
+        std::collections::BTreeMap<String, Vec<kirin_extension_protocol::Permission>>,
 }
 
 /// Font choice for a text style.
@@ -156,6 +162,7 @@ impl Default for Preferences {
             background_engines: BackgroundEngines::Automatic,
             analysis_memory: AnalysisMemory::Automatic,
             analysis: Default::default(),
+            extension_grants: Default::default(),
         }
     }
 }

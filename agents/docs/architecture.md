@@ -2,10 +2,11 @@
 
 This document describes how Kirin is built, from the processes and crates down to the formats and messages that connect them. The first section defines the terms that the rest of the document uses. An overview of the whole system follows. The analysis process is then explained step by step, and each crate is described in more depth with a glossary of the terms that its code uses.
 
-Three other documents go deeper into single topics:
+Four other documents go deeper into single topics:
 
 - Read `agents/docs/data-model.md` for the layers of information about a program and where each one is stored.
 - Read `agents/docs/engine.md` for the engine, its servers, and the Kuna fork.
+- Read `agents/docs/extensions.md` for extensions, their API, and the extension host process.
 - Read `agents/docs/ui.md` for the shared interface parts and the conventions of the screens.
 
 Paths are relative to `packages/` unless they start with `agents/`. The examples in this document come from a real run. A small C program (`sample`, built with `cc -O1`) was analyzed with the debug engine, edited through `kirin-app`, and saved as a project. The engine traffic of that run was captured and decoded. Addresses in the examples belong to that binary, so `0x401160` is its function `compute` and `0x40119b` is `main`.
@@ -121,6 +122,8 @@ flowchart BT
 | `kirin-engine` | The engine executable, a thin layer over Kuna. | Anything Kirin can do without Kuna. |
 
 `kirin` and `kirin-engine` are the two executables. Neither links the other. The two processes communicate only through the messages of `kirin-engine-protocol`.
+
+Three more crates run extensions and are not shown above: `kirin-extension-api` (the extension API and its Rust bindings), `kirin-extension-protocol` (the messages to the host), and `kirin-extension-host` (the executable that runs extensions in Wasmtime). `agents/docs/extensions.md` describes them.
 
 ### Processes
 
@@ -1336,9 +1339,11 @@ flowchart TB
     subgraph Cache["cache (~/.cache/kirin)"]
         ac["analysis-VERSION-ENGINE/"]
         unpacked["unpacked sources"]
+        compiled["extensions/ (compiled extensions)"]
     end
     subgraph Data["data (~/.local/share/kirin)"]
         sigs["signature files"]
+        exts["extensions/ (*.wasm)"]
     end
 ```
 
@@ -1346,8 +1351,8 @@ flowchart TB
 | --- | --- | --- |
 | Config | Preferences and keyboard shortcuts. | Resets settings. |
 | State | Working copies, the session, recent files, and logs. | Loses unsaved work and the window layout. |
-| Cache | The analysis cache and sources unpacked from projects. Kuna's unpacked specs are in a `kuna` folder beside it. | Yes. Everything here is rebuilt. |
-| Data | Files the user keeps, such as library signature files. | Loses those files. |
+| Cache | The analysis cache, sources unpacked from projects, and compiled extensions. Kuna's unpacked specs are in a `kuna` folder beside it. | Yes. Everything here is rebuilt. |
+| Data | Files the user keeps, such as library signature files and installed extensions. | Loses those files. |
 
 `kirin_analysis::paths` returns the paths of the folders. On Linux they follow the XDG variables. On macOS they are under `~/Library/Caches` and `~/Library/Application Support`, and on Windows under `%LOCALAPPDATA%` and `%APPDATA%`.
 

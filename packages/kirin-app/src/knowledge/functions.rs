@@ -163,8 +163,13 @@ impl Knowledge {
             changes.push(Change { key, before, after });
         }
         if let Some(name) = prototype.name
-            && let Some(change) =
-                self.annotation_change(program, program.location(start), Property::Name, name)?
+            && let Some(change) = self.annotation_change(
+                program,
+                program.location(start),
+                Property::Name,
+                name,
+                Origin::User,
+            )?
         {
             changes.push(change);
         }

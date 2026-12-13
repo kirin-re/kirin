@@ -1,0 +1,29 @@
+## Extension commands in the desktop. Extension names, command labels, descriptions, and messages
+## come from the extension, in its own language.
+
+# Label of an extension command in the command palette.
+extension-command = { $extension }: { $command }
+extension-none-running = No extension command is running
+extension-already-running = Another extension command is running
+extension-project-busy = The project is busy. Try again when the current edit has finished.
+# Status bar activity while an extension command runs.
+extension-running = Running { $command }…
+# Status bar activity with the progress the extension reported. $progress is
+# extension-progress-count or extension-progress-share.
+extension-progress = { $command }: { $progress }
+extension-progress-count = { $message } ({ $done })
+extension-progress-share = { $message } ({ $done } of { $total })
+# Toast when a command finished without a message of its own.
+extension-finished = { $command } finished
+# $reason is a message from Kirin or from the extension.
+extension-failed = { $command } failed: { $reason }
+
+## The question asked before an extension gets a permission.
+
+extension-permission-title = Allow { $extension } to change the project?
+# $permissions is a list of extension-permission-* messages joined with commas.
+extension-permission-description = { $extension } asks to { $permissions }. Without permission, the command still runs but cannot make these changes. All changes of one command can be undone in one step.
+extension-permission-deny = Run without
+extension-permission-allow = Allow
+# Completes "{ $extension } asks to …".
+extension-permission-edit-project = change names and comments in the project

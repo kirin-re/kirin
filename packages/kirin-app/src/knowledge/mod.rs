@@ -90,6 +90,46 @@ pub fn annotation_preview(value: &str) -> String {
     preview
 }
 
+/// Annotation changes that are collected and then committed as one undo step.
+///
+/// Extensions edit through a batch, so that everything one command changes is undone together.
+pub struct Batch {
+    origin: Origin,
+    changes: BTreeMap<AssertionKey, Change>,
+}
+
+impl Batch {
+    /// Creates an empty batch whose changes are recorded as coming from `origin`.
+    pub fn new(origin: Origin) -> Self {
+        Self {
+            origin,
+            changes: BTreeMap::new(),
+        }
+    }
+
+    /// Returns the value that the batch gives the annotation of kind `property` at `location`.
+    ///
+    /// # Returns
+    ///
+    /// - `None` if the batch does not change the annotation.
+    /// - `Some(None)` if the batch removes it.
+    /// - `Some(Some(value))` if the batch sets it to `value`.
+    pub fn value(&self, location: &Location, property: Property) -> Option<Option<&str>> {
+        let key = AssertionKey {
+            location: location.clone(),
+            property: property.key().into(),
+        };
+        self.changes
+            .get(&key)
+            .map(|change| change.after.as_ref().map(|after| after.value.as_str()))
+    }
+
+    /// Returns `true` if the batch changes nothing.
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
+}
+
 //
 // MARK: Snapshots
 //
@@ -361,7 +401,7 @@ impl Knowledge {
         if expected_revision != self.revision() {
             return Err(tr!("project-changed-reopen-form"));
         }
-        match self.annotation_change(program, location, property, value)? {
+        match self.annotation_change(program, location, property, value, Origin::User)? {
             None => Ok(self.clone()),
             Some(change) => self.commit_changes(
                 expected_revision,
@@ -379,6 +419,7 @@ impl Knowledge {
         location: Location,
         property: Property,
         value: String,
+        origin: Origin,
     ) -> Result<Option<Change>, String> {
         if location.image != program.image
             || location.address_space != program.address_space
@@ -410,12 +451,60 @@ impl Knowledge {
         let after = if value.trim().is_empty() {
             None
         } else {
-            Some(Assertion {
-                value,
-                origin: Origin::User,
-            })
+            Some(Assertion { value, origin })
         };
         Ok((before != after).then_some(Change { key, before, after }))
+    }
+
+    /// Adds the change that sets the annotation of kind `property` at `location` to `batch`.
+    ///
+    /// A later change to the same annotation replaces the earlier one. The value is checked as
+    /// [`Knowledge::edit`] checks it, and the change is recorded with the origin of the batch.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if `location` is not mapped in `program` or the value is
+    /// too long.
+    pub fn batch_annotation(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        location: Location,
+        property: Property,
+        value: String,
+    ) -> Result<(), String> {
+        let key = AssertionKey {
+            location: location.clone(),
+            property: property.key().into(),
+        };
+        let change =
+            self.annotation_change(program, location, property, value, batch.origin.clone())?;
+        match change {
+            Some(change) => batch.changes.insert(key, change),
+            None => batch.changes.remove(&key),
+        };
+        Ok(())
+    }
+
+    /// Commits the changes of `batch` as one undoable step named by `action`.
+    ///
+    /// Returns an unchanged snapshot if the batch is empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if `expected_revision` is not the current revision or the
+    /// commit fails.
+    pub fn commit_batch(
+        &self,
+        expected_revision: u64,
+        action: Action,
+        batch: Batch,
+    ) -> Result<Self, String> {
+        self.commit_changes(
+            expected_revision,
+            action,
+            batch.changes.into_values().collect(),
+        )
     }
 
     // Commits `changes` as a single undoable transaction and returns the new snapshot.

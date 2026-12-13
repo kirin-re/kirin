@@ -73,3 +73,7 @@ action-remove-members =
         [one] remove 1 member
        *[other] remove { $count } members
     }
+# The changes that one command of an extension made. $command is the label of the command, such as
+# "Comment on callers", and $extension is the name of the extension. Unlike the other actions, the
+# label keeps the capitalization that the extension gave it.
+action-run-extension = { $command } ({ $extension })

@@ -48,7 +48,9 @@ impl Prefs {
         let writer = self.writer.get_value();
         let generation = writer.request();
         let error = self.error;
-        spawn_local(async move {
+        // The save outlives the caller's scope, because edits often come from a menu or prompt
+        // that closes in the same click.
+        super::tasks::run(async move {
             let result = background(async move { writer.write(generation, &values) }).await;
             if !matches!(result, Ok(false)) {
                 error.set(

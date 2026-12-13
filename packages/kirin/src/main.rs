@@ -22,6 +22,7 @@ macro_rules! tr {
 
 pub mod analysis;
 mod desktop;
+mod extensions;
 mod forms;
 #[cfg(feature = "headless")]
 mod headless;
@@ -111,6 +112,7 @@ fn main() -> Result<(), zgui::Error> {
 /// The workspace registers last and adds fallbacks for shared commands that no module handles.
 fn register() {
     analysis::register();
+    extensions::register();
     panels::unavailable::register();
     panels::program::register();
     panels::decompiler::register();

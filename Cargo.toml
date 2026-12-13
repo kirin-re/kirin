@@ -7,6 +7,9 @@ members = [
     "packages/kirin",
     "packages/kirin-engine-protocol",
     "packages/kirin-engine",
+    "packages/kirin-extension-api",
+    "packages/kirin-extension-protocol",
+    "packages/kirin-extension-host",
 ]
 default-members = ["packages/kirin"]
 resolver = "2"
@@ -26,6 +29,7 @@ kirin-analysis = { path = "packages/kirin-analysis" }
 kirin-app = { path = "packages/kirin-app" }
 zdock = { git = "https://github.com/kirin-re/zdock" }
 kirin-engine-protocol = { path = "packages/kirin-engine-protocol" }
+kirin-extension-protocol = { path = "packages/kirin-extension-protocol" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 zgui = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
