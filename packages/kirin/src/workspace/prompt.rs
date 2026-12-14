@@ -18,6 +18,8 @@ pub enum Emphasis {
     Primary,
     /// Outlined button.
     Secondary,
+    /// Destructive filled button for irreversible actions.
+    Destructive,
 }
 
 /// Answer that a prompt offers. It is shown as a button.
@@ -119,6 +121,7 @@ fn PromptBody(target: RwSignal<Option<Prompt>, LocalStorage>, prompt: Prompt) ->
         let variant = match choice.emphasis {
             Emphasis::Primary => ButtonVariant::Default,
             Emphasis::Secondary => ButtonVariant::Outline,
+            Emphasis::Destructive => ButtonVariant::Destructive,
         };
         let run = choice.run;
         // Focus the primary choice so that Enter selects it.

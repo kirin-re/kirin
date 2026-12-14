@@ -24,7 +24,7 @@ use crate::widgets::master_list::{self, MasterListProps, PropertyProps, RowView,
 use crate::widgets::panel_state::{EmptyStateProps, Tone as PanelTone};
 use crate::widgets::settings::SettingsCardProps;
 use crate::widgets::{IconProps, icons};
-use crate::workspace::prompt::{Prompt, PromptOverlayProps};
+use crate::workspace::prompt::{Choice, Emphasis, Prompt, PromptOverlayProps};
 
 #[derive(Clone, PartialEq, Eq)]
 enum SelectedItem {
@@ -178,7 +178,7 @@ fn ExtensionsWindow() -> impl IntoView {
         });
         match active {
             Some(CatalogEntry::Loaded(ext)) => render_loaded_detail(ext, storage_tick, prompt),
-            Some(CatalogEntry::Broken(broken)) => render_broken_detail(broken),
+            Some(CatalogEntry::Broken(broken)) => render_broken_detail(broken, prompt),
             None if total_count.get() > 0 => AnyView::new(view! {
                 EmptyState(
                     icon = icons::SEARCH,
@@ -342,6 +342,7 @@ fn ExtensionMenu(
             };
             let id_toggle = id.clone();
             let path_reload = ext.path.clone();
+            let name_remove = ext.manifest.name.clone();
             let path_remove = ext.path.clone();
             let id_remove = id;
 
@@ -362,13 +363,23 @@ fn ExtensionMenu(
                 MenuItem(
                     destructive = true,
                     on_select = UnsyncCallback::new(move |()| {
-                        let _ = desktop_ext::remove_extension(path_remove.clone(), Some(id_remove.clone()));
+                        confirm_remove_extension(
+                            prompt,
+                            name_remove.clone(),
+                            path_remove.clone(),
+                            Some(id_remove.clone()),
+                        );
                     })
                 ) {{tr!("extensions-remove")}}
             }));
             items
         }
         CatalogEntry::Broken(broken) => {
+            let name_remove = broken
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| broken.path.display().to_string());
             let path_reload = broken.path.clone();
             let path_remove = broken.path;
             vec![
@@ -382,7 +393,12 @@ fn ExtensionMenu(
                     MenuItem(
                         destructive = true,
                         on_select = UnsyncCallback::new(move |()| {
-                            let _ = desktop_ext::remove_extension(path_remove.clone(), None);
+                            confirm_remove_extension(
+                                prompt,
+                                name_remove.clone(),
+                                path_remove.clone(),
+                                None,
+                            );
                         })
                     ) {{tr!("extensions-remove")}}
                 }),
@@ -445,6 +461,7 @@ fn render_loaded_detail(
         panels = tr!("extensions-provides-panels", count = manifest.panels.len())
     );
     let ext_name = manifest.name.clone();
+    let name_remove = ext_name.clone();
     let ext_id = manifest.id.clone();
     let ext_version = format!("v{}", manifest.version);
     let description = manifest.description.clone();
@@ -475,7 +492,9 @@ fn render_loaded_detail(
                 variant = ButtonVariant::Destructive,
                 size = ButtonSize::Sm,
                 on:click = move |_| {
-                    let _ = desktop_ext::remove_extension(
+                    confirm_remove_extension(
+                        prompt,
+                        name_remove.clone(),
                         path_remove.clone(),
                         Some(id_remove.clone()),
                     );
@@ -536,12 +555,48 @@ fn render_loaded_detail(
     })
 }
 
-fn render_broken_detail(broken: Broken) -> AnyView {
+fn confirm_remove_extension(
+    prompt: RwSignal<Option<Prompt>, LocalStorage>,
+    name: String,
+    path: PathBuf,
+    id: Option<String>,
+) {
+    let file = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    prompt.set(Some(Prompt {
+        title: tr!("extensions-remove-confirm-title", name = name.as_str()),
+        description: tr!("extensions-remove-confirm-description", file = file.as_str()),
+        body: None,
+        choices: vec![
+            Choice {
+                label: tr!("cancel"),
+                emphasis: Emphasis::Secondary,
+                run: Rc::new(|| {}),
+            },
+            Choice {
+                label: tr!("extensions-remove"),
+                emphasis: Emphasis::Destructive,
+                run: Rc::new(move || {
+                    let _ = desktop_ext::remove_extension(path.clone(), id.clone());
+                }),
+            },
+        ],
+        dismiss: None,
+    }));
+}
+
+fn render_broken_detail(
+    broken: Broken,
+    prompt: RwSignal<Option<Prompt>, LocalStorage>,
+) -> AnyView {
     let name = broken
         .path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| broken.path.display().to_string());
+    let name_remove = name.clone();
     let path_str = broken.path.display().to_string();
     let reason = broken.reason;
     let path_reload = broken.path.clone();
@@ -563,7 +618,7 @@ fn render_broken_detail(broken: Broken) -> AnyView {
                 variant = ButtonVariant::Destructive,
                 size = ButtonSize::Sm,
                 on:click = move |_| {
-                    let _ = desktop_ext::remove_extension(path_remove.clone(), None);
+                    confirm_remove_extension(prompt, name_remove.clone(), path_remove.clone(), None);
                 }
             ) {{tr!("extensions-remove")}}
         }
