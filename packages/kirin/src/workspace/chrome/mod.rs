@@ -3,8 +3,8 @@
 //! It consists of the title bar with its menubar and window buttons, banners below the title bar,
 //! and the status bar.
 
-mod activity;
 mod banners;
+mod notifications;
 mod status;
 mod title_bar;
 
@@ -12,7 +12,6 @@ pub use banners::BannersProps;
 pub use status::StatusBarProps;
 pub use title_bar::TitleBarProps;
 
-use crate::state::App;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
@@ -33,12 +32,4 @@ pub fn attach_window(frame: Frame, window: &WindowHandle) -> RenderEffect<()> {
             frame.size.set(size);
         }
     })
-}
-
-/// Registers the toast queue of this window so that the toasts for this window appear in it.
-///
-/// Place it inside the `Toaster` of the window.
-#[component]
-pub fn RegisterToasts() -> impl IntoView {
-    App::get().toasts.register();
 }

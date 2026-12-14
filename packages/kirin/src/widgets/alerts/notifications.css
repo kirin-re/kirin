@@ -1,0 +1,268 @@
+/* Shared notification card and floating toast overlay. */
+
+.kirin-toast-stack {
+    position: fixed;
+    right: 8px;
+    bottom: 8px;
+    width: 380px;
+    max-width: calc(100vw - 16px);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: auto;
+}
+
+/* 28px status bar + 8px gap matches PopoverContent's 8px horizontal and vertical spacing. */
+.kirin-toast-stack[data-statusbar="true"] {
+    bottom: 36px;
+}
+
+.kirin-toast-stack[data-empty="true"] {
+    display: none;
+}
+
+.kirin-notif-card {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--zui-space-md);
+    padding: var(--zui-space-md);
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid var(--zui-color-border);
+    border-radius: var(--zui-radius-lg);
+    background-color: var(--zui-color-popover);
+    color: var(--zui-color-popover-foreground);
+    font-family: var(--zui-type-family-sans);
+    font-size: 13px;
+    --kirin-notif-collapse-mt: -8px;
+    --kirin-notif-collapse-mb: 0px;
+}
+
+.kirin-notif-card:first-child {
+    --kirin-notif-collapse-mt: 0px;
+    --kirin-notif-collapse-mb: -8px;
+}
+
+.kirin-notif-card:only-child {
+    --kirin-notif-collapse-mt: 0px;
+    --kirin-notif-collapse-mb: 0px;
+}
+
+.kirin-notif-card[data-surface="toast"] {
+    overflow: hidden;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.16);
+    animation: kirin-notif-toast-in 260ms var(--zui-motion-ease-standard);
+}
+
+.kirin-notif-card[data-surface="toast"][data-state="closing"] {
+    overflow: hidden;
+    pointer-events: none;
+    animation: kirin-notif-toast-out 260ms var(--zui-motion-ease-standard) forwards;
+}
+
+.kirin-notif-card[data-surface="popover"][data-state="closing"] {
+    overflow: hidden;
+    pointer-events: none;
+    animation: kirin-notif-popover-out 260ms var(--zui-motion-ease-standard) forwards;
+}
+
+/* Expand height and gap first so existing toasts glide up smoothly, then slide the new card in. */
+@keyframes kirin-notif-toast-in {
+    0% {
+        opacity: 0;
+        transform: translateX(24px);
+        max-height: 0;
+        padding-top: 0;
+        padding-bottom: 0;
+        border-top-width: 0;
+        border-bottom-width: 0;
+        margin-top: var(--kirin-notif-collapse-mt);
+        margin-bottom: var(--kirin-notif-collapse-mb);
+    }
+    55% {
+        opacity: 0;
+        transform: translateX(24px);
+        max-height: 140px;
+        padding-top: var(--zui-space-md);
+        padding-bottom: var(--zui-space-md);
+        border-top-width: 1px;
+        border-bottom-width: 1px;
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+    100% {
+        opacity: 1;
+        transform: translateX(0);
+        max-height: 140px;
+        padding-top: var(--zui-space-md);
+        padding-bottom: var(--zui-space-md);
+        border-top-width: 1px;
+        border-bottom-width: 1px;
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+}
+
+/* Slide out first, then smoothly collapse height and gap so cards above glide down without jumping. */
+@keyframes kirin-notif-toast-out {
+    0% {
+        opacity: 1;
+        transform: translateX(0);
+        max-height: 140px;
+        padding-top: var(--zui-space-md);
+        padding-bottom: var(--zui-space-md);
+        border-top-width: 1px;
+        border-bottom-width: 1px;
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+    45% {
+        opacity: 0;
+        transform: translateX(24px);
+        max-height: 140px;
+        padding-top: var(--zui-space-md);
+        padding-bottom: var(--zui-space-md);
+        border-top-width: 1px;
+        border-bottom-width: 1px;
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+    100% {
+        opacity: 0;
+        transform: translateX(24px);
+        max-height: 0;
+        padding-top: 0;
+        padding-bottom: 0;
+        border-top-width: 0;
+        border-bottom-width: 0;
+        margin-top: var(--kirin-notif-collapse-mt);
+        margin-bottom: var(--kirin-notif-collapse-mb);
+    }
+}
+
+@keyframes kirin-notif-popover-out {
+    0% {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+        max-height: 140px;
+        padding-top: var(--zui-space-md);
+        padding-bottom: var(--zui-space-md);
+        border-top-width: 1px;
+        border-bottom-width: 1px;
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+    45% {
+        opacity: 0;
+        transform: translateX(16px) scale(0.98);
+        max-height: 140px;
+        padding-top: var(--zui-space-md);
+        padding-bottom: var(--zui-space-md);
+        border-top-width: 1px;
+        border-bottom-width: 1px;
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+    100% {
+        opacity: 0;
+        transform: translateX(16px) scale(0.98);
+        max-height: 0;
+        padding-top: 0;
+        padding-bottom: 0;
+        border-top-width: 0;
+        border-bottom-width: 0;
+        margin-top: var(--kirin-notif-collapse-mt);
+        margin-bottom: var(--kirin-notif-collapse-mb);
+    }
+}
+
+.kirin-notif-card__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+
+.kirin-notif-card[data-tone="info"] .kirin-notif-card__icon {
+    color: var(--zui-color-info);
+}
+
+.kirin-notif-card[data-tone="warning"] .kirin-notif-card__icon {
+    color: var(--zui-color-warning);
+}
+
+.kirin-notif-card[data-tone="error"] .kirin-notif-card__icon {
+    color: var(--zui-color-destructive);
+}
+
+.kirin-notif-card[data-tone="progress"] .kirin-notif-card__icon {
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-notif-card__spinner {
+    width: 14px;
+    height: 14px;
+}
+
+.kirin-notif-card__body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 3px;
+}
+
+.kirin-notif-card__top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--zui-space-sm);
+    min-width: 0;
+}
+
+.kirin-notif-card__title {
+    flex: 1 1 0;
+    min-width: 0;
+    font-weight: var(--zui-type-weight-medium);
+    line-height: 1.4;
+    color: inherit;
+}
+
+.kirin-notif-card__title[data-truncate="true"] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.kirin-notif-card__count {
+    flex: none;
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-notif-card__source {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    line-height: 1.3;
+}
+
+/* Doubled selector wins over zgui_ui's lazily-installed .zui-progress (width: 100%; height: 8px). */
+.kirin-notif-card__bar.kirin-notif-card__bar {
+    width: 100%;
+    height: 4px;
+    margin-top: 2px;
+}
+
+.kirin-notif-card__actions {
+    display: flex;
+    flex-direction: row;
+    gap: var(--zui-space-xs);
+    padding-top: 2px;
+}
+
+.kirin-notif-card__dismiss {
+    flex: none;
+}

@@ -59,12 +59,19 @@ pub struct Preferences {
     pub disabled_extensions: std::collections::BTreeSet<String>,
 }
 
-/// Permissions granted to an extension together with the component identity at grant time.
+/// Permissions and WASI capabilities granted to an extension together with the component identity
+/// at grant time (RFC 0005, RFC 0015).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExtensionGrant {
     /// Permissions granted by the user.
     pub permissions: Vec<kirin_extension_protocol::Permission>,
+    /// Approved HTTP host patterns (fixed manifest hosts and authorities from URL preferences).
+    pub http_hosts: Vec<String>,
+    /// Approved socket endpoints declared in the manifest.
+    pub socket_endpoints: Vec<kirin_extension_protocol::SocketEndpoint>,
+    /// Approved directory mounts configured via directory preferences.
+    pub directories: Vec<kirin_extension_protocol::GrantedDirectory>,
     /// File name of the `.wasm` component when the grant was made.
     pub file_name: String,
     /// Lowercase hex SHA-256 hash of the `.wasm` component when the grant was made.

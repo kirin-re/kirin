@@ -1,0 +1,107 @@
+.kirin-perm-prompt {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+}
+
+.kirin-perm-prompt__list {
+    display: flex;
+    flex-direction: column;
+    max-height: 260px;
+    overflow-y: auto;
+    border: 1px solid var(--zui-color-border);
+    border-radius: var(--zui-radius-md);
+    background-color: var(--kirin-chrome);
+}
+
+.kirin-perm-prompt__row {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 12px;
+    min-width: 0;
+}
+
+.kirin-perm-prompt__row + .kirin-perm-prompt__row {
+    border-top: 1px solid var(--zui-color-border);
+}
+
+.kirin-perm-prompt__icon {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin-top: 1px;
+    border-radius: var(--zui-radius-sm);
+    background-color: var(--zui-color-muted);
+    color: var(--zui-color-foreground);
+}
+
+.kirin-perm-prompt__icon[data-tone="warning"] {
+    background-color: color-mix(in oklab, var(--zui-color-warning) 16%, transparent);
+    color: var(--zui-color-warning);
+}
+
+.kirin-perm-prompt__text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.kirin-perm-prompt__title-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.kirin-perm-prompt__title {
+    font-size: var(--zui-type-size-sm);
+    font-weight: var(--zui-type-weight-medium);
+    color: var(--zui-color-foreground);
+    line-height: var(--zui-type-leading-sm);
+}
+
+.kirin-perm-prompt__badge {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: var(--zui-radius-sm);
+    font-size: var(--zui-type-size-xs);
+    font-weight: var(--zui-type-weight-medium);
+    color: var(--zui-color-muted-foreground);
+    background-color: var(--zui-color-muted);
+}
+
+.kirin-perm-prompt__badge[data-tone="warning"] {
+    color: var(--zui-color-warning);
+    background-color: color-mix(in oklab, var(--zui-color-warning) 16%, transparent);
+}
+
+.kirin-perm-prompt__detail {
+    font-size: var(--zui-type-size-xs);
+    line-height: var(--zui-type-leading-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-perm-prompt__target {
+    font-family: var(--kirin-font-mono);
+    font-size: var(--zui-type-size-xs);
+    line-height: var(--zui-type-leading-sm);
+    color: var(--zui-color-muted-foreground);
+    word-break: break-all;
+}
+
+.kirin-perm-prompt__note {
+    font-size: var(--zui-type-size-xs);
+    line-height: var(--zui-type-leading-sm);
+    color: var(--zui-color-muted-foreground);
+}

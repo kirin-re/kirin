@@ -1,4 +1,4 @@
-//! Service for the `instructions` extension API section.
+//! Service for the `instructions` extension API interface.
 
 use crate::extensions::{
     functions::function_block_ranges,
@@ -14,10 +14,10 @@ impl Session<'_> {
                 let first = instructions.partition_point(|i| i.address < start);
                 Return::Instructions(
                     instructions[first..]
-                        .iter()
-                        .take(limit.min(PAGE) as usize)
-                        .map(instruction_of)
-                        .collect(),
+                       .iter()
+                       .take(limit.min(PAGE) as usize)
+                       .map(instruction_of)
+                       .collect(),
                 )
             }
             Call::FunctionInstructions {

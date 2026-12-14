@@ -2,11 +2,15 @@
 //!
 //! The bindings are generated from the WIT of this version in
 //! `packages/kirin-extension-api/wit/since_v0.1.0`. Section host traits are implemented in
-//! `crate::sections::*_v0_1_0` so future worlds can reuse unchanged section adapters.
+//! `crate::interfaces::*_v0_1_0` so future worlds can reuse unchanged interface adapters.
 
 use crate::{State, connection, fail_first_request};
 use kirin_extension_protocol::{
-    self as protocol, Failure, Message, Outcome, Request,
+    self as protocol, Capabilities, Failure, FsAccess, Message, NetworkPolicy, Outcome, Request,
+    SocketEndpoint, SocketProtocol,
+    capabilities::{
+        MAX_HTTP_HOSTS, MAX_SOCKET_ENDPOINTS, extract_url_authority, validate_http_host_pattern,
+    },
     commands::{
         AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource,
         Subject,
@@ -21,6 +25,7 @@ wasmtime::component::bindgen!({
     path: "../kirin-extension-api/wit/since_v0.1.0",
     world: "kirin",
     imports: { default: trappable },
+    exports: { default: async },
 });
 
 mod panels_world {
@@ -28,6 +33,16 @@ mod panels_world {
         path: "../kirin-extension-api/wit/since_v0.1.0",
         world: "kirin-panels",
         imports: { default: trappable },
+        exports: { default: async },
+    });
+}
+
+mod service_world {
+    wasmtime::component::bindgen!({
+        path: "../kirin-extension-api/wit/since_v0.1.0",
+        world: "kirin-service",
+        imports: { default: trappable },
+        exports: { default: async },
     });
 }
 
@@ -35,9 +50,10 @@ use exports::kirin::extension::extension;
 use kirin::extension::{commands, common, preferences, ui as wit_panels};
 use panels_world::exports::kirin::extension::panels as panel_guest;
 use panels_world::kirin::extension::ui as panel_ui;
+use service_world::exports::kirin::extension::service as service_guest;
 
 /// Instantiates `component` in a store with `state` and serves requests until shutdown or trap.
-pub fn serve(engine: &Engine, component: &Component, state: State) {
+pub async fn serve(engine: &Engine, component: &Component, state: State) {
     let load = |e: wasmtime::Error| Failure::Load(format!("{e:#}"));
     let mut linker = Linker::new(engine);
     if let Err(failure) = State::add_wasi(&mut linker) {
@@ -52,7 +68,7 @@ pub fn serve(engine: &Engine, component: &Component, state: State) {
     }
     let mut store = Store::new(engine, state);
     store.limiter(|state| &mut state.limits);
-    let raw_instance = match linker.instantiate(&mut store, component).map_err(load) {
+    let raw_instance = match linker.instantiate_async(&mut store, component).await.map_err(load) {
         Ok(instance) => instance,
         Err(failure) => {
             fail_first_request(failure);
@@ -67,10 +83,14 @@ pub fn serve(engine: &Engine, component: &Component, state: State) {
         }
     };
     let panels_instance = panels_world::KirinPanels::new(&mut store, &raw_instance).ok();
+    let service_instance = service_world::KirinService::new(&mut store, &raw_instance).ok();
     let ext = instance.kirin_extension_extension();
     let panels = panels_instance
-        .as_ref()
-        .map(|p| p.kirin_extension_panels());
+       .as_ref()
+       .map(|p| p.kirin_extension_panels());
+    let service = service_instance
+       .as_ref()
+       .map(|s| s.kirin_extension_service());
 
     loop {
         let envelope = match connection::read_request() {
@@ -85,7 +105,7 @@ pub fn serve(engine: &Engine, component: &Component, state: State) {
             return;
         }
         store.data_mut().request_id = envelope.id;
-        let (result, poisoned) = handle_request(&mut store, &ext, panels, envelope.payload);
+        let (result, poisoned) = handle_request(&mut store, &ext, panels, service, envelope.payload).await;
         connection::send_message(envelope.id, Message::Done(result));
         if poisoned {
             // A Wasmtime trap poisons the instance; exit so Kirin starts a fresh host next time.
@@ -94,18 +114,20 @@ pub fn serve(engine: &Engine, component: &Component, state: State) {
     }
 }
 
-fn handle_request(
+async fn handle_request(
     store: &mut Store<State>,
     ext: &extension::Guest,
     panels: Option<&panel_guest::Guest>,
+    service: Option<&service_guest::Guest>,
     request: Request,
 ) -> (Result<Outcome, Failure>, bool) {
     match request {
         Request::Manifest => {
             store.data_mut().running = false;
-            match ext.call_manifest(&mut *store) {
+            store.data().policy.end_request();
+            match ext.call_manifest(&mut *store).await {
                 Ok(manifest) => (
-                    manifest_of(manifest, panels.is_some()).map(Outcome::Manifest),
+                    manifest_of(manifest, panels.is_some(), service.is_some()).map(Outcome::Manifest),
                     false,
                 ),
                 Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
@@ -114,18 +136,27 @@ fn handle_request(
         Request::Run {
             command,
             invocation,
+            network,
         } => {
             store.data_mut().running = true;
+            store.data().policy.begin_request(network);
             let invocation = wit_invocation(invocation);
-            let outcome = match ext.call_run_command(&mut *store, &command, &invocation) {
+            let outcome = match ext.call_run_command(&mut *store, &command, &invocation).await {
                 Ok(Ok(message)) => (Ok(Outcome::Ran(message)), false),
                 Ok(Err(message)) => (Err(Failure::Command(message)), false),
                 Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
             };
-            store.data_mut().running = false;
+            if !store.data().service_active {
+                store.data().policy.end_request();
+                store.data_mut().running = false;
+            }
             outcome
         }
-        Request::OpenPanel { panel, state } => {
+        Request::OpenPanel {
+            panel,
+            state,
+            network,
+        } => {
             let Some(panels) = panels else {
                 return (
                     Err(Failure::Command(
@@ -135,7 +166,11 @@ fn handle_request(
                 );
             };
             store.data_mut().running = true;
-            let outcome = match panels.call_open_panel(&mut *store, &panel, state.as_deref()) {
+            store.data().policy.begin_request(network);
+            let outcome = match panels
+               .call_open_panel(&mut *store, &panel, state.as_deref())
+               .await
+            {
                 Ok(Ok(tree)) => {
                     let tree = protocol_view_tree(tree);
                     match tree.validate() {
@@ -146,10 +181,17 @@ fn handle_request(
                 Ok(Err(message)) => (Err(Failure::Command(message)), false),
                 Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
             };
-            store.data_mut().running = false;
+            if !store.data().service_active {
+                store.data().policy.end_request();
+                store.data_mut().running = false;
+            }
             outcome
         }
-        Request::PanelEvent { panel, event } => {
+        Request::PanelEvent {
+            panel,
+            event,
+            network,
+        } => {
             let Some(panels) = panels else {
                 return (
                     Err(Failure::Command(
@@ -159,8 +201,12 @@ fn handle_request(
                 );
             };
             store.data_mut().running = true;
+            store.data().policy.begin_request(network);
             let wit_event = wit_panel_event(event);
-            let outcome = match panels.call_panel_event(&mut *store, &panel, &wit_event) {
+            let outcome = match panels
+               .call_panel_event(&mut *store, &panel, &wit_event)
+               .await
+            {
                 Ok(Ok(tree)) => {
                     let tree = protocol_view_tree(tree);
                     match tree.validate() {
@@ -171,7 +217,10 @@ fn handle_request(
                 Ok(Err(message)) => (Err(Failure::Command(message)), false),
                 Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
             };
-            store.data_mut().running = false;
+            if !store.data().service_active {
+                store.data().policy.end_request();
+                store.data_mut().running = false;
+            }
             outcome
         }
         Request::PanelRows {
@@ -180,26 +229,33 @@ fn handle_request(
             start,
             count,
             sort,
+            network,
         } => {
             let Some(panels) = panels else {
                 return (Ok(Outcome::PanelRows(Vec::new())), false);
             };
             store.data_mut().running = true;
+            store.data().policy.begin_request(network);
             let wit_sort = sort.map(|s| panel_ui::TableSort {
                 column: s.column,
                 descending: s.descending,
             });
-            let outcome =
-                match panels.call_panel_rows(&mut *store, &panel, &key, start, count, wit_sort) {
-                    Ok(rows) => (
-                        Ok(Outcome::PanelRows(
-                            rows.into_iter().map(protocol_table_row).collect(),
-                        )),
-                        false,
-                    ),
-                    Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
-                };
-            store.data_mut().running = false;
+            let outcome = match panels
+               .call_panel_rows(&mut *store, &panel, &key, start, count, wit_sort)
+               .await
+            {
+                Ok(rows) => (
+                    Ok(Outcome::PanelRows(
+                        rows.into_iter().map(protocol_table_row).collect(),
+                    )),
+                    false,
+                ),
+                Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
+            };
+            if !store.data().service_active {
+                store.data().policy.end_request();
+                store.data_mut().running = false;
+            }
             outcome
         }
         Request::SavePanel { panel } => {
@@ -207,11 +263,15 @@ fn handle_request(
                 return (Ok(Outcome::PanelState(None)), false);
             };
             store.data_mut().running = true;
-            let outcome = match panels.call_save_panel(&mut *store, &panel) {
+            store.data().policy.begin_request(NetworkPolicy::DenyAll);
+            let outcome = match panels.call_save_panel(&mut *store, &panel).await {
                 Ok(state) => (Ok(Outcome::PanelState(state)), false),
                 Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
             };
-            store.data_mut().running = false;
+            if !store.data().service_active {
+                store.data().policy.end_request();
+                store.data_mut().running = false;
+            }
             outcome
         }
         Request::ClosePanel { panel } => {
@@ -219,12 +279,94 @@ fn handle_request(
                 return (Ok(Outcome::PanelClosed), false);
             };
             store.data_mut().running = true;
-            let outcome = match panels.call_close_panel(&mut *store, &panel) {
+            store.data().policy.begin_request(NetworkPolicy::DenyAll);
+            let outcome = match panels.call_close_panel(&mut *store, &panel).await {
                 Ok(()) => (Ok(Outcome::PanelClosed), false),
                 Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
             };
+            if !store.data().service_active {
+                store.data().policy.end_request();
+                store.data_mut().running = false;
+            }
+            outcome
+        }
+        Request::StartService { network } => {
+            let Some(service) = service else {
+                return (
+                    Err(Failure::Command(
+                        "Extension does not export the service interface".into(),
+                    )),
+                    false,
+                );
+            };
+            store.data_mut().running = true;
+            store.data_mut().service_active = true;
+            store.data().policy.begin_request(network);
+            match service.call_start(&mut *store).await {
+                Ok(Ok(())) => (Ok(Outcome::ServiceStarted), false),
+                Ok(Err(message)) => {
+                    store.data_mut().service_active = false;
+                    store.data().policy.end_request();
+                    store.data_mut().running = false;
+                    (Err(Failure::Command(message)), false)
+                }
+                Err(error) => {
+                    store.data_mut().service_active = false;
+                    store.data().policy.end_request();
+                    store.data_mut().running = false;
+                    (Err(Failure::Trap(format!("{error:#}"))), true)
+                }
+            }
+        }
+        Request::ServiceEvent { event } => {
+            let Some(service) = service else {
+                return (Ok(Outcome::ServiceEventHandled), false);
+            };
+            store.data_mut().running = true;
+            let wit_event = match event {
+                protocol::ServiceEventPayload::ProjectOpened => service_guest::Event::ProjectOpened,
+                protocol::ServiceEventPayload::ProjectClosed => service_guest::Event::ProjectClosed,
+                protocol::ServiceEventPayload::AnalysisCompleted => {
+                    service_guest::Event::AnalysisCompleted
+                }
+                protocol::ServiceEventPayload::AnnotationsChanged => {
+                    service_guest::Event::AnnotationsChanged
+                }
+                protocol::ServiceEventPayload::SelectionChanged(addr) => {
+                    service_guest::Event::SelectionChanged(addr)
+                }
+            };
+            let outcome = match service.call_on_event(&mut *store, wit_event).await {
+                Ok(()) => (Ok(Outcome::ServiceEventHandled), false),
+                Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
+            };
+            if !store.data().service_active {
+                store.data().policy.end_request();
+                store.data_mut().running = false;
+            }
+            outcome
+        }
+        Request::StopService => {
+            let Some(service) = service else {
+                store.data_mut().service_active = false;
+                store.data().policy.end_request();
+                store.data_mut().running = false;
+                return (Ok(Outcome::ServiceStopped), false);
+            };
+            let outcome = match service.call_stop(&mut *store).await {
+                Ok(()) => (Ok(Outcome::ServiceStopped), false),
+                Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
+            };
+            store.data_mut().service_active = false;
+            store.data().policy.end_request();
             store.data_mut().running = false;
             outcome
+        }
+        Request::SetNetworkPolicy { network } => {
+            if store.data().service_active {
+                store.data().policy.begin_request(network);
+            }
+            (Ok(Outcome::NetworkPolicyUpdated), false)
         }
         Request::Shutdown => (Ok(Outcome::Ran(None)), false),
     }
@@ -254,9 +396,9 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
     protocol::ViewTree {
         root: tree.root,
         nodes: tree
-            .nodes
-            .into_iter()
-            .map(|node| protocol::ViewNode {
+           .nodes
+           .into_iter()
+           .map(|node| protocol::ViewNode {
                 key: node.key,
                 kind: match node.kind {
                     panel_ui::NodeKind::Column(c) => protocol::NodeKind::Column(c),
@@ -280,13 +422,13 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
                     panel_ui::NodeKind::Table(t) => {
                         protocol::NodeKind::Table(protocol::TableNode {
                             columns: t
-                                .columns
-                                .into_iter()
-                                .map(|c| protocol::TableColumn {
+                               .columns
+                               .into_iter()
+                               .map(|c| protocol::TableColumn {
                                     label: c.label,
                                     sortable: c.sortable,
                                 })
-                                .collect(),
+                               .collect(),
                             row_count: t.row_count,
                             sort: t.sort.map(|s| protocol::TableSort {
                                 column: s.column,
@@ -297,16 +439,16 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
                     panel_ui::NodeKind::Tree(t) => protocol::NodeKind::Tree(protocol::TreeNode {
                         roots: t.roots,
                         items: t
-                            .items
-                            .into_iter()
-                            .map(|item| protocol::TreeItem {
+                           .items
+                           .into_iter()
+                           .map(|item| protocol::TreeItem {
                                 key: item.key,
                                 label: item.label,
                                 detail: item.detail,
                                 address: item.address,
                                 children: item.children,
                             })
-                            .collect(),
+                           .collect(),
                     }),
                     panel_ui::NodeKind::Button(b) => {
                         protocol::NodeKind::Button(protocol::ButtonNode {
@@ -347,13 +489,13 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
                             label: s.label,
                             value: s.value,
                             options: s
-                                .options
-                                .into_iter()
-                                .map(|o| protocol::ui::ChoiceOption {
+                               .options
+                               .into_iter()
+                               .map(|o| protocol::ui::ChoiceOption {
                                     value: o.value,
                                     label: o.label,
                                 })
-                                .collect(),
+                               .collect(),
                         })
                     }
                     panel_ui::NodeKind::Code(c) => protocol::NodeKind::Code(c),
@@ -372,7 +514,7 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
                     }
                 },
             })
-            .collect(),
+           .collect(),
     }
 }
 
@@ -380,9 +522,9 @@ fn protocol_table_row(row: panel_ui::TableRow) -> protocol::TableRow {
     protocol::TableRow {
         key: row.key,
         cells: row
-            .cells
-            .into_iter()
-            .map(|cell| match cell {
+           .cells
+           .into_iter()
+           .map(|cell| match cell {
                 panel_ui::TableCell::Text(t) => protocol::TableCell::Text(t),
                 panel_ui::TableCell::AddressLink(l) => {
                     protocol::TableCell::AddressLink(protocol::AddressLink {
@@ -391,7 +533,7 @@ fn protocol_table_row(row: panel_ui::TableRow) -> protocol::TableRow {
                     })
                 }
             })
-            .collect(),
+           .collect(),
     }
 }
 
@@ -401,12 +543,12 @@ fn wit_invocation(invocation: Invocation) -> commands::Invocation {
         Subject::Address(address) => commands::Subject::Address(address),
         Subject::Selection(ranges) => commands::Subject::Selection(
             ranges
-                .into_iter()
-                .map(|range| common::AddressRange {
+               .into_iter()
+               .map(|range| common::AddressRange {
                     start: range.start,
                     end: range.end,
                 })
-                .collect(),
+               .collect(),
         ),
         Subject::DecompilerToken(DecompilerToken {
             function,
@@ -445,7 +587,7 @@ fn is_alnum_lower(byte: u8) -> bool {
     byte.is_ascii_lowercase() || byte.is_ascii_digit()
 }
 
-/// Validates an extension ID per RFC 0004:
+/// Validates an extension ID:
 /// 1 to 64 ASCII lowercase letters, digits, `-`, and `.`, starting and ending with a letter or
 /// digit, without `..`, and never `kirin` or starting with `kirin.`.
 pub(crate) fn valid_extension_id(id: &str) -> bool {
@@ -460,11 +602,11 @@ pub(crate) fn valid_extension_id(id: &str) -> bool {
         return false;
     }
     bytes
-        .iter()
-        .all(|&b| is_alnum_lower(b) || b == b'-' || b == b'.')
+       .iter()
+       .all(|&b| is_alnum_lower(b) || b == b'-' || b == b'.')
 }
 
-/// Validates a local ID (command, panel, preference, menu group) per RFC 0004:
+/// Validates a local ID (command, panel, preference, menu group):
 /// 1 to 64 ASCII lowercase letters, digits, and `-`, starting and ending with a letter or digit.
 pub(crate) fn valid_local_id(id: &str) -> bool {
     let bytes = id.as_bytes();
@@ -481,6 +623,7 @@ pub(crate) fn valid_local_id(id: &str) -> bool {
 fn manifest_of(
     manifest: extension::ExtensionManifest,
     exports_panels: bool,
+    exports_service: bool,
 ) -> Result<protocol::Manifest, Failure> {
     if !valid_extension_id(&manifest.id) {
         return Err(Failure::Manifest(format!(
@@ -517,14 +660,19 @@ fn manifest_of(
         });
     }
     let mut permissions: Vec<_> = manifest
-        .permissions
-        .into_iter()
-        .map(|permission| match permission {
+       .permissions
+       .into_iter()
+       .map(|permission| match permission {
             common::Permission::EditProject => protocol::Permission::EditProject,
+            common::Permission::RunInBackground => protocol::Permission::RunInBackground,
+            common::Permission::ManageProjects => protocol::Permission::ManageProjects,
         })
-        .collect();
+       .collect();
     permissions.sort();
     permissions.dedup();
+
+    let capabilities = capabilities_of(manifest.capabilities)?;
+
     let mut prefs: Vec<protocol::Preference> = Vec::with_capacity(manifest.preferences.len());
     for pref in manifest.preferences {
         if !valid_local_id(&pref.key) {
@@ -609,13 +757,35 @@ fn manifest_of(
                 protocol::PreferenceKind::Choice(protocol::ChoicePreference {
                     default: c.default,
                     options: c
-                        .options
-                        .into_iter()
-                        .map(|opt| protocol::ChoiceOption {
+                       .options
+                       .into_iter()
+                       .map(|opt| protocol::ChoiceOption {
                             value: opt.value,
                             label: opt.label,
                         })
-                        .collect(),
+                       .collect(),
+                })
+            }
+            preferences::PreferenceKind::Directory(dir) => {
+                protocol::PreferenceKind::Directory(protocol::DirectoryPreference {
+                    access: match dir.access {
+                        preferences::FsAccess::Read => FsAccess::Read,
+                        preferences::FsAccess::ReadWrite => FsAccess::ReadWrite,
+                    },
+                    default: dir.default,
+                })
+            }
+            preferences::PreferenceKind::Url(url) => {
+                if let Some(default) = &url.default {
+                    extract_url_authority(default).map_err(|reason| {
+                        Failure::Manifest(format!(
+                            "URL preference {:?} has invalid default {default:?}: {reason}",
+                            pref.key
+                        ))
+                    })?;
+                }
+                protocol::PreferenceKind::Url(protocol::UrlPreference {
+                    default: url.default,
                 })
             }
         };
@@ -642,8 +812,8 @@ fn manifest_of(
             extension::MenuPlace::Decompiler => protocol::MenuPlace::Decompiler,
         };
         if menu_items
-            .iter()
-            .any(|existing| existing.command == item.command && existing.place == place)
+           .iter()
+           .any(|existing| existing.command == item.command && existing.place == place)
         {
             return Err(Failure::Manifest(format!(
                 "Duplicate menu item for command {:?} in {place:?}",
@@ -659,7 +829,7 @@ fn manifest_of(
     if !manifest.panels.is_empty() && !exports_panels {
         return Err(Failure::Manifest(
             "Extension declares panels in its manifest but does not export the panels interface"
-                .into(),
+               .into(),
         ));
     }
     let mut panels: Vec<protocol::Panel> = Vec::with_capacity(manifest.panels.len());
@@ -714,6 +884,55 @@ fn manifest_of(
         });
     }
 
+    let service = match manifest.service {
+        None => None,
+        Some(cfg) => {
+            let activation = match cfg.activation {
+                extension::Activation::OnDemand => protocol::Activation::OnDemand,
+                extension::Activation::OnWorkspaceOpen => protocol::Activation::OnWorkspaceOpen,
+                extension::Activation::OnProgramOpen => protocol::Activation::OnProgramOpen,
+            };
+            if activation != protocol::Activation::OnDemand {
+                if !exports_service {
+                    return Err(Failure::Manifest(
+                        "Extension declares a background service in its manifest but does not                          export the service interface"
+                           .into(),
+                    ));
+                }
+                if !permissions.contains(&protocol::Permission::RunInBackground) {
+                    return Err(Failure::Manifest(
+                        "Extension declares an auto-start service without declaring                          permission `run-in-background`"
+                           .into(),
+                    ));
+                }
+            }
+            let mut events: Vec<_> = cfg
+               .events
+               .into_iter()
+               .map(|e| match e {
+                    extension::ServiceEvent::ProjectOpened => {
+                        protocol::ServiceEvent::ProjectOpened
+                    }
+                    extension::ServiceEvent::ProjectClosed => {
+                        protocol::ServiceEvent::ProjectClosed
+                    }
+                    extension::ServiceEvent::AnalysisCompleted => {
+                        protocol::ServiceEvent::AnalysisCompleted
+                    }
+                    extension::ServiceEvent::AnnotationsChanged => {
+                        protocol::ServiceEvent::AnnotationsChanged
+                    }
+                    extension::ServiceEvent::SelectionChanged => {
+                        protocol::ServiceEvent::SelectionChanged
+                    }
+                })
+               .collect();
+            events.sort();
+            events.dedup();
+            Some(protocol::ServiceConfig { activation, events })
+        }
+    };
+
     Ok(protocol::Manifest {
         api: "0.1.0".into(),
         id: manifest.id,
@@ -721,10 +940,73 @@ fn manifest_of(
         version: manifest.version,
         description: manifest.description,
         permissions,
+        capabilities,
         commands,
         menu_items,
         preferences: prefs,
         panels,
+        service,
+    })
+}
+
+fn capabilities_of(caps: extension::Capabilities) -> Result<Capabilities, Failure> {
+    if caps.http_hosts.len() > MAX_HTTP_HOSTS {
+        return Err(Failure::Manifest(format!(
+            "Manifest declares {} HTTP hosts, exceeding the maximum of {MAX_HTTP_HOSTS}",
+            caps.http_hosts.len()
+        )));
+    }
+    if caps.socket_endpoints.len() > MAX_SOCKET_ENDPOINTS {
+        return Err(Failure::Manifest(format!(
+            "Manifest declares {} socket endpoints, exceeding the maximum of {MAX_SOCKET_ENDPOINTS}",
+            caps.socket_endpoints.len()
+        )));
+    }
+
+    let mut http_hosts = Vec::with_capacity(caps.http_hosts.len());
+    for pattern in caps.http_hosts {
+        let normalized = pattern.trim().to_ascii_lowercase();
+        validate_http_host_pattern(&normalized).map_err(|reason| {
+            Failure::Manifest(format!("Invalid HTTP host pattern {pattern:?}: {reason}"))
+        })?;
+        if !http_hosts.contains(&normalized) {
+            http_hosts.push(normalized);
+        }
+    }
+
+    let mut socket_endpoints = Vec::with_capacity(caps.socket_endpoints.len());
+    for ep in caps.socket_endpoints {
+        let host = ep.host.trim().to_ascii_lowercase();
+        if host.is_empty() || host.contains('*') || host.contains('/') || host.contains(char::is_whitespace) {
+            return Err(Failure::Manifest(format!(
+                "Invalid socket endpoint host {:?}",
+                ep.host
+            )));
+        }
+        if ep.port == Some(0) {
+            return Err(Failure::Manifest(format!(
+                "Socket endpoint {:?} cannot specify port 0",
+                ep.host
+            )));
+        }
+        let endpoint = SocketEndpoint {
+            host,
+            port: ep.port,
+            protocol: match ep.protocol {
+                extension::SocketProtocol::Tcp => SocketProtocol::Tcp,
+                extension::SocketProtocol::Udp => SocketProtocol::Udp,
+                extension::SocketProtocol::Any => SocketProtocol::Any,
+            },
+            allow_bind: ep.allow_bind,
+        };
+        if !socket_endpoints.contains(&endpoint) {
+            socket_endpoints.push(endpoint);
+        }
+    }
+
+    Ok(Capabilities {
+        http_hosts,
+        socket_endpoints,
     })
 }
 

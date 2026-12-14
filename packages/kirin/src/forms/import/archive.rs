@@ -16,7 +16,7 @@ use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
 use crate::widgets::controls::ErrorLineProps;
-use crate::widgets::filter::FilterProps;
+use crate::widgets::search_bar::SearchBarProps;
 
 /// Prompts the user to choose which members of the static library at `path` to import.
 ///
@@ -255,7 +255,7 @@ fn MemberPicker(picker: Picker) -> impl IntoView {
                     DialogTitle {{move || title.get_value()}}
                     DialogDescription {{tr!("form-archive-description")}}
                 }
-                Filter(value = picker.filter, placeholder = tr!("form-archive-filter"), node_ref = search)
+                SearchBar(value = picker.filter, placeholder = tr!("form-archive-filter"), node_ref = search)
                 box(class = "ki-panel ki-members") {
                     if move || count.get() == 0 {
                         text(class = "kirin-hint ki-list-empty") {{tr!("form-archive-no-match")}}

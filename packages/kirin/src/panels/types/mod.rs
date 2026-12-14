@@ -106,7 +106,7 @@ pub fn delete(context: ProgramContext, id: TypeId, window: Option<WindowId>) {
             ),
             None => tr!("types-in-use-by-unknown", name = name.as_str()),
         };
-        app.toasts.show(window, Tone::Warning, message);
+        app.notifications.show(window, Tone::Warning, message);
         return;
     }
     let action = Action::DeleteType {
@@ -115,7 +115,7 @@ pub fn delete(context: ProgramContext, id: TypeId, window: Option<WindowId>) {
     };
     zgui::reactive::spawn_detached(async move {
         if let Err(error) = project::commit(program, action, vec![TypeEdit::Remove(id)]).await {
-            app.toasts.show(window, Tone::Error, error);
+            app.notifications.show(window, Tone::Error, error);
         }
     });
 }

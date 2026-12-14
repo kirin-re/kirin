@@ -71,7 +71,7 @@ impl Frame {
 
     /// Shows a toast in this window.
     pub fn toast(self, tone: Tone, message: impl Into<String>) {
-        App::get().toasts.show(self.window_id(), tone, message);
+        App::get().notifications.show(self.window_id(), tone, message);
     }
 
     /// Returns `true` if this is a detached window.

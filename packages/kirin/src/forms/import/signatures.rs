@@ -64,7 +64,7 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
         })
         .await;
         if functions.is_empty() {
-            app.toasts
+            app.notifications
                 .show(here, Tone::Warning, tr!("form-export-no-named-functions"));
             return;
         }
@@ -87,7 +87,7 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let owner = NEXT_OWNER.fetch_add(1, Ordering::Relaxed);
-        app.hub.set_activity(
+        app.hub.set_progress(
             owner,
             Some(tr!("form-export-running", file = file.as_str())),
         );
@@ -99,13 +99,13 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
         let in_folder = path
             .parent()
             .is_some_and(|parent| parent.starts_with(&folder));
-        app.hub.set_activity(owner, None);
+        app.hub.set_progress(owner, None);
         match result {
             Ok(exported) => {
-                app.toasts
+                app.notifications
                     .show(here, Tone::Info, summary(&exported, kind, &file, in_folder))
             }
-            Err(error) => app.toasts.show(
+            Err(error) => app.notifications.show(
                 here,
                 Tone::Error,
                 tr!("form-export-failed", file = file, error = error),

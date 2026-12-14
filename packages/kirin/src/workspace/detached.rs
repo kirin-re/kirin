@@ -11,17 +11,15 @@
 use crate::state::App;
 use crate::state::hub::WindowKey;
 use crate::theme::ThemeRootProps;
-use crate::widgets::alerts::Tone;
+use crate::widgets::alerts::{NotificationToasterProps, Tone};
 use kirin_app::navigation::PanelId;
 use zdock::{Dock, DockState, Place};
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
-use zgui_ui::prelude::*;
 
 use crate::widgets::dialogs::FormHostProps;
 use crate::widgets::dialogs::ModalHostProps;
 use crate::widgets::window::WindowFrameProps;
-use crate::workspace::chrome::RegisterToastsProps;
 use crate::workspace::dock_host::DockViewProps;
 use crate::workspace::frame::{Frame, Workspace};
 use crate::workspace::palette::PaletteProps;
@@ -383,25 +381,23 @@ fn DetachedRoot(detached: Detached) -> impl IntoView {
     let focus_kept = crate::workspace::keys::keep_focus(root);
     on_cleanup_local(move || drop(focus_kept));
     view! {
-        Toaster(corner = ToastCorner::BottomRight) {
-            RegisterToasts()
-            ModalHost()
-            FormHost()
-            WindowFrame {
-                column(
-                    class = "kirin-window__body",
-                    node_ref = root,
-                    tabindex = Focus::Programmatic,
-                    on:key_down = keys,
-                    on:pointer_enter = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0),
-                    on:pointer_move = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0)
-                ) {
-                    box(class = "kirin-content") {
-                        DockView(frame = frame)
-                    }
-                    Palette(frame = frame)
-                    PromptDialog(frame = frame)
+        NotificationToaster(window = frame.window_id(), has_statusbar = false)
+        ModalHost()
+        FormHost()
+        WindowFrame {
+            column(
+                class = "kirin-window__body",
+                node_ref = root,
+                tabindex = Focus::Programmatic,
+                on:key_down = keys,
+                on:pointer_enter = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0),
+                on:pointer_move = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0)
+            ) {
+                box(class = "kirin-content") {
+                    DockView(frame = frame)
                 }
+                Palette(frame = frame)
+                PromptDialog(frame = frame)
             }
         }
     }

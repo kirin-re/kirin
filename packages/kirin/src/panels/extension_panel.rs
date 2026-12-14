@@ -18,12 +18,12 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 
 use kirin_app::commands::{Command, ProvidedText, Target};
 use kirin_app::context::ProgramContext;
 use kirin_app::extensions::{
-    self, Cancellation, Extension, Host, MenuPlace, Panel, PanelContext, PanelEvent,
+    self, Cancellation, Extension, FilesystemPolicy, Host, MenuPlace, NetworkPolicy, Panel, PanelContext, PanelEvent,
     PanelPlacement, PanelQueue, PanelScope, PanelWork, Permission, RunError, TableSort, ViewTree,
     panel_kind_id, show_panel_command_id,
 };
@@ -88,7 +88,6 @@ impl ExtensionPanelModel {
         initial_state: Option<String>,
         bound: Option<Bound>,
     ) -> Self {
-        host.pin(&extension.path);
         let cancel = Cancellation::default();
         let model = Self {
             extension: StoredValue::new_local(Arc::clone(&extension)),
@@ -116,7 +115,6 @@ impl ExtensionPanelModel {
         let close_cancel = cancel;
         on_cleanup_local(move || {
             close_cancel.cancel();
-            close_host.unpin(&close_ext.path);
             let h = close_host.clone();
             let path = close_ext.path.clone();
             let panel_id = close_panel.id.clone();
@@ -189,17 +187,21 @@ impl ExtensionPanelModel {
         let extension = self.extension.with_value(Arc::clone);
         let panel = self.panel.get_value();
         let saved = self.saved_state.get_untracked();
-        let granted = granted_for(&extension.manifest.id);
         let stored_prefs = stored_prefs_for(&extension.manifest.id);
+        let (granted, network, filesystem) = policies_for(&extension, stored_prefs.as_ref());
         let cancel = self.cancel.with_value(Cancellation::clone);
-        let window_id = self.workspace().and_then(|ws| ws.frame.window_id());
+        let workspace = self.workspace();
+        let window_id = workspace.and_then(|ws| ws.frame.window_id());
         let source_path = crate::panels::program::source(context.source);
+        let ext_id = extension.manifest.id.clone();
 
         tasks::run(async move {
             let (dialog_sender, dialog_runner) = crate::extension_dialogs::bridge();
             let dialog_task =
                 tasks::run_with_reply(dialog_runner.drive(window_id, cancel.clone()));
+            let (report_tx, report_rx) = mpsc::channel();
             let cancel_worker = cancel.clone();
+            let ext_id_worker = ext_id.clone();
             let res = zgui::reactive::blocking(move || {
                 let mut answer_dialog =
                     |req, c: &Cancellation| dialog_sender.answer(req, c);
@@ -212,6 +214,8 @@ impl ExtensionPanelModel {
                         references: &context.references,
                         knowledge: &snapshot,
                         granted: &granted,
+                        network,
+                        filesystem,
                         preferences: stored_prefs.as_ref(),
                         storage_folder: None,
                         dialogs: Some(&mut answer_dialog),
@@ -219,11 +223,16 @@ impl ExtensionPanelModel {
                     },
                     saved,
                     &cancel_worker,
-                    |_| {},
+                    |report| crate::extensions::forward_report(&ext_id_worker, report, &report_tx),
                 )
             })
             .await;
             let _ = dialog_task.await;
+            if let (Some(ws), Some(mgr)) = (workspace, crate::extensions::manager()) {
+                while let Ok(rep) = report_rx.try_recv() {
+                    crate::extensions::apply_ui_report(mgr, ws, &ext_id, rep);
+                }
+            }
 
             match res {
                 Ok(staged_tree) => match commit_to_project(&image, staged_tree.staged).await {
@@ -277,11 +286,13 @@ impl ExtensionPanelModel {
         let host = self.host.with_value(Host::clone);
         let extension = self.extension.with_value(Arc::clone);
         let panel = self.panel.get_value();
-        let granted = granted_for(&extension.manifest.id);
         let stored_prefs = stored_prefs_for(&extension.manifest.id);
+        let (granted, network, filesystem) = policies_for(&extension, stored_prefs.as_ref());
         let cancel = self.cancel.with_value(Cancellation::clone);
-        let window_id = self.workspace().and_then(|ws| ws.frame.window_id());
+        let workspace = self.workspace();
+        let window_id = workspace.and_then(|ws| ws.frame.window_id());
         let source_path = crate::panels::program::source(context.source);
+        let ext_id = extension.manifest.id.clone();
 
         tasks::run(async move {
             match work {
@@ -302,6 +313,8 @@ impl ExtensionPanelModel {
                                 references: &context.references,
                                 knowledge: &snapshot,
                                 granted: &granted,
+                                network,
+                                filesystem,
                                 preferences: stored_prefs.as_ref(),
                                 storage_folder: None,
                                 dialogs: None,
@@ -343,7 +356,9 @@ impl ExtensionPanelModel {
                     let (dialog_sender, dialog_runner) = crate::extension_dialogs::bridge();
                     let dialog_task =
                         tasks::run_with_reply(dialog_runner.drive(window_id, cancel.clone()));
+                    let (report_tx, report_rx) = mpsc::channel();
                     let cancel_worker = cancel.clone();
+                    let ext_id_worker = ext_id.clone();
                     let res = zgui::reactive::blocking(move || {
                         let mut answer_dialog =
                             |req, c: &Cancellation| dialog_sender.answer(req, c);
@@ -356,6 +371,8 @@ impl ExtensionPanelModel {
                                 references: &context.references,
                                 knowledge: &snapshot,
                                 granted: &granted,
+                                network,
+                                filesystem,
                                 preferences: stored_prefs.as_ref(),
                                 storage_folder: None,
                                 dialogs: Some(&mut answer_dialog),
@@ -363,11 +380,16 @@ impl ExtensionPanelModel {
                             },
                             event,
                             &cancel_worker,
-                            |_| {},
+                            |report| crate::extensions::forward_report(&ext_id_worker, report, &report_tx),
                         )
                     })
                     .await;
                     let _ = dialog_task.await;
+                    if let (Some(ws), Some(mgr)) = (workspace, crate::extensions::manager()) {
+                        while let Ok(rep) = report_rx.try_recv() {
+                            crate::extensions::apply_ui_report(mgr, ws, &ext_id, rep);
+                        }
+                    }
                     match res {
                         Ok(staged_tree) => match commit_to_project(&image, staged_tree.staged).await
                         {
@@ -469,6 +491,7 @@ pub fn register_panels(mgr: ExtensionManager, host: Host, extension: Arc<Extensi
                 };
 
                 bound::register_owned(owner.clone(), bound_kind.clone());
+                crate::workspace::panel_kinds::restore_unavailable(kind);
 
                 app.commands.register_owned(
                     owner.clone(),
@@ -529,6 +552,7 @@ pub fn register_panels(mgr: ExtensionManager, host: Host, extension: Arc<Extensi
                 };
 
                 app.panels.register_kind_owned(owner.clone(), kind, spec);
+                crate::workspace::panel_kinds::restore_unavailable(kind);
 
                 let ext_for_cmd = Arc::clone(&extension);
                 let panel_for_cmd = panel.clone();
@@ -609,6 +633,14 @@ fn ExtensionPanelView(model: ExtensionPanelModel, mgr: ExtensionManager) -> impl
             PanelNotice::HostFailed(reason) => {
                 model.queue.with_value(|q| q.borrow_mut().clear());
                 model.error.set(Some(reason));
+            }
+            PanelNotice::Invalidate(panel_id) => {
+                let matches = panel_id.as_deref().is_none_or(|target| {
+                    model.panel.with_value(|p| p.id == target)
+                });
+                if matches && model.tree.with_untracked(Option::is_some) {
+                    model.enqueue(PanelWork::Event(PanelEvent::Refresh));
+                }
             }
         }
     });
@@ -724,14 +756,29 @@ fn ExtensionPanelView(model: ExtensionPanelModel, mgr: ExtensionManager) -> impl
     })
 }
 
-fn granted_for(extension_id: &str) -> Vec<Permission> {
-    App::get().prefs.values.with_untracked(|values| {
+fn policies_for(
+    extension: &Extension,
+    stored_prefs: Option<&BTreeMap<String, serde_json::Value>>,
+) -> (Vec<Permission>, NetworkPolicy, FilesystemPolicy) {
+    let file_name = extension
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let grant = App::get().prefs.values.with_untracked(|values| {
         values
             .extension_grants
-            .get(extension_id)
-            .map(|g| g.permissions.clone())
-            .unwrap_or_default()
-    })
+            .get(&extension.manifest.id)
+            .cloned()
+            .filter(|g| g.file_name.is_empty() || g.file_name == file_name)
+    });
+    let requested = extensions::requested_capabilities(&extension.manifest, stored_prefs);
+    let granted = grant
+        .as_ref()
+        .map(|g| g.permissions.clone())
+        .unwrap_or_default();
+    let (network, filesystem) = extensions::effective_policies(&requested, grant.as_ref());
+    (granted, network, filesystem)
 }
 
 fn stored_prefs_for(extension_id: &str) -> Option<BTreeMap<String, serde_json::Value>> {

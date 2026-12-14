@@ -1,4 +1,4 @@
-//! `dialogs` API section: modal dialogs and user-chosen file pickers (RFC 0009).
+//! `dialogs` API interface: modal dialogs and user-chosen file pickers.
 
 use crate::{
     common::CallError,
@@ -23,7 +23,7 @@ pub struct DialogFile {
     pub content: Vec<u8>,
 }
 
-/// Call in the `dialogs` section.
+/// Call in the `dialogs` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Confirm {

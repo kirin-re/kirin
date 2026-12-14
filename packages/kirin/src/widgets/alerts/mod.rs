@@ -1,22 +1,20 @@
-//! Alerts in strips, toasts, and the status bar.
+//! Alerts in strips and the Notification Center.
 //!
-//! Strips and toasts both take a [`Tone`].
+//! Strips and notifications both take a [`Tone`].
 //!
 //! - **Strips** appear above content. Workspace banners use them for import progress, import
 //!   failures, and problems with the layout or session. Panels use them for compact notices. A
 //!   strip is shown until its condition ends or the user dismisses it.
-//! - **Toasts** show that something the user asked for cannot happen right now. They hide
-//!   themselves.
-//! - **The status bar** shows only ambient state (background analysis and running tasks, for
-//!   example). It never shows errors, because they would be easy to miss there.
+//! - **Notification Center** unifies transient notices and active progress items, sharing one
+//!   card component between the floating toast overlay and the Notification Center flyout.
 
+mod card;
+mod notifications;
 mod strip;
-mod toasts;
 
+pub use card::{NotificationCardProps, NotificationSurface, NotificationToasterProps};
+pub use notifications::{NotificationCenter, NotificationKey, NotificationKind};
 pub use strip::{AlertStripProps, Density};
-pub use toasts::Toasts;
-
-use zgui_ui::toast::ToastKind;
 
 use crate::widgets::icons;
 
@@ -31,7 +29,8 @@ pub enum Tone {
 }
 
 impl Tone {
-    /// Returns the `data-tone` attribute value. Strips use it to choose their colors.
+    /// Returns the `data-tone` attribute value. Strips and notification cards use it to choose
+    /// their colors.
     pub const fn key(self) -> &'static str {
         match self {
             Self::Progress => "progress",
@@ -48,16 +47,6 @@ impl Tone {
             Self::Info => icons::INFO,
             Self::Warning => icons::TRIANGLE_ALERT,
             Self::Error => icons::CIRCLE_X,
-        }
-    }
-
-    /// Returns the toast kind that shows an alert of this tone.
-    pub const fn toast_kind(self) -> ToastKind {
-        match self {
-            Self::Progress => ToastKind::Loading,
-            Self::Info => ToastKind::Info,
-            Self::Warning => ToastKind::Warning,
-            Self::Error => ToastKind::Error,
         }
     }
 }

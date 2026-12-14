@@ -231,7 +231,7 @@ impl Decompiler {
             app.hub.annotation_drafts.update(|drafts| {
                 drafts.remove(&self.id);
             });
-            app.hub.set_activity(self.id, None);
+            app.hub.set_progress(self.id, None);
             if let Some(request) = self
                 .inner
                 .try_update_value(|inner| inner.request.take())

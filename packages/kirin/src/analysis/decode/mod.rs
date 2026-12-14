@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use crate::state::hub::{Baseline, Hub};
 use kirin_app::analysis::decode::automatic_target;
-use kirin_app::analysis::decode::background::{BackgroundAnalysis, Batch, Progress};
+use kirin_app::analysis::decode::background::{BackgroundAnalysis, Batch};
 use kirin_app::program_view::ProgramView;
 use kirin_core::{note::Note, program::Program};
 use zgui::prelude::*;
@@ -67,43 +67,6 @@ pub struct Decode {
     tick: RwSignal<u64, LocalStorage>,
     /// Counter incremented when progress may have changed. The status bar tracks it.
     progress_tick: RwSignal<u64, LocalStorage>,
-}
-
-/// Progress of background decoding for an image as the status bar shows it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Status {
-    pub completed: usize,
-    pub total: usize,
-    pub failed: usize,
-    pub paused: bool,
-    /// If true, decoding is paused to keep memory within its limit. The limit is set in Preferences
-    /// under Analysis memory.
-    pub budget_paused: bool,
-    pub stopped: bool,
-    /// If true, nothing is left to decode, or decoding stopped.
-    pub idle: bool,
-}
-
-impl Status {
-    fn of(analysis: &BackgroundAnalysis) -> Self {
-        let Progress {
-            completed,
-            total,
-            failed,
-            paused,
-            budget_paused,
-            stopped,
-        } = analysis.progress();
-        Self {
-            completed,
-            total,
-            failed,
-            paused,
-            budget_paused,
-            stopped,
-            idle: analysis.idle(),
-        }
-    }
 }
 
 impl Decode {
@@ -294,34 +257,12 @@ pub fn source(image: &str) -> Option<PathBuf> {
         })
 }
 
-/// Returns background decoding progress for `image`, or `None` before a decoding session
-/// exists.
-///
-/// The read is tracked, so views update after each batch and when decoding is paused or resumed.
-pub fn status(image: &str) -> Option<Status> {
-    let decode = decode();
-    decode.progress_tick.track();
-    decode
-        .states
-        .with_value(|s| s.get(image).map(|s| Status::of(&s.analysis)))
-}
-
 /// Returns `true` if `image` has a background session whose loop is running now.
 pub fn running(image: &str) -> bool {
     decode().progress_tick.track();
     decode()
         .states
         .with_value(|s| s.get(image).is_some_and(|s| s.running))
-}
-
-/// Pauses or resumes background decoding of `image`. The button in the status bar calls this.
-///
-/// Resuming past the memory limit lets analysis run for one more step. A step is a twentieth of the
-/// machine memory, and at least 1 GiB.
-pub fn toggle_pause(image: &str) {
-    let decode = decode();
-    decode.with_state(image, |state| state.analysis.toggle_pause());
-    decode.wake();
 }
 
 /// Returns the start of the function that Retry function decoding would decode again at `address`.
@@ -598,14 +539,8 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
 }
 
 /// Returns `true` while a decompiler panel decompiles or saves an edit.
-///
-/// A decompiler panel shows an activity in the status bar under its own ID for exactly that time.
 fn interactive(hub: Hub) -> bool {
-    let panels = App::get().panels;
-    hub.activity.with_untracked(|a| {
-        a.keys()
-            .any(|owner| panels.kind(*owner) == Some(crate::panels::decompiler::KIND))
-    })
+    hub.decompiler_busy.with_untracked(|busy| !busy.is_empty())
 }
 
 //
@@ -643,7 +578,7 @@ fn start(image: String, source: PathBuf) {
                 let (image, analysis) = (image.clone(), analysis.clone());
                 tasks::until(move || {
                     decode.track();
-                    hub.activity.track();
+                    hub.decompiler_busy.track();
                     crate::analysis::classification::running(&image);
                     analysis.is_cancelled()
                         || analysis.idle()

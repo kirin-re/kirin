@@ -5,10 +5,13 @@
 //! so the extension sees its edits before they are committed and a failed run leaves no partial
 //! state behind.
 //!
-//! Each API section implements its own `impl Session` block in a sibling module.
+//! Each API interface implements its own `impl Session` block in a sibling module.
 
 use crate::{
-    extensions::{dialogs::DialogAnswerer, storage::StagedStorage},
+    extensions::{
+        dialogs::DialogAnswerer, storage::StagedStorage,
+        transactions::TransactionCommitter, workspace::WorkspaceHandler,
+    },
     knowledge::{Batch, Knowledge, Property},
     references::Index,
     symbols,
@@ -39,9 +42,13 @@ pub struct Session<'a> {
     pub(crate) preferences: BTreeMap<String, PreferenceValue>,
     pub(crate) storage: StagedStorage,
     pub(crate) batch: Batch,
+    pub(crate) extension_id: String,
     pub(crate) extension_name: String,
     pub(crate) cancel: Cancellation,
     pub(crate) dialogs: Option<DialogAnswerer<'a>>,
+    pub(crate) active_transaction: Option<String>,
+    pub(crate) transaction_committer: Option<TransactionCommitter<'a>>,
+    pub(crate) workspace: Option<WorkspaceHandler<'a>>,
     pub(crate) decompile_cache: BTreeMap<(u64, u8), crate::decompile::Decompilation>,
     pub(crate) decompile_count: usize,
     #[cfg(test)]
@@ -65,10 +72,10 @@ impl<'a> Session<'a> {
         extensions_folder: &Path,
     ) -> Self {
         let effective_permissions = declared
-            .iter()
-            .copied()
-            .filter(|permission| granted.contains(permission))
-            .collect();
+           .iter()
+           .copied()
+           .filter(|permission| granted.contains(permission))
+           .collect();
         let namespace = format!("extension.{extension}");
         let storage = StagedStorage::load(
             extensions_folder,
@@ -84,9 +91,13 @@ impl<'a> Session<'a> {
             preferences,
             storage,
             batch: Batch::new(Origin::Extension(extension.to_owned())),
+            extension_id: extension.to_owned(),
             extension_name: extension.to_owned(),
             cancel: Cancellation::default(),
             dialogs: None,
+            active_transaction: None,
+            transaction_committer: None,
+            workspace: None,
             decompile_cache: BTreeMap::new(),
             decompile_count: 0,
             #[cfg(test)]
@@ -94,7 +105,7 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// Attaches the binary source path used by on-demand decompilation (RFC 0014).
+    /// Attaches the binary source path used by on-demand decompilation.
     pub fn with_source(mut self, source: Option<&'a Path>) -> Self {
         self.source = source;
         self
@@ -106,7 +117,7 @@ impl<'a> Session<'a> {
         self
     }
 
-    /// Attaches a dialog answerer, extension display name, and cancellation handle for RFC 0009.
+    /// Attaches a dialog answerer, extension display name, and cancellation handle.
     pub fn with_dialogs(
         mut self,
         extension_name: impl Into<String>,
@@ -117,6 +128,23 @@ impl<'a> Session<'a> {
         self.cancel = cancel;
         self.dialogs = Some(dialogs);
         self
+    }
+
+    /// Attaches a committer for explicit background transactions.
+    pub fn with_transaction_committer(mut self, committer: TransactionCommitter<'a>) -> Self {
+        self.transaction_committer = Some(committer);
+        self
+    }
+
+    /// Attaches a workspace handler for `workspace` interface calls.
+    pub fn with_workspace(mut self, handler: WorkspaceHandler<'a>) -> Self {
+        self.workspace = Some(handler);
+        self
+    }
+
+    /// Returns `true` if an explicit background transaction is currently open.
+    pub fn has_active_transaction(&self) -> bool {
+        self.active_transaction.is_some()
     }
 
     #[cfg(test)]
@@ -149,6 +177,8 @@ impl<'a> Session<'a> {
             Call::Types(call) => Return::Types(self.answer_types(call)),
             Call::Data(call) => Return::Data(self.answer_data(call)),
             Call::Decompiler(call) => Return::Decompiler(self.answer_decompiler(call)),
+            Call::Transactions(call) => Return::Transactions(self.answer_transactions(call)),
+            Call::Workspace(call) => Return::Workspace(self.answer_workspace(call)),
         }
     }
 
@@ -167,8 +197,8 @@ impl<'a> Session<'a> {
         Function {
             entry: function.start,
             name: self
-                .name(function.start)
-                .unwrap_or_else(|| function.name.clone()),
+               .name(function.start)
+               .unwrap_or_else(|| function.name.clone()),
             extent: function.start..function.end,
             noreturn: function.noreturn,
         }

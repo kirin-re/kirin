@@ -25,7 +25,7 @@ pub(crate) fn document(context: &ProgramContext, at: Option<WindowId>) -> Option
     let app = App::get();
     let document = crate::project::knowledge::document(&context.program.image);
     if document.is_none() {
-        app.toasts.show(at, Tone::Warning, tr!("project-busy"));
+        app.notifications.show(at, Tone::Warning, tr!("project-busy"));
     }
     document
 }
@@ -40,7 +40,7 @@ pub(crate) fn commit(
     let edit = crate::project::knowledge::edit(&image, work);
     zgui::reactive::spawn_detached(async move {
         if let Err(error) = edit.await {
-            app.toasts.show(at, Tone::Error, error);
+            app.notifications.show(at, Tone::Error, error);
         }
     });
 }
@@ -57,7 +57,7 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<Windo
     let start =
         kirin_app::program_view::linear::cursor::item_span(&program, context.address()).start;
     if program.functions.starting_at(start).is_some() {
-        app.toasts.show(
+        app.notifications.show(
             at,
             Tone::Info,
             tr!("form-function-exists", address = format!("0x{start:x}")),
@@ -69,14 +69,14 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<Windo
             Some(key) => tr!("form-function-on-data-key", key = key),
             None => tr!("form-function-on-data"),
         };
-        app.toasts.show(at, Tone::Error, text);
+        app.notifications.show(at, Tone::Error, text);
         return;
     }
     let Some(document) = document(&context, at) else {
         return;
     };
     let Some(source) = source else {
-        app.toasts.show(at, Tone::Error, tr!("binary-unavailable"));
+        app.notifications.show(at, Tone::Error, tr!("binary-unavailable"));
         return;
     };
     // In images whose functions have ISA modes, the new function inherits the mode of the function
@@ -113,7 +113,7 @@ pub fn delete(context: ProgramContext, at: Option<WindowId>) {
     let app = App::get();
     let program = Arc::clone(&context.program);
     let Some(start) = program.function_at(context.address()).map(|f| f.start) else {
-        app.toasts.show(at, Tone::Info, tr!("not-in-function"));
+        app.notifications.show(at, Tone::Info, tr!("not-in-function"));
         return;
     };
     let Some(document) = document(&context, at) else {

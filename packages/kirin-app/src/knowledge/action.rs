@@ -136,6 +136,10 @@ pub enum Action {
         /// Label of the command.
         command: String,
     },
+    ExtensionTransaction {
+        extension: String,
+        label: String,
+    },
 }
 
 impl Action {
@@ -243,6 +247,9 @@ impl Action {
                 extension = extension.as_str(),
                 command = command.as_str()
             ),
+            Self::ExtensionTransaction { extension, label } => {
+                format!("{label} ({extension})")
+            }
         }
     }
 }

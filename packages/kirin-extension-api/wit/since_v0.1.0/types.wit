@@ -1,6 +1,6 @@
 package kirin:extension@0.1.0;
 
-/// Reading, defining, and removing user types (RFC 0013).
+/// Reading, defining, and removing user types.
 interface types {
     use common.{error};
 

@@ -1,7 +1,7 @@
 package kirin:extension@0.1.0;
 
-/// Shared declarative UI field and view-tree types used by dialogs (RFC 0009) and panels
-/// (RFC 0011).
+/// Shared declarative UI field and view-tree types used by dialogs and panels
+///.
 interface ui {
     use common.{address};
 

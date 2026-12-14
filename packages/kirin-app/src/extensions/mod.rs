@@ -24,27 +24,41 @@ mod program;
 mod references;
 mod session;
 pub mod storage;
+pub mod transactions;
 mod types;
+pub mod workspace;
 
 pub use kirin_analysis::{
     Cancellation,
     extension::{Host, Report, folder, sha256_hex},
 };
 pub use dialogs::{DialogAnswerer, DialogRequest, DialogResponse};
+pub use transactions::TransactionCommitter;
+pub use workspace::{WorkspaceHandler, WorkspaceRequest};
 pub use panels::{
     PanelContext, PanelQueue, PanelWork, StagedPanelTree, close_panel_best_effort, close_panel_on_snapshot,
     open_panel_on_snapshot, panel_event_on_snapshot, panel_kind_id, panel_rows_on_snapshot,
     save_panel_on_snapshot, show_panel_command_id,
 };
 pub use kirin_extension_protocol::{
-    AddressLink, AppliesTo, ButtonNode, ButtonStyle, CallError, CheckboxNode, ChoiceField, Command,
-    DecompilerToken, DecompilerTokenKind, DialogFile, DialogForm, EmptyStateNode, Field, FieldKind,
-    FieldValue, Invocation, InvocationSource, Level, MAX_TREE_DEPTH, MAX_TREE_NODES, Manifest,
-    MenuItem, MenuPlace, NodeKind, NumberField, NumberInputNode, Panel, PanelEvent, PanelPlacement,
-    PanelScope, Permission, Preference, PreferenceKind, PreferenceValue, ProgressNode, Scope,
-    SelectNode, Subject, TableCell, TableColumn, TableNode, TableRow, TableSort, TextField,
-    TextInputNode, TextNode, TextStyle, TreeItem, TreeNode, ViewNode, ViewTree, WindowSize,
+    Activation, AddressLink, AppliesTo, ButtonNode, ButtonStyle, CallError, Capabilities,
+    CheckboxNode,
+    ChoiceField, Command, DecompilerToken, DecompilerTokenKind, DialogFile, DialogForm,
+    DirectoryPreference, EmptyStateNode, Field, FieldKind, FieldValue, FilesystemPolicy, FsAccess,
+    GrantedDirectory, Invocation, InvocationSource, Level, MAX_TREE_DEPTH, MAX_TREE_NODES,
+    Manifest, MenuItem, MenuPlace, NetworkPolicy, NodeKind, NotificationTone, NumberField,
+    NumberInputNode, OpenedProject, Panel,
+    PanelEvent, PanelPlacement, PanelScope, Permission, Preference, PreferenceKind,
+    PreferenceValue, ProgressNode, ProjectState, Scope, SelectNode, ServiceConfig, ServiceEvent,
+    ServiceEventPayload, SocketEndpoint, SocketProtocol, Subject,
+    TableCell, TableColumn, TableNode, TableRow, TableSort, TextField, TextInputNode, TextNode,
+    TextStyle, TreeItem, TreeNode, UrlPreference, ViewNode, ViewTree, WindowSize,
 };
+pub use preferences::{
+    RequestedCapabilities, approve_grant, effective_policies, needs_approval,
+    requested_capabilities,
+};
+pub use kirin_extension_protocol as protocol;
 pub use kirin_extension_protocol::ui;
 pub use session::Session;
 pub use storage::{StagedStorage, clear_user_storage, user_storage_bytes};
@@ -98,7 +112,7 @@ pub fn discover(
 
 /// Reads the manifest of every `.wasm` file in `folder`, bypassing the manifest cache.
 ///
-/// Used when reloading extensions (RFC 0010).
+/// Used when reloading extensions.
 pub fn discover_fresh(
     host: &Host,
     folder: &Path,
@@ -149,12 +163,12 @@ fn discover_with_cache(
 ) -> (Vec<Extension>, Vec<Broken>) {
     let mut paths: Vec<PathBuf> = match std::fs::read_dir(folder) {
         Ok(entries) => entries
-            .filter_map(|entry| Some(entry.ok()?.path()))
-            .filter(|path| {
+           .filter_map(|entry| Some(entry.ok()?.path()))
+           .filter(|path| {
                 path.extension()
-                    .is_some_and(|extension| extension == "wasm")
+                   .is_some_and(|extension| extension == "wasm")
             })
-            .collect(),
+           .collect(),
         // The folder does not exist until the user installs an extension.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(error) => {
@@ -191,7 +205,7 @@ fn discover_with_cache(
                     } else {
                         host.manifest_uncached(path, cancel)
                     }
-                    .map(|manifest| {
+                   .map(|manifest| {
                         let sha256 = sha256_hex(path).unwrap_or_default();
                         (manifest, sha256)
                     });
@@ -205,9 +219,9 @@ fn discover_with_cache(
     let mut broken = Vec::new();
     for (path, slot) in paths.into_iter().zip(slots) {
         let outcome = slot
-            .into_inner()
-            .expect("discovery slot lock")
-            .expect("discovery slot filled");
+           .into_inner()
+           .expect("discovery slot lock")
+           .expect("discovery slot filled");
         match outcome {
             Ok((manifest, _)) if extensions.iter().any(|e| e.manifest.id == manifest.id) => {
                 broken.push(Broken {
@@ -240,14 +254,18 @@ pub struct Run<'a> {
     pub knowledge: &'a Knowledge,
     /// Permissions that the user granted the extension.
     pub granted: &'a [Permission],
+    /// Effective WASI network policy for this run.
+    pub network: NetworkPolicy,
+    /// Effective WASI filesystem policy for this run.
+    pub filesystem: FilesystemPolicy,
     /// Stored preference values for this extension from `preferences.json`.
     pub preferences: Option<&'a BTreeMap<String, serde_json::Value>>,
     /// Folder containing per-extension user storage (`storage.json`). Defaults to [`folder`].
     pub storage_folder: Option<&'a Path>,
-    /// Optional answerer for RFC 0009 modal dialogs and file pickers. When `None`, dialogs
+    /// Optional answerer for modal dialogs and file pickers. When `None`, dialogs
     /// immediately return dismissed (`None` / `false`).
     pub dialogs: Option<DialogAnswerer<'a>>,
-    /// Path of the binary on disk, used for on-demand decompilation (RFC 0014).
+    /// Path of the binary on disk, used for on-demand decompilation.
     pub source: Option<&'a Path>,
 }
 
@@ -288,7 +306,7 @@ pub enum RunError {
 /// Executes a command against its snapshots without mutating the project or disk yet.
 ///
 /// Call [`commit_staged`] on the latest project [`Knowledge`] to commit the staged edits with
-/// RFC 0007 conflict checking.
+/// concurrent assertion conflict checking.
 ///
 /// # Errors
 ///
@@ -307,13 +325,15 @@ pub fn run_on_snapshot(
         references,
         knowledge,
         granted,
+        network,
+        filesystem,
         preferences: stored_prefs,
         storage_folder,
         dialogs,
         source,
     } = run;
     let manifest = &extension.manifest;
-    let resolved_prefs = preferences::resolve(manifest, stored_prefs);
+    let resolved_prefs = preferences::resolve(manifest, stored_prefs, &filesystem);
     let default_folder;
     let storage_root = match storage_folder {
         Some(path) => path,
@@ -332,21 +352,23 @@ pub fn run_on_snapshot(
         resolved_prefs,
         storage_root,
     )
-    .with_source(source)
-    .with_cancel(cancel.clone());
+   .with_source(source)
+   .with_cancel(cancel.clone());
     if let Some(answerer) = dialogs {
         session = session.with_dialogs(manifest.name.clone(), cancel.clone(), answerer);
     }
     let message = host
-        .run(
+       .run(
             &extension.path,
             &command.id,
             invocation,
+            network,
+            &filesystem,
             cancel,
             |call| session.answer(call),
             report,
         )
-        .map_err(|error| match error {
+       .map_err(|error| match error {
             Error::Cancelled => RunError::Cancelled,
             error => RunError::Failed(error_text(&error)),
         })?;
@@ -362,7 +384,7 @@ pub fn run_on_snapshot(
 }
 
 /// Commits the staged edits and storage of a completed [`StagedRun`] onto `current_knowledge`,
-/// checking for concurrent assertion conflicts per RFC 0007.
+/// checking for concurrent assertion conflicts.
 ///
 /// # Errors
 ///
@@ -376,16 +398,16 @@ pub fn commit_staged(current_knowledge: &Knowledge, staged: StagedRun) -> Result
             command: staged.command_label,
         };
         let committed = current_knowledge
-            .commit_batch_merging(staged.base_revision, action, staged.batch)
-            .map_err(RunError::Failed)?;
+           .commit_batch_merging(staged.base_revision, action, staged.batch)
+           .map_err(RunError::Failed)?;
         updated = Some(committed);
     }
 
     if let Some((namespace, payload)) = staged.storage.project_update() {
         let base = updated.as_ref().unwrap_or(current_knowledge);
         let committed = base
-            .set_extension_payload(base.revision(), &namespace, payload)
-            .map_err(RunError::Failed)?;
+           .set_extension_payload(base.revision(), &namespace, payload)
+           .map_err(RunError::Failed)?;
         updated = Some(committed);
     }
 

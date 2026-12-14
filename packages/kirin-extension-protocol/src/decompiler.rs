@@ -1,10 +1,10 @@
-//! Messages for the `decompiler` section (RFC 0014).
+//! Messages for the `decompiler` interface.
 
 use crate::common::CallError;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
-/// Call of the `decompiler` section.
+/// Call of the `decompiler` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Decompile {

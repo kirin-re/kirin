@@ -4,9 +4,9 @@
 
 ## Summary
 
-The `dialogs` section lets a running command ask the user something: confirm an action, choose from a list, enter text, fill in a small form, or choose a file. The call blocks the extension until the user answers or dismisses the dialog. Kirin renders every dialog in its own style from a declarative description, attributes it to the extension, and gives the user a direct way to stop the run.
+The `dialogs` interface lets a running command ask the user something: confirm an action, choose from a list, enter text, fill in a small form, or choose a file. The call blocks the extension until the user answers or dismisses the dialog. Kirin renders every dialog in its own style from a declarative description, attributes it to the extension, and gives the user a direct way to stop the run.
 
-## The section
+## The interface
 
 ```wit
 interface dialogs {
@@ -48,7 +48,7 @@ interface dialogs {
 }
 ```
 
-A `form` has a title, an optional validation message, and a list of fields: text, number, check box, and choice from a list, each with a label, an initial value, and an optional description. The fields are components of the `ui` section, which panels also use (0011). Kirin validates the field types. The extension validates the meaning and can show the form again with `form.error` set if the answer is wrong.
+A `form` has a title, an optional validation message, and a list of fields: text, number, check box, and choice from a list, each with a label, an initial value, and an optional description. The fields are components of the `ui` interface, which panels also use (0011). Kirin validates the field types. The extension validates the meaning and can show the form again with `form.error` set if the answer is wrong.
 
 `open-file` and `save-file` are the only access an extension has to files. The user chooses the file, and Kirin reads or writes it. The host never sees a path it could reuse.
 
@@ -64,7 +64,7 @@ To prevent a buggy or hostile extension from freezing the UI or trapping the use
 
 ## How a call reaches the UI thread
 
-Calls are answered on a Kirin worker thread (0001), and dialogs need the UI thread. The service of the `dialogs` section does not show anything itself. It receives a *dialog answerer* when the run starts: a function that takes a dialog request and the run's `Cancellation` handle, and returns the user's answer, blocking until there is one.
+Calls are answered on a Kirin worker thread (0001), and dialogs need the UI thread. The service of the `dialogs` interface does not show anything itself. It receives a *dialog answerer* when the run starts: a function that takes a dialog request and the run's `Cancellation` handle, and returns the user's answer, blocking until there is one.
 
 ```mermaid
 sequenceDiagram

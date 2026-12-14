@@ -12,3 +12,11 @@ wit-bindgen = "0.57"
 [[example]]
 name = "callers"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "workspace_bridge"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "notification_tester"
+crate-type = ["cdylib"]

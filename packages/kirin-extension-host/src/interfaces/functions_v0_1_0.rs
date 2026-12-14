@@ -2,7 +2,7 @@
 
 use crate::{
     State,
-    sections::{common_v0_1_0::error_of, unexpected},
+    interfaces::{common_v0_1_0::error_of, unexpected},
     worlds::v0_1_0::kirin::extension::{common, functions},
 };
 use kirin_extension_protocol::{Call, Return, functions as proto};
@@ -39,12 +39,12 @@ impl functions::Host for State {
     fn function_blocks(&mut self, entry: u64) -> wasmtime::Result<Vec<common::AddressRange>> {
         match self.call(Call::Functions(proto::Call::FunctionBlocks(entry)))? {
             Return::Functions(proto::Return::Blocks(blocks)) => Ok(blocks
-                .into_iter()
-                .map(|range| common::AddressRange {
+               .into_iter()
+               .map(|range| common::AddressRange {
                     start: range.start,
                     end: range.end,
                 })
-                .collect()),
+               .collect()),
             other => Err(unexpected(other)),
         }
     }

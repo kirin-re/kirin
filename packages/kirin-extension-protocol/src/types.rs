@@ -1,4 +1,4 @@
-//! Messages for the `types` section (RFC 0013).
+//! Messages for the `types` interface.
 
 use crate::common::CallError;
 use serde::{Deserialize, Serialize};
@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// Maximum UTF-8 byte length of a single `define-types` C source payload (256 KiB).
 pub const MAX_TYPE_SOURCE_BYTES: usize = 256 * 1024;
 
-/// Call of the `types` section.
+/// Call of the `types` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Types { after: String, limit: u32 },

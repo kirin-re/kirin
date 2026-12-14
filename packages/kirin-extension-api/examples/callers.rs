@@ -4,15 +4,14 @@
 //! The component is `target/wasm32-wasip2/debug/examples/callers.wasm`.
 
 use kirin_extension_api::{
-    AppliesTo, Command, Extension, Invocation, Manifest, MenuItem, MenuPlace, Preference,
-    PreferenceKind,
-    PreferenceValue, Subject,
     annotations::{self, AnnotationKind},
-    commands,
-    common::Permission,
-    export, functions,
+    commands::{self, AppliesTo, Command, Invocation, Subject},
+    functions,
     log::{self, Level},
-    preferences, program,
+    manifest::{Capabilities, MenuItem, MenuPlace, Permission},
+    preferences::{self, Preference, PreferenceKind, PreferenceValue},
+    prelude::*,
+    program,
     references::{self, ReferenceKind},
     storage::{self, Scope},
 };
@@ -63,6 +62,12 @@ impl Extension for Callers {
                 description: "Text placed before the list of callers in generated comments.".into(),
                 kind: PreferenceKind::Text("Called from".into()),
             }],
+            panels: vec![],
+            capabilities: Capabilities {
+                http_hosts: vec![],
+                socket_endpoints: vec![],
+            },
+            service: None,
         }
     }
 

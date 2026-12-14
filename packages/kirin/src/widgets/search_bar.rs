@@ -1,4 +1,4 @@
-//! Compact filter field with a search icon.
+//! Compact search bar with a search icon.
 //!
 //! Toolbars and lists use it.
 
@@ -8,7 +8,7 @@ use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 #[component]
-pub fn Filter(
+pub fn SearchBar(
     value: RwSignal<String, LocalStorage>,
     #[prop(into)] placeholder: String,
     #[prop(optional)] node_ref: Option<NodeRef>,
@@ -19,10 +19,10 @@ pub fn Filter(
     #[prop(attrs)]
     attrs: Attrs,
 ) -> impl IntoView {
-    install_stylesheet("kirin-filter", include_str!("filter.css"));
+    install_stylesheet("kirin-search-bar", include_str!("search_bar.css"));
     let field = node_ref.unwrap_or_default();
     view! {
-        InputGroup(class = "kirin-filter") {
+        InputGroup(class = "kirin-search-bar") {
             InputGroupAddon {
                 Icon(icon = icons::SEARCH)
             }

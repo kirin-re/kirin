@@ -2,7 +2,7 @@
 
 use crate::{
     State,
-    sections::{common_v0_1_0::error_of, unexpected},
+    interfaces::{common_v0_1_0::error_of, unexpected},
     worlds::v0_1_0::kirin::extension::{annotations, common},
 };
 use kirin_extension_protocol::{Call, Return, annotations as proto};

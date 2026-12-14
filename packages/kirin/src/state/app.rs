@@ -18,7 +18,7 @@ use crate::state::menus::Menus;
 use crate::state::panels::Panels;
 use crate::state::prefs::Prefs;
 use crate::theme::{Fonts, Themes};
-use crate::widgets::alerts::Toasts;
+use crate::widgets::alerts::NotificationCenter;
 
 thread_local! {
     /// Application for code that runs outside any component (see [`App::current`]).
@@ -37,7 +37,7 @@ pub struct App {
     pub keymap: Keymap,
     pub prefs: Prefs,
     pub themes: Themes,
-    pub toasts: Toasts,
+    pub notifications: NotificationCenter,
     pub dialogs: DialogWindows,
     pub decode: Decode,
     pub classification: Classification,
@@ -58,7 +58,8 @@ impl App {
     pub fn provide(fonts: Fonts, preferences: Result<Preferences, String>) -> Self {
         let prefs = Prefs::new(preferences);
         let (keymap, keymap_problem) = Keymap::load();
-        let hub = Hub::new();
+        let notifications = NotificationCenter::new();
+        let hub = Hub::new(notifications);
         let app = Self {
             hub,
             panels: Panels::new(),
@@ -67,7 +68,7 @@ impl App {
             keymap,
             prefs,
             themes: Themes::load(fonts),
-            toasts: Toasts::new(),
+            notifications,
             dialogs: DialogWindows::new(),
             decode: Decode::new(hub),
             classification: Classification::new(),

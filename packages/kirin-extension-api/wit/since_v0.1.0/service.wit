@@ -1,0 +1,29 @@
+package kirin:extension@0.1.0;
+
+/// Per-workspace background service lifecycle and event delivery.
+///
+/// Extensions that declare a background service in their manifest export this interface in
+/// addition to `extension` (by targeting `world kirin-service` or `world kirin-full`).
+interface service {
+    use common.{address};
+
+    /// Event delivered to a running service.
+    variant event {
+        project-opened,
+        project-closed,
+        analysis-completed,
+        annotations-changed,
+        selection-changed(address),
+    }
+
+    /// Called once when the service starts in a workspace.
+    ///
+    /// Returning `err(msg)` logs the error, shows an error toast, and stops the service.
+    start: func() -> result<_, string>;
+
+    /// Called for each subscribed workspace or program event.
+    on-event: func(event: event);
+
+    /// Called before Kirin stops the host (workspace close, disable, reload, or user stop).
+    stop: func();
+}

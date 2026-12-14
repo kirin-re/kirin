@@ -2,18 +2,64 @@
 //!
 //! It shows the active program, its architecture, and the cursor address on the left.
 //!
-//! In a multi-file project, the program name is a menu for switching files. Running tasks appear on
-//! the right. The bar shows only ambient state, never errors. Empty slots use no space.
+//! In a multi-file project, the program name is a menu for switching files. The Notification
+//! Center sits on the right. Empty slots use no space.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
 use kirin_app::commands;
 use kirin_app::navigation::PanelId;
 use zgui::prelude::*;
+use zgui_ui::prelude::*;
 
-use super::activity::ActivityProps;
+use super::notifications::NotificationCenterStatusProps;
 use crate::widgets::search_popover::{Entry, Options, SearchPopoverProps};
 use crate::workspace::frame::Workspace;
+
+/// Which side of the status bar a [`StatusSegment`] sits on, determining where its divider draws.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum StatusSide {
+    #[default]
+    Left,
+    Right,
+}
+
+/// Standardized full-height segment in the status bar.
+///
+/// Pass `interactive = true` when wrapping a clickable `zgui_ui` ghost button or popover trigger
+/// so the button fills the segment edge-to-edge.
+#[component]
+pub fn StatusSegment(
+    #[prop(default = StatusSide::Left)] side: StatusSide,
+    #[prop(default = false)] interactive: bool,
+    #[prop(default = false)] fixed: bool,
+    #[prop(into, optional)] class: Classes,
+    children: Children,
+) -> impl IntoView {
+    let base = match (side, interactive, fixed) {
+        (StatusSide::Left, false, false) => "kirin-status-segment",
+        (StatusSide::Left, false, true) => "kirin-status-segment kirin-status-segment--fixed",
+        (StatusSide::Left, true, false) => "kirin-status-segment kirin-status-segment--interactive",
+        (StatusSide::Left, true, true) => {
+            "kirin-status-segment kirin-status-segment--interactive kirin-status-segment--fixed"
+        }
+        (StatusSide::Right, false, false) => "kirin-status-segment kirin-status-segment--right",
+        (StatusSide::Right, false, true) => {
+            "kirin-status-segment kirin-status-segment--right kirin-status-segment--fixed"
+        }
+        (StatusSide::Right, true, false) => {
+            "kirin-status-segment kirin-status-segment--right kirin-status-segment--interactive"
+        }
+        (StatusSide::Right, true, true) => {
+            "kirin-status-segment kirin-status-segment--right kirin-status-segment--interactive kirin-status-segment--fixed"
+        }
+    };
+    view! {
+        row(class = base, class = class) {
+            {children.into_view_once()}
+        }
+    }
+}
 
 /// Content of the left segments of the status bar for the active program view.
 #[derive(Clone, PartialEq)]
@@ -22,7 +68,8 @@ struct Shown {
     image: String,
     name: String,
     architecture: String,
-    address: String,
+    address: u64,
+    selected: Option<u64>,
 }
 
 fn address_text(address: u64, selected: Option<u64>) -> String {
@@ -32,7 +79,7 @@ fn address_text(address: u64, selected: Option<u64>) -> String {
             address = format!("{address:#x}"),
             count = length,
         ),
-        None => format!("@ 0x{address:x}"),
+        None => format!("0x{address:x}"),
     }
 }
 
@@ -55,7 +102,8 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
             image: context.program.image.clone(),
             name,
             architecture: context.program.architecture.clone(),
-            address: address_text(context.address(), context.selection.byte_len()),
+            address: context.address(),
+            selected: context.selection.byte_len(),
         })
     });
     let wide = move || workspace.frame.size.get().0 >= 900.0;
@@ -71,13 +119,15 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
                 ProgramSegment(workspace = workspace, view = shown.view, image = shown.image.clone(), name = shown.name.clone())
             }.into_view())}}
             {{move || shown.get().filter(|_| wide()).map(|shown| view! {
-                text(class = "kirin-status-segment kirin-status-segment--fixed kirin-ellipsis") {{shown.architecture}}
+                StatusSegment(fixed = true) {
+                    text(class = "kirin-ellipsis") {{shown.architecture}}
+                }
             }.into_view())}}
             {{move || shown.get().map(|shown| {
-                view! { AddressSegment(workspace = workspace, address = shown.address) }.into_view()
+                view! { AddressSegment(workspace = workspace, address = shown.address, selected = shown.selected) }.into_view()
             })}}
             spacer()
-            Activity(workspace = workspace)
+            NotificationCenterStatus(workspace = workspace)
         }
     }
 }
@@ -107,7 +157,9 @@ fn ProgramSegment(
         .with_untracked(|p| p.get(&image).map(files).unwrap_or_default());
     if files.len() <= 1 {
         return crate::Boxed::boxed(view! {
-            text(class = "kirin-status-segment kirin-status-program kirin-ellipsis") {{name}}
+            StatusSegment(class = "kirin-status-program") {
+                text(class = "kirin-ellipsis") {{name}}
+            }
         });
     }
     let _ = view;
@@ -131,17 +183,19 @@ fn ProgramSegment(
             .collect::<Vec<_>>()
     });
     crate::Boxed::boxed(view! {
-        SearchPopover(
-            options = {Options {
-                placeholder: tr!("status-file-search-placeholder"),
-                empty: tr!("status-file-search-empty"),
-            }},
-            entries = entries,
-            label = tr!("status-switch-file"),
-            class = "kirin-status-segment kirin-status-program kirin-status-button kirin-ellipsis"
-        ) {
-            text {{name}}
-            Icon(icon = icons::CHEVRONS_UP_DOWN)
+        StatusSegment(interactive = true) {
+            SearchPopover(
+                options = {Options {
+                    placeholder: tr!("status-file-search-placeholder"),
+                    empty: tr!("status-file-search-empty"),
+                }},
+                entries = entries,
+                label = tr!("status-switch-file"),
+                class = "kirin-status-segment__button kirin-status-program kirin-ellipsis"
+            ) {
+                text {{name}}
+                Icon(icon = icons::CHEVRONS_UP_DOWN)
+            }
         }
     })
 }
@@ -149,7 +203,7 @@ fn ProgramSegment(
 /// Shows the cursor address and selection. Pressing it opens the finder, which goes to an address
 /// or symbol.
 #[component]
-fn AddressSegment(workspace: Workspace, address: String) -> impl IntoView {
+fn AddressSegment(workspace: Workspace, address: u64, selected: Option<u64>) -> impl IntoView {
     let app = App::get();
     let tooltip = move || match app.keymap.label(&commands::FIND.id) {
         Some(key) => tr!(
@@ -159,14 +213,27 @@ fn AddressSegment(workspace: Workspace, address: String) -> impl IntoView {
         ),
         None => commands::FIND.label(),
     };
+    let hex = format!("0x{address:x}");
+    let full = address_text(address, selected);
+    let (prefix, suffix) = match full.split_once(&hex) {
+        Some((pre, suf)) => (pre.to_owned(), suf.to_owned()),
+        None => (full, String::new()),
+    };
     view! {
-        control(
-            class = "kirin-status-segment kirin-status-button kirin-mono kirin-ellipsis",
-            tabindex = Focus::Programmatic,
-            a11y:label = tooltip,
-            attr:title = move || Some(tooltip()),
-            on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::FIND.id)
-        ) {{address}}
+        StatusSegment(interactive = true) {
+            Button(
+                variant = ButtonVariant::Ghost,
+                size = ButtonSize::Xs,
+                class = "kirin-status-segment__button kirin-status-address kirin-ellipsis",
+                a11y:label = tooltip,
+                attr:title = Signal::derive_local(move || Some(tooltip())),
+                on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::FIND.id)
+            ) {
+                {{(!prefix.is_empty()).then(|| view! { text {{prefix}} }.into_view())}}
+                text(class = "kirin-status-address__hex kirin-mono") {{hex}}
+                {{(!suffix.is_empty()).then(|| view! { text {{suffix}} }.into_view())}}
+            }
+        }
     }
 }
 
@@ -176,7 +243,7 @@ mod tests {
 
     #[test]
     fn the_address_names_the_selection_size() {
-        assert_eq!(address_text(0x401000, None), "@ 0x401000");
-        assert_eq!(address_text(0x10, Some(4)), "@ 0x10, 4 bytes selected");
+        assert_eq!(address_text(0x401000, None), "0x401000");
+        assert_eq!(address_text(0x10, Some(4)), "0x10, 4 bytes selected");
     }
 }

@@ -20,6 +20,12 @@
     border-bottom: 1px solid var(--zui-color-border);
 }
 
+.kirin-master-list__search {
+    flex-shrink: 0;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--zui-color-border);
+}
+
 .kirin-master-list__summary {
     flex: 1;
     min-width: 0;
@@ -42,4 +48,95 @@
 
 .kirin-master-list__row:disabled {
     opacity: 0.5;
+}
+
+/* Two-line master list rows matching Memory regions. */
+.kirin-master-list__two-line {
+    display: flex;
+    height: 40px;
+    margin: 2px 6px;
+    padding: 3px 8px;
+    gap: 2px;
+    flex-direction: column;
+    justify-content: center;
+    border-radius: var(--zui-radius-sm);
+}
+
+.kirin-master-list__two-line-top {
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+}
+
+.kirin-master-list__two-line-name {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--zui-type-size-md);
+}
+
+.kirin-master-list__two-line-sub {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+}
+
+/* Shared master-detail split, detail scroll pane, and property rows. */
+.kirin-master-detail {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+}
+
+.kirin-master-detail__detail {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+.kirin-master-detail__content {
+    padding: 12px 14px;
+    gap: 10px;
+}
+
+.kirin-master-detail__stack {
+    gap: 10px;
+    min-width: 0;
+}
+
+.kirin-master-detail__title {
+    gap: 2px;
+}
+
+.kirin-master-detail__name {
+    font-size: var(--zui-type-size-lg);
+}
+
+.kirin-master-detail__actions {
+    flex-wrap: wrap;
+    gap: var(--zui-space-sm);
+}
+
+.kirin-master-detail__section {
+    font-size: var(--zui-type-size-xs);
+    font-weight: var(--zui-type-weight-medium);
+    color: var(--zui-color-muted-foreground);
+    letter-spacing: 0.02em;
+}
+
+.kirin-property {
+    gap: var(--zui-space-lg);
+    align-items: center;
+    min-height: 24px;
+}
+
+.kirin-property__label {
+    width: 110px;
+    flex-shrink: 0;
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-property__value {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--zui-type-size-md);
 }

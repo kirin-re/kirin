@@ -19,7 +19,7 @@ use zgui_ui::prelude::*;
 use super::parts::PaneHeadingProps;
 use crate::forms::frame::{autofocus, is_escape};
 use crate::widgets::alerts::AlertStripProps;
-use crate::widgets::filter::FilterProps;
+use crate::widgets::search_bar::SearchBarProps;
 
 /// State of the shortcut editor. Its rows use it.
 #[derive(Clone, Copy)]
@@ -278,7 +278,7 @@ pub fn ShortcutsPane() -> impl IntoView {
                     density = crate::widgets::alerts::Density::Compact
                 )
             }
-            Filter(value = query, node_ref = search, placeholder = tr!("shortcuts-search"))
+            SearchBar(value = query, node_ref = search, placeholder = tr!("shortcuts-search"))
             for section in move || shown.get(), key = |section: &(String, Vec<String>)| section.0.clone() {
                 column(class = "kirin-shortcuts__section") {
                     text(class = "kirin-shortcuts__heading") {{section.0.clone()}}

@@ -1,0 +1,40 @@
+package kirin:extension@0.1.0;
+
+/// Opening and creating projects in Kirin workspaces.
+interface workspace {
+    use common.{error};
+
+    /// Information about the workspace's current project state.
+    record project-state {
+        /// Opaque session-local ID of this workspace.
+        workspace-id: u64,
+        open: bool,
+        name: option<string>,
+    }
+
+    /// Outcome of opening or creating a project.
+    record opened-project {
+        /// True if opened in the calling workspace (welcome screen -> project);
+        /// false if Kirin opened a new workspace window.
+        same-workspace: bool,
+        /// Opaque session-local ID of the workspace that opened the project.
+        workspace-id: u64,
+    }
+
+    /// Returns whether a project is currently open in this workspace.
+    state: func() -> project-state;
+
+    /// Opens an existing `.kirin` project at `path`.
+    ///
+    /// Needs `permission.manage-projects`. If this workspace is on the welcome screen, opens
+    /// the project in this workspace; otherwise opens a new workspace window for it.
+    open-project: func(path: string) -> result<opened-project, error>;
+
+    /// Creates a new project from the binary at `binary-path` (saving to `project-path` if given).
+    ///
+    /// Needs `permission.manage-projects`. Uses the same workspace placement rule as `open-project`.
+    create-project: func(
+        binary-path: string,
+        project-path: option<string>,
+    ) -> result<opened-project, error>;
+}

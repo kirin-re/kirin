@@ -1,10 +1,10 @@
-# 0004: API sections and conventions
+# 0004: API interfaces and conventions
 
 **Status:** Draft. The `extensions` branch has one WIT file with the interfaces `types`, `host`, `program`, `project`, and `extension`. This part replaces that layout.
 
 ## Summary
 
-The API is divided into *sections*. A section is one WIT interface that covers one area of Kirin, such as functions, annotations, menus, or dialogs. Every section has a module of its own in each layer (0001): a WIT file, a protocol module, an adapter module in the host, and a service module in Kirin. Adding a section adds one file to each of those places and does not touch the other sections.
+The API is divided into *interfaces*. A interface is one WIT interface that covers one area of Kirin, such as functions, annotations, menus, or dialogs. Every interface has a module of its own in each layer (0001): a WIT file, a protocol module, an adapter module in the host, and a service module in Kirin. Adding a interface adds one file to each of those places and does not touch the other interfaces.
 
 ## Sections
 
@@ -26,20 +26,20 @@ The API is divided into *sections*. A section is one WIT interface that covers o
 | `preferences` | import | Reading the values of the preferences the manifest declares. | 0012 |
 | `storage` | import | Values the extension keeps per user, per project, and per address. | 0012 |
 
-Later sections are expected for user types, data items, strings, the decompiler, and events. The shared interface is called `common` rather than `types` so that a later section can be called `types` and cover data types.
+Later interfaces are expected for user types, data items, strings, the decompiler, and events. The shared interface is called `common` rather than `types` so that a later interface can be called `types` and cover data types.
 
-The world lists every import section. An extension that does not use a section still links against it, but a section it never calls costs nothing.
+The world lists every import interface. An extension that does not use a interface still links against it, but a interface it never calls costs nothing.
 
-## One module per section in each layer
+## One module per interface in each layer
 
-| Layer | Location of the `functions` section |
+| Layer | Location of the `functions` interface |
 | --- | --- |
 | WIT | `kirin-extension-api/wit/since_vX/functions.wit` |
 | Protocol | `kirin_extension_protocol::functions`, with its own `Call` and `Return` enums |
-| Host | `kirin-extension-host/src/sections/functions_vX.rs`, implementing the generated `functions::Host` trait |
+| Host | `kirin-extension-host/src/interfaces/functions_vX.rs`, implementing the generated `functions::Host` trait |
 | Service | `kirin_app::extensions::functions`, answering `functions::Call` against Kirin's state |
 
-The protocol's top-level `Call` and `Return` enums have one variant per section, each wrapping that section's own enum:
+The protocol's top-level `Call` and `Return` enums have one variant per interface, each wrapping that interface's own enum:
 
 ```rust
 pub enum Call {
@@ -50,20 +50,20 @@ pub enum Call {
 }
 ```
 
-The service layer dispatches on the outer variant and hands the inner call to the section's module. The section modules share the run's state, such as the snapshots and the staged edits, through one `Session` type, and each adds its own `impl Session` block in its own file.
+The service layer dispatches on the outer variant and hands the inner call to the interface's module. The interface modules share the run's state, such as the snapshots and the staged edits, through one `Session` type, and each adds its own `impl Session` block in its own file.
 
-### Adding a section
+### Adding a interface
 
 1. Write `<section>.wit` in the unreleased version's directory and import it in the world.
 2. Add `kirin_extension_protocol::<section>` with its `Call`, `Return`, and data types, and a variant for it in the top-level enums.
-3. Add the host adapter module under `kirin-extension-host/src/sections/`.
+3. Add the host adapter module under `kirin-extension-host/src/interfaces/`.
 4. Add the service module in `kirin_app::extensions`.
-5. If the section needs the UI, add it to `kirin::extensions` (0009 describes how a call reaches the UI thread).
-6. Add the section to the extension that the tests build, and test its calls end to end.
+5. If the interface needs the UI, add it to `kirin::extensions` (0009 describes how a call reaches the UI thread).
+6. Add the interface to the extension that the tests build, and test its calls end to end.
 
 ## Conventions
 
-These rules apply to every section so that an author who has used one section can guess how another works.
+These rules apply to every interface so that an author who has used one interface can guess how another works.
 
 ### Names and identifiers
 
@@ -77,7 +77,7 @@ These rules apply to every section so that an author who has used one section ca
 
 An `address` is a virtual address in the program that the command runs on. A run sees one program: the program view in which the user ran the command. Programs with several address spaces or images are an open question.
 
-A function's `extent` is a single bounding `[start, end)` range and can overlap other functions in binaries with non-contiguous or split function bodies. Because walking `instructions(function.extent.start, ...)` can therefore visit instructions of another function, the `functions` and `instructions` sections provide `function-blocks(entry)` (returning the function's disjoint `list<address-range>`) or `function-instructions(entry, start, limit)` so extensions can iterate a function's own instructions accurately.
+A function's `extent` is a single bounding `[start, end)` range and can overlap other functions in binaries with non-contiguous or split function bodies. Because walking `instructions(function.extent.start, ...)` can therefore visit instructions of another function, the `functions` and `instructions` interfaces provide `function-blocks(entry)` (returning the function's disjoint `list<address-range>`) or `function-instructions(entry, start, limit)` so extensions can iterate a function's own instructions accurately.
 
 ### Pages
 
@@ -104,15 +104,15 @@ Strings are UTF-8. Text that an extension shows to the user, such as command lab
 
 ### Records, not resources
 
-Sections pass plain records rather than WIT resources (handles to objects that live in the host). Each call crosses a process boundary, so returning a whole record in one call is cheaper than reading a handle's fields one call at a time. A section may use resources later for large or streamed data, such as the lines of decompiler output.
+Sections pass plain records rather than WIT resources (handles to objects that live in the host). Each call crosses a process boundary, so returning a whole record in one call is cheaper than reading a handle's fields one call at a time. A interface may use resources later for large or streamed data, such as the lines of decompiler output.
 
 ### Phases
 
 Each function states when it may be called:
 
 - while Kirin reads the manifest, only `log` is available;
-- while a command runs, every section is available (for commands with `applies-to: always` and no open program, `program` and project-editing sections trap or return `error.invalid` as documented);
-- while a panel handles an event, every section is available (0011);
+- while a command runs, every interface is available (for commands with `applies-to: always` and no open program, `program` and project-editing interfaces trap or return `error.invalid` as documented);
+- while a panel handles an event, every interface is available (0011);
 - later parts may add phases, such as an event handler, with their own rules.
 
 ## Open questions

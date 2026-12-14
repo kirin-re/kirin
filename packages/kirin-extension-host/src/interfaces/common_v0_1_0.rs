@@ -10,6 +10,13 @@ pub(crate) fn error_of(error: CallError) -> common::Error {
         CallError::Denied(protocol::Permission::EditProject) => {
             common::Error::Denied(common::Permission::EditProject)
         }
+        CallError::Denied(protocol::Permission::RunInBackground) => {
+            common::Error::Denied(common::Permission::RunInBackground)
+        }
+        CallError::Denied(protocol::Permission::ManageProjects) => {
+            common::Error::Denied(common::Permission::ManageProjects)
+        }
         CallError::Invalid(reason) => common::Error::Invalid(reason),
+        CallError::NoProgram => common::Error::NoProgram,
     }
 }

@@ -51,7 +51,7 @@ record choice-preference { default: string, options: list<choice-option> }
 record choice-option { value: string, label: string }
 ```
 
-The manifest gains `preferences: list<preference>`. The default is part of each kind, so every preference always has a value. Optional `min`, `max`, and `step` bounds avoid forcing artificial limits on numeric preferences, and `decimal` covers ratios and floating-point thresholds.
+The manifest gains `preferences: list<preference>`. The default is part of each kind, so every preference always has a value. (RFC 0015 extends `preference-kind` and `preference-value` with capability-backed `directory` and `url` variants.) Optional `min`, `max`, and `step` bounds avoid forcing artificial limits on numeric preferences, and `decimal` covers ratios and floating-point thresholds.
 
 ### In Preferences
 

@@ -1,4 +1,4 @@
-//! Messages and manifest types for the `preferences` section (RFC 0012).
+//! Messages and manifest types for the `preferences` interface.
 
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,27 @@ pub struct ChoicePreference {
     pub options: Vec<ChoiceOption>,
 }
 
+/// Filesystem access level for a `directory` preference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FsAccess {
+    Read,
+    ReadWrite,
+}
+
+/// User-chosen host directory mounted at `/kirin/<key>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectoryPreference {
+    pub access: FsAccess,
+    pub default: Option<String>,
+}
+
+/// User-configured HTTP(S) URL whose host is authorized for `wasi:http`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UrlPreference {
+    pub default: Option<String>,
+}
+
 /// Type and default value of a declared preference.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum PreferenceKind {
@@ -42,6 +63,8 @@ pub enum PreferenceKind {
     Decimal(DecimalPreference),
     Text(String),
     Choice(ChoicePreference),
+    Directory(DirectoryPreference),
+    Url(UrlPreference),
 }
 
 /// Preference declared in an extension's manifest.
@@ -61,9 +84,11 @@ pub enum PreferenceValue {
     Decimal(f64),
     Text(String),
     Choice(String),
+    Directory(Option<String>),
+    Url(Option<String>),
 }
 
-/// Call of the `preferences` section.
+/// Call of the `preferences` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Get(String),

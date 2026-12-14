@@ -1,11 +1,11 @@
-//! Shared declarative UI field and view-tree types for dialogs (RFC 0009) and panels (RFC 0011).
+//! Shared declarative UI field and view-tree types for dialogs and panels.
 
 use serde::{Deserialize, Serialize};
 
-/// Maximum number of nodes allowed in a panel [`ViewTree`] (RFC 0011).
+/// Maximum number of nodes allowed in a panel [`ViewTree`].
 pub const MAX_TREE_NODES: usize = 10_000;
 
-/// Maximum nesting depth allowed in a panel [`ViewTree`] (RFC 0011).
+/// Maximum nesting depth allowed in a panel [`ViewTree`].
 pub const MAX_TREE_DEPTH: usize = 64;
 
 /// One selectable option in a [`ChoiceField`] or [`SelectNode`].
@@ -64,7 +64,7 @@ pub enum FieldValue {
 }
 
 //
-// MARK: Panel View Trees (RFC 0011)
+// MARK: Panel View Trees
 //
 
 /// Visual emphasis of a [`TextNode`].
@@ -233,7 +233,7 @@ pub struct ViewNode {
     pub kind: NodeKind,
 }
 
-/// Declarative view tree returned by a panel (RFC 0011).
+/// Declarative view tree returned by a panel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewTree {
     pub root: u32,
@@ -242,7 +242,7 @@ pub struct ViewTree {
 
 impl ViewTree {
     /// Validates that the tree is non-empty, acyclic, has valid indices, and stays within the
-    /// RFC 0011 caps ([`MAX_TREE_NODES`] and [`MAX_TREE_DEPTH`]).
+    /// tree size caps ([`MAX_TREE_NODES`] and [`MAX_TREE_DEPTH`]).
     ///
     /// # Errors
     ///
@@ -418,11 +418,11 @@ mod tests {
         let oversized = ViewTree {
             root: 0,
             nodes: (0..=MAX_TREE_NODES)
-                .map(|_| ViewNode {
+               .map(|_| ViewNode {
                     key: None,
                     kind: NodeKind::Heading("x".into()),
                 })
-                .collect(),
+               .collect(),
         };
         assert!(oversized.validate().is_err());
     }

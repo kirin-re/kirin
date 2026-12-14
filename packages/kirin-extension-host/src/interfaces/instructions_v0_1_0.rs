@@ -1,6 +1,6 @@
 //! Adapter for `kirin:extension/instructions@0.1.0`.
 
-use crate::{State, sections::unexpected, worlds::v0_1_0::kirin::extension::instructions};
+use crate::{State, interfaces::unexpected, worlds::v0_1_0::kirin::extension::instructions};
 use kirin_extension_protocol::{Call, Return, instructions as proto};
 
 fn instruction_of(instruction: proto::Instruction) -> instructions::Instruction {

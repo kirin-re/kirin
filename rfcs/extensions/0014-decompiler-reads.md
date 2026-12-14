@@ -6,7 +6,7 @@
 
 ## Summary
 
-Adds a `decompiler` API section so extensions can:
+Adds a `decompiler` API interface so extensions can:
 
 - **Read** decompiled output on demand: printed C/Rust/Go source, line-to-address mappings, variables (with stable baseline selectors), optional semantic tokens, call sites, constants, and engine-recovered `struct_N` types.
 - **Annotate** function-local decompiler state: rename locals, retype locals, comment local declarations, override indirect/variadic call-site prototypes, and choose a function's output language.
@@ -21,7 +21,7 @@ Many high-value reverse-engineering extensions — especially LLM assistants, au
 - **Taint, crypto, and bug-pattern scanners** inspect semantic tokens (constants, field accesses, call sites, globals) mapped back to instruction addresses so findings jump directly to the listing or decompiler.
 - **Struct-recovery and type-propagation helpers** inspect engine-recovered `struct_N` types (`recovered-type`), promote or refine them via `types::define-types` (0013), and immediately apply the new type to a local variable via `decompiler::set-local-type`.
 
-All of these already exist in `kirin_app::decompile` and `kirin_app::knowledge` (`locals`, `local_comments`, `signatures`, `call_signatures`, `language`). Exposing them through one domain-scoped `decompiler` section (0004) keeps the producer (`decompile`, which yields variable selectors) co-located with its consumers (`rename-local`, `set-local-type`, `set-local-comment`), while sharing the single unified `Knowledge` + `Batch` transaction layer underneath.
+All of these already exist in `kirin_app::decompile` and `kirin_app::knowledge` (`locals`, `local_comments`, `signatures`, `call_signatures`, `language`). Exposing them through one domain-scoped `decompiler` interface (0004) keeps the producer (`decompile`, which yields variable selectors) co-located with its consumers (`rename-local`, `set-local-type`, `set-local-comment`), while sharing the single unified `Knowledge` + `Batch` transaction layer underneath.
 
 ## Design
 
@@ -248,7 +248,7 @@ interface decompiler {
 
 1. **Knowledge batch staging (`kirin-app/src/knowledge/`):** Add `batch_local_name`, `batch_local_type`, `batch_local_comment`, `batch_call_signature`, `batch_decompiler_language`, and `decompiler_language_with_batch`.
 2. **WIT & protocol (`kirin-extension-api`, `kirin-extension-protocol`):** Add `decompiler.wit`, import it in `world kirin`, bump `PROTOCOL` to `8`, and add `decompiler::{Call, Return, ...}` protocol types.
-3. **Host (`kirin-extension-host`):** Add `sections/decompiler_v0_1_0.rs` and wire it into `worlds/v0_1_0.rs`.
+3. **Host (`kirin-extension-host`):** Add `interfaces/decompiler_v0_1_0.rs` and wire it into `worlds/v0_1_0.rs`.
 4. **Service & desktop wiring (`kirin-app`, `kirin`):**
    - Add `source: Option<&'a Path>` and per-run decompilation cache + cap to `Session`, `Run`, and `PanelContext`.
    - Implement `Session::answer_decompiler` backed by `DecompileRequest::run_with_knowledge` (plus a test hook for headless unit tests without `kirin-engine`).

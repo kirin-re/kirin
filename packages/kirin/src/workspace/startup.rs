@@ -171,6 +171,7 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
     if workspaces.focused.get_untracked().is_none() {
         workspaces.focused.set(Some(key));
     }
+    crate::extensions::on_workspace_opened(workspace);
     workspace
 }
 

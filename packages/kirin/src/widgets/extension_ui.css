@@ -1,8 +1,23 @@
+.kirin-ext-panel__page {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+}
+
+.kirin-ext-panel__error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--zui-space-md);
+    padding: var(--zui-space-lg);
+}
+
 .kirin-ext-ui {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px;
+    gap: var(--zui-space-sm);
+    padding: 12px 14px;
     width: 100%;
     box-sizing: border-box;
 }
@@ -10,7 +25,7 @@
 .kirin-ext-ui__column {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--zui-space-sm);
     min-width: 0;
 }
 
@@ -18,52 +33,52 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 8px;
+    gap: var(--zui-space-sm);
     flex-wrap: wrap;
     min-width: 0;
 }
 
 .kirin-ext-ui__heading {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--foreground);
+    font-size: var(--zui-type-size-md);
+    font-weight: var(--zui-type-weight-medium);
+    color: var(--zui-color-foreground);
 }
 
 .kirin-ext-ui__text {
-    font-size: 13px;
-    color: var(--foreground);
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-foreground);
 }
 
 .kirin-ext-ui__text--muted {
-    font-size: 12px;
-    color: var(--muted-foreground);
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
 }
 
 .kirin-ext-ui__text--mono {
-    font-size: 12px;
-    font-family: var(--font-mono);
-    color: var(--foreground);
+    font-size: var(--zui-type-size-xs);
+    font-family: var(--kirin-font-mono);
+    color: var(--zui-color-foreground);
 }
 
 .kirin-ext-ui__text--error {
-    font-size: 12px;
-    color: var(--destructive);
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-destructive);
 }
 
 .kirin-ext-ui__address {
-    font-size: 12px;
-    font-family: var(--font-mono);
-    color: var(--primary);
+    font-size: var(--zui-type-size-xs);
+    font-family: var(--kirin-font-mono);
+    color: var(--zui-color-primary);
     cursor: pointer;
 }
 
 .kirin-ext-ui__code {
-    font-size: 12px;
-    font-family: var(--font-mono);
-    color: var(--foreground);
-    background-color: var(--muted);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    font-size: var(--zui-type-size-xs);
+    font-family: var(--kirin-font-mono);
+    color: var(--zui-color-foreground);
+    background-color: var(--kirin-chrome);
+    border: 1px solid var(--zui-color-border);
+    border-radius: var(--zui-radius-md);
     padding: 8px 10px;
 }
 
@@ -75,24 +90,24 @@
 }
 
 .kirin-ext-ui__label {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--foreground);
+    font-size: var(--zui-type-size-xs);
+    font-weight: var(--zui-type-weight-medium);
+    color: var(--zui-color-foreground);
 }
 
 .kirin-ext-ui__checkbox-row {
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 8px;
+    gap: var(--zui-space-sm);
 }
 
 .kirin-ext-ui__table-wrap {
     height: 320px;
     min-height: 160px;
     width: 100%;
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border: 1px solid var(--zui-color-border);
+    border-radius: var(--zui-radius-md);
     overflow: hidden;
 }
 
@@ -109,24 +124,22 @@
     align-items: center;
     gap: 6px;
     padding: 3px 6px;
-    border-radius: 4px;
+    border-radius: var(--zui-radius-sm);
 }
 
 .kirin-ext-ui__tree-toggle {
     width: 16px;
-    font-size: 11px;
-    color: var(--muted-foreground);
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
     cursor: pointer;
 }
 
-.kirin-ext-panel__error-actions {
-    display: flex;
-    flex-direction: row;
-    justify-content: center;
-    padding: 0 16px 16px 16px;
+.kirin-ext-ui__tree-label {
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-foreground);
 }
 
-.kirin-ext-panel__page {
-    width: 100%;
-    height: 100%;
+.kirin-ext-ui__tree-detail {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
 }

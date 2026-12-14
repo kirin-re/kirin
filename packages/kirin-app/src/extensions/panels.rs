@@ -1,5 +1,5 @@
 //! Dockable extension panel execution, event prioritization, and snapshot commit helpers
-//! (RFC 0011).
+//!.
 
 use super::{
     DialogAnswerer, Extension, RunError, Session, StagedRun, error_text, folder, preferences,
@@ -11,7 +11,7 @@ use kirin_analysis::{
 };
 use kirin_core::program::Program;
 use kirin_extension_protocol::{
-    Panel, PanelEvent, Permission, TableRow, TableSort, ViewTree,
+    FilesystemPolicy, NetworkPolicy, Panel, PanelEvent, Permission, TableRow, TableSort, ViewTree,
 };
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -36,6 +36,8 @@ pub struct PanelContext<'a> {
     pub references: &'a Index,
     pub knowledge: &'a Knowledge,
     pub granted: &'a [Permission],
+    pub network: NetworkPolicy,
+    pub filesystem: FilesystemPolicy,
     pub preferences: Option<&'a BTreeMap<String, serde_json::Value>>,
     pub storage_folder: Option<&'a Path>,
     pub dialogs: Option<DialogAnswerer<'a>>,
@@ -54,7 +56,7 @@ fn make_session<'a>(
     cancel: &Cancellation,
 ) -> Session<'a> {
     let manifest = &ctx.extension.manifest;
-    let resolved_prefs = preferences::resolve(manifest, ctx.preferences);
+    let resolved_prefs = preferences::resolve(manifest, ctx.preferences, &ctx.filesystem);
     let storage_root = ctx.storage_folder.unwrap_or(default_folder);
     let mut session = Session::new(
         ctx.program,
@@ -66,8 +68,8 @@ fn make_session<'a>(
         resolved_prefs,
         storage_root,
     )
-    .with_source(ctx.source)
-    .with_cancel(cancel.clone());
+   .with_source(ctx.source)
+   .with_cancel(cancel.clone());
     if let Some(answerer) = ctx.dialogs {
         session = session.with_dialogs(manifest.name.clone(), cancel.clone(), answerer);
     }
@@ -93,18 +95,22 @@ pub fn open_panel_on_snapshot(
     let panel_id = ctx.panel.id.clone();
     let panel_title = ctx.panel.title.clone();
     let base_revision = ctx.knowledge.revision();
+    let network = ctx.network.clone();
+    let filesystem = ctx.filesystem.clone();
     let default_folder = folder();
     let mut session = make_session(ctx, &default_folder, cancel);
     let tree = host
-        .open_panel(
+       .open_panel(
             &extension_path,
             &panel_id,
             saved_state,
+            network,
+            &filesystem,
             cancel,
             |call| session.answer(call),
             report,
         )
-        .map_err(|error| match error {
+       .map_err(|error| match error {
             Error::Cancelled => RunError::Cancelled,
             error => RunError::Failed(error_text(&error)),
         })?;
@@ -142,18 +148,22 @@ pub fn panel_event_on_snapshot(
     let panel_id = ctx.panel.id.clone();
     let panel_title = ctx.panel.title.clone();
     let base_revision = ctx.knowledge.revision();
+    let network = ctx.network.clone();
+    let filesystem = ctx.filesystem.clone();
     let default_folder = folder();
     let mut session = make_session(ctx, &default_folder, cancel);
     let tree = host
-        .panel_event(
+       .panel_event(
             &extension_path,
             &panel_id,
             event,
+            network,
+            &filesystem,
             cancel,
             |call| session.answer(call),
             report,
         )
-        .map_err(|error| match error {
+       .map_err(|error| match error {
             Error::Cancelled => RunError::Cancelled,
             error => RunError::Failed(error_text(&error)),
         })?;
@@ -189,6 +199,8 @@ pub fn panel_rows_on_snapshot(
 ) -> Result<Vec<TableRow>, RunError> {
     let extension_path = ctx.extension.path.clone();
     let panel_id = ctx.panel.id.clone();
+    let network = ctx.network.clone();
+    let filesystem = ctx.filesystem.clone();
     let default_folder = folder();
     let mut session = make_session(ctx, &default_folder, cancel);
     host.panel_rows(
@@ -198,11 +210,13 @@ pub fn panel_rows_on_snapshot(
         start,
         count,
         sort,
+        network,
+        &filesystem,
         cancel,
         |call| session.answer(call),
         report,
     )
-    .map_err(|error| match error {
+   .map_err(|error| match error {
         Error::Cancelled => RunError::Cancelled,
         error => RunError::Failed(error_text(&error)),
     })
@@ -230,7 +244,7 @@ pub fn save_panel_on_snapshot(
         |call| session.answer(call),
         report,
     )
-    .map_err(|error| match error {
+   .map_err(|error| match error {
         Error::Cancelled => RunError::Cancelled,
         error => RunError::Failed(error_text(&error)),
     })
@@ -258,7 +272,7 @@ pub fn close_panel_on_snapshot(
         |call| session.answer(call),
         report,
     )
-    .map_err(|error| match error {
+   .map_err(|error| match error {
         Error::Cancelled => RunError::Cancelled,
         error => RunError::Failed(error_text(&error)),
     })
@@ -298,7 +312,7 @@ pub enum PanelWork {
 }
 
 /// Per-panel FIFO work queue that prioritizes `panel-rows` ahead of queued non-urgent events
-/// (such as cursor moves) and coalesces consecutive cursor moves to the latest address (RFC 0011).
+/// (such as cursor moves) and coalesces consecutive cursor moves to the latest address.
 #[derive(Default, Debug)]
 pub struct PanelQueue {
     /// High-priority `panel-rows` requests.
@@ -350,8 +364,8 @@ impl PanelQueue {
             return Some(PanelWork::Event(event));
         }
         self.pending_cursor
-            .take()
-            .map(|addr| PanelWork::Event(PanelEvent::CursorMoved(addr)))
+           .take()
+           .map(|addr| PanelWork::Event(PanelEvent::CursorMoved(addr)))
     }
 
     /// Clears all queued work (used on reload or close).

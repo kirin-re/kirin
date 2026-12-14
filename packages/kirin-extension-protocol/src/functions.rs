@@ -1,10 +1,10 @@
-//! Messages for the `functions` section.
+//! Messages for the `functions` interface.
 
 use crate::common::CallError;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
-/// Call of the `functions` section.
+/// Call of the `functions` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Functions {

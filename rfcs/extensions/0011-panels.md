@@ -54,7 +54,7 @@ For each panel, Kirin registers the panel kind and a command, "Show <title>", th
 
 ## The view tree
 
-The `ui` section defines the components. They are records and variants so every language can build them:
+The `ui` interface defines the components. They are records and variants so every language can build them:
 
 | Component | Use |
 | --- | --- |
@@ -115,9 +115,9 @@ sequenceDiagram
     UI->>H: close-panel
 ```
 
-The extension exports a `panels` interface with `open-panel`, `panel-event`, `panel-rows`, `save-panel`, and `close-panel`. Open panels keep the extension's lazy-resident host alive (preventing idle shutdown and soft memory recycling from 0001). Once the last panel closes, the host returns to the normal idle timer.
+The extension exports a `panels` interface with `open-panel`, `panel-event`, `panel-rows`, `save-panel`, and `close-panel`. Panels share the extension's per-workspace long-lived resident host (0001, 0016), which remains alive even after panels are closed, and background services can trigger live re-renders via `panels::invalidate` (0016).
 
-Each event is handled like a command run: it reads snapshots taken when the event was sent, it can call the other sections, and the edits it stages are committed as one undo step when it returns (0007). Edits need the same permissions as commands (0005).
+Each event is handled like a command run: it reads snapshots taken when the event was sent, it can call the other interfaces, and the edits it stages are committed as one undo step when it returns (0007). Edits need the same permissions as commands (0005).
 
 Because a Wasmtime instance handles one request at a time, open panels of an extension show a busy state while one of that extension's commands (0006) is running in the same host (so `panel-rows` does not silently stall during a long command). Once the command finishes, Kirin sends a `refresh` event to the extension's open panels so they can display newly computed results immediately.
 
@@ -133,7 +133,7 @@ If the instance traps, the host crashes, or the user cancels a running command o
 
 ## Changes to Kirin
 
-- The lazy-resident host from 0001, with request IDs and idle shutdown paused while panels are open.
+- The long-lived resident host from 0001, with request IDs.
 - A renderer in `kirin::widgets` that builds a view from a `ui` tree and updates it by key. The form dialog of 0009 uses the same renderer for its fields.
 - Cursor events for panels that follow the cursor. The Context panel already follows the cursor of the active program view, and extension panels can use the same signal.
 - The registries of 0010 remove an extension's panel kinds when it is disabled. Its open panels then become placeholders.

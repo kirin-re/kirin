@@ -153,6 +153,38 @@ pub fn restore(record: PanelRecord) {
     }
 }
 
+/// Re-restores any open unavailable placeholder panels whose saved kind matches `kind` once that
+/// kind is registered (for example after extensions finish loading asynchronously at startup).
+pub fn restore_unavailable(kind: crate::state::panels::PanelKind) {
+    let app = App::get();
+    let pending: Vec<PanelRecord> = app
+        .panels
+        .of_kind(crate::panels::unavailable::KIND)
+        .into_iter()
+        .filter_map(|id| {
+            let placeholder = app
+                .panels
+                .get::<crate::panels::unavailable::Unavailable>(id)?;
+            (placeholder.name == kind).then_some(PanelRecord {
+                id,
+                kind: placeholder.name,
+                state: placeholder.state,
+            })
+        })
+        .collect();
+    if pending.is_empty() {
+        return;
+    }
+    let workspaces = crate::workspace::workspaces::Workspaces::get();
+    for record in pending {
+        let id = record.id;
+        restore(record);
+        if let Some(frame) = workspaces.frame_of(id) {
+            crate::workspace::shell::placed(id, frame.main);
+        }
+    }
+}
+
 /// Returns the `&'static str` that the panel store uses for a saved kind name.
 pub(crate) fn kind_name(kind: &str) -> &'static str {
     // Each distinct name is leaked once. This costs little, because a session uses few kinds.

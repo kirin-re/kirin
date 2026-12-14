@@ -17,7 +17,7 @@ The rule is narrow: **anything an extension can contribute to is data in a regis
 | Panel kinds, including the windows that become panels | Forms with behavior of their own, such as the type editor and the import wizard |
 | Forms built from fields (0009) | The status bar and toasts |
 
-Making the views data-driven would cost a lot and give extensions nothing that the API sections do not already give them.
+Making the views data-driven would cost a lot and give extensions nothing that the API interfaces do not already give them.
 
 ## Surfaces
 
@@ -73,7 +73,7 @@ Registries are reactive: menus, the palette, and Preferences update when an entr
 
 ## UI components
 
-One set of components, the `ui` section of the API, describes all content that is built from data:
+One set of components, the `ui` interface of the API, describes all content that is built from data:
 
 - the fields of a form (0009),
 - the rows of a Preferences page (0012), and

@@ -1,9 +1,9 @@
-//! Messages for the `annotations` section.
+//! Messages for the `annotations` interface.
 
 use crate::common::CallError;
 use serde::{Deserialize, Serialize};
 
-/// Call of the `annotations` section.
+/// Call of the `annotations` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Annotation {

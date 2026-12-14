@@ -21,6 +21,7 @@
 //! version.
 
 pub mod annotations;
+pub mod capabilities;
 pub mod commands;
 pub mod common;
 pub mod data;
@@ -28,15 +29,23 @@ pub mod decompiler;
 pub mod dialogs;
 pub mod functions;
 pub mod instructions;
+pub mod notifications;
 pub mod panels;
 pub mod preferences;
 pub mod program;
 pub mod references;
+pub mod service;
 pub mod storage;
+pub mod transactions;
 pub mod types;
 pub mod ui;
+pub mod workspace;
 
 pub use annotations::AnnotationKind;
+pub use capabilities::{
+    Capabilities, FilesystemPolicy, GrantedDirectory, MAX_HTTP_HOSTS, MAX_SOCKET_ENDPOINTS,
+    NetworkPolicy, SocketEndpoint, SocketProtocol,
+};
 pub use commands::{
     AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Subject,
 };
@@ -45,14 +54,17 @@ pub use data::{ArrayType, Classification as DataClassification, ClassifiedRange 
 pub use dialogs::{DialogFile, Form as DialogForm};
 pub use functions::Function;
 pub use instructions::Instruction;
+pub use notifications::NotificationTone;
 pub use panels::{Panel, PanelEvent, PanelPlacement, PanelScope, WindowSize};
 pub use preferences::{
-    ChoiceOption, ChoicePreference, DecimalPreference, NumberPreference, Preference,
-    PreferenceKind, PreferenceValue,
+    ChoiceOption, ChoicePreference, DecimalPreference, DirectoryPreference, FsAccess,
+    NumberPreference, Preference, PreferenceKind, PreferenceValue, UrlPreference,
 };
 pub use program::{ProgramInfo, Region};
 pub use references::Reference;
+pub use service::{Activation, ServiceConfig, ServiceEvent, ServiceEventPayload};
 pub use storage::Scope;
+pub use workspace::{OpenedProject, ProjectState};
 pub use types::{EnumBody, EnumMember, MAX_TYPE_SOURCE_BYTES, RecordBody, StructField, TypeBody, TypeDefinition, TypeKind as ExtensionTypeKind, TypeSummary};
 pub use ui::{
     AddressLink, ButtonNode, ButtonStyle, CheckboxNode, ChoiceField, EmptyStateNode, Field,
@@ -69,7 +81,7 @@ use std::path::PathBuf;
 /// Postcard is not self-describing, so Kirin and the host must be built from the same message
 /// definitions. Raise this version whenever the encoded form of a message changes, including a
 /// change to a `kirin-core` type that a message carries.
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 10;
 
 /// First frame the host writes. Its encoding does not change across protocol versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +109,9 @@ pub struct Load {
 
     /// Most bytes of linear memory the extension may grow to.
     pub memory: u64,
+
+    /// Scoped WASI 0.3 filesystem preopens granted to this host process.
+    pub filesystem: FilesystemPolicy,
 }
 
 /// Request-tagged frame exchanged between Kirin and a resident host process.
@@ -124,18 +139,22 @@ pub enum Request {
         /// ID of the command within the extension.
         command: String,
         invocation: Invocation,
+        /// Effective network policy for this run.
+        network: NetworkPolicy,
     },
-    /// Opens a dockable extension panel (RFC 0011). Outcome is [`Outcome::PanelTree`].
+    /// Opens a dockable extension panel. Outcome is [`Outcome::PanelTree`].
     OpenPanel {
         panel: String,
         state: Option<String>,
+        network: NetworkPolicy,
     },
-    /// Delivers an event to an open extension panel (RFC 0011). Outcome is [`Outcome::PanelTree`].
+    /// Delivers an event to an open extension panel. Outcome is [`Outcome::PanelTree`].
     PanelEvent {
         panel: String,
         event: PanelEvent,
+        network: NetworkPolicy,
     },
-    /// Fetches virtualized table rows `[start, start + count)` (RFC 0011). Outcome is
+    /// Fetches virtualized table rows `[start, start + count)`. Outcome is
     /// [`Outcome::PanelRows`].
     PanelRows {
         panel: String,
@@ -143,16 +162,31 @@ pub enum Request {
         start: u32,
         count: u32,
         sort: Option<TableSort>,
+        network: NetworkPolicy,
     },
-    /// Asks the panel for its opaque saved session state (RFC 0011). Outcome is
+    /// Asks the panel for its opaque saved session state. Outcome is
     /// [`Outcome::PanelState`].
     SavePanel {
         panel: String,
     },
-    /// Notifies the extension that a panel was closed (RFC 0011). Outcome is
+    /// Notifies the extension that a panel was closed. Outcome is
     /// [`Outcome::PanelClosed`].
     ClosePanel {
         panel: String,
+    },
+    /// Starts the extension's per-workspace background service.
+    StartService {
+        network: NetworkPolicy,
+    },
+    /// Delivers a subscribed workspace/program event to a running service.
+    ServiceEvent {
+        event: ServiceEventPayload,
+    },
+    /// Stops the extension's background service cleanly.
+    StopService,
+    /// Updates the active network policy of a resident host without restarting it.
+    SetNetworkPolicy {
+        network: NetworkPolicy,
     },
     /// Asks the resident host process to exit cleanly.
     Shutdown,
@@ -162,7 +196,7 @@ pub enum Request {
 // MARK: Manifests
 //
 
-/// Named spot in a menu where an extension can place a command (RFC 0008).
+/// Named spot in a menu where an extension can place a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MenuPlace {
@@ -201,9 +235,15 @@ pub struct Manifest {
     /// Preferences declared by the extension.
     #[serde(default)]
     pub preferences: Vec<Preference>,
-    /// Dockable panels declared by the extension (RFC 0011).
+    /// Dockable panels declared by the extension.
     #[serde(default)]
     pub panels: Vec<Panel>,
+    /// Fixed WASI 0.3 network capabilities declared by the extension.
+    #[serde(default)]
+    pub capabilities: Capabilities,
+    /// Optional per-workspace background service configuration.
+    #[serde(default)]
+    pub service: Option<ServiceConfig>,
 }
 
 //
@@ -223,6 +263,22 @@ pub enum Message {
         total: u64,
         message: String,
     },
+    /// Sets or updates a named status-bar progress slot for this extension.
+    ProgressSet {
+        id: String,
+        message: String,
+        done: u64,
+        total: u64,
+    },
+    /// Clears a previously set status-bar progress slot.
+    ProgressClear { id: String },
+    /// Shows a non-blocking toast in the owning workspace window.
+    Notify {
+        tone: NotificationTone,
+        message: String,
+    },
+    /// Requests a live re-render of an open panel of this extension.
+    InvalidatePanel { panel: String },
     /// Result of the request. It is the last frame the host writes for this request ID.
     Done(Result<Outcome, Failure>),
 }
@@ -250,6 +306,14 @@ pub enum Outcome {
     PanelState(Option<String>),
     /// Acknowledgement of `close-panel`.
     PanelClosed,
+    /// Acknowledgement of `StartService`.
+    ServiceStarted,
+    /// Acknowledgement of `ServiceEvent`.
+    ServiceEventHandled,
+    /// Acknowledgement of `StopService`.
+    ServiceStopped,
+    /// Acknowledgement of `SetNetworkPolicy`.
+    NetworkPolicyUpdated,
 }
 
 /// Reason a request failed.
@@ -272,7 +336,7 @@ pub enum Failure {
 // MARK: Calls
 //
 
-/// Call from the extension to Kirin, grouped by API section.
+/// Call from the extension to Kirin, grouped by API interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Program(program::Call),
@@ -286,9 +350,11 @@ pub enum Call {
     Types(types::Call),
     Data(data::Call),
     Decompiler(decompiler::Call),
+    Transactions(transactions::Call),
+    Workspace(workspace::Call),
 }
 
-/// Answer to a [`Call`], grouped by API section.
+/// Answer to a [`Call`], grouped by API interface.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Return {
     Program(program::Return),
@@ -302,4 +368,6 @@ pub enum Return {
     Types(types::Return),
     Data(data::Return),
     Decompiler(decompiler::Return),
+    Transactions(transactions::Return),
+    Workspace(workspace::Return),
 }

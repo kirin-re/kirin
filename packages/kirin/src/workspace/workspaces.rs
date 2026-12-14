@@ -179,6 +179,7 @@ impl Workspaces {
     ///
     /// Does nothing if the window has no owner left.
     pub fn dispose(self, key: WindowKey) {
+        crate::extensions::on_workspace_closed(key);
         if let Some(mounted) = self.owners.try_update_value(|o| o.remove(&key)).flatten() {
             mounted.unmount();
         }

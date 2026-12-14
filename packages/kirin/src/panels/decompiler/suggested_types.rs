@@ -142,7 +142,7 @@ impl Decompiler {
                     crate::panels::types::open(context, Some(id));
                 }
                 Ok(()) => {}
-                Err(error) => App::get().toasts.show(
+                Err(error) => App::get().notifications.show(
                     here.map(|h| h.id()),
                     Tone::Error,
                     tr!("decompiler-adopt-type-failed", error = error),

@@ -1,5 +1,5 @@
-//! `dialogs` section service: validates dialog bounds and delegates to a UI or test answerer
-//! (RFC 0009).
+//! `dialogs` interface service: validates dialog bounds and delegates to a UI or test answerer
+//!.
 
 use crate::extensions::Session;
 use kirin_analysis::Cancellation;
@@ -75,6 +75,19 @@ pub type DialogAnswerer<'a> = &'a mut dyn FnMut(DialogRequest, &Cancellation) ->
 
 impl Session<'_> {
     pub(crate) fn answer_dialogs(&mut self, call: proto::Call) -> proto::Return {
+        if self.active_transaction.is_some() {
+            let err = CallError::Invalid(
+                "cannot show dialog during an active transaction".into(),
+            );
+            return match call {
+                proto::Call::Confirm {.. } => proto::Return::Confirm(Err(err)),
+                proto::Call::Input {.. } => proto::Return::Input(None),
+                proto::Call::Choose {.. } => proto::Return::Choose(Err(err)),
+                proto::Call::Form(_) => proto::Return::Form(Err(err)),
+                proto::Call::OpenFile {.. } => proto::Return::OpenFile(Err(err)),
+                proto::Call::SaveFile {.. } => proto::Return::SaveFile(Err(err)),
+            };
+        }
         match call {
             proto::Call::Confirm {
                 title,
@@ -282,10 +295,10 @@ impl Session<'_> {
 /// Strips any directory components from `name` so the host never receives or suggests a full path.
 pub fn base_file_name(name: &str) -> String {
     Path::new(name)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_owned()
+       .file_name()
+       .and_then(|s| s.to_str())
+       .unwrap_or("")
+       .to_owned()
 }
 
 #[cfg(test)]
@@ -302,9 +315,9 @@ mod tests {
     impl TempDir {
         fn new(label: &str) -> Self {
             let unique = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
+               .duration_since(std::time::UNIX_EPOCH)
+               .unwrap()
+               .as_nanos();
             let path = std::env::temp_dir().join(format!(
                 "kirin-dialogs-test-{label}-{}-{unique}",
                 std::process::id()
@@ -387,7 +400,7 @@ mod tests {
             BTreeMap::new(),
             dir.path(),
         )
-        .with_dialogs("Example", Cancellation::default(), &mut answerer);
+       .with_dialogs("Example", Cancellation::default(), &mut answerer);
 
         // 0 buttons -> Invalid
         assert!(matches!(
@@ -473,18 +486,18 @@ mod tests {
     fn scripted_answerer_drives_dialogs_and_sanitizes_open_file_name() {
         let (program, references, knowledge, dir) = test_fixtures();
         let mut answerer = |req: DialogRequest, _cancel: &Cancellation| match req {
-            DialogRequest::Confirm { extension, .. } => {
+            DialogRequest::Confirm { extension,.. } => {
                 assert_eq!(extension, "Example Ext");
                 DialogResponse::Confirm(Some(1))
             }
-            DialogRequest::Form { form, .. } => {
+            DialogRequest::Form { form,.. } => {
                 assert_eq!(form.fields.len(), 2);
                 DialogResponse::Form(Some(vec![
                     FieldValue::Text("prefix_".into()),
                     FieldValue::Choice("fast".into()),
                 ]))
             }
-            DialogRequest::OpenFile { .. } => DialogResponse::OpenFile(Ok(Some(DialogFile {
+            DialogRequest::OpenFile {.. } => DialogResponse::OpenFile(Ok(Some(DialogFile {
                 name: "/secret/dir/symbols.json".into(),
                 content: b"{}".to_vec(),
             }))),
@@ -501,7 +514,7 @@ mod tests {
             BTreeMap::new(),
             dir.path(),
         )
-        .with_dialogs("Example Ext", Cancellation::default(), &mut answerer);
+       .with_dialogs("Example Ext", Cancellation::default(), &mut answerer);
 
         assert_eq!(
             session.answer(Call::Dialogs(proto::Call::Confirm {
@@ -576,7 +589,7 @@ mod tests {
             BTreeMap::new(),
             dir.path(),
         )
-        .with_dialogs("Example", cancel, &mut answerer);
+       .with_dialogs("Example", cancel, &mut answerer);
 
         assert_eq!(
             session.answer(Call::Dialogs(proto::Call::Input {

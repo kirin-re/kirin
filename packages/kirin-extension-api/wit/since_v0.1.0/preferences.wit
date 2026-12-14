@@ -30,6 +30,23 @@ interface preferences {
         options: list<choice-option>,
     }
 
+    /// Filesystem access level for a `directory` preference.
+    enum fs-access {
+        read,
+        read-write,
+    }
+
+    /// User-chosen host directory mounted inside the guest at `/kirin/<key>`.
+    record directory-preference {
+        access: fs-access,
+        default: option<string>,
+    }
+
+    /// User-configured HTTP(S) URL whose host is authorized for `wasi:http`.
+    record url-preference {
+        default: option<string>,
+    }
+
     /// Type and default value of a declared preference.
     variant preference-kind {
         toggle(bool),
@@ -37,6 +54,8 @@ interface preferences {
         decimal(decimal-preference),
         text(string),
         choice(choice-preference),
+        directory(directory-preference),
+        url(url-preference),
     }
 
     /// Preference declared in an extension's manifest.
@@ -56,6 +75,10 @@ interface preferences {
         decimal(f64),
         text(string),
         choice(string),
+        /// Virtual guest mount path (`/kirin/<key>`) if configured and granted, else `none`.
+        directory(option<string>),
+        /// Configured HTTP(S) URL if set, else `none`.
+        url(option<string>),
     }
 
     /// Returns the value of the preference `key` of this extension.

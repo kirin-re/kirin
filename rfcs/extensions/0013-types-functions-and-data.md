@@ -4,7 +4,7 @@
 
 ## Summary
 
-This part adds two new API sections (`types` and `data`) and extends the existing `functions` section so extensions can inspect and define user types, create or edit functions and their C signatures, and classify byte ranges as code, undefined, or typed data.
+This part adds two new API interfaces (`types` and `data`) and extends the existing `functions` interface so extensions can inspect and define user types, create or edit functions and their C signatures, and classify byte ranges as code, undefined, or typed data.
 
 Every write uses the existing `edit-project` permission (0005) and stages assertions into the run's `knowledge::Batch` (0007), so an extension can define a struct, apply it to a table in memory, create functions, and set their prototypes in one atomic, single-undo transaction. Kirin's own forms and extensions share the exact same staging and validation implementation.
 
@@ -70,7 +70,7 @@ If any check fails, nothing is committed and the run fails with a conflict error
 
 ### WIT Interfaces
 
-#### 1. `types` (new section: `types.wit`)
+#### 1. `types` (new interface: `types.wit`)
 
 User types are defined using Kirin's own C type syntax (`kirin_app::types::c::parse`) and inspected through structured records mirroring `kirin_core::types::TypeKind` alongside canonical C text, so extensions inspecting structs, unions, or enums never need to parse C.
 
@@ -221,7 +221,7 @@ interface types {
     set-noreturn: func(entry: address, noreturn: bool) -> result<_, error>;
 ```
 
-#### 3. `data` (new section: `data.wit`)
+#### 3. `data` (new interface: `data.wit`)
 
 Mirrors `kirin_core::data::{Scalar, Encoding, DataType}` and `kirin_app::knowledge::classification::Classification`, referencing user types by name rather than internal `TypeId`.
 
@@ -325,5 +325,5 @@ interface data {
 
 1. **Knowledge two-step refactor (`kirin-app`):** Extract `batch_types`, `batch_function`, `batch_declaration`, and `batch_classify` in `kirin-app/src/knowledge/`, plus structural conflict validation in `commit_batch`. Verify all existing `kirin-app` knowledge and classification tests pass unchanged.
 2. **WIT & protocol (`kirin-extension-api`, `kirin-extension-protocol`):** Add `types.wit`, `data.wit`, and the new `functions.wit` methods; bump `PROTOCOL`; add protocol `Call`/`Return` enums and types.
-3. **Host & service (`kirin-extension-host`, `kirin-app`):** Add `sections/types_v0_1_0.rs`, `sections/data_v0_1_0.rs`, extend `sections/functions_v0_1_0.rs`, and implement `Session` handlers with batch-over-snapshot reads.
+3. **Host & service (`kirin-extension-host`, `kirin-app`):** Add `interfaces/types_v0_1_0.rs`, `interfaces/data_v0_1_0.rs`, extend `interfaces/functions_v0_1_0.rs`, and implement `Session` handlers with batch-over-snapshot reads.
 4. **End-to-end tests:** Extend the test Wasm extension to define a struct, inspect its structured `type-body`, classify a table with `data::define-data`, create a function, apply a C prototype referencing the new struct, read all of them back within the same run, commit in one undo step, and verify conflict rejection when the underlying range or type changes concurrently.

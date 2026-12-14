@@ -5,13 +5,13 @@
 
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
-use zgui_ui::prelude::*;
 
 use super::Workspace;
+use crate::widgets::alerts::NotificationToasterProps;
 use crate::widgets::dialogs::FormHostProps;
 use crate::widgets::dialogs::ModalHostProps;
 use crate::widgets::window::{NATIVE_FRAME, WindowFrameProps};
-use crate::workspace::chrome::{BannersProps, RegisterToastsProps, StatusBarProps, TitleBarProps};
+use crate::workspace::chrome::{BannersProps, StatusBarProps, TitleBarProps};
 use crate::workspace::dock_host::DockViewProps;
 use crate::workspace::file_drop::DropOverlayProps;
 use crate::workspace::palette::PaletteProps;
@@ -61,46 +61,47 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     let should_show_titlebar = move || !(NATIVE_FRAME && window.fullscreen().get().is_some());
 
     view! {
-        Toaster(corner = ToastCorner::BottomRight) {
-            RegisterToasts()
-            ModalHost()
-            FormHost()
-            WindowFrame {
-                column(
-                    class = "kirin-window__body",
-                    node_ref = root,
-                    tabindex = Focus::Programmatic,
-                    on:key_down = keys,
-                    on:pointer_enter = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0),
-                    on:pointer_move = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0),
-                    on:drag_enter = move |_| frame.dragging.set(true),
-                    on:drag_leave = move |_| frame.dragging.set(false),
-                    on:drop = move |event| {
-                        frame.dragging.set(false);
-                        crate::workspace::file_drop::dropped(workspace, event.paths.clone());
-                    }
-                ) {
-                    if move || should_show_titlebar() {
-                        TitleBar(workspace = workspace)
-                    }
-                    Banners(workspace = workspace)
-                    box(class = "kirin-content") {
-                        if move || showing_dock() {
-                            DockView(frame = frame)
-                        } else {
-                            Welcome(workspace = workspace)
-                        }
-                    }
-                    // Everything that the status bar shows belongs to a program view, so the
-                    // welcome screen has no status bar.
-                    if move || showing_dock() {
-                        StatusBar(workspace = workspace)
-                    }
-                    Palette(frame = frame)
-                    PromptDialog(frame = frame)
-                    MovePanelDialog(workspace = workspace)
-                    DropOverlay(frame = frame)
+        NotificationToaster(
+            window = frame.window_id(),
+            has_statusbar = Signal::derive_local(showing_dock)
+        )
+        ModalHost()
+        FormHost()
+        WindowFrame {
+            column(
+                class = "kirin-window__body",
+                node_ref = root,
+                tabindex = Focus::Programmatic,
+                on:key_down = keys,
+                on:pointer_enter = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0),
+                on:pointer_move = move |ev| workspaces.heard_pointer(frame.own, ev.position.x.0, ev.position.y.0),
+                on:drag_enter = move |_| frame.dragging.set(true),
+                on:drag_leave = move |_| frame.dragging.set(false),
+                on:drop = move |event| {
+                    frame.dragging.set(false);
+                    crate::workspace::file_drop::dropped(workspace, event.paths.clone());
                 }
+            ) {
+                if move || should_show_titlebar() {
+                    TitleBar(workspace = workspace)
+                }
+                Banners(workspace = workspace)
+                box(class = "kirin-content") {
+                    if move || showing_dock() {
+                        DockView(frame = frame)
+                    } else {
+                        Welcome(workspace = workspace)
+                    }
+                }
+                // Everything that the status bar shows belongs to a program view, so the
+                // welcome screen has no status bar.
+                if move || showing_dock() {
+                    StatusBar(workspace = workspace)
+                }
+                Palette(frame = frame)
+                PromptDialog(frame = frame)
+                MovePanelDialog(workspace = workspace)
+                DropOverlay(frame = frame)
             }
         }
     }

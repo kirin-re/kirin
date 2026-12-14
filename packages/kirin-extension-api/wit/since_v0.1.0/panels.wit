@@ -1,6 +1,6 @@
 package kirin:extension@0.1.0;
 
-/// Dockable extension panels (RFC 0011).
+/// Dockable extension panels.
 ///
 /// Extensions that declare panels in their manifest export this interface in addition to
 /// `extension` (by targeting `world kirin-panels`).

@@ -14,7 +14,9 @@ use kirin_core::note::Note;
 use zgui::prelude::*;
 
 pub use self::projects::{Projects, State as Project, Status as ProjectStatus};
+use crate::state::App;
 use crate::state::reactive::Channel;
+use crate::widgets::alerts::NotificationCenter;
 
 /// Key of a main window. Its program views and projects are keyed by it.
 ///
@@ -66,9 +68,10 @@ pub struct Hub {
     ///
     /// Function headings in the listing show them. The prototypes are not saved.
     pub signatures: RwSignal<BTreeMap<(String, u64), String>, LocalStorage>,
-    /// Activity message of each owner (e.g. a panel or a task) for the status bar. An owner
-    /// has at most one message.
-    pub activity: RwSignal<BTreeMap<u64, String>, LocalStorage>,
+    /// Decompiler panels currently decompiling or saving an edit. Background decoding pauses
+    /// while this set is non-empty.
+    pub decompiler_busy: RwSignal<BTreeSet<u64>, LocalStorage>,
+    notifications: NotificationCenter,
     /// Decompiler panels with an unsaved edit. Program views cannot close while any are listed.
     pub annotation_drafts: RwSignal<BTreeSet<u64>, LocalStorage>,
     /// Panel that owns the current selection gesture, keyed by program source. The map is not
@@ -79,7 +82,7 @@ pub struct Hub {
 }
 
 impl Hub {
-    pub fn new() -> Self {
+    pub fn new(notifications: NotificationCenter) -> Self {
         Self {
             sources: RwSignal::new_local(Sources::default()),
             contexts: RwSignal::new_local(BTreeMap::new()),
@@ -87,7 +90,8 @@ impl Hub {
             baselines: RwSignal::new_local(BTreeMap::new()),
             decoding: RwSignal::new_local(BTreeSet::new()),
             signatures: RwSignal::new_local(BTreeMap::new()),
-            activity: RwSignal::new_local(BTreeMap::new()),
+            decompiler_busy: RwSignal::new_local(BTreeSet::new()),
+            notifications,
             annotation_drafts: RwSignal::new_local(BTreeSet::new()),
             selection_owners: StoredValue::new_local(BTreeMap::new()),
             reveal: Channel::new(),
@@ -95,22 +99,37 @@ impl Hub {
         }
     }
 
-    /// Sets or clears the activity message of `owner`. Writes nothing if it is unchanged.
-    pub fn set_activity(self, owner: u64, message: Option<String>) {
-        let unchanged = self
-            .activity
-            .with_untracked(|a| a.get(&owner) == message.as_ref());
-        if unchanged {
-            return;
-        }
-        self.activity.update(|a| match message {
+    /// Sets or clears an indeterminate progress message for `owner`. Writes nothing if unchanged.
+    pub fn set_progress(self, owner: u64, message: Option<String>) {
+        match message {
             Some(message) => {
-                a.insert(owner, message);
+                self.update_decompiler_busy(owner, true);
+                self.notifications
+                    .set_progress(owner, None, None, message, None);
             }
             None => {
-                a.remove(&owner);
+                self.update_decompiler_busy(owner, false);
+                self.notifications.clear(owner);
             }
-        });
+        }
+    }
+
+    fn update_decompiler_busy(self, owner: u64, busy: bool) {
+        let is_decompiler = App::current()
+            .is_some_and(|app| app.panels.kind(owner) == Some(crate::panels::decompiler::KIND));
+        if !is_decompiler {
+            return;
+        }
+        let present = self.decompiler_busy.with_untracked(|set| set.contains(&owner));
+        if busy && !present {
+            self.decompiler_busy.update(|set| {
+                set.insert(owner);
+            });
+        } else if !busy && present {
+            self.decompiler_busy.update(|set| {
+                set.remove(&owner);
+            });
+        }
     }
 
     /// Returns the knowledge of the project that contains `image`.
@@ -146,11 +165,5 @@ impl Hub {
     /// Returns the main window that owns `panel`.
     pub fn window_of(self, panel: PanelId) -> Option<WindowKey> {
         self.sources.with(|s| s.programs.get(&panel).copied())
-    }
-}
-
-impl Default for Hub {
-    fn default() -> Self {
-        Self::new()
     }
 }

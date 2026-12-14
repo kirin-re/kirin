@@ -2,7 +2,7 @@
 
 use crate::{
     State,
-    sections::{common_v0_1_0::error_of, unexpected},
+    interfaces::{common_v0_1_0::error_of, unexpected},
     worlds::v0_1_0::kirin::extension::{common, dialogs, ui},
 };
 use kirin_extension_protocol::{Call, Return, dialogs as proto, ui as proto_ui};
@@ -24,13 +24,13 @@ fn field_of(field: ui::Field) -> proto_ui::Field {
         ui::FieldKind::Choice(c) => proto_ui::FieldKind::Choice(proto_ui::ChoiceField {
             initial: c.initial,
             options: c
-                .options
-                .into_iter()
-                .map(|o| proto_ui::ChoiceOption {
+               .options
+               .into_iter()
+               .map(|o| proto_ui::ChoiceOption {
                     value: o.value,
                     label: o.label,
                 })
-                .collect(),
+               .collect(),
         }),
     };
     proto_ui::Field {
@@ -109,8 +109,8 @@ impl dialogs::Host for State {
         };
         match self.call(Call::Dialogs(proto::Call::Form(proto_form)))? {
             Return::Dialogs(proto::Return::Form(res)) => Ok(res
-                .map(|opt| opt.map(|vals| vals.into_iter().map(field_value_to_wit).collect()))
-                .map_err(error_of)),
+               .map(|opt| opt.map(|vals| vals.into_iter().map(field_value_to_wit).collect()))
+               .map_err(error_of)),
             other => Err(unexpected(other)),
         }
     }
@@ -122,13 +122,13 @@ impl dialogs::Host for State {
     ) -> wasmtime::Result<Result<Option<dialogs::File>, common::Error>> {
         match self.call(Call::Dialogs(proto::Call::OpenFile { title, extensions }))? {
             Return::Dialogs(proto::Return::OpenFile(res)) => Ok(res
-                .map(|opt| {
+               .map(|opt| {
                     opt.map(|file| dialogs::File {
                         name: file.name,
                         content: file.content,
                     })
                 })
-                .map_err(error_of)),
+               .map_err(error_of)),
             other => Err(unexpected(other)),
         }
     }

@@ -116,9 +116,14 @@ impl Panels {
         removed
     }
 
-    /// Returns the specification of panels of `kind`.
+    /// Returns the specification of panels of `kind`, tracking kind registrations.
     pub fn spec(self, kind: PanelKind) -> Option<KindSpec> {
         let _ = self.kinds_version.get();
+        self.spec_untracked(kind)
+    }
+
+    /// Returns the specification of panels of `kind` without subscribing to `kinds_version`.
+    pub fn spec_untracked(self, kind: PanelKind) -> Option<KindSpec> {
         self.kinds
             .with_value(|k| k.get(kind).map(|(_, spec)| spec.clone()))
     }
@@ -163,6 +168,12 @@ impl Panels {
         self.entries
             .try_with_value(|e| e.get(&id).map(|e| e.kind))
             .flatten()
+    }
+
+    /// Returns the kind of panel `id`, subscribing to panel open/replace updates.
+    pub fn tracked_kind(self, id: PanelId) -> Option<PanelKind> {
+        self.open
+            .with(|o| o.iter().rev().find(|(own, _)| *own == id).map(|(_, k)| *k))
     }
 
     /// Returns all panels of `kind` in creation order.

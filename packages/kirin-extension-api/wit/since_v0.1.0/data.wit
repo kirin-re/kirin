@@ -1,6 +1,6 @@
 package kirin:extension@0.1.0;
 
-/// Reading and changing how mapped byte ranges are classified (code, undefined, or data) (RFC 0013).
+/// Reading and changing how mapped byte ranges are classified (code, undefined, or data).
 interface data {
     use common.{address, address-range, error};
 

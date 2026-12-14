@@ -130,44 +130,148 @@
 }
 
 .kirin-status-segment {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    height: 100%;
     flex-shrink: 1;
     min-width: 0;
     max-width: 260px;
-    align-items: center;
     gap: 4px;
     padding: 0 10px;
     border-right: 1px solid var(--kirin-chrome-border);
-    display: flex;
+}
+
+.kirin-status-segment--right {
+    max-width: 280px;
+    border-right: 0;
+    border-left: 1px solid var(--kirin-chrome-border);
+}
+
+.kirin-status-segment--interactive {
+    align-items: stretch;
+    padding: 0;
 }
 
 .kirin-status-segment--fixed {
     flex-shrink: 0;
 }
 
-.kirin-status-program {
-    color: var(--zui-color-foreground);
-}
-
-.kirin-status-button:hover {
-    background-color: var(--zui-color-muted);
-    color: var(--zui-color-foreground);
-}
-
-.kirin-status-task {
-    flex-shrink: 1;
+/* Three-class selector beats zgui_ui's lazily-installed `:scope[data-size="xs"]` (0,2,0) height
+   and border rules while keeping the standard ghost button hover and focus styling. */
+.kirin-statusbar .kirin-status-segment__button.kirin-status-segment__button {
+    height: 100%;
     min-width: 0;
-    align-items: center;
-    gap: var(--zui-space-sm);
     padding: 0 10px;
-    border-left: 1px solid var(--kirin-chrome-border);
-    max-width: 280px;
+    border: 0;
+    border-radius: 0;
+    font-size: var(--zui-type-size-sm);
+    font-weight: var(--zui-type-weight-normal);
+    color: var(--zui-color-muted-foreground);
 }
 
+.kirin-statusbar .kirin-status-segment__button.kirin-status-segment__button:hover {
+    color: var(--zui-color-accent-foreground);
+}
 
+.kirin-statusbar .kirin-status-program.kirin-status-program {
+    color: var(--zui-color-foreground);
+}
+
+.kirin-statusbar .kirin-status-address.kirin-status-address {
+    gap: 0;
+}
+
+.kirin-statusbar .kirin-status-address__hex {
+    font-family: var(--kirin-font-mono);
+    font-variant-ligatures: none;
+}
+
+.kirin-status-tooltip-trigger {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    min-width: 0;
+}
+
+.kirin-statusbar .kirin-status-task.kirin-status-task {
+    gap: 8px;
+}
+
+.kirin-statusbar .kirin-status-segment__button.kirin-status-segment__button > .kirin-status-notif-icon {
+    margin-inline-start: 0;
+    margin-inline-end: 0;
+}
+
+/* Doubled selector wins over zgui_ui's lazily-installed .zui-progress (width: 100%; height: 8px). */
+.kirin-status-task__progress.kirin-status-task__progress {
+    width: 44px;
+    height: 4px;
+    flex: none;
+}
+
+.kirin-status-task__count {
+    flex: none;
+    padding: 0 5px;
+    border-radius: var(--zui-radius-sm);
+    background-color: var(--zui-color-muted);
+    color: var(--zui-color-muted-foreground);
+    font-size: var(--zui-type-size-xs);
+}
+
+.kirin-status-task__unread {
+    flex: none;
+    padding: 0 5px;
+    border-radius: var(--zui-radius-sm);
+    background-color: var(--zui-color-primary);
+    color: var(--zui-color-primary-foreground);
+    font-size: var(--zui-type-size-xs);
+}
+
+.kirin-status-notif-icon {
+    width: 13px;
+    height: 13px;
+    color: var(--zui-color-muted-foreground);
+}
 
 .kirin-status-spinner {
     width: 12px;
     height: 12px;
+}
+
+/* Doubled selector wins over zgui_ui's lazily-installed PopoverStyle (:scope { width: 288px }). */
+.kirin-progress-popover.kirin-progress-popover {
+    width: 420px;
+    max-width: 90vw;
+}
+
+.kirin-progress-popover__header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--zui-space-sm);
+}
+
+.kirin-progress-popover__list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: var(--zui-space-xs);
+    max-height: clamp(240px, calc(100vh - 140px), 720px);
+    overflow-y: auto;
+}
+
+.kirin-progress-popover__section {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding: 2px 2px 0;
+}
+
+.kirin-progress-popover__empty {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding: 8px 4px;
 }
 
 /* Palette */
@@ -511,27 +615,4 @@
     .kirin-welcome__shortcuts { flex: none; width: 100%; }
 }
 
-.kirin-status-analysis {
-    flex-shrink: 0;
-    max-width: 340px;
-    align-items: center;
-    gap: var(--zui-space-sm);
-    padding: 0 10px;
-    border-left: 1px solid var(--kirin-chrome-border);
-}
-
-/* The pause button's own padding already spaces its icon from the window edge. */
-.kirin-status-analysis > .zui-button { margin-right: -4px; }
-
-.kirin-status-analysis__label {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-/* The class is doubled to win over the bar's own full width, whose sheet installs when the first
-   bar appears. */
-.kirin-status-analysis__progress.kirin-status-analysis__progress {
-    flex-shrink: 0;
-    width: 48px;
-}
 

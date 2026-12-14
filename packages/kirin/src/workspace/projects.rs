@@ -166,6 +166,7 @@ async fn open_in(workspace: Workspace, load: Load) -> bool {
                     crate::workspace::import::analyze_again(target, options);
                 }
             }
+            crate::extensions::on_program_opened(workspace);
             log::info!(target: "kirin::ui", "Opened project {label}");
             true
         }

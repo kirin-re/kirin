@@ -4,7 +4,7 @@
 
 ## Summary
 
-The API uses semantic versioning in its WIT package names, such as `kirin:extension@0.1.0`. Released WIT files are frozen and never edited. To avoid duplicating thousands of lines of adapter code across every release, **additions are batched into one API version per Kirin release**, and **unchanged section interfaces are composed across versions** so they share a single host adapter implementation. The protocol between Kirin and the host always follows the newest API version, so Kirin itself never branches on API versions.
+The API uses semantic versioning in its WIT package names, such as `kirin:extension@0.1.0`. Released WIT files are frozen and never edited. To avoid duplicating thousands of lines of adapter code across every release, **additions are batched into one API version per Kirin release**, and **unchanged interface interfaces are composed across versions** so they share a single host adapter implementation. The protocol between Kirin and the host always follows the newest API version, so Kirin itself never branches on API versions.
 
 ## Versions
 
@@ -17,20 +17,20 @@ Additions are **batched into at most one API version per Kirin release** rather 
 
 ## Per-interface composition
 
-Copying the entire WIT directory and a full adapter module for every release scales poorly once the API has a dozen or more sections. Instead, each Kirin API release defines a `world kirin` that imports each section at the **last version where that section changed**:
+Copying the entire WIT directory and a full adapter module for every release scales poorly once the API has a dozen or more interfaces. Instead, each Kirin API release defines a `world kirin` that imports each interface at the **last version where that interface changed**:
 
 ```
 packages/kirin-extension-api/wit/
-    since_v0.1.0/     frozen once 0.1.0 is released (world kirin@0.1.0 + v0.1.0 sections)
-    since_v0.2.0/     world kirin@0.2.0: imports unchanged v0.1.0 sections + new/changed v0.2.0 sections
+    since_v0.1.0/     frozen once 0.1.0 is released (world kirin@0.1.0 + v0.1.0 interfaces)
+    since_v0.2.0/     world kirin@0.2.0: imports unchanged v0.1.0 interfaces + new/changed v0.2.0 interfaces
 packages/kirin-extension-host/src/
-    sections/         one adapter per (section, interface version), shared across worlds
+    interfaces/         one adapter per (section, interface version), shared across worlds
     worlds/
-        v0_1_0.rs     binds world kirin@0.1.0 and wires its section adapters
-        v0_2_0.rs     binds world kirin@0.2.0 and reuses unchanged section adapters
+        v0_1_0.rs     binds world kirin@0.1.0 and wires its interface adapters
+        v0_2_0.rs     binds world kirin@0.2.0 and reuses unchanged interface adapters
 ```
 
-When `0.2.0` adds a `dialogs` section without changing `functions` or `references`, `world kirin@0.2.0` still imports `functions@0.1.0` and `references@0.1.0`, and `worlds/v0_2_0.rs` links the existing `sections/functions_v0_1_0.rs` adapter directly. Only sections whose WIT actually changed get a new interface version and adapter.
+When `0.2.0` adds a `dialogs` interface without changing `functions` or `references`, `world kirin@0.2.0` still imports `functions@0.1.0` and `references@0.1.0`, and `worlds/v0_2_0.rs` links the existing `interfaces/functions_v0_1_0.rs` adapter directly. Only interfaces whose WIT actually changed get a new interface version and adapter.
 
 A released WIT directory is never edited, not even to fix a comment, because extension authors copy it into their own builds.
 
@@ -38,19 +38,19 @@ A released WIT directory is never edited, not even to fix a comment, because ext
 
 The host reads the version from the name of the component's `extension` export, such as `kirin:extension/extension@0.1.0`, and dispatches to that version's world module. A component that exports no `extension` interface, or one of a version that the host does not know, fails to load with a message that names the version it found.
 
-Because the version is in the export name, every toolchain records it without any work from the extension author. A version marker in a custom section, as Zed uses, would need each language's bindings to emit that section.
+Because the version is in the export name, every toolchain records it without any work from the extension author. A version marker in a custom interface, as Zed uses, would need each language's bindings to emit that interface.
 
 ## Adapters
 
 Each world module:
 
 1. generates Wasmtime bindings for its frozen world,
-2. wires the shared section adapters for every interface version that the world imports, and
+2. wires the shared interface adapters for every interface version that the world imports, and
 3. converts exported calls and results between that world's version and the protocol.
 
-When a newer version changes a type, the protocol follows the newer version, and older section adapters convert. For example, if `0.2.0` adds a field to `function`, the protocol gains the field, and the `functions@0.1.0` adapter drops it when answering. If `0.2.0` removes a function, the `0.1.0` adapter keeps implementing it on top of what remains, or returns `error.invalid` if that is impossible.
+When a newer version changes a type, the protocol follows the newer version, and older interface adapters convert. For example, if `0.2.0` adds a field to `function`, the protocol gains the field, and the `functions@0.1.0` adapter drops it when answering. If `0.2.0` removes a function, the `0.1.0` adapter keeps implementing it on top of what remains, or returns `error.invalid` if that is impossible.
 
-Kirin's services never see a version. Any compatibility behavior that only an old version needs lives in that version's section adapter.
+Kirin's services never see a version. Any compatibility behavior that only an old version needs lives in that version's interface adapter.
 
 ## Protocol version
 
@@ -58,7 +58,7 @@ The protocol between Kirin and the host is not the API. It changes whenever the 
 
 ## Dropping a version
 
-Kirin may stop running an API version, but only in a Kirin release whose notes say so, and never within a year of the version being superseded. Dropping a version deletes its world module and any section adapters that no remaining world imports. The host then refuses those extensions with a message that names the oldest version it runs.
+Kirin may stop running an API version, but only in a Kirin release whose notes say so, and never within a year of the version being superseded. Dropping a version deletes its world module and any interface adapters that no remaining world imports. The host then refuses those extensions with a message that names the oldest version it runs.
 
 ## Release rules
 

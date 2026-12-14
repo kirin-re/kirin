@@ -138,7 +138,7 @@ fn refocus(context: Context) {
 
 fn toast(context: Context, tone: Tone, message: impl Into<String>) {
     let window = context.here().map(|h| h.id());
-    App::get().toasts.show(window, tone, message);
+    App::get().notifications.show(window, tone, message);
 }
 
 /// Creates the inline input that replaces the entry's label.

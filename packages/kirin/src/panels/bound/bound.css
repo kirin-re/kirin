@@ -25,7 +25,7 @@
     min-width: 0;
     padding: 0 var(--kirin-sidebar-inset);
 }
-.kirin-bound__bar > .kirin-filter { flex: 1; min-width: 0; }
+.kirin-bound__bar > .kirin-search-bar { flex: 1; min-width: 0; }
 
 /* Symbol kinds, from the theme's base palette, whose hues stay distinct in every theme. */
 .kirin-symbol-function, .kirin-symbol-library { color: var(--zui-color-primary); }

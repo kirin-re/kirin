@@ -1,8 +1,8 @@
-//! Messages for the `instructions` section.
+//! Messages for the `instructions` interface.
 
 use serde::{Deserialize, Serialize};
 
-/// Call of the `instructions` section.
+/// Call of the `instructions` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Instructions {

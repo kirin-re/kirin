@@ -1,8 +1,8 @@
-//! Adapter for `kirin:extension/types@0.1.0` (RFC 0013).
+//! Adapter for `kirin:extension/types@0.1.0`.
 
 use crate::{
     State,
-    sections::{common_v0_1_0::error_of, unexpected},
+    interfaces::{common_v0_1_0::error_of, unexpected},
     worlds::v0_1_0::kirin::extension::{common, types},
 };
 use kirin_extension_protocol::{Call, Return, types as proto};
@@ -52,14 +52,14 @@ fn body_of(body: proto::TypeBody) -> types::TypeBody {
             signed: e.signed,
             is_flags: e.flags,
             members: e
-                .members
-                .into_iter()
-                .map(|m| types::EnumMember {
+               .members
+               .into_iter()
+               .map(|m| types::EnumMember {
                     name: m.name,
                     value: m.value,
                     comment: m.comment,
                 })
-                .collect(),
+               .collect(),
         }),
         proto::TypeBody::Typedef(t) => types::TypeBody::TypedefType(t),
         proto::TypeBody::Function(f) => types::TypeBody::FunctionType(f),

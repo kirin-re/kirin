@@ -1,4 +1,4 @@
-//! Service for the `data` extension API section (RFC 0013).
+//! Service for the `data` extension API interface.
 
 use crate::{
     extensions::session::{PAGE, Session},
@@ -22,27 +22,27 @@ impl Session<'_> {
             Call::Classifications { start, limit } => {
                 let table = self.knowledge.types_with_batch(self.program, &self.batch);
                 let ranges = self
-                    .knowledge
-                    .classifications_with_batch(self.program, &self.batch)
-                    .unwrap_or_default();
+                   .knowledge
+                   .classifications_with_batch(self.program, &self.batch)
+                   .unwrap_or_default();
                 let page = ranges
-                    .into_iter()
-                    .filter(|r| r.range.start >= start)
-                    .take(limit.min(PAGE) as usize)
-                    .filter_map(|r| proto_classified_range(&table, r))
-                    .collect();
+                   .into_iter()
+                   .filter(|r| r.range.start >= start)
+                   .take(limit.min(PAGE) as usize)
+                   .filter_map(|r| proto_classified_range(&table, r))
+                   .collect();
                 Return::Classifications(page)
             }
             Call::ClassificationAt(address) => {
                 let table = self.knowledge.types_with_batch(self.program, &self.batch);
                 let ranges = self
-                    .knowledge
-                    .classifications_with_batch(self.program, &self.batch)
-                    .unwrap_or_default();
+                   .knowledge
+                   .classifications_with_batch(self.program, &self.batch)
+                   .unwrap_or_default();
                 let found = ranges
-                    .into_iter()
-                    .find(|r| r.range.contains(&address))
-                    .and_then(|r| proto_classified_range(&table, r));
+                   .into_iter()
+                   .find(|r| r.range.contains(&address))
+                   .and_then(|r| proto_classified_range(&table, r));
                 Return::Classification(found)
             }
             Call::Classify { range, kind } => {
@@ -71,7 +71,7 @@ impl Session<'_> {
                 if matches!(kind, DataType::StringData(_)) {
                     return Return::Defined(Err(CallError::Invalid(
                         "define-data cannot determine string length; use classify with an explicit range"
-                            .into(),
+                           .into(),
                     )));
                 }
                 let table = self.knowledge.types_with_batch(self.program, &self.batch);

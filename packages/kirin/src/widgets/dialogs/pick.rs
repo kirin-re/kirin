@@ -117,7 +117,7 @@ pub async fn save_file(request: SaveFile) -> Option<PathBuf> {
 fn report(message: String) {
     match crate::state::App::current() {
         Some(app) => app
-            .toasts
+            .notifications
             .show(None, crate::widgets::alerts::Tone::Error, message),
         None => log::error!(target: "kirin::ui", "{message}"),
     }

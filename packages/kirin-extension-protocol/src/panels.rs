@@ -1,4 +1,4 @@
-//! Dockable extension panel types (RFC 0011).
+//! Dockable extension panel types.
 
 use serde::{Deserialize, Serialize};
 

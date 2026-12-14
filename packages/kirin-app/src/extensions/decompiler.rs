@@ -1,4 +1,4 @@
-//! Answers to calls of the `decompiler` section (RFC 0014).
+//! Answers to calls of the `decompiler` interface.
 
 use crate::{
     decompile::{Decompilation as AppDecompilation, DecompileRequest},
@@ -17,7 +17,7 @@ use kirin_extension_protocol::{
     },
 };
 
-/// Maximum distinct uncached decompilations permitted in a single extension run (RFC 0014).
+/// Maximum distinct uncached decompilations permitted in a single extension run.
 pub const MAX_DECOMPILES_PER_RUN: usize = 128;
 
 fn lang_to_core(l: OutputLanguage) -> CoreOutputLanguage {
@@ -38,8 +38,8 @@ fn lang_from_core(l: CoreOutputLanguage) -> OutputLanguage {
 
 fn lang_from_id(id: &str) -> OutputLanguage {
     CoreOutputLanguage::parse(id)
-        .map(lang_from_core)
-        .unwrap_or(OutputLanguage::C)
+       .map(lang_from_core)
+       .unwrap_or(OutputLanguage::C)
 }
 
 fn lang_cache_key(language: Option<CoreOutputLanguage>) -> u8 {
@@ -105,17 +105,17 @@ fn to_proto_decompilation(
         code: display.code.clone(),
         body: display.body.clone(),
         line_mappings: display
-            .mappings
-            .iter()
-            .map(|m| LineMapping {
+           .mappings
+           .iter()
+           .map(|m| LineMapping {
                 line: m.line as u32,
                 addresses: m.addresses.clone(),
             })
-            .collect(),
+           .collect(),
         variables: display
-            .variables
-            .iter()
-            .map(|v| Variable {
+           .variables
+           .iter()
+           .map(|v| Variable {
                 selector: resolve_selector(baseline, v),
                 name: v.name.clone(),
                 kind: v.kind.clone(),
@@ -126,12 +126,12 @@ fn to_proto_decompilation(
                 addresses: v.addresses.clone(),
                 type_name: v.ty.clone(),
             })
-            .collect(),
+           .collect(),
         tokens: if include_tokens {
             display
-                .tokens
-                .iter()
-                .map(|t| Token {
+               .tokens
+               .iter()
+               .map(|t| Token {
                     start: t.range.start as u32,
                     end: t.range.end as u32,
                     kind: token_kind_from_core(t.kind),
@@ -152,19 +152,19 @@ fn to_proto_decompilation(
                         prototype: c.prototype.clone(),
                     }),
                 })
-                .collect()
+               .collect()
         } else {
             Vec::new()
         },
         recovered_types: display
-            .types
-            .iter()
-            .map(|rt| RecoveredType {
+           .types
+           .iter()
+           .map(|rt| RecoveredType {
                 name: rt.name.clone(),
                 definition: rt.definition.clone(),
                 size: rt.size,
             })
-            .collect(),
+           .collect(),
         warnings: display.warnings.clone(),
     }
 }
@@ -208,8 +208,8 @@ impl Session<'_> {
         };
         let request = DecompileRequest::with_cancellation(self.cancel.clone()).in_language(language);
         request
-            .run_with_knowledge(source, self.program, entry, Some(self.knowledge))
-            .map_err(DecompileError::Failed)
+           .run_with_knowledge(source, self.program, entry, Some(self.knowledge))
+           .map_err(DecompileError::Failed)
     }
 
     fn baseline_variable(
@@ -226,12 +226,12 @@ impl Session<'_> {
             }
         })?;
         let variable = decomp
-            .baseline
-            .variables
-            .iter()
-            .find(|v| v.name == selector)
-            .cloned()
-            .ok_or_else(|| {
+           .baseline
+           .variables
+           .iter()
+           .find(|v| v.name == selector)
+           .cloned()
+           .ok_or_else(|| {
                 CallError::Invalid(format!(
                     "no local variable with selector '{selector}' in function 0x{entry:x}"
                 ))
@@ -251,16 +251,16 @@ impl Session<'_> {
             } => {
                 let lang = language.map(lang_to_core);
                 let result = self
-                    .get_or_decompile(entry, lang)
-                    .map(|decomp| to_proto_decompilation(decomp, include_tokens));
+                   .get_or_decompile(entry, lang)
+                   .map(|decomp| to_proto_decompilation(decomp, include_tokens));
                 Return::Decompiled(result)
             }
             Call::Language(entry) => {
                 let loc = self.program.location(entry);
                 let lang = self
-                    .knowledge
-                    .decompiler_language_with_batch(&loc, &self.batch)
-                    .map(lang_from_core);
+                   .knowledge
+                   .decompiler_language_with_batch(&loc, &self.batch)
+                   .map(lang_from_core);
                 Return::Language(lang)
             }
             Call::RenameLocal {
@@ -276,8 +276,8 @@ impl Session<'_> {
                     Err(err) => return Return::Edited(Err(err)),
                 };
                 let result = self
-                    .knowledge
-                    .batch_local_name(
+                   .knowledge
+                   .batch_local_name(
                         &mut self.batch,
                         self.program,
                         &baseline,
@@ -285,7 +285,7 @@ impl Session<'_> {
                         &selector,
                         &name,
                     )
-                    .map_err(CallError::Invalid);
+                   .map_err(CallError::Invalid);
                 Return::Edited(result)
             }
             Call::SetLocalType {
@@ -311,8 +311,8 @@ impl Session<'_> {
                     None => None,
                 };
                 let result = self
-                    .knowledge
-                    .batch_local_type(
+                   .knowledge
+                   .batch_local_type(
                         &mut self.batch,
                         self.program,
                         &baseline,
@@ -320,7 +320,7 @@ impl Session<'_> {
                         &selector,
                         parsed.as_ref(),
                     )
-                    .map_err(CallError::Invalid);
+                   .map_err(CallError::Invalid);
                 Return::Edited(result)
             }
             Call::SetLocalComment {
@@ -336,8 +336,8 @@ impl Session<'_> {
                     Err(err) => return Return::Edited(Err(err)),
                 };
                 let result = self
-                    .knowledge
-                    .batch_local_comment(
+                   .knowledge
+                   .batch_local_comment(
                         &mut self.batch,
                         self.program,
                         &baseline,
@@ -345,7 +345,7 @@ impl Session<'_> {
                         &selector,
                         &comment,
                     )
-                    .map_err(CallError::Invalid);
+                   .map_err(CallError::Invalid);
                 Return::Edited(result)
             }
             Call::SetCallSignature {
@@ -372,15 +372,15 @@ impl Session<'_> {
                     None => None,
                 };
                 let result = self
-                    .knowledge
-                    .batch_call_signature(
+                   .knowledge
+                   .batch_call_signature(
                         &mut self.batch,
                         self.program,
                         entry,
                         call_address,
                         parsed.as_ref(),
                     )
-                    .map_err(CallError::Invalid);
+                   .map_err(CallError::Invalid);
                 Return::Edited(result)
             }
             Call::SetLanguage { entry, language } => {
@@ -388,14 +388,14 @@ impl Session<'_> {
                     return Return::Edited(Err(CallError::Denied(Permission::EditProject)));
                 }
                 let result = self
-                    .knowledge
-                    .batch_decompiler_language(
+                   .knowledge
+                   .batch_decompiler_language(
                         &mut self.batch,
                         self.program,
                         entry,
                         language.map(lang_to_core),
                     )
-                    .map_err(CallError::Invalid);
+                   .map_err(CallError::Invalid);
                 Return::Edited(result)
             }
         }
@@ -436,9 +436,9 @@ mod tests {
     impl TempDir {
         fn new(label: &str) -> Self {
             let unique = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
+               .duration_since(std::time::UNIX_EPOCH)
+               .unwrap()
+               .as_nanos();
             let path = std::env::temp_dir().join(format!(
                 "kirin-rfc0014-test-{label}-{}-{unique}",
                 std::process::id()
@@ -903,7 +903,7 @@ mod tests {
                 &dir,
                 &[Permission::EditProject],
             )
-            .with_test_decompiler(&provider);
+           .with_test_decompiler(&provider);
 
             // 1. Define a struct in the same run via types::define-types.
             match session.answer(ProtoCall::Types(TypeCall::DefineTypes(
@@ -974,7 +974,7 @@ mod tests {
 
         // Commit atomically.
         let committed = knowledge
-            .commit_batch_merging(
+           .commit_batch_merging(
                 base_rev,
                 Action::RunExtension {
                     extension: "AutoLabeler".into(),
@@ -982,7 +982,7 @@ mod tests {
                 },
                 batch,
             )
-            .expect("atomic commit should succeed");
+           .expect("atomic commit should succeed");
 
         assert_eq!(committed.local_names(&loc).unwrap().len(), 1);
         assert_eq!(committed.local_names(&loc).unwrap()[0].name, "pkt");
@@ -1000,8 +1000,8 @@ mod tests {
 
         // Single undo reverts everything cleanly.
         let undone = committed
-            .undo(committed.revision())
-            .expect("undo should succeed");
+           .undo(committed.revision())
+           .expect("undo should succeed");
         assert!(undone.local_names(&loc).unwrap().is_empty());
         assert!(undone.local_types(&loc).is_empty());
         assert!(undone.local_comments(&loc).unwrap().is_empty());
@@ -1025,16 +1025,16 @@ mod tests {
             program.layout,
             kirin_core::types::Provenance::User,
         )
-        .unwrap();
+       .unwrap();
         let (pkt_id, pkt_def) = parsed.types.into_iter().next().unwrap();
         let knowledge = knowledge
-            .edit_types(
+           .edit_types(
                 knowledge.revision(),
                 &program,
                 Action::CreateType { name: "Packet".into() },
                 &[TypeEdit::Set(pkt_id, pkt_def)],
             )
-            .unwrap();
+           .unwrap();
         let base_rev = knowledge.revision();
 
         // Extension stages set-local-type referencing `struct Packet`.
@@ -1046,7 +1046,7 @@ mod tests {
                 &dir,
                 &[Permission::EditProject],
             )
-            .with_test_decompiler(&provider);
+           .with_test_decompiler(&provider);
             assert_eq!(
                 session.answer(ProtoCall::Decompiler(DecompCall::SetLocalType {
                     entry,
@@ -1060,13 +1060,13 @@ mod tests {
 
         // Meanwhile, user deletes `struct Packet`.
         let newer = knowledge
-            .edit_types(
+           .edit_types(
                 knowledge.revision(),
                 &program,
                 Action::DeleteType { name: "Packet".into(), untyped: 0 },
                 &[TypeEdit::Remove(pkt_id)],
             )
-            .unwrap();
+           .unwrap();
 
         // Committing the batch must fail due to dangling type reference.
         let err = match newer.commit_batch_merging(

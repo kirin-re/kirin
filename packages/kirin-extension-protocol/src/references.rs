@@ -1,9 +1,9 @@
-//! Messages for the `references` section.
+//! Messages for the `references` interface.
 
 use kirin_core::program::ReferenceKind;
 use serde::{Deserialize, Serialize};
 
-/// Call of the `references` section.
+/// Call of the `references` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     ReferencesTo {

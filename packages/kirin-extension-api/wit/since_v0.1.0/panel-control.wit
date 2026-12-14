@@ -1,0 +1,7 @@
+package kirin:extension@0.1.0;
+
+/// Host-side panel refresh control callable from commands and background services.
+interface panel-control {
+    /// Requests Kirin to re-render an open panel of this extension in the owning workspace.
+    invalidate: func(panel: string);
+}

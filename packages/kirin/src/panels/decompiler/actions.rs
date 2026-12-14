@@ -507,7 +507,7 @@ impl Decompiler {
             .update_value(|inner| inner.request = Some(request.clone()));
         self.pending.set(true);
         self.saving.set(true);
-        app.hub.set_activity(self.id, Some(activity));
+        app.hub.set_progress(self.id, Some(activity));
         let here = self.here();
         let edit = knowledge::edit(&image, move || work(&source, &program, &document, &request));
         self.spawn(async move {
@@ -515,9 +515,9 @@ impl Decompiler {
             self.inner.update_value(|inner| inner.request = None);
             self.pending.set(false);
             self.saving.set(false);
-            app.hub.set_activity(self.id, None);
+            app.hub.set_progress(self.id, None);
             if let Err(error) = result {
-                app.toasts.show(
+                app.notifications.show(
                     here.map(|h| h.id()),
                     Tone::Error,
                     tr!("decompiler-edit-failed", failure = failure, error = error),

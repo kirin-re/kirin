@@ -1,8 +1,8 @@
-//! Adapter for `kirin:extension/data@0.1.0` (RFC 0013).
+//! Adapter for `kirin:extension/data@0.1.0`.
 
 use crate::{
     State,
-    sections::{common_v0_1_0::error_of, unexpected},
+    interfaces::{common_v0_1_0::error_of, unexpected},
     worlds::v0_1_0::kirin::extension::{common, data},
 };
 use kirin_extension_protocol::{Call, Return, data as proto};
@@ -121,9 +121,9 @@ impl data::Host for State {
     ) -> wasmtime::Result<Vec<data::ClassifiedRange>> {
         match self.call(Call::Data(proto::Call::Classifications { start, limit }))? {
             Return::Data(proto::Return::Classifications(ranges)) => Ok(ranges
-                .into_iter()
-                .map(classified_range_from_proto)
-                .collect()),
+               .into_iter()
+               .map(classified_range_from_proto)
+               .collect()),
             other => Err(unexpected(other)),
         }
     }
@@ -161,11 +161,11 @@ impl data::Host for State {
             kind: data_type_to_proto(kind),
         }))? {
             Return::Data(proto::Return::Defined(res)) => Ok(res
-                .map(|r| common::AddressRange {
+               .map(|r| common::AddressRange {
                     start: r.start,
                     end: r.end,
                 })
-                .map_err(error_of)),
+               .map_err(error_of)),
             other => Err(unexpected(other)),
         }
     }

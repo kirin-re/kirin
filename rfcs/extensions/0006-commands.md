@@ -99,7 +99,7 @@ enum invocation-source {
 }
 ```
 
-The invocation identifies what the user targeted without bundling full program data. An extension reads full details through the other sections. Modeling `subject` as a variant lets `always` commands run without a fake `0` address and lets decompiler context-menu commands act on locals, fields, and types that have no virtual address of their own.
+The invocation identifies what the user targeted without bundling full program data. An extension reads full details through the other interfaces. Modeling `subject` as a variant lets `always` commands run without a fake `0` address and lets decompiler context-menu commands act on locals, fields, and types that have no virtual address of their own.
 
 ### One run at a time
 

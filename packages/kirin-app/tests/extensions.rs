@@ -214,6 +214,8 @@ fn an_extension_reads_the_program_and_edits_it_in_one_undo_step() {
                 references: &references,
                 knowledge: &knowledge,
                 granted,
+                network: extensions::NetworkPolicy::DenyAll,
+                filesystem: extensions::FilesystemPolicy::None,
                 preferences: None,
                 storage_folder: Some(&folder),
                 dialogs: None,
@@ -339,7 +341,7 @@ fn lazy_resident_host_and_sections_on_sample_program() {
         serde_json::json!(42), // wrong type -> falls back to default
     )]);
     let resolved_default =
-        extensions::preferences::resolve(&extension.manifest, Some(&invalid_stored));
+        extensions::preferences::resolve(&extension.manifest, Some(&invalid_stored), &extensions::FilesystemPolicy::None);
     assert_eq!(
         resolved_default.get("comment-prefix"),
         Some(&PreferenceValue::Text("Called from".into()))
@@ -519,6 +521,8 @@ fn lazy_resident_host_and_sections_on_sample_program() {
             references: &references,
             knowledge: &knowledge,
             granted: &[],
+            network: extensions::NetworkPolicy::DenyAll,
+            filesystem: extensions::FilesystemPolicy::None,
             preferences: None,
             storage_folder: Some(&folder),
             dialogs: None,
@@ -554,6 +558,8 @@ fn lazy_resident_host_and_sections_on_sample_program() {
             references: &references,
             knowledge: &knowledge,
             granted: &[],
+            network: extensions::NetworkPolicy::DenyAll,
+            filesystem: extensions::FilesystemPolicy::None,
             preferences: None,
             storage_folder: Some(&folder),
             dialogs: None,
@@ -583,6 +589,8 @@ fn lazy_resident_host_and_sections_on_sample_program() {
             references: &references,
             knowledge: &knowledge,
             granted: &[Permission::EditProject],
+            network: extensions::NetworkPolicy::DenyAll,
+            filesystem: extensions::FilesystemPolicy::None,
             preferences: Some(&custom_prefs),
             storage_folder: Some(&folder),
             dialogs: None,
@@ -652,6 +660,8 @@ fn lazy_resident_host_and_sections_on_sample_program() {
             references: &references,
             knowledge: &base,
             granted: &[Permission::EditProject],
+            network: extensions::NetworkPolicy::DenyAll,
+            filesystem: extensions::FilesystemPolicy::None,
             preferences: None,
             storage_folder: Some(&folder),
             dialogs: None,
@@ -703,6 +713,8 @@ fn lazy_resident_host_and_sections_on_sample_program() {
             references: &references,
             knowledge: &base_conflict,
             granted: &[Permission::EditProject],
+            network: extensions::NetworkPolicy::DenyAll,
+            filesystem: extensions::FilesystemPolicy::None,
             preferences: None,
             storage_folder: Some(&folder),
             dialogs: None,
@@ -736,3 +748,4 @@ fn lazy_resident_host_and_sections_on_sample_program() {
 
     host.stop_all();
 }
+

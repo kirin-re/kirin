@@ -16,7 +16,7 @@ use super::sections::SectionsProps;
 use super::tip::Tip;
 use crate::panels::bound::actions;
 use crate::state::reactive::local_memo;
-use crate::widgets::filter::FilterProps;
+use crate::widgets::search_bar::SearchBarProps;
 
 /// Row or subgroup header whose context menu is open.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,7 +110,7 @@ pub fn InventoryView(inventory: Inventory, bound: Bound) -> impl IntoView {
     };
     view! {
         row(class = "kirin-bound__bar") {
-            Filter(value = inventory.query, placeholder = tr!("inventory-filter"), on:key_down = on_key)
+            SearchBar(value = inventory.query, placeholder = tr!("inventory-filter"), on:key_down = on_key)
             BoundToggle(bound = bound)
         }
         {move || match body.get() {

@@ -1,4 +1,4 @@
-//! Messages for the `storage` section (RFC 0012).
+//! Messages for the `storage` interface.
 
 use crate::common::CallError;
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ pub enum Scope {
     Project,
 }
 
-/// Call of the `storage` section.
+/// Call of the `storage` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Get {

@@ -17,6 +17,7 @@ const PACKAGE: &str = "kirin:extension/";
 pub fn engine() -> Engine {
     let mut config = Config::new();
     config.wasm_component_model(true);
+    config.wasm_component_model_async(true);
     Engine::new(&config).expect("the extension engine configuration is valid")
 }
 
@@ -27,10 +28,10 @@ pub fn engine() -> Engine {
 /// Returns `Failure::Load` if the component cannot be read or compiled.
 pub fn load(engine: &Engine, load: &Load) -> Result<Component, Failure> {
     let bytes = std::fs::read(&load.component)
-        .map_err(|e| Failure::Load(format!("Cannot read {}: {e}", load.component.display())))?;
+       .map_err(|e| Failure::Load(format!("Cannot read {}: {e}", load.component.display())))?;
     let cached = load
-        .cache
-        .join(format!("{:x}.cwasm", Sha256::digest(&bytes)));
+       .cache
+       .join(format!("{:x}.cwasm", Sha256::digest(&bytes)));
     // SAFETY: Only Kirin and this process write the cache folder, and only with the output of
     // `Engine::precompile_component`. Wasmtime checks that the cached code was compiled by the
     // same Wasmtime version with the same configuration, and returns an error otherwise. Code
@@ -39,12 +40,12 @@ pub fn load(engine: &Engine, load: &Load) -> Result<Component, Failure> {
         return Ok(component);
     }
     let compiled = engine
-        .precompile_component(&bytes)
-        .map_err(|e| Failure::Load(format!("{e:#}")))?;
+       .precompile_component(&bytes)
+       .map_err(|e| Failure::Load(format!("{e:#}")))?;
     store(&cached, &compiled);
     // SAFETY: `compiled` was just produced by `precompile_component` on this engine.
     unsafe { Component::deserialize(engine, &compiled) }
-        .map_err(|e| Failure::Load(format!("{e:#}")))
+       .map_err(|e| Failure::Load(format!("{e:#}")))
 }
 
 // Writes compiled code to the cache. A failure only costs the next run a compilation, so it is
@@ -53,10 +54,10 @@ pub fn load(engine: &Engine, load: &Load) -> Result<Component, Failure> {
 fn store(path: &Path, compiled: &[u8]) {
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
     let written = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&temporary, compiled))
-        .and_then(|()| std::fs::rename(&temporary, path));
+       .parent()
+       .map_or(Ok(()), std::fs::create_dir_all)
+       .and_then(|()| std::fs::write(&temporary, compiled))
+       .and_then(|()| std::fs::rename(&temporary, path));
     if let Err(error) = written {
         eprintln!("Cannot cache {}: {error}", path.display());
         let _ = std::fs::remove_file(&temporary);
@@ -71,10 +72,10 @@ fn store(path: &Path, compiled: &[u8]) {
 pub fn api_version(engine: &Engine, component: &Component) -> Result<String, Failure> {
     let export = format!("{PACKAGE}extension@");
     component
-        .component_type()
-        .exports(engine)
-        .find_map(|(name, _)| name.strip_prefix(&export).map(str::to_owned))
-        .ok_or_else(|| {
+       .component_type()
+       .exports(engine)
+       .find_map(|(name, _)| name.strip_prefix(&export).map(str::to_owned))
+       .ok_or_else(|| {
             Failure::Unsupported(format!("The component does not export {export}<version>"))
         })
 }

@@ -84,7 +84,7 @@
 
 /* Find. */
 
-.kirin-decompiler__find > .kirin-filter { flex: 1; min-width: 60px; }
+.kirin-decompiler__find > .kirin-search-bar { flex: 1; min-width: 60px; }
 .kirin-decompiler__find-count {
     font-size: var(--zui-type-size-sm);
     color: var(--zui-color-muted-foreground);

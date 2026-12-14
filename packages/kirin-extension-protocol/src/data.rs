@@ -1,10 +1,10 @@
-//! Messages for the `data` section (RFC 0013).
+//! Messages for the `data` interface.
 
 use crate::common::CallError;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
-/// Call of the `data` section.
+/// Call of the `data` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
     Classifications {

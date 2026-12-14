@@ -1,6 +1,6 @@
 //! Adapter for `kirin:extension/references@0.1.0`.
 
-use crate::{State, sections::unexpected, worlds::v0_1_0::kirin::extension::references};
+use crate::{State, interfaces::unexpected, worlds::v0_1_0::kirin::extension::references};
 use kirin_core::program::ReferenceKind as CoreReferenceKind;
 use kirin_extension_protocol::{Call, Return, references as proto};
 

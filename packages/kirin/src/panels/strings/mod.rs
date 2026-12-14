@@ -20,7 +20,7 @@ use zgui::reactive::{RenderEffect, UnsyncCallback};
 
 use self::rows::Rows;
 use crate::panels::bound::{self, Bound, BoundToggleProps, Kind, State};
-use crate::widgets::filter::FilterProps;
+use crate::widgets::search_bar::SearchBarProps;
 use crate::widgets::table::{TableProps, TableState};
 
 /// Kind of the Strings panel.
@@ -261,7 +261,7 @@ fn StringsView(strings: Strings, bound: Bound) -> impl IntoView {
     };
     view! {
         row(class = "kirin-table__toolbar") {
-            Filter(
+            SearchBar(
                 value = query,
                 placeholder = tr!("strings-filter"),
                 on:key_down = on_filter_key

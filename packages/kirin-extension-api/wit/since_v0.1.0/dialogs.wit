@@ -1,6 +1,6 @@
 package kirin:extension@0.1.0;
 
-/// Modal dialogs and user-chosen file pickers that a running command can show (RFC 0009).
+/// Modal dialogs and user-chosen file pickers that a running command can show.
 interface dialogs {
     use common.{error};
     use ui.{field, field-value};

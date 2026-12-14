@@ -1,4 +1,4 @@
-//! Service for the `annotations` extension API section.
+//! Service for the `annotations` extension API interface.
 
 use crate::{extensions::session::Session, knowledge::Property};
 use kirin_extension_protocol::{
@@ -24,14 +24,14 @@ impl Session<'_> {
                 value,
             } => Return::Edited(if self.has_permission(Permission::EditProject) {
                 self.knowledge
-                    .batch_annotation(
+                   .batch_annotation(
                         &mut self.batch,
                         self.program,
                         self.program.location(address),
                         property(kind),
                         value,
                     )
-                    .map_err(CallError::Invalid)
+                   .map_err(CallError::Invalid)
             } else {
                 Err(CallError::Denied(Permission::EditProject))
             }),

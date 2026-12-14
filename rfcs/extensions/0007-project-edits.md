@@ -1,10 +1,10 @@
 # 0007: Project edits and undo
 
-**Status:** Draft. The `extensions` branch stages annotation edits in a `knowledge::Batch` and commits them as one undo step. The project is busy for the whole run.
+**Status:** Draft. The `extensions` branch stages annotation edits in a `knowledge::Batch` and commits them as one undo step. Explicit background transactions are specified in 0016.
 
 ## Summary
 
-Every edit an extension makes is staged during the run and committed as one transaction when the command succeeds. The user undoes it in one step, labelled with the command and the extension. To make this possible for every kind of edit, and not just names and comments, Kirin's knowledge edits are split into two steps: computing the changes and committing them. Kirin's own forms use the same two steps.
+Every edit an extension makes is staged and committed as one transaction so the user undoes it in a single step. Inside `run-command`, Kirin starts and commits that transaction implicitly when the command succeeds; outside `run-command` (in a background service, 0016), the extension wraps its edits in explicit `transactions::begin(label)` / `commit()` / `abort()` calls. To make this possible for every kind of edit, and not just names and comments, Kirin's knowledge edits are split into two steps: computing the changes and committing them. Kirin's own forms use the same two steps.
 
 ## Kirin today
 
@@ -34,29 +34,34 @@ Staging must read the batch as well as the snapshot. For example, an extension t
 
 ### Origin
 
-Each assertion records its origin. Edits from a run are recorded as `Origin::Extension(id)` so that Kirin can later show which extension made a change, or offer to remove everything an extension did.
+Each assertion records its origin. Edits from a run or background transaction are recorded as `Origin::Extension(id)` so that Kirin can later show which extension made a change, or offer to remove everything an extension did.
 
 ### Undo label
 
-The undo step is labelled `Action::RunExtension { extension, command }`, which shows as "Comment on callers (Callers)" in the Edit menu.
+- A command run's undo step is labelled `Action::RunExtension { extension, command }`, which shows as "Comment on callers (Callers)" in the Edit menu.
+- A background service transaction (0016) is labelled `Action::ExtensionTransaction { extension, label }`, using the label passed to `transactions::begin(label)`.
 
 ### Concurrency with the user
 
 Today the project is busy while a command runs, so the user cannot edit anything until it finishes. That is safe but blocks the user for as long as the extension takes.
 
-Instead, a run reads its snapshot without blocking the project. At commit time, Kirin validates two kinds of conflicts against the current knowledge:
+Instead, a run or background transaction reads its snapshot without blocking the project. At commit time, Kirin validates two kinds of conflicts against the current knowledge:
 
 1. **Assertion conflicts:** Every staged change's *before* value must still match the current value of the same assertion.
-2. **Structural conflicts:** Any staged range or structural edit (such as `data::classify` or `functions::create-function`) must not overlap a byte range or function modified concurrently since the run's snapshot revision, even when the assertions have different start addresses.
+2. **Structural conflicts:** Any staged range or structural edit (such as `data::classify` or `functions::create-function`) must not overlap a byte range or function modified concurrently since the snapshot revision, even when the assertions have different start addresses.
 
 - If both checks pass, the batch commits on top of whatever the user changed in the meantime. Edits to disjoint assertions and non-overlapping ranges do not conflict.
-- If either check fails, the run fails with a message explaining that the project changed in a conflicting area while the command ran, and nothing is committed.
+- If either check fails, the commit fails with a message explaining that the project changed in a conflicting area while the edit was staged, and nothing is committed.
 
-This keeps the user's work and the extension's work independent without allowing overlapping structural edits to corrupt layout, and it is the rule that later allows several runs at once (0006).
+This keeps the user's work and the extension's work independent without allowing overlapping structural edits to corrupt layout, and it is the rule that allows concurrent background transactions (0016) and multiple runs at once (0006).
+
+### Background service transactions (0016)
+
+Outside `run-command`, project setters require an active transaction opened via `transactions::begin(label)` and finalized via `transactions::commit()` or `transactions::abort()`. Calling a setter without an active transaction returns `error.invalid`. If the host traps, disconnects, is stopped, or the workspace closes its project while a transaction is open, Kirin automatically aborts the staged batch.
 
 ## Sections that edit
 
-Each staging method becomes the setter of a section. The setters need `edit-project` (0005).
+Each staging method becomes the setter of a interface. The setters need `edit-project` (0005).
 
 | Section | Setters | Knowledge methods |
 | --- | --- | --- |
@@ -66,9 +71,9 @@ Each staging method becomes the setter of a section. The setters need `edit-proj
 | `data` | `classify` | `classify`, `classify_ranges` |
 | `locals` | `set-local-name`, `set-local-type` | `edit_local_name`, `edit_local_type` |
 
-Each row is a separate piece of work, done when the section is added.
+Each row is a separate piece of work, done when the interface is added.
 
 ## Open questions
 
-1. Should a successful command with no edits create an undo step? Today it does not.
+1. Should a successful command or transaction with no edits create an undo step? Today it does not.
 2. Should the user be able to review a run's staged edits—or retry after a conflict on a long run—before they are discarded?

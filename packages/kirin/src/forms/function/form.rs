@@ -47,7 +47,7 @@ pub fn edit(
             Some(key) => tr!("form-not-in-function-create-key", key = key),
             None => tr!("form-not-in-function-create"),
         };
-        app.toasts.show(at, Tone::Info, text);
+        app.notifications.show(at, Tone::Info, text);
         return;
     };
     let Some(document) = super::document(&context, at) else {
