@@ -16,7 +16,6 @@ use crate::workspace::dock_host::DockViewProps;
 use crate::workspace::file_drop::DropOverlayProps;
 use crate::workspace::palette::PaletteProps;
 use crate::workspace::panel_movement::MovePanelDialogProps;
-use crate::workspace::prompt::PromptDialogProps;
 use crate::workspace::welcome::WelcomeProps;
 use crate::workspace::workspaces::Workspaces;
 
@@ -99,7 +98,6 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
                     StatusBar(workspace = workspace)
                 }
                 Palette(frame = frame)
-                PromptDialog(frame = frame)
                 MovePanelDialog(workspace = workspace)
                 DropOverlay(frame = frame)
             }

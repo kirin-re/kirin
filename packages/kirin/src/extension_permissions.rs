@@ -10,7 +10,7 @@ use zgui::prelude::*;
 use crate::Boxed;
 use crate::widgets::alerts::{AlertStripProps, Density, Tone as AlertTone};
 use crate::widgets::{IconProps, icons};
-use crate::workspace::prompt::{Choice, Emphasis, Prompt};
+use crate::widgets::dialogs::{Choice, Prompt};
 
 /// Context in which a permission approval prompt is shown.
 pub enum ApprovalContext {
@@ -92,27 +92,18 @@ pub fn build_approval_prompt(
         })
     });
 
-    Prompt {
-        title: tr!(
+    Prompt::new(
+        tr!(
             "extension-permission-title",
             extension = manifest.name.as_str()
         ),
         description,
-        body: Some(body),
-        choices: vec![
-            Choice {
-                label: deny_label,
-                emphasis: Emphasis::Secondary,
-                run: on_deny,
-            },
-            Choice {
-                label: allow_label,
-                emphasis: Emphasis::Primary,
-                run: on_allow,
-            },
-        ],
-        dismiss: None,
-    }
+    )
+    .with_body(move || body())
+    .with_choices([
+        Choice::normal(deny_label, move || on_deny()),
+        Choice::primary(allow_label, move || on_allow()),
+    ])
 }
 
 /// Renders a read-only structured list of all requested permissions and capabilities.

@@ -213,7 +213,7 @@ fn AddressSegment(workspace: Workspace, address: u64, selected: Option<u64>) -> 
         ),
         None => commands::FIND.label(),
     };
-    let hex = format!("0x{address:x} ");
+    let hex = format!("0x{address:x}");
     let full = address_text(address, selected);
     let (prefix, suffix) = match full.split_once(&hex) {
         Some((pre, suf)) => (pre.to_owned(), suf.to_owned()),
@@ -234,5 +234,16 @@ fn AddressSegment(workspace: Workspace, address: u64, selected: Option<u64>) -> 
                 {{(!suffix.is_empty()).then(|| view! { text {{suffix}} }.into_view())}}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::address_text;
+
+    #[test]
+    fn the_address_names_the_selection_size() {
+        assert_eq!(address_text(0x401000, None), "0x401000");
+        assert_eq!(address_text(0x10, Some(4)), "0x10, 4 bytes selected");
     }
 }

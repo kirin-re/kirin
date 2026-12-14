@@ -23,7 +23,7 @@ use crate::widgets::window::WindowFrameProps;
 use crate::workspace::dock_host::DockViewProps;
 use crate::workspace::frame::{Frame, Workspace};
 use crate::workspace::palette::PaletteProps;
-use crate::workspace::prompt::{Decision, Prompt, PromptDialogProps};
+use crate::widgets::dialogs::{Decision, Prompt};
 use crate::workspace::session::{DetachedState, Layout};
 use crate::workspace::workspaces::Workspaces;
 
@@ -397,7 +397,6 @@ fn DetachedRoot(detached: Detached) -> impl IntoView {
                     DockView(frame = frame)
                 }
                 Palette(frame = frame)
-                PromptDialog(frame = frame)
             }
         }
     }

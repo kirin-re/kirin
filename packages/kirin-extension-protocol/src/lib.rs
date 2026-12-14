@@ -51,7 +51,7 @@ pub use commands::{
 };
 pub use common::{CallError, Permission};
 pub use data::{ArrayType, Classification as DataClassification, ClassifiedRange as DataClassifiedRange, DataType as ExtensionDataType, Scalar as DataScalar, StringEncoding, TypedData};
-pub use dialogs::{DialogFile, Form as DialogForm};
+pub use dialogs::{ConfirmButton, DialogFile, Form as DialogForm};
 pub use functions::Function;
 pub use instructions::Instruction;
 pub use notifications::NotificationTone;
@@ -81,7 +81,7 @@ use std::path::PathBuf;
 /// Postcard is not self-describing, so Kirin and the host must be built from the same message
 /// definitions. Raise this version whenever the encoded form of a message changes, including a
 /// change to a `kirin-core` type that a message carries.
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 
 /// First frame the host writes. Its encoding does not change across protocol versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

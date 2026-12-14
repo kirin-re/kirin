@@ -37,7 +37,7 @@ use crate::state::owner::Owner;
 use crate::state::tasks;
 use crate::widgets::alerts::Tone;
 use crate::workspace::frame::Workspace;
-use crate::workspace::prompt::Prompt;
+use crate::widgets::dialogs::{Prompt, show_prompt};
 use crate::workspace::workspaces::Workspaces;
 
 /// Activity owner of the running extension command in the status bar.
@@ -237,30 +237,23 @@ pub(crate) fn is_service_running(extension_id: &str) -> bool {
 /// Enables or disables the extension with `id` immediately, updating preferences and registries.
 ///
 /// When enabling an extension that requires permission or capability approval, Kirin prompts the
-/// user in `prompt_slot` (or on the frontmost workspace window if none is given) before enabling
-/// it and starting any declared background service.
-pub fn set_enabled(
-    id: &str,
-    enabled: bool,
-    prompt_slot: Option<RwSignal<Option<Prompt>, LocalStorage>>,
-) {
+/// user over `window` (or the frontmost workspace window if `None`) before enabling it and
+/// starting any declared background service.
+pub fn set_enabled(id: &str, enabled: bool, window: Option<WindowId>) {
     let Some(mgr) = manager() else { return };
     let extension = mgr
-       .catalog
-       .with_untracked(|cat| cat.loaded.iter().find(|e| e.manifest.id == id).cloned());
+        .catalog
+        .with_untracked(|cat| cat.loaded.iter().find(|e| e.manifest.id == id).cloned());
 
     if enabled {
         if let Some(ext) = extension {
             if needs_approval(&ext) {
-                let prompt = enable_approval_prompt(mgr, ext);
-                if let Some(slot) = prompt_slot {
-                    slot.set(Some(prompt));
-                    return;
-                }
-                if let Some(workspace) = Workspaces::get().frontmost() {
-                    workspace.frame.ask(prompt);
-                    return;
-                }
+                let target = window.or_else(|| {
+                    Workspaces::get()
+                        .frontmost()
+                        .and_then(|workspace| workspace.frame.window_id())
+                });
+                let _ = show_prompt(target, enable_approval_prompt(mgr, ext));
                 return;
             }
             approve_and_enable(mgr, ext, false);

@@ -20,7 +20,7 @@ use kirin_app::project::Orphan;
 use zgui::prelude::*;
 
 use crate::workspace::frame::{Banner, Frame, Workspace};
-use crate::workspace::prompt::{Decision, Prompt};
+use crate::widgets::dialogs::{Decision, Prompt};
 use crate::workspace::workspaces::Workspaces;
 
 //

@@ -23,7 +23,7 @@ use zdock::Dock;
 use zgui::prelude::*;
 
 use crate::workspace::palette::Request;
-use crate::workspace::prompt::Prompt;
+use crate::widgets::dialogs::{Modal, Prompt, modal_open, show_prompt};
 use crate::workspace::session::Layout;
 
 /// State shared by every window with a dock, main or detached.
@@ -38,8 +38,8 @@ pub struct Frame {
     pub handle: StoredValue<Option<WindowHandle>, LocalStorage>,
     /// Command palette or finder open in this window.
     pub palette: RwSignal<Option<Request>, LocalStorage>,
-    /// Decision that the window needs from the user, shown as a modal dialog over it.
-    pub prompt: RwSignal<Option<Prompt>, LocalStorage>,
+    /// Active prompt modal shown over this window.
+    prompt: StoredValue<Option<Modal>, LocalStorage>,
     /// Size of the window in CSS pixels as it last reported it.
     pub size: RwSignal<(f32, f32), LocalStorage>,
     /// If true, files are being dragged over the window.
@@ -54,7 +54,7 @@ impl Frame {
             dock,
             handle: StoredValue::new_local(None),
             palette: RwSignal::new_local(None),
-            prompt: RwSignal::new_local(None),
+            prompt: StoredValue::new_local(None),
             size: RwSignal::new_local(size),
             dragging: RwSignal::new_local(false),
         }
@@ -84,14 +84,17 @@ impl Frame {
     /// That covers a prompt, the palette, and a modal dialog (e.g. the import wizards, Analysis
     /// options, or recovery).
     pub fn asking(self) -> bool {
-        self.prompt.with_untracked(Option::is_some)
-            || self.palette.with_untracked(Option::is_some)
-            || crate::widgets::dialogs::modal_open(self.window_id())
+        self.palette.with_untracked(Option::is_some) || modal_open(self.window_id())
     }
 
     /// Shows `prompt` over this window and replaces any prompt already shown.
     pub fn ask(self, prompt: Prompt) {
-        self.prompt.set(Some(prompt));
+        if let Some(previous) = self.prompt.try_update_value(Option::take).flatten() {
+            previous.close();
+        }
+        if let Some(modal) = show_prompt(self.window_id(), prompt) {
+            self.prompt.set_value(Some(modal));
+        }
     }
 }
 

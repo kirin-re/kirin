@@ -15,7 +15,7 @@ pub use body::{FormBodyProps, FormFooterProps};
 pub use keys::{autofocus, is_escape, on_enter};
 pub use submission::{CancelButtonProps, SaveButtonProps, Submission};
 
-use crate::widgets::dialogs::Form;
+use crate::widgets::dialogs::{Form, ModalHostProps, modal_open};
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
 
@@ -117,8 +117,10 @@ pub fn FormFrame(
         let window = window.clone();
         move |ev: &mut EventCx<'_, events::KeyDown>| {
             if is_escape(ev) {
-                ev.stop_propagation();
-                close();
+                if !modal_open(Some(window.id())) {
+                    ev.stop_propagation();
+                    close();
+                }
             } else {
                 keys::app_command(ev, &window);
             }
@@ -130,6 +132,7 @@ pub fn FormFrame(
     }
     AnyView::new(view! {
         WindowFrame(resizable = resizable) {
+            ModalHost()
             column(class = "kirin-window__body kirin-form", node_ref = root, tabindex = Focus::Programmatic, on:key_down = on_key) {
                 WindowBar(title = title, on_close = UnsyncCallback::new(move |()| close()), close_disabled = busy) {}
                 {children.into_view_once()}

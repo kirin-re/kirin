@@ -43,7 +43,7 @@ pub use panels::{
 pub use kirin_extension_protocol::{
     Activation, AddressLink, AppliesTo, ButtonNode, ButtonStyle, CallError, Capabilities,
     CheckboxNode,
-    ChoiceField, Command, DecompilerToken, DecompilerTokenKind, DialogFile, DialogForm,
+    ChoiceField, Command, ConfirmButton, DecompilerToken, DecompilerTokenKind, DialogFile, DialogForm,
     DirectoryPreference, EmptyStateNode, Field, FieldKind, FieldValue, FilesystemPolicy, FsAccess,
     GrantedDirectory, Invocation, InvocationSource, Level, MAX_TREE_DEPTH, MAX_TREE_NODES,
     Manifest, MenuItem, MenuPlace, NetworkPolicy, NodeKind, NotificationTone, NumberField,

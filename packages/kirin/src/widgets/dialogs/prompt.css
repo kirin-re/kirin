@@ -1,0 +1,19 @@
+/* Shared prompt modal layout: attribution header and split footer for leading actions. */
+
+.kirin-prompt__attribution {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    font-weight: var(--zui-type-weight-medium);
+}
+
+.kirin-prompt__footer {
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--zui-space-md);
+}
+
+.kirin-prompt__actions {
+    gap: var(--zui-space-sm);
+    align-items: center;
+}

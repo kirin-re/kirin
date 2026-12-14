@@ -12,7 +12,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryR
 use std::time::Duration;
 
 use kirin_app::extensions::{
-    CallError, Cancellation, DialogFile, DialogForm, DialogRequest, DialogResponse, Field, FieldKind,
+    CallError, Cancellation, ConfirmButton, DialogFile, DialogForm, DialogRequest, DialogResponse,
+    Field, FieldKind,
     FieldValue,
     dialogs::{MAX_OPEN_FILE_BYTES, base_file_name},
 };
@@ -21,7 +22,9 @@ use zgui_ui::prelude::*;
 
 use crate::forms::frame::autofocus;
 use crate::state::tasks;
-use crate::widgets::dialogs::{Modal, PickFile, SaveFile, pick_file, save_file, show_modal};
+use crate::widgets::dialogs::{
+    Choice, Modal, PickFile, Prompt, SaveFile, pick_file, save_file, show_modal, show_prompt,
+};
 use crate::widgets::fields::{
     render_checkbox, render_number_input, render_select, render_text_input, validate_number,
 };
@@ -281,92 +284,61 @@ fn show_confirm(
     extension: String,
     title: String,
     message: String,
-    buttons: Vec<String>,
+    buttons: Vec<ConfirmButton>,
     reply: SyncSender<DialogResponse>,
     cancel: Cancellation,
 ) {
-    let fallback = reply.clone();
-    let shown = show_modal(window, move |modal| {
-        let once = ReplyOnce::new(modal, reply, DialogResponse::Confirm(None), cancel.clone());
-        let attribution = tr!("extension-dialog-attribution", extension = extension.as_str());
-        let cancel = StoredValue::new_local(cancel);
-        let buttons = StoredValue::new_local(buttons);
-        let attribution = StoredValue::new_local(attribution);
-        let title = StoredValue::new_local(title);
-        let message = StoredValue::new_local(message);
-        view! {
-            DialogContent(class = "kirin-ext-dialog") {
-                ConfirmBody(
-                    modal = modal,
-                    once = once,
-                    cancel = cancel,
-                    attribution = attribution,
-                    title = title,
-                    message = message,
-                    buttons = buttons
-                )
+    let tx = Rc::new(std::cell::RefCell::new(Some(reply)));
+    let send = {
+        let tx = Rc::clone(&tx);
+        move |response: DialogResponse| {
+            if let Some(sender) = tx.borrow_mut().take() {
+                let _ = sender.send(response);
             }
         }
-    });
-    if shown.is_none() {
-        let _ = fallback.send(DialogResponse::Confirm(None));
-    }
-}
+    };
 
-#[component]
-fn ConfirmBody(
-    modal: Modal,
-    once: ReplyOnce,
-    cancel: StoredValue<Cancellation, LocalStorage>,
-    attribution: StoredValue<String, LocalStorage>,
-    title: StoredValue<String, LocalStorage>,
-    message: StoredValue<String, LocalStorage>,
-    buttons: StoredValue<Vec<String>, LocalStorage>,
-) -> impl IntoView {
-    let labels = buttons.get_value();
-    let last = labels.len().saturating_sub(1);
-    let action_buttons: Vec<_> = labels
+    let choices: Vec<Choice> = buttons
         .into_iter()
         .enumerate()
-        .map(|(idx, label)| {
-            let is_primary = idx == last;
-            let variant = if is_primary {
-                ButtonVariant::Default
-            } else {
-                ButtonVariant::Outline
-            };
-            let node = NodeRef::new();
-            if is_primary {
-                autofocus(node);
-            }
-            view! {
-                Button(
-                    variant = variant,
-                    node_ref = node,
-                    on:click = move |_| once.finish(DialogResponse::Confirm(Some(idx as u32)))
-                ) {{label}}
-            }
-            .into_view()
+        .map(|(idx, button)| {
+            let send = send.clone();
+            Choice::new(button.label, button.style, move || {
+                send(DialogResponse::Confirm(Some(idx as u32)));
+            })
         })
         .collect();
-    let on_stop = move |_: &mut EventCx<'_, events::Click>| {
-        cancel.get_value().cancel();
-        modal.close();
-    };
-    view! {
-        DialogHeader {
-            text(class = "kirin-ext-dialog__attribution") {{attribution.get_value()}}
-            DialogTitle {{title.get_value()}}
-            DialogDescription {{message.get_value()}}
-        }
-        DialogFooter {
-            row(class = "kirin-ext-dialog__footer") {
-                Button(variant = ButtonVariant::Destructive, size = ButtonSize::Sm, on:click = on_stop) {
-                    {tr!("extension-dialog-stop")}
+
+    let stop_cancel = cancel.clone();
+    let stop_send = send.clone();
+    let dismiss_send = send.clone();
+
+    let prompt = Prompt::new(title, message)
+        .with_attribution(tr!(
+            "extension-dialog-attribution",
+            extension = extension.as_str()
+        ))
+        .with_leading_choice(Choice::destructive(tr!("extension-dialog-stop"), move || {
+            stop_cancel.cancel();
+            stop_send(DialogResponse::Confirm(None));
+        }))
+        .with_choices(choices)
+        .on_dismiss(move || dismiss_send(DialogResponse::Confirm(None)));
+
+    match show_prompt(window, prompt) {
+        Some(modal) => {
+            tasks::run(async move {
+                while !cancel.is_cancelled() {
+                    if tx.borrow().is_none() {
+                        return;
+                    }
+                    tasks::sleep(POLL_INTERVAL).await;
                 }
-                row(class = "kirin-ext-dialog__actions") {{action_buttons}}
-            }
+                send(DialogResponse::Confirm(None));
+                modal.close();
+            });
         }
+        None => send(DialogResponse::Confirm(None)),
     }
 }
 

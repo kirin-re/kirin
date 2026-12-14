@@ -15,7 +15,7 @@ default-members = ["packages/kirin"]
 resolver = "2"
 
 [workspace.package]
-version = "0.0.1-alpha.4"
+version = "0.0.1-alpha.3"
 edition = "2024"
 license = "MPL-2.0"
 repository = "https://github.com/kirin-re/kirin"

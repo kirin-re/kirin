@@ -2,9 +2,16 @@
 
 use crate::{
     common::CallError,
-    ui::{Field, FieldValue},
+    ui::{ButtonStyle, Field, FieldValue},
 };
 use serde::{Deserialize, Serialize};
+
+/// Button shown in [`Call::Confirm`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmButton {
+    pub label: String,
+    pub style: ButtonStyle,
+}
 
 /// Declarative form dialog.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +36,7 @@ pub enum Call {
     Confirm {
         title: String,
         message: String,
-        buttons: Vec<String>,
+        buttons: Vec<ConfirmButton>,
     },
     Input {
         title: String,

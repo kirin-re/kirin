@@ -24,7 +24,7 @@ use crate::widgets::master_list::{self, MasterListProps, PropertyProps, RowView,
 use crate::widgets::panel_state::{EmptyStateProps, Tone as PanelTone};
 use crate::widgets::settings::SettingsCardProps;
 use crate::widgets::{IconProps, icons};
-use crate::workspace::prompt::{Choice, Emphasis, Prompt, PromptOverlayProps};
+use crate::widgets::dialogs::{ButtonStyle, Prompt, show_prompt};
 
 #[derive(Clone, PartialEq, Eq)]
 enum SelectedItem {
@@ -97,7 +97,7 @@ fn ExtensionsWindow() -> impl IntoView {
     let storage_tick = RwSignal::new_local(0u64);
     let selected = RwSignal::new_local(None::<SelectedItem>);
     let query = RwSignal::new_local(String::new());
-    let prompt = RwSignal::new_local(None::<Prompt>);
+    let window_id = Some(use_window().id());
 
     let all_entries = Signal::derive_local(move || {
         let Some(mgr) = desktop_ext::manager() else {
@@ -167,7 +167,7 @@ fn ExtensionsWindow() -> impl IntoView {
         AnyView::new(view! { ExtensionRow(entries = entries, index = index) })
     });
     let menu: RowView = Rc::new(move |index| {
-        AnyView::new(view! { ExtensionMenu(entries = entries, index = index, prompt = prompt) })
+        AnyView::new(view! { ExtensionMenu(entries = entries, index = index, window = window_id) })
     });
 
     let detail_content = move || {
@@ -177,8 +177,8 @@ fn ExtensionsWindow() -> impl IntoView {
             list.get(idx).cloned()
         });
         match active {
-            Some(CatalogEntry::Loaded(ext)) => render_loaded_detail(ext, storage_tick, prompt),
-            Some(CatalogEntry::Broken(broken)) => render_broken_detail(broken, prompt),
+            Some(CatalogEntry::Loaded(ext)) => render_loaded_detail(ext, storage_tick, window_id),
+            Some(CatalogEntry::Broken(broken)) => render_broken_detail(broken, window_id),
             None if total_count.get() > 0 => AnyView::new(view! {
                 EmptyState(
                     icon = icons::SEARCH,
@@ -249,7 +249,6 @@ fn ExtensionsWindow() -> impl IntoView {
             }
                 }
             }
-            PromptOverlay(target = prompt)
         }
     }
 }
@@ -318,7 +317,7 @@ fn ExtensionRow(
 fn ExtensionMenu(
     entries: Signal<Vec<CatalogEntry>, LocalStorage>,
     index: usize,
-    prompt: RwSignal<Option<Prompt>, LocalStorage>,
+    window: Option<WindowId>,
 ) -> impl IntoView {
     let entry = entries.with_untracked(|list| list.get(index).cloned());
     let Some(entry) = entry else {
@@ -349,7 +348,7 @@ fn ExtensionMenu(
             let mut items = vec![AnyView::new(view! {
                 MenuItem(
                     on_select = UnsyncCallback::new(move |()| {
-                        desktop_ext::set_enabled(&id_toggle, enable_action, Some(prompt));
+                        desktop_ext::set_enabled(&id_toggle, enable_action, window);
                     })
                 ) {{toggle_label}}
             })];
@@ -364,7 +363,7 @@ fn ExtensionMenu(
                     destructive = true,
                     on_select = UnsyncCallback::new(move |()| {
                         confirm_remove_extension(
-                            prompt,
+                            window,
                             name_remove.clone(),
                             path_remove.clone(),
                             Some(id_remove.clone()),
@@ -394,7 +393,7 @@ fn ExtensionMenu(
                         destructive = true,
                         on_select = UnsyncCallback::new(move |()| {
                             confirm_remove_extension(
-                                prompt,
+                                window,
                                 name_remove.clone(),
                                 path_remove.clone(),
                                 None,
@@ -410,7 +409,7 @@ fn ExtensionMenu(
 fn render_loaded_detail(
     ext: Arc<Extension>,
     storage_tick: RwSignal<u64, LocalStorage>,
-    prompt: RwSignal<Option<Prompt>, LocalStorage>,
+    window: Option<WindowId>,
 ) -> AnyView {
     let prefs = App::get().prefs.values.get();
     let manifest = &ext.manifest;
@@ -481,7 +480,7 @@ fn render_loaded_detail(
             Button(
                 variant = ButtonVariant::Outline,
                 size = ButtonSize::Sm,
-                on:click = move |_| desktop_ext::set_enabled(&id_toggle, enable_action, Some(prompt))
+                on:click = move |_| desktop_ext::set_enabled(&id_toggle, enable_action, window)
             ) {{toggle_label}}
             Button(
                 variant = ButtonVariant::Outline,
@@ -493,7 +492,7 @@ fn render_loaded_detail(
                 size = ButtonSize::Sm,
                 on:click = move |_| {
                     confirm_remove_extension(
-                        prompt,
+                        window,
                         name_remove.clone(),
                         path_remove.clone(),
                         Some(id_remove.clone()),
@@ -556,7 +555,7 @@ fn render_loaded_detail(
 }
 
 fn confirm_remove_extension(
-    prompt: RwSignal<Option<Prompt>, LocalStorage>,
+    window: Option<WindowId>,
     name: String,
     path: PathBuf,
     id: Option<String>,
@@ -565,31 +564,21 @@ fn confirm_remove_extension(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
-    prompt.set(Some(Prompt {
-        title: tr!("extensions-remove-confirm-title", name = name.as_str()),
-        description: tr!("extensions-remove-confirm-description", file = file.as_str()),
-        body: None,
-        choices: vec![
-            Choice {
-                label: tr!("cancel"),
-                emphasis: Emphasis::Secondary,
-                run: Rc::new(|| {}),
-            },
-            Choice {
-                label: tr!("extensions-remove"),
-                emphasis: Emphasis::Destructive,
-                run: Rc::new(move || {
-                    let _ = desktop_ext::remove_extension(path.clone(), id.clone());
-                }),
-            },
-        ],
-        dismiss: None,
-    }));
+    let prompt = Prompt::confirm(
+        tr!("extensions-remove-confirm-title", name = name.as_str()),
+        tr!("extensions-remove-confirm-description", file = file.as_str()),
+        tr!("extensions-remove"),
+        ButtonStyle::Destructive,
+        move || {
+            let _ = desktop_ext::remove_extension(path, id);
+        },
+    );
+    let _ = show_prompt(window, prompt);
 }
 
 fn render_broken_detail(
     broken: Broken,
-    prompt: RwSignal<Option<Prompt>, LocalStorage>,
+    window: Option<WindowId>,
 ) -> AnyView {
     let name = broken
         .path
@@ -618,7 +607,7 @@ fn render_broken_detail(
                 variant = ButtonVariant::Destructive,
                 size = ButtonSize::Sm,
                 on:click = move |_| {
-                    confirm_remove_extension(prompt, name_remove.clone(), path_remove.clone(), None);
+                    confirm_remove_extension(window, name_remove.clone(), path_remove.clone(), None);
                 }
             ) {{tr!("extensions-remove")}}
         }

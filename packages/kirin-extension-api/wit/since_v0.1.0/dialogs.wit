@@ -3,7 +3,13 @@ package kirin:extension@0.1.0;
 /// Modal dialogs and user-chosen file pickers that a running command can show.
 interface dialogs {
     use common.{error};
-    use ui.{field, field-value};
+    use ui.{button-style, field, field-value};
+
+    /// Button shown in a confirmation dialog.
+    record confirm-button {
+        label: string,
+        style: button-style,
+    }
 
     /// Declarative form dialog specification.
     ///
@@ -25,7 +31,7 @@ interface dialogs {
 
     /// Asks a question with buttons. Returns the index of the chosen button, or `none` if the
     /// user dismissed the dialog.
-    confirm: func(title: string, message: string, buttons: list<string>) -> result<option<u32>, error>;
+    confirm: func(title: string, message: string, buttons: list<confirm-button>) -> result<option<u32>, error>;
 
     /// Asks for one line of text. Returns `none` if the user cancelled.
     input: func(title: string, label: string, initial: string) -> option<string>;

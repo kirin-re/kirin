@@ -21,7 +21,6 @@ pub mod palette;
 pub mod panel_kinds;
 pub mod panel_movement;
 pub mod projects;
-pub mod prompt;
 pub mod recent;
 pub mod session;
 pub mod shell;

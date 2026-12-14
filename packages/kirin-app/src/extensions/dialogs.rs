@@ -4,7 +4,7 @@
 use crate::extensions::Session;
 use kirin_analysis::Cancellation;
 use kirin_extension_protocol::{
-    CallError, DialogFile, DialogForm, FieldKind, FieldValue, dialogs as proto,
+    CallError, ConfirmButton, DialogFile, DialogForm, FieldKind, FieldValue, dialogs as proto,
 };
 use std::path::Path;
 
@@ -28,7 +28,7 @@ pub enum DialogRequest {
         extension: String,
         title: String,
         message: String,
-        buttons: Vec<String>,
+        buttons: Vec<ConfirmButton>,
     },
     Input {
         extension: String,
@@ -120,7 +120,7 @@ impl Session<'_> {
         &mut self,
         title: String,
         message: String,
-        buttons: Vec<String>,
+        buttons: Vec<ConfirmButton>,
     ) -> Result<Option<u32>, CallError> {
         if !(MIN_CONFIRM_BUTTONS..=MAX_CONFIRM_BUTTONS).contains(&buttons.len()) {
             return Err(CallError::Invalid(format!(
@@ -307,7 +307,8 @@ mod tests {
     use crate::{knowledge::Knowledge, references::Index};
     use kirin_core::program::Program;
     use kirin_extension_protocol::{
-        Call, ChoiceField, Field, NumberField, Return, TextField, ui::ChoiceOption,
+        ButtonStyle, Call, ChoiceField, ConfirmButton, Field, NumberField, Return, TextField,
+        ui::ChoiceOption,
     };
     use std::collections::BTreeMap;
 
@@ -360,7 +361,7 @@ mod tests {
             session.answer(Call::Dialogs(proto::Call::Confirm {
                 title: "Confirm".into(),
                 message: "Proceed?".into(),
-                buttons: vec!["OK".into()],
+                buttons: vec![ConfirmButton { label: "OK".into(), style: ButtonStyle::Primary }],
             })),
             Return::Dialogs(proto::Return::Confirm(Ok(None)))
         );
@@ -416,7 +417,7 @@ mod tests {
             session.answer(Call::Dialogs(proto::Call::Confirm {
                 title: "T".into(),
                 message: "M".into(),
-                buttons: (0..9).map(|i| format!("B{i}")).collect(),
+                buttons: (0..9).map(|i| ConfirmButton { label: format!("B{i}"), style: ButtonStyle::Normal }).collect(),
             })),
             Return::Dialogs(proto::Return::Confirm(Err(CallError::Invalid(_))))
         ));
@@ -520,7 +521,10 @@ mod tests {
             session.answer(Call::Dialogs(proto::Call::Confirm {
                 title: "Confirm".into(),
                 message: "Apply?".into(),
-                buttons: vec!["No".into(), "Yes".into()],
+                buttons: vec![
+                    ConfirmButton { label: "No".into(), style: ButtonStyle::Normal },
+                    ConfirmButton { label: "Yes".into(), style: ButtonStyle::Primary },
+                ],
             })),
             Return::Dialogs(proto::Return::Confirm(Ok(Some(1))))
         );

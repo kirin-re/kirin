@@ -54,8 +54,19 @@ impl dialogs::Host for State {
         &mut self,
         title: String,
         message: String,
-        buttons: Vec<String>,
+        buttons: Vec<dialogs::ConfirmButton>,
     ) -> wasmtime::Result<Result<Option<u32>, common::Error>> {
+        let buttons = buttons
+            .into_iter()
+            .map(|button| proto::ConfirmButton {
+                label: button.label,
+                style: match button.style {
+                    ui::ButtonStyle::Normal => proto_ui::ButtonStyle::Normal,
+                    ui::ButtonStyle::Primary => proto_ui::ButtonStyle::Primary,
+                    ui::ButtonStyle::Destructive => proto_ui::ButtonStyle::Destructive,
+                },
+            })
+            .collect();
         match self.call(Call::Dialogs(proto::Call::Confirm {
             title,
             message,
