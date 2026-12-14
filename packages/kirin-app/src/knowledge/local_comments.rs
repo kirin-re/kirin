@@ -170,6 +170,75 @@ impl Knowledge {
         };
         self.commit_changes(expected_revision, Action::EditLocalComment, changes)
     }
+
+    /// Stages a local variable comment edit into `batch` (RFC 0014).
+    pub fn batch_local_comment(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        baseline: &DecompilerOutput,
+        variable: &Variable,
+        selector: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        if baseline.function.image != program.image
+            || baseline.function.address_space != program.address_space
+            || baseline.revision != program.revision
+            || !program
+                .functions
+                .iter()
+                .any(|f| f.start == baseline.function.virtual_address)
+        {
+            return Err(tr!("decompiled-function-changed"));
+        }
+        if !locals::identifier(selector) || text.len() > 65536 || text.contains('\0') {
+            return Err(tr!("comment-invalid"));
+        }
+        let record = LocalComment {
+            version: 1,
+            engine: kirin_analysis::ENGINE.into(),
+            selector: selector.into(),
+            text: text.into(),
+            evidence: locals::evidence(variable),
+        };
+        let index = record
+            .resolve(baseline)
+            .ok_or_else(|| tr!("variable-not-found"))?;
+        let fields = crate::decompile::fields::local_fields(baseline)?;
+        if !fields
+            .iter()
+            .any(|field| field.variable == index && field.selector == selector)
+        {
+            return Err(tr!("knowledge-comment-other-variable"));
+        }
+        for previous in self.local_comments(&baseline.function)? {
+            if previous.selector == selector {
+                if previous.engine != record.engine || previous.evidence != record.evidence {
+                    return Err(tr!("knowledge-saved-comment-stale"));
+                }
+            } else if previous.evidence == record.evidence {
+                return Err(tr!("knowledge-comment-exists"));
+            }
+        }
+        let key = AssertionKey {
+            location: baseline.function.clone(),
+            property: format!("{PREFIX}{selector}"),
+        };
+        let before = self.project.assertion(&key).cloned();
+        let after = if text.trim().is_empty() {
+            None
+        } else {
+            let value = serde_json::to_string(&record).map_err(|error| error.to_string())?;
+            if value.len() > 65536 {
+                return Err(tr!("knowledge-evidence-too-large"));
+            }
+            Some(Assertion {
+                value,
+                origin: Origin::User,
+            })
+        };
+        batch.apply_changes(self, vec![Change { key, before, after }])
+    }
 }
 
 #[cfg(test)]

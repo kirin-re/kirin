@@ -227,7 +227,7 @@ impl Decompiler {
         }
         self.pending.set(false);
         let Some((_, _, function)) = key else {
-            app.hub.set_activity(self.id, None);
+            app.hub.set_progress(self.id, None);
             self.result.set(None);
             self.baseline.set(None);
             self.spans.set(Arc::new(Vec::new()));
@@ -237,13 +237,13 @@ impl Decompiler {
             return;
         };
         let context = context.expect("a function requires a context");
-        app.hub.set_activity(self.id, None);
+        app.hub.set_progress(self.id, None);
         let Some(source) = crate::panels::program::source(context.source) else {
             self.status.set(Some(Status::SourceUnavailable));
             return;
         };
         self.status.set(None);
-        app.hub.set_activity(
+        app.hub.set_progress(
             self.id,
             Some(if self.result.with_untracked(Option::is_some) {
                 tr!("decompiler-refreshing-activity")
@@ -291,7 +291,7 @@ impl Decompiler {
         let app = App::get();
         self.inner.update_value(|inner| inner.request = None);
         self.pending.set(false);
-        app.hub.set_activity(self.id, None);
+        app.hub.set_progress(self.id, None);
         let (mut result, spans) = match result {
             Ok(done) => done,
             Err(error) => {

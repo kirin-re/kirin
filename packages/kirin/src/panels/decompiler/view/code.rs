@@ -559,6 +559,22 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
             }
             ContextMenuContent {
                 {menu::render(model.identifier_menu(model.menu_offset.get_untracked().unwrap_or_else(|| model.cursor())))}
+                {move || {
+                    let workspace = crate::workspace::workspaces::Workspaces::get().frontmost()?;
+                    let function = model.result.with_untracked(|r| r.as_ref().map(|r| r.function.virtual_address))?;
+                    let subject = kirin_app::extensions::Subject::DecompilerToken(
+                        kirin_app::extensions::DecompilerToken {
+                            function,
+                            address: None,
+                            text: String::new(),
+                            kind: kirin_app::extensions::DecompilerTokenKind::Other,
+                        },
+                    );
+                    Some(crate::workspace::menus::extension_context_items(
+                        workspace,
+                        &[(kirin_app::extensions::MenuPlace::Decompiler, subject)],
+                    ))
+                }}
             }
         }
     }

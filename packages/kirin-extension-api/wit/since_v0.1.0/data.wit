@@ -1,0 +1,84 @@
+package kirin:extension@0.1.0;
+
+/// Reading and changing how mapped byte ranges are classified (code, undefined, or data).
+interface data {
+    use common.{address, address-range, error};
+
+    /// Fixed-size scalar value type.
+    enum scalar {
+        uint8,
+        uint16,
+        uint32,
+        uint64,
+        int8,
+        int16,
+        int32,
+        int64,
+        float32,
+        float64,
+        pointer,
+    }
+
+    /// Character encoding of a string item.
+    enum string-encoding {
+        ascii,
+        utf8,
+        utf16,
+        utf32,
+    }
+
+    /// Consecutive elements of a scalar type.
+    record array-type {
+        element: scalar,
+        count: u32,
+    }
+
+    /// One or more consecutive values of a named user type.
+    record typed-data {
+        type-name: string,
+        count: u32,
+    }
+
+    /// Type of a classified data item.
+    variant data-type {
+        scalar(scalar),
+        array(array-type),
+        string-data(string-encoding),
+        typed(typed-data),
+    }
+
+    /// Classification of a mapped byte range.
+    variant classification {
+        code,
+        undefined,
+        data(data-type),
+    }
+
+    /// One classified byte range in the program.
+    record classified-range {
+        range: address-range,
+        kind: classification,
+    }
+
+    /// Lists user-classified ranges starting at or after `start`, in ascending address order.
+    /// Capped at 4096 items per call.
+    classifications: func(start: address, limit: u32) -> list<classified-range>;
+
+    /// Returns the classified range covering `address`, if any.
+    classification-at: func(address: address) -> option<classified-range>;
+
+    /// Classifies `range` as code, undefined, or data of `kind`.
+    ///
+    /// Needs `permission.edit-project`. Fails with `invalid` if `range` is empty or unmapped,
+    /// if a referenced `type-name` does not exist or has zero/unknown size, or if the range
+    /// would create more than 65,536 individual items (use `array` or `typed` with `count`).
+    classify: func(range: address-range, kind: classification) -> result<_, error>;
+
+    /// Convenience helper that classifies `[address, address + size)` for a single scalar,
+    /// array, or named user type whose byte length is determined by `kind` and the program's
+    /// data layout. Returns the resulting classified range.
+    ///
+    /// Needs `permission.edit-project`. Fails with `invalid` for `string-data` (whose length
+    /// is determined by the caller's range; use `classify` instead).
+    define-data: func(address: address, kind: data-type) -> result<address-range, error>;
+}

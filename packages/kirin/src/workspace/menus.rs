@@ -1,6 +1,9 @@
-//! Menubar in the title bar.
+//! Menubar in the title bar and extension menu-place rendering (RFC 0008).
 //!
-//! It is built from `kirin_app::commands::MENUS`.
+//! The menubar is built from `kirin_app::commands::MENUS`, and the Extensions menu appends
+//! reactive contributions from [`App::menus`](crate::state::App::menus) for
+//! [`MenuPlace::Extensions`]. Context menus use [`extension_context_items`] to render their own
+//! [`MenuPlace`] contributions with an explicit [`Subject`].
 //!
 //! When the title bar is too narrow for all the menus, they collapse into a single ☰ button at the
 //! start of the bar. The label and state of each item are reactive, so an open menu updates when
@@ -9,8 +12,10 @@
 //! end up at either end or next to each other are dropped.
 
 use crate::state::App;
+use crate::state::menus::PlaceEntry;
 use crate::widgets::{IconProps, icons};
 use kirin_app::commands::{self, Command, MENUS, Menu};
+use kirin_app::extensions::{InvocationSource, MenuPlace, Subject};
 use zgui::prelude::*;
 
 use crate::Boxed;
@@ -115,7 +120,7 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
     // Items of a submenu have no access to the bar. The bar is passed in here so that choosing an
     // item closes the open menu.
     let bar = MenubarContext::current();
-    entries(menu, workspace, true)
+    let mut views: Vec<AnyView> = entries(menu, workspace, true)
         .into_iter()
         .map(|entry| match entry {
             Entry::Separator => view! { MenubarSeparator() }.boxed(),
@@ -179,7 +184,74 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 }
             }
         })
-        .collect()
+        .collect();
+
+    if menu.title == "menu-extensions" {
+        let ext_entries = App::get().menus.for_place(MenuPlace::Extensions);
+        if !ext_entries.is_empty() {
+            views.push(view! { MenubarSeparator() }.boxed());
+            for entry in ext_entries {
+                match entry {
+                    PlaceEntry::Command { command_id, label } => {
+                        let id_disabled = command_id.clone();
+                        let disabled = Signal::derive_local(move || {
+                            availability::reason(workspace, &id_disabled, workspace.frame.handle())
+                                .is_some()
+                        });
+                        let shortcut = App::get().keymap.label(&command_id).unwrap_or_default();
+                        let id_run = command_id;
+                        views.push(
+                            view! {
+                                MenubarItem(
+                                    on_select = UnsyncCallback::new(move |()| {
+                                        crate::workspace::dispatch::run_with(
+                                            workspace.frame,
+                                            &id_run,
+                                            None,
+                                            InvocationSource::MainMenu,
+                                        );
+                                    }),
+                                    disabled = disabled,
+                                    shortcut = shortcut
+                                ) {{label}}
+                            }
+                            .boxed(),
+                        );
+                    }
+                    PlaceEntry::Submenu { title, items } => {
+                        let items = StoredValue::new_local(items);
+                        let sub_items = move || {
+                            items.with_value(|list| {
+                                list.iter()
+                                    .map(|(command_id, item_label)| {
+                                        dynamic_menu_item(
+                                            workspace,
+                                            command_id.clone(),
+                                            item_label.clone(),
+                                            None,
+                                            InvocationSource::MainMenu,
+                                            bar,
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                        };
+                        views.push(
+                            view! {
+                                MenuSub {
+                                    MenuSubTrigger {{title}}
+                                    MenuSubContent(class = "kirin-menu") {{sub_items}}
+                                }
+                            }
+                            .boxed(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    views
 }
 
 /// Shows the ☰ button that contains every menu as a submenu. It is used when the title bar is too
@@ -215,7 +287,7 @@ fn SubmenuOf(workspace: Workspace, menu: &'static Menu) -> impl IntoView {
 }
 
 fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
-    entries(menu, workspace, true)
+    let mut views: Vec<AnyView> = entries(menu, workspace, true)
         .into_iter()
         .map(|entry| match entry {
             Entry::Separator => view! { MenuSeparator() }.boxed(),
@@ -241,7 +313,136 @@ fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 in_submenu,
             } => command_item(workspace, command, in_submenu),
         })
+        .collect();
+
+    if menu.title == "menu-extensions" {
+        let ext_entries = App::get().menus.for_place(MenuPlace::Extensions);
+        if !ext_entries.is_empty() {
+            views.push(view! { MenuSeparator() }.boxed());
+            views.extend(render_place_entries(
+                workspace,
+                ext_entries,
+                None,
+                InvocationSource::MainMenu,
+                None,
+            ));
+        }
+    }
+
+    views
+}
+
+/// Renders the extension contributions for one or more context-menu `(place, subject)` pairs,
+/// prefixed by a separator when at least one contribution is present (RFC 0008).
+pub fn extension_context_items(
+    workspace: Workspace,
+    places: &[(MenuPlace, Subject)],
+) -> Vec<AnyView> {
+    let menus = App::get().menus;
+    let mut views = Vec::new();
+    for (place, subject) in places {
+        let entries = menus.for_place(*place);
+        if entries.is_empty() {
+            continue;
+        }
+        views.extend(render_place_entries(
+            workspace,
+            entries,
+            Some(subject.clone()),
+            InvocationSource::ContextMenu,
+            None,
+        ));
+    }
+    if !views.is_empty() {
+        views.insert(0, view! { MenuSeparator() }.boxed());
+    }
+    views
+}
+
+fn render_place_entries(
+    workspace: Workspace,
+    entries: Vec<PlaceEntry>,
+    subject: Option<Subject>,
+    source: InvocationSource,
+    bar: Option<MenubarContext>,
+) -> Vec<AnyView> {
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            PlaceEntry::Command { command_id, label } => {
+                dynamic_menu_item(workspace, command_id, label, subject.clone(), source, bar)
+            }
+            PlaceEntry::Submenu { title, items } => {
+                let items = StoredValue::new_local(items);
+                let subject = StoredValue::new_local(subject.clone());
+                let sub_items = move || {
+                    let subj = subject.get_value();
+                    items.with_value(|list| {
+                        list.iter()
+                            .map(|(command_id, item_label)| {
+                                dynamic_menu_item(
+                                    workspace,
+                                    command_id.clone(),
+                                    item_label.clone(),
+                                    subj.clone(),
+                                    source,
+                                    bar,
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                };
+                view! {
+                    MenuSub {
+                        MenuSubTrigger {{title}}
+                        MenuSubContent(class = "kirin-menu") {{sub_items}}
+                    }
+                }
+                .boxed()
+            }
+        })
         .collect()
+}
+
+fn dynamic_menu_item(
+    workspace: Workspace,
+    command_id: String,
+    label: String,
+    subject: Option<Subject>,
+    source: InvocationSource,
+    bar: Option<MenubarContext>,
+) -> AnyView {
+    let id_disabled = command_id.clone();
+    let subject_disabled = subject.clone();
+    let disabled = Signal::derive_local(move || {
+        availability::reason_for(
+            workspace,
+            &id_disabled,
+            workspace.frame.handle(),
+            subject_disabled.as_ref(),
+            source,
+        )
+        .is_some()
+    });
+    let shortcut = App::get().keymap.label(&command_id).unwrap_or_default();
+    view! {
+        MenuItem(
+            on_select = UnsyncCallback::new(move |()| {
+                if let Some(bar) = bar {
+                    bar.close();
+                }
+                crate::workspace::dispatch::run_with(
+                    workspace.frame,
+                    &command_id,
+                    subject.clone(),
+                    source,
+                );
+            }),
+            disabled = disabled,
+            shortcut = shortcut
+        ) {{label}}
+    }
+    .boxed()
 }
 
 fn command_item(workspace: Workspace, command: &'static Command, in_submenu: bool) -> AnyView {

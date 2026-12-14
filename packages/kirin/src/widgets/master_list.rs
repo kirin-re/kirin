@@ -11,6 +11,31 @@ use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 use crate::widgets::scroll::follow_row;
+use crate::widgets::search_bar::SearchBarProps;
+
+/// Row height in CSS pixels for `.kirin-master-list__two-line` rows.
+pub const TWO_LINE_ROW: f32 = 44.0;
+
+/// Installs the shared master-list and master-detail stylesheet.
+pub fn install() {
+    install_stylesheet("kirin-master-list", include_str!("master_list.css"));
+}
+
+/// Shows a label and its value in a master-detail property row.
+#[component]
+pub fn Property(
+    #[prop(into)] label: String,
+    #[prop(into)] value: String,
+    #[prop(default = false)] mono: bool,
+) -> impl IntoView {
+    install();
+    view! {
+        row(class = "kirin-property") {
+            text(class = "kirin-property__label") {{label}}
+            text(class = "kirin-property__value", class:kirin-mono = mono) {{value}}
+        }
+    }
+}
 
 /// Function that builds a view for the row at an index.
 pub type RowView = Rc<dyn Fn(usize) -> AnyView>;
@@ -43,11 +68,17 @@ pub fn MasterList(
     on_select: UnsyncCallback<usize>,
     /// Builds the content of a row.
     row: RowView,
+    /// Optional search query signal; when set, shows a [`SearchBar`] under the header.
+    #[prop(optional)]
+    search: Option<RwSignal<String, LocalStorage>>,
+    /// Placeholder text for the optional search bar.
+    #[prop(optional, into)]
+    search_placeholder: Option<String>,
     /// Builds the context menu items for a row.
     menu: RowView,
     children: Children,
 ) -> impl IntoView {
-    install_stylesheet("kirin-master-list", include_str!("master_list.css"));
+    install();
     let port = NodeRef::new();
     let reveal = reveal.unwrap_or_else(|| RwSignal::new_local(0));
     follow_row(port, row_size, reveal, move || selected.get());
@@ -89,6 +120,15 @@ pub fn MasterList(
                 text(class = "kirin-master-list__summary kirin-ellipsis") {{move || summary.get()}}
                 {children.into_view_once()}
             }
+            {search.map(|value| {
+                let placeholder = search_placeholder.unwrap_or_else(|| "Filter…".to_owned());
+                view! {
+                    box(class = "kirin-master-list__search") {
+                        SearchBar(value = value, placeholder = placeholder)
+                    }
+                }
+                .into_view()
+            })}
             ContextMenu {
                 ContextMenuTrigger(class = "kirin-master-list__body") {
                     VirtualList(

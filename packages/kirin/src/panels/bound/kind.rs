@@ -13,6 +13,7 @@ use std::rc::Rc;
 use crate::state::App;
 use crate::state::commands::{CommandState, Invocation};
 use crate::state::hub::WindowKey;
+use crate::state::owner::Owner;
 use crate::state::panels::{KindSpec, PanelKind, Placement};
 use crate::widgets::source_menu::SourceMenuItemsProps;
 use kirin_app::context::ProgramContext;
@@ -103,8 +104,13 @@ impl<M: Copy + 'static> Kind<M> {
     }
 }
 
-/// Registers `kind` as a dock panel kind.
+/// Registers `kind` as a built-in Kirin dock panel kind.
 pub fn register<M: Copy + 'static>(kind: Kind<M>) {
+    register_owned(Owner::Kirin, kind);
+}
+
+/// Registers `kind` as a dock panel kind owned by `owner` (RFC 0010, RFC 0011).
+pub fn register_owned<M: Copy + 'static>(owner: Owner, kind: Kind<M>) {
     let spec = KindSpec {
         title: {
             let title = Rc::clone(&kind.title);
@@ -174,7 +180,7 @@ pub fn register<M: Copy + 'static>(kind: Kind<M>) {
         },
         placement: kind.placement,
     };
-    App::get().panels.register_kind(kind.id, spec);
+    App::get().panels.register_kind_owned(owner, kind.id, spec);
 }
 
 /// Adds a new panel of `kind` to main window `window`, following its active program view.

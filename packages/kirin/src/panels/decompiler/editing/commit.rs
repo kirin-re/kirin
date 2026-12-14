@@ -120,7 +120,7 @@ impl Decompiler {
         self.pending.set(true);
         self.saving.set(true);
         self.edit_error.set(None);
-        app.hub.set_activity(
+        app.hub.set_progress(
             self.id,
             Some(if declaration {
                 tr!("decompiler-saving-declaration")
@@ -249,7 +249,7 @@ impl Decompiler {
             self.inner.update_value(|inner| inner.request = None);
             self.pending.set(false);
             self.saving.set(false);
-            app.hub.set_activity(self.id, None);
+            app.hub.set_progress(self.id, None);
             let (knowledge, output, spans) = match result {
                 Err(error) => {
                     // A failed save keeps the draft open and shows the error in it.

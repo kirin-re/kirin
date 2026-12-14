@@ -2,7 +2,7 @@
 
 ## Workspace Overview
 
-Kirin is a Rust workspace of five core crates, the engine, and a desktop frontend built on [zgui](https://github.com/zortax/zgui):
+Kirin is a Rust workspace of five core crates, the engine, three extension crates, and a desktop frontend built on [zgui](https://github.com/zortax/zgui):
 
 - `packages/kirin-core`: Pure domain types and immutable snapshots (`Program`, `Location`, `Selection`, `TypeTable`, `DecompilerOutput`).
 - `packages/kirin-project`: SQLite-backed project storage (`Store`, `Project`, `Assertion`, undo/redo transactions).
@@ -10,6 +10,7 @@ Kirin is a Rust workspace of five core crates, the engine, and a desktop fronten
 - `packages/kirin-engine-protocol`: The postcard messages between Kirin and the engine.
 - `packages/kirin-app`: Headless application state (navigation, listing/graph view models, knowledge layering, decompile coordination).
 - `packages/kirin-engine`: The analysis engine, which builds the `kirin-engine` executable on the Kuna crates of `kirin-re/kuna`. Read `agents/docs/engine.md` before changing it, the protocol, or the pinned Kuna tag.
+- `packages/kirin-extension-api`, `packages/kirin-extension-protocol`, and `packages/kirin-extension-host`: The WebAssembly extension API (WIT and Rust bindings), the messages to the extension host, and the `kirin-extension-host` executable that runs extensions in Wasmtime. Read `agents/docs/extensions.md` before changing them.
 
 The desktop is `packages/kirin`, which docks its panels with [zdock](https://github.com/kirin-re/zdock):
 
@@ -20,6 +21,7 @@ The desktop is `packages/kirin`, which docks its panels with [zdock](https://git
   - `panels`: Dock panels, one module per kind: the program view (linear listing, graph, minimap), the decompiler, and the bound panels (Inventory, Context, References, Strings, Follow target, Memory regions, and Types). `panels/bound` holds what the bound panels share.
   - `windows`: Windows of their own: Preferences (with the keyboard shortcut editor) and About.
   - `forms`: Edit forms and the import flows (raw import wizard, archive picker, Analysis options, recovery, signature export).
+  - `extensions`: Extension commands, their permission prompt, and their runs.
   - `widgets` and `theme`: Reusable components that hold no application state, and the CSS themes, fonts, and icons.
 
 ## Code Guidelines
@@ -30,7 +32,7 @@ Write code for the engineer who has to change it next. The compiler and the test
 
 - **Search for existing code first:** Before adding a helper, type, or constant, search the workspace for one that already does the job. Extend or reuse it. If two existing functions nearly match, merge them instead of adding a third.
 - **Read the whole module you are changing:** Read its `//!` docs, its public items, and its callers. A change should match the naming, error handling, and layering already used there.
-- **Respect the crate layers:** Dependencies point one way: `kirin-core` ← `kirin-engine-protocol` ← `kirin-analysis`, and `kirin-core` ← `kirin-project` and `kirin-analysis` ← `kirin-app` ← `kirin`. `kirin-core` ← `kirin-engine-protocol` ← `kirin-engine`, and only `kirin-engine` depends on Kuna. Put code in the lowest crate that can own it: anything that does not need zgui belongs in the core crates, usually `kirin-app`. Inside `kirin`, modules call each other directly; do not add seams or single-implementation traits between them. Never move UI concerns into `kirin-app`, or I/O into `kirin-core`.
+- **Respect the crate layers:** Dependencies point one way: `kirin-core` ← `kirin-engine-protocol` ← `kirin-analysis`, and `kirin-core` ← `kirin-project` and `kirin-analysis` ← `kirin-app` ← `kirin`. `kirin-core` ← `kirin-engine-protocol` ← `kirin-engine`, and only `kirin-engine` depends on Kuna. `kirin-core` ← `kirin-extension-protocol` ← `kirin-analysis` and `kirin-extension-host`, and only `kirin-extension-host` depends on Wasmtime. Put code in the lowest crate that can own it: anything that does not need zgui belongs in the core crates, usually `kirin-app`. Inside `kirin`, modules call each other directly; do not add seams or single-implementation traits between them. Never move UI concerns into `kirin-app`, or I/O into `kirin-core`.
 
 ### 2. Change the Design Instead of Patching Around It
 

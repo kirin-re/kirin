@@ -87,8 +87,8 @@ status-importing = Importing { $file }…
 # $address is the hexadecimal cursor address, such as 0x401000.
 status-address-selection =
     { $count ->
-        [one] @ { $address }, { $count } byte selected
-       *[other] @ { $address }, { $count } bytes selected
+        [one] { $address }, { $count } byte selected
+       *[other] { $address }, { $count } bytes selected
     }
 # Shown beside a file of the project that has no open view.
 status-file-not-open = Not open

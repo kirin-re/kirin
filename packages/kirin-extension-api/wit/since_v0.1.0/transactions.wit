@@ -1,0 +1,20 @@
+package kirin:extension@0.1.0;
+
+/// Explicit undoable transactions for project edits made outside `run-command`.
+interface transactions {
+    use common.{error};
+
+    /// Starts a staged write transaction against the current project.
+    ///
+    /// Needs `permission.edit-project`. Fails with `invalid` if a transaction is already open
+    /// for this host, or `no-program` if no project is open.
+    begin: func(label: string) -> result<_, error>;
+
+    /// Commits all staged edits as a single undo step labelled `<label> (<extension>)`.
+    ///
+    /// Checks for concurrent assertion conflicts against the snapshot revision; fails with `invalid` on conflict and discards the batch.
+    commit: func() -> result<_, error>;
+
+    /// Discards all staged edits in the current transaction.
+    abort: func();
+}

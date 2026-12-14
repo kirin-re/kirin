@@ -211,8 +211,24 @@ pub fn LocationMenuItems(
             AnyView::new(view! { {rename_item} {rename_form} {comment} {own} })
         }
     };
+    let ext_items = crate::workspace::workspaces::Workspaces::get()
+        .frontmost()
+        .map(|workspace| {
+            let mut places = vec![(
+                kirin_app::extensions::MenuPlace::Address,
+                kirin_app::extensions::Subject::Address(address),
+            )];
+            if is_function {
+                places.push((
+                    kirin_app::extensions::MenuPlace::Function,
+                    kirin_app::extensions::Subject::Address(address),
+                ));
+            }
+            crate::workspace::menus::extension_context_items(workspace, &places)
+        })
+        .unwrap_or_default();
     view! {
         box(class = "kirin-menu-mark", node_ref = mark) {}
-        {show_item} {references_item} {copy_items} {edits}
+        {show_item} {references_item} {copy_items} {edits} {ext_items}
     }
 }

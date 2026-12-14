@@ -1,0 +1,15 @@
+package kirin:extension@0.1.0;
+
+/// Writing messages to Kirin's log.
+interface log {
+    /// Importance of a log message.
+    enum level {
+        debug,
+        info,
+        warning,
+        error,
+    }
+
+    /// Writes `message` to Kirin's log under the extension's ID.
+    log: func(level: level, message: string);
+}

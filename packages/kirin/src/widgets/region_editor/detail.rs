@@ -9,20 +9,7 @@ use super::form::Page;
 use super::model::RegionEditor;
 use kirin_app::text::exact_size;
 
-/// Shows a label and its value in a row. `mono` sets the value in the code font.
-#[component]
-pub fn Property(
-    #[prop(into)] label: String,
-    #[prop(into)] value: String,
-    #[prop(default = false)] mono: bool,
-) -> impl IntoView {
-    view! {
-        row(class = "ki-property") {
-            text(class = "ki-property__label") {{label}}
-            text(class = "ki-property__value", class:kirin-mono = mono) {{value}}
-        }
-    }
-}
+use crate::widgets::master_list::PropertyProps;
 
 /// Action on the selected region. It is offered as a button or in the context menu of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

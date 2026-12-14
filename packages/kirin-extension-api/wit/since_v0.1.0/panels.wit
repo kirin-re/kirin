@@ -1,0 +1,50 @@
+package kirin:extension@0.1.0;
+
+/// Dockable extension panels.
+///
+/// Extensions that declare panels in their manifest export this interface in addition to
+/// `extension` (by targeting `world kirin-panels`).
+interface panels {
+    use common.{address};
+    use ui.{table-row, table-sort, view-tree};
+
+    /// Event delivered to an open panel.
+    variant event {
+        /// User clicked the button with this key.
+        button(string),
+        /// User changed the text field with `(key, value)`.
+        text-changed(tuple<string, string>),
+        /// User changed the number field with `(key, value)`.
+        number-changed(tuple<string, s64>),
+        /// User toggled the checkbox with `(key, checked)`.
+        checkbox-changed(tuple<string, bool>),
+        /// User picked a new choice in the select with `(key, value)`.
+        choice-changed(tuple<string, string>),
+        /// Active program view's cursor moved (sent when `follows-cursor` is true).
+        cursor-moved(option<address>),
+        /// Sent after a command of the same extension finishes so the panel can refresh.
+        refresh,
+    }
+
+    /// Opens panel `panel` with its opaque saved session state (if any) and returns its initial
+    /// view tree.
+    open-panel: func(panel: string, state: option<string>) -> result<view-tree, string>;
+
+    /// Handles one event for `panel` and returns the updated view tree.
+    panel-event: func(panel: string, event: event) -> result<view-tree, string>;
+
+    /// Returns rows `[start, start + count)` for virtualized table `key`, ordered by `sort` if set.
+    panel-rows: func(
+        panel: string,
+        key: string,
+        start: u32,
+        count: u32,
+        sort: option<table-sort>,
+    ) -> list<table-row>;
+
+    /// Returns an opaque state string for Kirin to persist in the session file.
+    save-panel: func(panel: string) -> option<string>;
+
+    /// Notifies the extension that `panel` was closed.
+    close-panel: func(panel: string);
+}

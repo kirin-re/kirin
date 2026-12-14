@@ -40,7 +40,7 @@ pub fn open(
         Ok(meta) => meta.len(),
         Err(error) => {
             let name = kirin_app::text::file_name(&path);
-            app.toasts.show(
+            app.notifications.show(
                 window,
                 Tone::Error,
                 tr!(

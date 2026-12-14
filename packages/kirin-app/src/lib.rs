@@ -43,6 +43,7 @@ pub mod commands;
 pub mod context;
 pub mod decompile;
 pub mod diagnostics;
+pub mod extensions;
 pub mod goto;
 pub mod i18n;
 pub mod identity;

@@ -1,0 +1,26 @@
+package kirin:extension@0.1.0;
+
+/// Reading and setting names and comments at addresses.
+interface annotations {
+    use common.{address, error};
+
+    /// Kind of free-text annotation the user can attach to an address.
+    enum annotation-kind {
+        /// Name of the address.
+        name,
+        /// Comment on the address.
+        comment,
+        /// Comment on the function that starts at the address.
+        function-comment,
+    }
+
+    /// Returns the annotation of `kind` that the user attached to `address`.
+    annotation: func(address: address, kind: annotation-kind) -> option<string>;
+
+    /// Sets the annotation of `kind` at `address`, or removes it if `value` is empty.
+    ///
+    /// Needs `permission.edit-project`. Fails with `invalid` if the address is unmapped or
+    /// the value is too long: 128 characters for a name and 64 KiB otherwise. A name must not
+    /// contain control characters.
+    set-annotation: func(address: address, kind: annotation-kind, value: string) -> result<_, error>;
+}

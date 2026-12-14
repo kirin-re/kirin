@@ -1,0 +1,21 @@
+package kirin:extension@0.1.0;
+
+/// Workspace Notification Center notices and progress slots.
+interface notifications {
+    enum tone {
+        info,
+        warning,
+        error,
+    }
+
+    /// Shows a non-blocking notice (pops up as a toast and stays in Notification Center history).
+    notify: func(tone: tone, message: string);
+
+    /// Starts or updates a named progress slot in the Notification Center.
+    ///
+    /// `total == 0` renders an indeterminate spinner; `total > 0` renders `done / total`.
+    set-progress: func(id: string, message: string, done: u64, total: u64);
+
+    /// Clears a previously set progress slot.
+    clear-progress: func(id: string);
+}

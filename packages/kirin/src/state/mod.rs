@@ -9,6 +9,8 @@ pub mod commands;
 pub mod dialog_windows;
 pub mod hub;
 pub mod keys;
+pub mod menus;
+pub mod owner;
 pub mod panels;
 pub mod prefs;
 pub mod reactive;

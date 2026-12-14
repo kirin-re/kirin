@@ -122,7 +122,7 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
         Ok(Some(text)) if !text.is_empty() => return put(text),
         Err(_) => {
             return app
-                .toasts
+                .notifications
                 .show(here, Tone::Warning, tr!("listing-copy-too-large"));
         }
         _ => {}
@@ -136,7 +136,7 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
     match text {
         Some(text) => put(text),
         None if selection.is_range() => {
-            app.toasts
+            app.notifications
                 .show(here, Tone::Warning, tr!("listing-copy-too-large"));
         }
         None => {}

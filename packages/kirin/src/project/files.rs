@@ -250,7 +250,7 @@ pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option
         })
     });
     let Some((Some(document), file, source, title)) = state else {
-        core.toasts.show(here, Tone::Info, tr!("project-busy"));
+        core.notifications.show(here, Tone::Info, tr!("project-busy"));
         return None;
     };
     let file = match file.clone().filter(|_| !choose) {
@@ -302,7 +302,7 @@ async fn write_now(
     let target = file.clone();
     let result = zgui::reactive::blocking(move || project::save(&document, &target)).await;
     if let Err(error) = result {
-        core.toasts.show(here, Tone::Error, error);
+        core.notifications.show(here, Tone::Error, error);
         return None;
     }
     let mut source = None;

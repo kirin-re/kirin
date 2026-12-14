@@ -1,0 +1,58 @@
+/* Standalone Extensions window: focus keeper, preference controls, and status badges. */
+
+.kirin-ext-win__focus {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    outline: none;
+}
+
+.kirin-ext-win__control.kirin-ext-win__control {
+    width: 240px;
+}
+
+.kirin-ext-win__number.kirin-ext-win__number {
+    width: 96px;
+    flex: none;
+}
+
+.kirin-ext-win__buttons {
+    gap: var(--zui-space-sm);
+    align-items: center;
+}
+
+.kirin-ext-win__inline-value {
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: var(--zui-space-sm);
+}
+
+.kirin-ext-win__badge {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: var(--zui-radius-sm);
+    font-size: var(--zui-type-size-xs);
+    font-weight: var(--zui-type-weight-medium);
+    color: var(--zui-color-muted-foreground);
+    background-color: var(--kirin-chrome);
+}
+
+.kirin-ext-win__badge[data-tone="loaded"] {
+    color: var(--zui-color-foreground);
+}
+
+.kirin-ext-win__badge[data-tone="active"] {
+    color: var(--zui-color-primary);
+    background-color: color-mix(in oklab, var(--zui-color-primary) 14%, transparent);
+}
+
+.kirin-ext-win__badge[data-tone="warning"] {
+    color: var(--zui-color-warning);
+    background-color: color-mix(in oklab, var(--zui-color-warning) 14%, transparent);
+}
+
+.kirin-ext-win__badge[data-tone="error"] {
+    color: var(--zui-color-destructive);
+    background-color: color-mix(in oklab, var(--zui-color-destructive) 14%, transparent);
+}

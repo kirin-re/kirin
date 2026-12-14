@@ -16,7 +16,7 @@ use zgui::reactive::{RenderEffect, UnsyncCallback};
 
 use super::rows::Rows;
 use crate::widgets::assembly::AssemblyProps;
-use crate::widgets::filter::FilterProps;
+use crate::widgets::search_bar::SearchBarProps;
 use crate::widgets::table::{Column, TableProps, TableState};
 
 /// State of the table, kept by the panel or window that shows it.
@@ -238,7 +238,7 @@ pub fn ReferenceTableView(
             row(class = "kirin-table__toolbar") {
                 text(class = "kirin-table__address kirin-mono") {{move || format!("0x{:x}", model.address.get())}}
                 box(style = "flex: 1; min-width: 0;") {
-                    Filter(value = model.query, placeholder = tr!("references-filter"))
+                    SearchBar(value = model.query, placeholder = tr!("references-filter"))
                 }
                 {children.map(|t| t.into_view_once())}
             }

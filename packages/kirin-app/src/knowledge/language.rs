@@ -58,6 +58,47 @@ impl Knowledge {
             vec![Change { key, before, after }],
         )
     }
+
+    /// Returns the output language of `function`, with `batch`'s staged changes overlaid (RFC 0014).
+    pub fn decompiler_language_with_batch(
+        &self,
+        function: &Location,
+        batch: &Batch,
+    ) -> Option<OutputLanguage> {
+        match batch.raw_value(function, LANGUAGE) {
+            Some(Some(value)) => OutputLanguage::parse(value),
+            Some(None) => None,
+            None => self.decompiler_language(function),
+        }
+    }
+
+    /// Stages a decompiler output language override into `batch` (RFC 0014).
+    pub fn batch_decompiler_language(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        function: u64,
+        language: Option<OutputLanguage>,
+    ) -> Result<(), String> {
+        let edits = self.function_edits_with_batch(program, batch)?;
+        let exists = match edits.get(&function) {
+            Some(edit) => !edit.deleted,
+            None => program.functions.starting_at(function).is_some(),
+        };
+        if !exists {
+            return Err(tr!("no-function-starts-here"));
+        }
+        let key = AssertionKey {
+            location: program.location(function),
+            property: LANGUAGE.into(),
+        };
+        let before = self.project.assertion(&key).cloned();
+        let after = language.map(|language| Assertion {
+            value: language.id().into(),
+            origin: Origin::User,
+        });
+        batch.apply_changes(self, vec![Change { key, before, after }])
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,103 @@
+package kirin:extension@0.1.0;
+
+/// Reading, defining, and removing user types.
+interface types {
+    use common.{error};
+
+    /// High-level category of a user type.
+    enum type-kind {
+        struct-type,
+        union-type,
+        enum-type,
+        typedef-type,
+        function-type,
+    }
+
+    /// One field of a struct or union.
+    record struct-field {
+        name: string,
+        /// Byte offset from the start of the record (always 0 for unions).
+        offset: u64,
+        /// Byte size of the field under the program's data layout, if known.
+        size: option<u64>,
+        /// Formatted C type expression of the field (e.g. `"uint32_t"`, `"const char *"`).
+        type-name: string,
+        comment: string,
+    }
+
+    /// Body of a struct or union type.
+    record record-body {
+        size: u64,
+        fields: list<struct-field>,
+    }
+
+    /// One named value of an enum.
+    record enum-member {
+        name: string,
+        value: s64,
+        comment: string,
+    }
+
+    /// Body of an enum type.
+    record enum-body {
+        /// Size of the underlying integer in bytes.
+        size: u8,
+        signed: bool,
+        /// If true, values may combine members with bitwise OR.
+        is-flags: bool,
+        members: list<enum-member>,
+    }
+
+    /// Structured definition body mirroring `kirin_core::types::TypeKind`.
+    variant type-body {
+        struct-type(record-body),
+        union-type(record-body),
+        enum-type(enum-body),
+        /// Formatted target C type expression.
+        typedef-type(string),
+        /// Formatted C function signature.
+        function-type(string),
+    }
+
+    /// Summary returned when paging through the type table.
+    record type-summary {
+        name: string,
+        kind: type-kind,
+        /// Byte size under the program's data layout, if complete.
+        size: option<u64>,
+        /// Byte alignment under the program's data layout, if complete.
+        align: option<u64>,
+    }
+
+    /// Full definition of one user type.
+    record type-definition {
+        name: string,
+        size: option<u64>,
+        align: option<u64>,
+        comment: string,
+        body: type-body,
+        /// Canonical C definition formatted by Kirin.
+        c-source: string,
+    }
+
+    /// Lists user and debug types in ascending name order, strictly after `after`.
+    /// Pass `""` for the first page. Capped at 4096 items per call.
+    types: func(after: string, limit: u32) -> list<type-summary>;
+
+    /// Returns the full definition of `name`, if it exists in the type table.
+    get-type: func(name: string) -> option<type-definition>;
+
+    /// Parses one or more C type declarations (`struct`, `union`, `enum`, `typedef`)
+    /// and stages them in the project, replacing existing user types of the same name.
+    ///
+    /// Needs `permission.edit-project`. Returns the names of the defined types in order.
+    /// Fails with `invalid` if `c-source` exceeds 256 KiB, has syntax errors, contains
+    /// cyclic by-value definitions, or resizes a type in a way that invalidates existing uses.
+    define-types: func(c-source: string) -> result<list<string>, error>;
+
+    /// Removes the user type `name`.
+    ///
+    /// Needs `permission.edit-project`. Fails with `invalid` if `name` does not exist
+    /// as a user type or is still referenced by another type, data item, or signature.
+    remove-type: func(name: string) -> result<_, error>;
+}

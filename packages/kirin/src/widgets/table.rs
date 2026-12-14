@@ -141,6 +141,9 @@ pub fn Table(
     /// Callback called when the user presses Enter or double-clicks a row.
     #[prop(optional)]
     on_activate: Option<UnsyncCallback<usize>>,
+    /// Callback notified whenever the visible virtualized row range `(start, count)` changes.
+    #[prop(optional)]
+    on_window: Option<UnsyncCallback<(usize, usize)>>,
     #[prop(into)] label: String,
 ) -> impl IntoView {
     install_stylesheet("kirin-table", include_str!("table.css"));
@@ -149,6 +152,21 @@ pub fn Table(
     let counting = zgui::reactive::RenderEffect::new(move |_| state.rows.set_value(count.get()));
     on_cleanup_local(move || drop(counting));
     let window = Signal::derive_local(move || seen.window());
+    if let Some(on_window) = on_window {
+        let last = StoredValue::new_local(None::<(usize, usize)>);
+        let notify = zgui::reactive::RenderEffect::new(move |_| {
+            let shown = window.get();
+            let total = count.get();
+            let first = shown.first.min(total);
+            let len = shown.end().min(total).saturating_sub(first);
+            let next = (first, len);
+            if last.try_get_value().flatten() != Some(next) {
+                last.set_value(Some(next));
+                on_window.run(next);
+            }
+        });
+        on_cleanup_local(move || drop(notify));
+    }
     let tracks = move || {
         Some(state.widths.with(|widths| {
             widths

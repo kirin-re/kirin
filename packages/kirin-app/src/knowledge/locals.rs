@@ -210,6 +210,33 @@ impl Knowledge {
         self.commit_changes(expected_revision, Action::RenameLocal, changes)
     }
 
+    /// Stages a local variable rename into `batch` (RFC 0014).
+    pub fn batch_local_name(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        baseline: &DecompilerOutput,
+        variable: &Variable,
+        selector: &str,
+        name: &str,
+    ) -> Result<(), String> {
+        let mut changes = self.local_name_change(program, baseline, variable, selector, name)?;
+        if changes.is_empty() {
+            // Ensure clearing back to the snapshot value removes any earlier staged rename in `batch`.
+            let key = AssertionKey {
+                location: baseline.function.clone(),
+                property: format!("{PREFIX}{selector}"),
+            };
+            let before = self.project.assertion(&key).cloned();
+            changes.push(Change {
+                key,
+                before: before.clone(),
+                after: before,
+            });
+        }
+        batch.apply_changes(self, changes)
+    }
+
     /// Returns the assertion changes for [`Self::edit_local_name`] so that callers can batch them.
     pub(super) fn local_name_change(
         &self,

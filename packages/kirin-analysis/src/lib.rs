@@ -7,9 +7,13 @@
 //! application down. The separate process isolates the engine, but it does not sandbox it. The
 //! engine messages are defined in `kirin-engine-protocol`, and this crate re-exports only its
 //! `ENGINE` constant.
+//!
+//! The [`extension`] module starts the extension host process in the same way, with the process
+//! limits of the engine.
 
 pub mod data;
 pub mod debug_info;
+pub mod extension;
 pub mod identifier;
 pub mod noreturn;
 pub mod paths;

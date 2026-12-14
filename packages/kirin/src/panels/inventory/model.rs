@@ -142,7 +142,7 @@ impl Inventory {
             let generation = this.generation.with_value(|g| g + 1);
             this.generation.set_value(generation);
             this.loading.set(true);
-            app.hub.set_activity(id, Some(tr!("inventory-updating")));
+            app.hub.set_progress(id, Some(tr!("inventory-updating")));
             this.wanted.set_value(Some(Wanted {
                 generation,
                 program: Arc::clone(&program.0),
@@ -160,7 +160,7 @@ impl Inventory {
         });
         on_cleanup_local(move || {
             drop(effect);
-            app.hub.set_activity(id, None);
+            app.hub.set_progress(id, None);
         });
         this
     }
@@ -198,7 +198,7 @@ impl Inventory {
             self.grouped.set(Shared::new(grouped));
             retire(replaced);
             self.loading.set(false);
-            app.hub.set_activity(id, None);
+            app.hub.set_progress(id, None);
             if self
                 .published
                 .with_value(|p| p.as_ref() != Some(&published))

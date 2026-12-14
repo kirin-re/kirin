@@ -181,7 +181,7 @@ pub fn cancel(image: &str) {
     }
     if let Some(Run::Running { request, id }) = removed {
         request.cancel();
-        hub.set_activity(id, None);
+        hub.set_progress(id, None);
     }
 }
 
@@ -207,7 +207,7 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
                 },
             );
         });
-        hub.set_activity(
+        hub.set_progress(
             id,
             Some(tr!("analysis-running", program = target.name.as_str())),
         );
@@ -230,7 +230,7 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
                 }
                 return;
             }
-            hub.set_activity(id, None);
+            hub.set_progress(id, None);
             let open = hub.baselines.with_untracked(|b| b.contains_key(&image))
                 || hub
                     .contexts

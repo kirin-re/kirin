@@ -43,6 +43,39 @@ pub struct Preferences {
     ///
     /// Signature files chosen for a single program are not remembered here.
     pub analysis: kirin_core::analysis::AnalysisOptions,
+
+    /// Permissions that the user granted each extension, keyed by the extension's ID.
+    ///
+    /// Records the file name and SHA-256 hash of the component when the grant was made (RFC 0005).
+    /// Kirin asks again if a different file name claims an already-granted ID or if the extension
+    /// declares a permission that is not granted here.
+    pub extension_grants: std::collections::BTreeMap<String, ExtensionGrant>,
+
+    /// User-chosen values for extension preferences, keyed by extension ID then preference key.
+    pub extension_preferences:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
+
+    /// Extension IDs disabled by the user (RFC 0010).
+    pub disabled_extensions: std::collections::BTreeSet<String>,
+}
+
+/// Permissions and WASI capabilities granted to an extension together with the component identity
+/// at grant time (RFC 0005, RFC 0015).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExtensionGrant {
+    /// Permissions granted by the user.
+    pub permissions: Vec<kirin_extension_protocol::Permission>,
+    /// Approved HTTP host patterns (fixed manifest hosts and authorities from URL preferences).
+    pub http_hosts: Vec<String>,
+    /// Approved socket endpoints declared in the manifest.
+    pub socket_endpoints: Vec<kirin_extension_protocol::SocketEndpoint>,
+    /// Approved directory mounts configured via directory preferences.
+    pub directories: Vec<kirin_extension_protocol::GrantedDirectory>,
+    /// File name of the `.wasm` component when the grant was made.
+    pub file_name: String,
+    /// Lowercase hex SHA-256 hash of the `.wasm` component when the grant was made.
+    pub sha256: String,
 }
 
 /// Font choice for a text style.
@@ -156,6 +189,9 @@ impl Default for Preferences {
             background_engines: BackgroundEngines::Automatic,
             analysis_memory: AnalysisMemory::Automatic,
             analysis: Default::default(),
+            extension_grants: Default::default(),
+            extension_preferences: Default::default(),
+            disabled_extensions: Default::default(),
         }
     }
 }

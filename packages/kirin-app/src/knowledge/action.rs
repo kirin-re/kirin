@@ -129,6 +129,17 @@ pub enum Action {
     RemoveMembers {
         count: usize,
     },
+    /// Applies the changes of one command of an extension.
+    RunExtension {
+        /// Name of the extension.
+        extension: String,
+        /// Label of the command.
+        command: String,
+    },
+    ExtensionTransaction {
+        extension: String,
+        label: String,
+    },
 }
 
 impl Action {
@@ -231,6 +242,14 @@ impl Action {
             Self::RemoveItem { name } => tr!("action-remove-item", name = name.as_str()),
             Self::RemoveFields { count } => tr!("action-remove-fields", count = *count),
             Self::RemoveMembers { count } => tr!("action-remove-members", count = *count),
+            Self::RunExtension { extension, command } => tr!(
+                "action-run-extension",
+                extension = extension.as_str(),
+                command = command.as_str()
+            ),
+            Self::ExtensionTransaction { extension, label } => {
+                format!("{label} ({extension})")
+            }
         }
     }
 }

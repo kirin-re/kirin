@@ -272,6 +272,14 @@ pub struct DecompileRequest {
 }
 
 impl DecompileRequest {
+    /// Returns a request that shares `cancellation` with an external caller (such as an extension run).
+    pub fn with_cancellation(cancellation: kirin_analysis::Cancellation) -> Self {
+        Self {
+            cancellation,
+            language: None,
+        }
+    }
+
     /// Returns a request with the same cancellation as this one that decompiles in `language`.
     pub fn in_language(&self, language: Option<kirin_core::decompiler::OutputLanguage>) -> Self {
         Self {

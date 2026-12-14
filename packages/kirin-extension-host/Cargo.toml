@@ -1,0 +1,22 @@
+[package]
+name = "kirin-extension-host"
+description = "Kirin's extension host process: runs WebAssembly extensions in wasmtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+kirin-core.workspace = true
+kirin-engine-protocol.workspace = true
+kirin-extension-protocol.workspace = true
+http = "1"
+http-body-util = "0.1"
+serde.workspace = true
+sha2 = "0.10"
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync"] }
+# 48 is a long-term support release of Wasmtime. Move to the next one (60) when it ships.
+wasmtime = { version = "48", default-features = false, features = ["cranelift", "component-model", "component-model-async", "async", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "48", default-features = false, features = ["p3"] }
+wasmtime-wasi-http = { version = "48", default-features = false, features = ["p3", "default-send-request"] }

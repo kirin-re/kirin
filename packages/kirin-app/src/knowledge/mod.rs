@@ -32,7 +32,8 @@ use kirin_core::{
     types::{DebugInfo, TypeDef, TypeId, TypeTable},
 };
 use kirin_project::{
-    Assertion, AssertionKey, Change, ImageIdentity, Origin, Project, Store, Transaction,
+    Assertion, AssertionKey, Change, ExtensionData, ImageIdentity, Origin, Project, Store,
+    Transaction,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -88,6 +89,169 @@ pub fn annotation_preview(value: &str) -> String {
         preview.push('…');
     }
     preview
+}
+
+/// Maximum number of staged assertion changes allowed in one extension batch (RFC 0013).
+pub const MAX_BATCH_CHANGES: usize = 50_000;
+
+/// Project assertion changes that are collected and then committed as one undo step (RFC 0007, 0013).
+///
+/// Extensions edit through a batch, so that everything one command changes is undone together.
+pub struct Batch {
+    origin: Origin,
+    changes: BTreeMap<AssertionKey, Change>,
+    /// Classification ranges staged in this batch, checked for concurrent overlaps at commit time.
+    touched_classification_ranges: Vec<(String, String, std::ops::Range<u64>)>,
+    /// Function edits staged in this batch (`(image, address_space, start, end)`), checked for
+    /// concurrent overlaps at commit time.
+    touched_function_ranges: Vec<(String, String, u64, Option<u64>)>,
+    /// User type IDs referenced by staged data classifications or function signatures
+    /// (`(image, type_id, existed_as_user_type_at_staging)`).
+    referenced_types: std::collections::BTreeSet<(String, TypeId, bool)>,
+}
+
+impl Batch {
+    /// Creates an empty batch whose changes are recorded as coming from `origin`.
+    pub fn new(origin: Origin) -> Self {
+        Self {
+            origin,
+            changes: BTreeMap::new(),
+            touched_classification_ranges: Vec::new(),
+            touched_function_ranges: Vec::new(),
+            referenced_types: std::collections::BTreeSet::new(),
+        }
+    }
+
+    /// Returns the number of staged assertion changes in this batch.
+    pub fn len(&self) -> usize {
+        self.changes.len()
+    }
+
+    /// Merges `changes` (computed against `base` + current batch) into `self`, preserving the
+    /// original `before` value from `base` and applying `self.origin` to every non-empty `after`.
+    pub(super) fn apply_changes(
+        &mut self,
+        base: &Knowledge,
+        changes: Vec<Change>,
+    ) -> Result<(), String> {
+        let mut next = self.changes.clone();
+        for change in changes {
+            let key = change.key;
+            let base_before = base.project.assertion(&key).cloned();
+            let after = change.after.map(|mut a| {
+                a.origin = self.origin.clone();
+                a
+            });
+            if base_before == after {
+                next.remove(&key);
+            } else {
+                next.insert(
+                    key.clone(),
+                    Change {
+                        key,
+                        before: base_before,
+                        after,
+                    },
+                );
+            }
+        }
+        if next.len() > MAX_BATCH_CHANGES {
+            return Err(format!(
+                "staged edits exceed the {MAX_BATCH_CHANGES} assertion limit for one run"
+            ));
+        }
+        self.changes = next;
+        Ok(())
+    }
+
+    pub(super) fn record_classification_range(
+        &mut self,
+        program: &Program,
+        range: std::ops::Range<u64>,
+    ) {
+        self.touched_classification_ranges.push((
+            program.image.clone(),
+            program.address_space.clone(),
+            range,
+        ));
+    }
+
+    pub(super) fn record_function_range(
+        &mut self,
+        program: &Program,
+        start: u64,
+        end: Option<u64>,
+    ) {
+        self.touched_function_ranges.push((
+            program.image.clone(),
+            program.address_space.clone(),
+            start,
+            end,
+        ));
+    }
+
+    pub(super) fn record_referenced_type(
+        &mut self,
+        base: &Knowledge,
+        program: &Program,
+        id: TypeId,
+    ) {
+        let existed_as_user = base.user_types(program).get(&id).is_some_and(Option::is_some);
+        self.referenced_types
+            .insert((program.image.clone(), id, existed_as_user));
+    }
+
+    /// Returns the value that the batch gives the annotation of kind `property` at `location`.
+    ///
+    /// # Returns
+    ///
+    /// - `None` if the batch does not change the annotation.
+    /// - `Some(None)` if the batch removes it.
+    /// - `Some(Some(value))` if the batch sets it to `value`.
+    pub fn value(&self, location: &Location, property: Property) -> Option<Option<&str>> {
+        let key = AssertionKey {
+            location: location.clone(),
+            property: property.key().into(),
+        };
+        self.changes
+            .get(&key)
+            .map(|change| change.after.as_ref().map(|after| after.value.as_str()))
+    }
+
+    /// Returns the staged value of an arbitrary assertion `property` at `location`.
+    pub fn raw_value(&self, location: &Location, property: &str) -> Option<Option<&str>> {
+        let key = AssertionKey {
+            location: location.clone(),
+            property: property.into(),
+        };
+        self.changes
+            .get(&key)
+            .map(|change| change.after.as_ref().map(|after| after.value.as_str()))
+    }
+
+    /// Returns `(virtual_address, present)` pairs for staged changes matching `property` in
+    /// `image` and `space`.
+    pub fn staged_addresses_for_property(
+        &self,
+        image: &str,
+        address_space: &str,
+        property: &str,
+    ) -> Vec<(u64, bool)> {
+        self.changes
+            .iter()
+            .filter(|(key, _)| {
+                key.property == property
+                    && key.location.image == image
+                    && key.location.address_space == address_space
+            })
+            .map(|(key, change)| (key.location.virtual_address, change.after.is_some()))
+            .collect()
+    }
+
+    /// Returns `true` if the batch changes nothing.
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
 }
 
 //
@@ -361,7 +525,7 @@ impl Knowledge {
         if expected_revision != self.revision() {
             return Err(tr!("project-changed-reopen-form"));
         }
-        match self.annotation_change(program, location, property, value)? {
+        match self.annotation_change(program, location, property, value, Origin::User)? {
             None => Ok(self.clone()),
             Some(change) => self.commit_changes(
                 expected_revision,
@@ -379,6 +543,7 @@ impl Knowledge {
         location: Location,
         property: Property,
         value: String,
+        origin: Origin,
     ) -> Result<Option<Change>, String> {
         if location.image != program.image
             || location.address_space != program.address_space
@@ -410,12 +575,291 @@ impl Knowledge {
         let after = if value.trim().is_empty() {
             None
         } else {
-            Some(Assertion {
-                value,
-                origin: Origin::User,
-            })
+            Some(Assertion { value, origin })
         };
         Ok((before != after).then_some(Change { key, before, after }))
+    }
+
+    /// Adds the change that sets the annotation of kind `property` at `location` to `batch`.
+    ///
+    /// A later change to the same annotation replaces the earlier one. The value is checked as
+    /// [`Knowledge::edit`] checks it, and the change is recorded with the origin of the batch.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if `location` is not mapped in `program` or the value is
+    /// too long.
+    pub fn batch_annotation(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        location: Location,
+        property: Property,
+        value: String,
+    ) -> Result<(), String> {
+        let key = AssertionKey {
+            location: location.clone(),
+            property: property.key().into(),
+        };
+        let change =
+            self.annotation_change(program, location, property, value, batch.origin.clone())?;
+        let changes = match change {
+            Some(change) => vec![change],
+            None => vec![Change {
+                key: key.clone(),
+                before: self.project.assertion(&key).cloned(),
+                after: self.project.assertion(&key).cloned(),
+            }],
+        };
+        batch.apply_changes(self, changes)
+    }
+
+    /// Returns the value of an arbitrary assertion `property` at `location`.
+    pub fn raw_value(&self, location: &Location, property: &str) -> Option<&str> {
+        self.project
+            .assertion(&AssertionKey {
+                location: location.clone(),
+                property: property.into(),
+            })
+            .map(|a| a.value.as_str())
+    }
+
+    /// Returns all virtual addresses in `program` that have an assertion for `property`, in
+    /// ascending order.
+    pub fn addresses_with_property(&self, program: &Program, property: &str) -> Vec<u64> {
+        let mut addresses: Vec<u64> = self
+            .project
+            .assertions()
+            .filter(|(key, _)| {
+                key.property == property
+                    && key.location.image == program.image
+                    && key.location.address_space == program.address_space
+            })
+            .map(|(key, _)| key.location.virtual_address)
+            .collect();
+        addresses.sort_unstable();
+        addresses.dedup();
+        addresses
+    }
+
+    /// Returns the JSON payload stored in the project's `extension_data` table under `namespace`.
+    pub fn extension_payload(&self, namespace: &str) -> Option<&serde_json::Value> {
+        self.project.extensions.get(namespace).map(|data| &data.value)
+    }
+
+    /// Writes `value` into the project's `extension_data` table under `namespace` and returns the
+    /// refreshed snapshot. Extension payloads are not undo steps.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if the revision is stale or the store write fails.
+    pub fn set_extension_payload(
+        &self,
+        expected_revision: u64,
+        namespace: &str,
+        value: serde_json::Value,
+    ) -> Result<Self, String> {
+        if expected_revision != self.revision() {
+            return Err(tr!("project-changed-retry"));
+        }
+        let mut store = Store::open(&self.path).map_err(|e| store_error_text(&e))?;
+        store
+            .set_extension(
+                expected_revision,
+                namespace,
+                &ExtensionData { schema: 1, value },
+            )
+            .map_err(|e| store_error_text(&e))?;
+        Ok(Self {
+            project: store.snapshot().map_err(|e| store_error_text(&e))?,
+            path: self.path.clone(),
+            index: Arc::default(),
+        })
+    }
+
+    /// Stages an extension address-data assertion under `property` at `location` into `batch`.
+    ///
+    /// `Some(value)` sets the value (including empty strings); `None` deletes the assertion.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if `location` is unmapped in `program`.
+    pub fn batch_extension_data(
+        &self,
+        batch: &mut Batch,
+        program: &Program,
+        location: Location,
+        property: String,
+        value: Option<String>,
+    ) -> Result<(), String> {
+        if location.image != program.image
+            || location.address_space != program.address_space
+            || !program
+                .regions
+                .iter()
+                .any(|r| r.contains(location.virtual_address))
+        {
+            return Err(tr!("address-not-mapped-here"));
+        }
+        let key = AssertionKey { location, property };
+        let before = self.project.assertion(&key).cloned();
+        let after = value.map(|value| Assertion {
+            value,
+            origin: batch.origin.clone(),
+        });
+        batch.apply_changes(self, vec![Change { key, before, after }])
+    }
+
+    /// Commits the changes of `batch` as one undoable step named by `action`.
+    ///
+    /// Returns an unchanged snapshot if the batch is empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if `expected_revision` is not the current revision or the
+    /// commit fails.
+    pub fn commit_batch(
+        &self,
+        expected_revision: u64,
+        action: Action,
+        batch: Batch,
+    ) -> Result<Self, String> {
+        self.commit_changes(
+            expected_revision,
+            action,
+            batch.changes.into_values().collect(),
+        )
+    }
+
+    /// Commits `batch` (staged against `base_revision`) onto `self`, allowing concurrent edits to
+    /// disjoint assertions per RFC 0007.
+    ///
+    /// If `self` is at a newer revision than `base_revision`, every staged change's `before`
+    /// value must still match the current assertion in `self`; otherwise a conflict error is
+    /// returned and nothing is committed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if a staged assertion changed concurrently or the commit
+    /// fails.
+    pub fn commit_batch_merging(
+        &self,
+        base_revision: u64,
+        action: Action,
+        batch: Batch,
+    ) -> Result<Self, String> {
+        if batch.is_empty() {
+            return Ok(self.clone());
+        }
+        let current_revision = self.revision();
+        if current_revision != base_revision {
+            const CONFLICT: &str =
+                "The project changed in a conflicting area while the extension was running.";
+            for change in batch.changes.values() {
+                if self.project.assertion(&change.key) != change.before.as_ref() {
+                    return Err(CONFLICT.into());
+                }
+            }
+            // Structural check 1: no concurrent classification range overlaps any staged range.
+            if !batch.touched_classification_ranges.is_empty() {
+                let mut by_scope: HashMap<(&str, &str), Vec<std::ops::Range<u64>>> = HashMap::new();
+                for (img, space, range) in &batch.touched_classification_ranges {
+                    by_scope
+                        .entry((img.as_str(), space.as_str()))
+                        .or_default()
+                        .push(range.clone());
+                }
+                for ((img, space), staged_ranges) in by_scope {
+                    let entries: Vec<(&AssertionKey, &Assertion)> = self
+                        .project
+                        .assertions()
+                        .filter(|(k, _)| {
+                            (k.property == "analysis.classification"
+                                || k.property == "analysis.range-end")
+                                && k.location.image == img
+                                && k.location.address_space == space
+                        })
+                        .collect();
+                    if let Ok(current_ranges) = classification::parse_ranges_pub(entries) {
+                        for cur in current_ranges {
+                            let overlaps = staged_ranges
+                                .iter()
+                                .any(|r| cur.range.start < r.end && r.start < cur.range.end);
+                            if !overlaps {
+                                continue;
+                            }
+                            let loc = Location {
+                                image: img.into(),
+                                address_space: space.into(),
+                                virtual_address: cur.range.start,
+                            };
+                            let kind_key = AssertionKey {
+                                location: loc.clone(),
+                                property: "analysis.classification".into(),
+                            };
+                            let end_key = AssertionKey {
+                                location: loc,
+                                property: "analysis.range-end".into(),
+                            };
+                            if !batch.changes.contains_key(&kind_key)
+                                && !batch.changes.contains_key(&end_key)
+                            {
+                                return Err(CONFLICT.into());
+                            }
+                        }
+                    }
+                }
+            }
+            // Structural check 2: no concurrent function edit overlaps a staged function range.
+            for (img, space, start, end) in &batch.touched_function_ranges {
+                let staged_end = end.unwrap_or(start.saturating_add(1));
+                for (key, assertion) in self.project.assertions() {
+                    if key.property != "analysis.function"
+                        || key.location.image != *img
+                        || key.location.address_space != *space
+                        || batch.changes.contains_key(key)
+                    {
+                        continue;
+                    }
+                    let cur_start = key.location.virtual_address;
+                    let cur_end = serde_json::from_str::<FunctionEdit>(&assertion.value)
+                        .ok()
+                        .and_then(|e| e.end)
+                        .unwrap_or(cur_start.saturating_add(1));
+                    if cur_start < staged_end && *start < cur_end {
+                        return Err(CONFLICT.into());
+                    }
+                }
+            }
+            // Structural check 3: any user type referenced by staged data/signatures must still
+            // exist after applying the batch's own type edits.
+            for (img, id, existed_as_user) in &batch.referenced_types {
+                let key = AssertionKey {
+                    location: Location {
+                        image: img.clone(),
+                        address_space: types::SPACE.into(),
+                        virtual_address: id.0.into(),
+                    },
+                    property: "type.definition".into(),
+                };
+                if let Some(change) = batch.changes.get(&key) {
+                    if change.after.as_ref().is_none_or(|a| a.value == "null") {
+                        return Err(CONFLICT.into());
+                    }
+                } else {
+                    match self.project.assertion(&key) {
+                        Some(a) if a.value == "null" => return Err(CONFLICT.into()),
+                        None if *existed_as_user => return Err(CONFLICT.into()),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        self.commit_changes(
+            current_revision,
+            action,
+            batch.changes.into_values().collect(),
+        )
     }
 
     // Commits `changes` as a single undoable transaction and returns the new snapshot.

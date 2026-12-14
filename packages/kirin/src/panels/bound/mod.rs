@@ -21,4 +21,4 @@ mod kind;
 pub use binding::Bound;
 pub use controls::{BoundToggleProps, UndoButtonProps};
 pub use image::ImageModel;
-pub use kind::{Kind, State, add, needs_program, register, reveal, show_for};
+pub use kind::{Kind, State, add, needs_program, register, register_owned, reveal, show_for};

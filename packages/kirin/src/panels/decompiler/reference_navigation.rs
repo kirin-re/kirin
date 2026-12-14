@@ -136,7 +136,7 @@ impl Decompiler {
                     return false;
                 };
                 App::get()
-                    .toasts
+                    .notifications
                     .show(self.here().map(|h| h.id()), Tone::Info, message);
                 return true;
             }

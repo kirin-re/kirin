@@ -12,6 +12,7 @@ memmap2 = "0.9"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 kirin-core.workspace = true
 kirin-engine-protocol.workspace = true
+kirin-extension-protocol.workspace = true
 dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true

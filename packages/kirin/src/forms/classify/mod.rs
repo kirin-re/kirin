@@ -93,7 +93,7 @@ pub fn apply_to_selection(
 ) {
     let app = App::get();
     let Some(document) = crate::project::knowledge::document(&context.program.image) else {
-        app.toasts.show(at, Tone::Warning, tr!("project-busy"));
+        app.notifications.show(at, Tone::Warning, tr!("project-busy"));
         return;
     };
     // Disassembling at a cursor seeds automatic analysis there, which follows the flow from it. A
@@ -108,12 +108,12 @@ pub fn apply_to_selection(
     let ranges = match target_ranges(&context, kind) {
         Ok(ranges) => ranges,
         Err(error) => {
-            app.toasts.show(at, Tone::Error, error);
+            app.notifications.show(at, Tone::Error, error);
             return;
         }
     };
     if kind.is_none() && !has_override(&context, &ranges) {
-        app.toasts
+        app.notifications
             .show(at, Tone::Info, tr!("form-already-automatic"));
         return;
     }

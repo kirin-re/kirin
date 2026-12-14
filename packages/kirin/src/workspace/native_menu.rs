@@ -11,9 +11,12 @@
 //! a Mac.
 
 use kirin_app::commands::{self, Command, MENUS, Menu};
+use kirin_app::extensions::MenuPlace;
 use zgui::desktop::{AppMenu, MenuAction, MenuRole, Submenu};
 use zgui::prelude::*;
 
+use crate::state::App;
+use crate::state::menus::PlaceEntry;
 use crate::workspace::availability;
 use crate::workspace::frame::Workspace;
 use crate::workspace::menus::{Entry, entries};
@@ -25,7 +28,7 @@ pub const NATIVE: bool = cfg!(target_os = "macos");
 /// Commands that the application menu shows instead of at their place in `MENUS`.
 const APPLICATION_MENU: [&Command; 3] = [&commands::ABOUT, &commands::PREFERENCES, &commands::QUIT];
 
-fn action(workspace: Workspace, id: &'static str, label: String) -> MenuAction {
+fn action(workspace: Workspace, id: &str, label: String) -> MenuAction {
     let here = workspace.frame.handle();
     let mut action = MenuAction::new(id, label)
         .with_enabled(availability::reason(workspace, id, here.clone()).is_none());
@@ -55,6 +58,26 @@ fn submenu(workspace: Workspace, menu: &'static Menu) -> Submenu {
                 availability::label(workspace, &command.id),
             )),
         };
+    }
+    if menu.title == "menu-extensions" {
+        let ext_entries = App::get().menus.for_place(MenuPlace::Extensions);
+        if !ext_entries.is_empty() {
+            out = out.separator();
+            for entry in ext_entries {
+                out = match entry {
+                    PlaceEntry::Command { command_id, label } => {
+                        out.with(action(workspace, &command_id, label))
+                    }
+                    PlaceEntry::Submenu { title, items } => {
+                        let mut inner = Submenu::new(title);
+                        for (command_id, item_label) in items {
+                            inner = inner.with(action(workspace, &command_id, item_label));
+                        }
+                        out.with(inner)
+                    }
+                };
+            }
+        }
     }
     out
 }

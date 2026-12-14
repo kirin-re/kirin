@@ -12,6 +12,7 @@
 
 use crate::state::App;
 use kirin_app::commands::{self, Command, Requirement};
+use kirin_app::extensions::{InvocationSource, Subject};
 use zgui::prelude::*;
 
 use crate::workspace::frame::Workspace;
@@ -49,11 +50,16 @@ pub fn label(workspace: Workspace, id: &str) -> String {
 /// Menus and palette hide commands that do not apply instead of disabling them. The ARM and
 /// Thumb commands, for example, do not apply to an x86 program.
 pub fn applies(workspace: Workspace, id: &str) -> bool {
+    applies_for(workspace, id, None)
+}
+
+/// Returns `true` if `id` applies to `workspace` and `subject`.
+pub fn applies_for(workspace: Workspace, id: &str, subject: Option<&Subject>) -> bool {
     let Some(command) = App::get().commands.command(id) else {
         return false;
     };
     command.requires.iter().all(|&requirement| {
-        !command.hidden_unless(requirement) || unmet(workspace, requirement).is_none()
+        !command.hidden_unless(requirement) || unmet(workspace, requirement, subject).is_none()
     })
 }
 
@@ -61,18 +67,29 @@ pub fn applies(workspace: Workspace, id: &str) -> bool {
 ///
 /// An unknown `id` also produces a reason.
 pub fn reason(workspace: Workspace, id: &str, here: Option<WindowHandle>) -> Option<String> {
+    reason_for(workspace, id, here, None, InvocationSource::MainMenu)
+}
+
+/// Returns the reason why `id` cannot run in `workspace` for `subject`, or `None` if it can.
+pub fn reason_for(
+    workspace: Workspace,
+    id: &str,
+    here: Option<WindowHandle>,
+    subject: Option<&Subject>,
+    source: InvocationSource,
+) -> Option<String> {
     let app = App::get();
     let Some(Command { requires, .. }) = app.commands.command(id) else {
         return Some(tr!("workspace-unknown-command", id = id));
     };
     if let Some(reason) = requires
         .iter()
-        .find_map(|&requirement| unmet(workspace, requirement))
+        .find_map(|&requirement| unmet(workspace, requirement, subject))
     {
         return Some(reason);
     }
     app.commands
-        .state(id, &workspace.invocation(here))
+        .state(id, &workspace.invocation_with(here, subject.cloned(), source))
         .enabled
         .err()
 }
@@ -86,7 +103,11 @@ pub fn checked(workspace: Workspace, id: &str, here: Option<WindowHandle>) -> Op
 }
 
 // Returns the reason why `requirement` does not hold in `workspace`, or `None` if it holds.
-fn unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
+fn unmet(
+    workspace: Workspace,
+    requirement: Requirement,
+    subject: Option<&Subject>,
+) -> Option<String> {
     let reason = match requirement {
         Requirement::Program if workspace.active_context().is_none() => {
             tr!("open-program-first")
@@ -111,22 +132,50 @@ fn unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
         | Requirement::Undo
         | Requirement::Redo
         | Requirement::InFunction
-        | Requirement::ArmRawImage => return program_unmet(workspace, requirement),
+        | Requirement::Selection
+        | Requirement::ArmRawImage => return program_unmet(workspace, requirement, subject),
         _ => return None,
     };
     Some(reason)
 }
 
 // Returns the reason why a requirement about the active program does not hold in `workspace`.
-fn program_unmet(workspace: Workspace, requirement: Requirement) -> Option<String> {
+fn program_unmet(
+    workspace: Workspace,
+    requirement: Requirement,
+    subject: Option<&Subject>,
+) -> Option<String> {
     let Some(context) = workspace.active_context() else {
         return Some(tr!("open-program-first"));
     };
     let image = &context.program.image;
     let reason = match requirement {
         Requirement::Knowledge => return crate::project::knowledge::edit_blocker(image),
-        Requirement::InFunction if context.program.function_at(context.address()).is_none() => {
-            tr!("not-in-function")
+        Requirement::InFunction => {
+            let address = match subject {
+                Some(Subject::Address(address)) => Some(*address),
+                Some(Subject::Selection(ranges)) => ranges.first().map(|r| r.start),
+                Some(Subject::DecompilerToken(token)) => Some(token.function),
+                Some(Subject::None) => None,
+                None => Some(context.address()),
+            };
+            if address.is_none_or(|addr| context.program.function_at(addr).is_none()) {
+                tr!("not-in-function")
+            } else {
+                return None;
+            }
+        }
+        Requirement::Selection => {
+            let has_selection = match subject {
+                Some(Subject::Selection(ranges)) => !ranges.is_empty(),
+                Some(_) => false,
+                None => context.selection.byte_ranges().is_some_and(|r| !r.is_empty()),
+            };
+            if !has_selection {
+                tr!("select-bytes-first")
+            } else {
+                return None;
+            }
         }
         Requirement::ArmRawImage
             if !context

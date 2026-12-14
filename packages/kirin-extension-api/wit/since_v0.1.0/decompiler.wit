@@ -1,0 +1,194 @@
+package kirin:extension@0.1.0;
+
+/// On-demand decompilation reads and function-local decompiler annotations.
+interface decompiler {
+    use common.{address, address-range, error};
+
+    /// Language the decompiler prints a function in.
+    enum output-language {
+        c,
+        rust,
+        go,
+    }
+
+    /// Options controlling a `decompile` call.
+    record decompile-options {
+        /// Output language override. `none` uses the function's saved language
+        /// preference or the engine's automatic choice.
+        language: option<output-language>,
+        /// When `true`, populates `decompilation.tokens`. Set to `false` when only
+        /// source text, variables, or line mappings are needed to skip token IPC.
+        include-tokens: bool,
+    }
+
+    /// Semantic category of a decompiler token.
+    enum token-kind {
+        syntax,
+        variable,
+        op,
+        function,
+        type-name,
+        field,
+        comment,
+        label,
+        value,
+    }
+
+    /// Kind of declaration a token belongs to.
+    enum declaration-kind {
+        local,
+        param,
+        return-value,
+        function,
+    }
+
+    /// Integer constant printed as a token.
+    record constant-value {
+        address: address,
+        value: u64,
+        size: u32,
+    }
+
+    /// Call expression a token is part of.
+    record call-site {
+        /// Address of the call instruction.
+        address: address,
+        /// C prototype applied to the call.
+        prototype: string,
+    }
+
+    /// One semantic token in `decompilation.code`.
+    record token {
+        /// Byte offset of the token start in `code`.
+        start: u32,
+        /// Byte offset of the token end in `code` (exclusive).
+        end: u32,
+        kind: token-kind,
+        /// Instruction address the token stands for, if known.
+        address: option<address>,
+        /// Entry address of the called function (set on callee name tokens).
+        callee: option<address>,
+        /// Index into `decompilation.variables`, if this token refers to a variable.
+        variable: option<u32>,
+        /// Declaration kind if this token is part of a declaration.
+        declaration: option<declaration-kind>,
+        /// Type name for a type token, or owning type name for a field token.
+        type-name: option<string>,
+        /// Byte offset for a struct field or member index for a union field.
+        field: option<s64>,
+        /// Address of the global data object represented by this token.
+        global: option<address>,
+        /// Integer constant printed by this token.
+        constant: option<constant-value>,
+        /// Call site this token belongs to.
+        call: option<call-site>,
+    }
+
+    /// Instruction addresses contributing to one 1-based line of `code`.
+    record line-mapping {
+        /// 1-based line number in `code`.
+        line: u32,
+        addresses: list<address>,
+    }
+
+    /// Local variable or parameter reported by the decompiler.
+    record variable {
+        /// Stable baseline engine selector for this variable. Pass this value to
+        /// `rename-local`, `set-local-type`, and `set-local-comment`.
+        selector: string,
+        /// Printed name of the variable (including any saved user rename).
+        name: string,
+        /// Engine kind of the variable (e.g. stack, register, param).
+        kind: string,
+        /// 0-based parameter index, or `none` for locals.
+        arg-index: option<u64>,
+        /// Stack offset in bytes, or `none` if not on the stack.
+        stack-offset: option<s64>,
+        /// Size in bytes.
+        size: u64,
+        /// 1-based line numbers in `code` where this variable appears.
+        line-numbers: list<u32>,
+        /// Instruction addresses that use this variable.
+        addresses: list<address>,
+        /// C type of the variable, if known.
+        type-name: option<string>,
+    }
+
+    /// Type recovered or used by the engine for this function (e.g. `struct_1`).
+    record recovered-type {
+        name: string,
+        definition: string,
+        size: u64,
+    }
+
+    /// Complete decompilation output of one function.
+    record decompilation {
+        /// Entry address of the decompiled function.
+        entry: address,
+        /// Printed name of the function.
+        name: string,
+        /// Output language used.
+        language: output-language,
+        /// Decompiled source text. Token byte offsets index into this UTF-8 string.
+        code: string,
+        /// Function body address ranges reported by the engine.
+        body: list<address-range>,
+        /// Per-line instruction address mappings.
+        line-mappings: list<line-mapping>,
+        /// Locals and parameters.
+        variables: list<variable>,
+        /// Semantic tokens in text order (empty when `include-tokens` is `false`
+        /// or when the engine produced no token map).
+        tokens: list<token>,
+        /// Types recovered or used by the engine.
+        recovered-types: list<recovered-type>,
+        /// Non-fatal warnings reported while decompiling.
+        warnings: list<string>,
+    }
+
+    /// Reason a `decompile` call failed.
+    variant decompile-error {
+        /// No function starts at the requested address.
+        not-a-function,
+        /// Decompilation is unavailable (e.g. missing binary source or engine).
+        unavailable(string),
+        /// The decompiler engine failed or was cancelled.
+        failed(string),
+    }
+
+    /// Decompiles the function starting at `entry`.
+    decompile: func(entry: address, options: decompile-options) -> result<decompilation, decompile-error>;
+
+    /// Returns the saved output language override for the function at `entry`,
+    /// or `none` if the engine chooses automatically. Reflects edits staged in this run.
+    language: func(entry: address) -> option<output-language>;
+
+    /// Renames a local variable or parameter identified by `selector` (from `variable.selector`).
+    /// Pass an empty string to clear the user rename.
+    ///
+    /// Needs `permission.edit-project`.
+    rename-local: func(entry: address, selector: string, name: string) -> result<_, error>;
+
+    /// Sets or clears (`none`) the C type of the local variable identified by `selector`.
+    /// Types defined earlier in the same run via `types::define-types` are visible here.
+    ///
+    /// Needs `permission.edit-project`.
+    set-local-type: func(entry: address, selector: string, c-type: option<string>) -> result<_, error>;
+
+    /// Sets or clears (empty string) the declaration comment on the local variable
+    /// identified by `selector`.
+    ///
+    /// Needs `permission.edit-project`.
+    set-local-comment: func(entry: address, selector: string, comment: string) -> result<_, error>;
+
+    /// Overrides or clears (`none`) the C prototype applied at a specific call instruction
+    /// (`call-address`) inside `entry`.
+    ///
+    /// Needs `permission.edit-project`.
+    set-call-signature: func(entry: address, call-address: address, prototype: option<string>) -> result<_, error>;
+
+    /// Sets or clears (`none` for automatic) the decompiler output language for `entry`.
+    ///
+    /// Needs `permission.edit-project`.
+    set-language: func(entry: address, language: option<output-language>) -> result<_, error>;
+}

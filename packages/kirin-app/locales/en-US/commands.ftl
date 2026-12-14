@@ -113,6 +113,8 @@ command-import-raw = Import as raw binary…
     .description = Choose the processor, load address, and memory regions yourself, even for a file with headers
 command-cancel-analysis = Cancel analysis
     .description = Stop the current analysis or import
+command-cancel-extension = Cancel extension command
+    .description = Stop the extension command that is running, without applying its changes
 command-analyze = Analyze program…
     .description = Choose debug info, library signature, and discovery settings, then analyze the program
 command-move-panel = Move panel…
@@ -190,3 +192,9 @@ listing-key-expand = Expand collapsed padding. Right also expands a collapsed ar
 
 # $key is the text that the user entered.
 keybindings-not-a-key = “{ $key }” is not a key
+
+command-manage-extensions = Manage extensions…
+    .description = View installed extensions, manage permissions and storage, and reload or disable them
+command-reload-extensions = Reload extensions
+    .description = Reload all installed extensions from disk without restarting Kirin
+menu-extensions = Extensions

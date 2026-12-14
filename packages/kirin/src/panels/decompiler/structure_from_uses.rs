@@ -88,7 +88,7 @@ impl Decompiler {
                 Ok(()) => {
                     crate::panels::types::open(context, Some(id));
                 }
-                Err(error) => App::get().toasts.show(
+                Err(error) => App::get().notifications.show(
                     here.map(|h| h.id()),
                     Tone::Error,
                     tr!("decompiler-create-structure-failed", error = error),
@@ -148,7 +148,7 @@ impl Decompiler {
             let (added, conflicts) = match edit.await {
                 Ok(report) => report,
                 Err(error) => {
-                    app.toasts.show(
+                    app.notifications.show(
                         window,
                         Tone::Error,
                         tr!("decompiler-fill-structure-failed", error = error),
@@ -161,7 +161,7 @@ impl Decompiler {
             } else {
                 Tone::Warning
             };
-            app.toasts
+            app.notifications
                 .show(window, tone, fill_report(added, &conflicts));
             if added > 0 {
                 crate::panels::types::open(context, Some(id));

@@ -29,6 +29,18 @@ pub struct Command {
     /// If true, the command closes views. The host refuses to run it while a decompiler edit is
     /// unsaved.
     pub discards_edits: bool,
+
+    /// Label and summary of a command that is not built in, such as one of an extension. Built-in
+    /// commands have `None` and take their text from the message catalog.
+    pub provided: Option<std::sync::Arc<ProvidedText>>,
+}
+
+/// Text of a command that does not come from Kirin's message catalog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProvidedText {
+    pub label: String,
+    /// One-line summary that the command palette shows.
+    pub description: String,
 }
 
 /// Condition that must hold for a command to run.
@@ -63,6 +75,9 @@ pub enum Requirement {
     /// The cursor is inside a known function.
     InFunction,
 
+    /// One or more byte ranges are selected in the active program view.
+    Selection,
+
     /// The active program is a raw image with per-function instruction sets.
     ///
     /// Unlike the other conditions, this one hides a command instead of disabling it when the
@@ -87,21 +102,30 @@ pub enum Target {
 impl Command {
     /// Returns the text that menus, the command palette, and the shortcut editor show and search.
     pub fn label(&self) -> String {
-        tr!(&self.message(""))
+        match &self.provided {
+            Some(text) => text.label.clone(),
+            None => tr!(&self.message("")),
+        }
     }
 
     /// Returns the one-line summary that the command palette shows and the shortcut editor
     /// searches.
     pub fn description(&self) -> String {
-        tr!(&self.message(".description"))
+        match &self.provided {
+            Some(text) => text.description.clone(),
+            None => tr!(&self.message(".description")),
+        }
     }
 
     /// Returns the label of the command in a submenu, which leaves out the title of the submenu.
     ///
     /// For example, "Export FLIRT signatures…" reads "FLIRT signatures…" under Export. A command
-    /// outside a submenu has no short label.
+    /// outside a submenu has no short label. A provided command uses its label.
     pub fn submenu_label(&self) -> String {
-        tr!(&self.message(".submenu"))
+        match &self.provided {
+            Some(text) => text.label.clone(),
+            None => tr!(&self.message(".submenu")),
+        }
     }
 
     // Returns the command's message ID followed by `attribute`.
@@ -137,6 +161,7 @@ const fn builtin(id: &'static str, requires: &'static [Requirement]) -> Command 
         requires,
         target: Target::Window,
         discards_edits: false,
+        provided: None,
     }
 }
 
@@ -265,6 +290,12 @@ pub static IMPORT_RAW: Command = builtin("kirin.import-raw", &[]).for_applicatio
 /// Command that stops the analysis of the current program or the pending import.
 pub static CANCEL_ANALYSIS: Command =
     builtin("kirin.cancel-analysis", &[Requirement::ImportOrAnalysis]);
+/// Command that opens the Extensions management window.
+pub static MANAGE_EXTENSIONS: Command = builtin("kirin.manage-extensions", &[]).for_application();
+/// Command that reloads every installed extension without restarting Kirin.
+pub static RELOAD_EXTENSIONS: Command = builtin("kirin.reload-extensions", &[]).for_application();
+/// Command that stops the extension command that is running.
+pub static CANCEL_EXTENSION: Command = builtin("kirin.cancel-extension", &[]).for_application();
 /// Command that chooses how to analyze the active program and runs the analysis.
 pub static ANALYZE: Command = builtin("kirin.analyze", &[Requirement::Program]);
 /// Command that moves a panel into another panel's tab group or beside it.
@@ -388,6 +419,9 @@ pub static BUILTINS: &[&Command] = &[
     &CLOSE_PROJECT,
     &IMPORT_RAW,
     &CANCEL_ANALYSIS,
+    &MANAGE_EXTENSIONS,
+    &RELOAD_EXTENSIONS,
+    &CANCEL_EXTENSION,
     &ANALYZE,
     &MOVE_PANEL,
     &DETACH_PANEL,
@@ -571,6 +605,14 @@ pub static MENUS: &[Menu] = &[
             Entry::Command(&EDIT_FUNCTION),
             Entry::Command(&EDIT_FUNCTION_COMMENT),
             Entry::Command(&DELETE_FUNCTION),
+        ],
+    },
+    Menu {
+        title: "menu-extensions",
+        entries: &[
+            Entry::Command(&MANAGE_EXTENSIONS),
+            Entry::Command(&RELOAD_EXTENSIONS),
+            Entry::Command(&CANCEL_EXTENSION),
         ],
     },
     Menu {

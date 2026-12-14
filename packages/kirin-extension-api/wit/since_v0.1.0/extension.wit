@@ -1,0 +1,176 @@
+/// The interface between Kirin and its extensions.
+///
+/// An extension is a WebAssembly component that targets the world `kirin` (or `kirin-panels`,
+/// `kirin-service`, or `kirin-full`). It exports `extension` (and optionally `panels` and/or
+/// `service`) and imports the section interfaces. Kirin runs it in a per-workspace host process
+/// with no access to the file system or the network unless explicitly approved.
+///
+/// This directory is frozen once the version is released. A later API version gets a
+/// directory of its own, and Kirin keeps running extensions built against this one.
+package kirin:extension@0.1.0;
+
+/// What an extension provides. Every extension exports it.
+interface extension {
+    use common.{permission};
+    use commands.{command, invocation};
+    use ui.{panel};
+    use preferences.{preference};
+
+    /// Named spot in a menu where an extension can place a command.
+    enum menu-place {
+        /// The Extensions menu in the menu bar.
+        extensions,
+        /// Context menu of an address in the listing, graph, or sidebar rows.
+        address,
+        /// Context menu of a function.
+        function,
+        /// Context menu of a selected range in the listing.
+        selection,
+        /// Context menu of a token in the decompiler.
+        decompiler,
+    }
+
+    /// Placement of one command in a menu place.
+    record menu-item {
+        /// ID of a command declared by this extension.
+        command: string,
+        /// Place where the item appears.
+        place: menu-place,
+    }
+
+    /// Transport protocol allowed for a raw socket endpoint.
+    enum socket-protocol {
+        tcp,
+        udp,
+        any,
+    }
+
+    /// Fixed raw TCP/UDP endpoint requested by an extension.
+    record socket-endpoint {
+        /// Hostname or IP literal (e.g. "127.0.0.1", "localhost").
+        host: string,
+        /// Specific port, or `none` for any port on `host`.
+        port: option<u16>,
+        protocol: socket-protocol,
+        /// Whether the extension may also bind/listen on this endpoint.
+        allow-bind: bool,
+    }
+
+    /// Fixed WASI 0.3 network capabilities requested by an extension.
+    record capabilities {
+        /// Fixed allowed HTTP(S) hosts (`host` or `host:port`, optional leading `*.` wildcard).
+        http-hosts: list<string>,
+        /// Fixed allowed raw TCP/UDP endpoints.
+        socket-endpoints: list<socket-endpoint>,
+    }
+
+    /// When Kirin automatically starts an extension's workspace service.
+    enum activation {
+        /// Never auto-start; start lazily on first command or panel open (default).
+        on-demand,
+        /// Auto-start as soon as a workspace opens, including the welcome screen.
+        on-workspace-open,
+        /// Auto-start when a project/program is opened in a workspace.
+        on-program-open,
+    }
+
+    /// Optional workspace and program events a service may subscribe to.
+    enum service-event {
+        project-opened,
+        project-closed,
+        analysis-completed,
+        annotations-changed,
+        selection-changed,
+    }
+
+    /// Service activation and event subscription settings declared in the manifest.
+    record service-config {
+        activation: activation,
+        events: list<service-event>,
+    }
+
+    /// Description of the extension that Kirin reads when it loads the component.
+    record extension-manifest {
+        /// Identifier of the extension, such as `example.rename-thunks`. It is 1 to 64 ASCII
+        /// lowercase letters, digits, `-`, and `.`, starting and ending with a letter or digit,
+        /// without `..`, and never `kirin` or starting with `kirin.`.
+        id: string,
+        /// Name shown to the user.
+        name: string,
+        /// Version of the extension itself, preferably in semver form.
+        version: string,
+        /// One-paragraph summary of what the extension does.
+        description: string,
+        /// Permissions the extension may ask for. A call that needs a permission missing from
+        /// this list is denied even if the user previously granted it.
+        permissions: list<permission>,
+        commands: list<command>,
+        /// Menu placements for this extension's commands.
+        menu-items: list<menu-item>,
+        /// Preferences that Kirin shows on the extension's page in Preferences.
+        preferences: list<preference>,
+        /// Dockable panels contributed by this extension.
+        panels: list<panel>,
+        /// Fixed WASI 0.3 network capabilities requested by this extension.
+        capabilities: capabilities,
+        /// Optional per-workspace background service configuration.
+        service: option<service-config>,
+    }
+
+    /// Returns the manifest.
+    ///
+    /// Kirin calls this without a program. Only `log` is available; calling any other section
+    /// traps and fails the load of the extension.
+    manifest: func() -> extension-manifest;
+
+    /// Runs the command whose ID is `command`.
+    ///
+    /// On success, Kirin commits the staged project changes and shows the returned message,
+    /// if any, to the user. On failure, Kirin discards the changes and shows the error.
+    run-command: func(command: string, invocation: invocation) -> result<option<string>, string>;
+}
+
+/// World that command-only extensions target.
+world kirin {
+    import log;
+    import commands;
+    import program;
+    import functions;
+    import instructions;
+    import references;
+    import annotations;
+    import types;
+    import data;
+    import decompiler;
+    import preferences;
+    import storage;
+    import dialogs;
+    import transactions;
+    import notifications;
+    import workspace;
+    import panel-control;
+
+    export extension;
+}
+
+/// World that extensions contributing dockable panels target.
+world kirin-panels {
+    include kirin;
+
+    export panels;
+}
+
+/// World that extensions running a per-workspace background service target.
+world kirin-service {
+    include kirin;
+
+    export service;
+}
+
+/// World that extensions contributing both panels and a background service target.
+world kirin-full {
+    include kirin;
+
+    export panels;
+    export service;
+}

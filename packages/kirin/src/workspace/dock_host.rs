@@ -89,7 +89,12 @@ fn host(frame: Frame) -> DockHost {
         move |id| content(mounts, id),
         crate::workspace::projects::close_panel,
     )
-    .with_tooltip(move |id| app.panels.spec_of(id).and_then(|spec| (spec.tooltip)(id)))
+    .with_tooltip(move |id| {
+        app.panels
+            .tracked_kind(id)
+            .and_then(|kind| app.panels.spec(kind))
+            .and_then(|spec| (spec.tooltip)(id))
+    })
     .with_detail(crate::workspace::tabs::detail)
     .with_modified(crate::workspace::tabs::modified)
     .with_menu(move |id| menu(frame, id))
@@ -104,7 +109,11 @@ fn host(frame: Frame) -> DockHost {
 /// Falls back to "Panel" if no specification is registered for `id`.
 pub fn title(id: PanelId) -> String {
     let app = App::get();
-    match app.panels.spec_of(id) {
+    match app
+        .panels
+        .tracked_kind(id)
+        .and_then(|kind| app.panels.spec(kind))
+    {
         Some(spec) => (spec.title)(id),
         None => tr!("panel-unknown"),
     }
@@ -123,12 +132,22 @@ fn content(mounts: Mounts, id: PanelId) -> AnyView {
             }
         });
     });
-    let body = match app.panels.spec_of(id) {
-        Some(spec) => (spec.view)(id),
-        None => crate::workspace::panel_kinds::missing(id),
-    };
+    let active_kind = Memo::new(move |_| {
+        let kind = app.panels.tracked_kind(id)?;
+        app.panels.spec(kind).map(|_| kind)
+    });
     view! {
-        box(class = "kirin-panel", node_ref = mounted) {{body}}
+        box(class = "kirin-panel", node_ref = mounted) {
+            {move || {
+                let spec = active_kind
+                    .get()
+                    .and_then(|kind| app.panels.spec_untracked(kind));
+                match spec {
+                    Some(spec) => (spec.view)(id),
+                    None => crate::workspace::panel_kinds::missing(id),
+                }
+            }}
+        }
     }
     .boxed()
 }

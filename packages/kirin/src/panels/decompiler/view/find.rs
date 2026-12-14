@@ -8,7 +8,7 @@ use zgui::vocab::{Key, NamedKey};
 use crate::panels::decompiler::model::Decompiler;
 use crate::panels::decompiler::search;
 use crate::widgets::controls::ToolButtonProps;
-use crate::widgets::filter::FilterProps;
+use crate::widgets::search_bar::SearchBarProps;
 
 #[component]
 pub(crate) fn FindBar(model: Decompiler) -> impl IntoView {
@@ -39,7 +39,7 @@ pub(crate) fn FindBar(model: Decompiler) -> impl IntoView {
     on_cleanup_local(move || drop(focus));
     view! {
         row(class = "kirin-toolbar kirin-decompiler__find", a11y:role = Role::Search) {
-            Filter(
+            SearchBar(
                 value = model.search_query,
                 placeholder = tr!("find-ellipsis"),
                 node_ref = field,

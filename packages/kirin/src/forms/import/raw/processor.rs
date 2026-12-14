@@ -8,7 +8,7 @@ use zgui_ui::prelude::*;
 
 use super::wizard::Wizard;
 use crate::widgets::controls::SegmentedProps;
-use crate::widgets::filter::FilterProps;
+use crate::widgets::search_bar::SearchBarProps;
 use crate::widgets::scroll::follow_row;
 
 const ROW: f32 = 28.0;
@@ -39,7 +39,7 @@ pub fn ProcessorStep(wizard: Wizard, search_ref: NodeRef) -> impl IntoView {
     };
     view! {
         column(class = "ki-wizard__step") {
-            Filter(
+            SearchBar(
                 value = wizard.search,
                 on_change = searched,
                 placeholder = tr!("form-raw-processor-search"),

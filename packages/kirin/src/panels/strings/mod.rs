@@ -20,7 +20,7 @@ use zgui::reactive::{RenderEffect, UnsyncCallback};
 
 use self::rows::Rows;
 use crate::panels::bound::{self, Bound, BoundToggleProps, Kind, State};
-use crate::widgets::filter::FilterProps;
+use crate::widgets::search_bar::SearchBarProps;
 use crate::widgets::table::{TableProps, TableState};
 
 /// Kind of the Strings panel.
@@ -39,10 +39,8 @@ pub fn kind() -> Kind<Strings> {
         state: Some(State {
             save: Rc::new(|strings: Strings| json!({ "query": strings.query.get() })),
             restore: Rc::new(|strings: Strings, state| {
-                let query = state["query"]
-                    .as_str()
-                    .ok_or("the saved Strings panel has no query")?;
-                strings.query.set(query.to_owned());
+                let query = parse_saved_query(state)?;
+                strings.query.set(query);
                 Ok(())
             }),
         }),
@@ -263,7 +261,7 @@ fn StringsView(strings: Strings, bound: Bound) -> impl IntoView {
     };
     view! {
         row(class = "kirin-table__toolbar") {
-            Filter(
+            SearchBar(
                 value = query,
                 placeholder = tr!("strings-filter"),
                 on:key_down = on_filter_key
@@ -298,4 +296,40 @@ fn none_detail() -> String {
         None => label,
     };
     tr!("strings-none-detail", command = command)
+}
+
+/// Parses the saved query of a Strings panel, defaulting missing or null fields from older layouts.
+fn parse_saved_query(state: &serde_json::Value) -> Result<String, String> {
+    if state.is_null() {
+        return Ok(String::new());
+    }
+    let Some(object) = state.as_object() else {
+        return Err("the saved Strings panel state is not an object".into());
+    };
+    match object.get("query") {
+        None | Some(serde_json::Value::Null) => Ok(String::new()),
+        Some(value) => value
+            .as_str()
+            .ok_or_else(|| "the saved Strings panel query is not a string".into())
+            .map(str::to_owned),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_defaults_missing_or_null_query() {
+        assert_eq!(parse_saved_query(&serde_json::Value::Null).unwrap(), "");
+        assert_eq!(parse_saved_query(&json!({})).unwrap(), "");
+        assert_eq!(parse_saved_query(&json!({ "query": null })).unwrap(), "");
+        assert_eq!(parse_saved_query(&json!({ "query": "http" })).unwrap(), "http");
+    }
+
+    #[test]
+    fn restore_rejects_malformed_query() {
+        assert!(parse_saved_query(&json!(123)).is_err());
+        assert!(parse_saved_query(&json!({ "query": 123 })).is_err());
+    }
 }
