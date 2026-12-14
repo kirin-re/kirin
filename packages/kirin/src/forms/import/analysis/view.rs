@@ -244,7 +244,9 @@ fn SignatureGroup(form: Form) -> impl IntoView {
                             let folder = kirin_app::preferences::signature_folder();
                             // The folder is created on first use so that the user can fill it.
                             let _ = std::fs::create_dir_all(&folder);
-                            crate::desktop::open(&folder);
+                            if let Err(error) = opener::open(&folder) {
+                                log::warn!(target: "kirin::ui", "Could not open {}: {error}", folder.display());
+                            }
                         }
                     ) {{tr!("open")}}
                 }

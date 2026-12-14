@@ -148,7 +148,9 @@ pub fn register() {
     on_workspace(&commands::SHOW_LOGS, |_| {
         if let Some(folder) = kirin_app::diagnostics::logs_directory() {
             let _ = std::fs::create_dir_all(&folder);
-            crate::desktop::open(&folder);
+            if let Err(error) = opener::open(&folder) {
+                                log::warn!(target: "kirin::ui", "Could not open {}: {error}", folder.display());
+                            }
         }
     });
 }

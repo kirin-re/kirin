@@ -270,7 +270,19 @@ fn recent_menu(workspace: Workspace, path: PathBuf) -> impl Fn() -> AnyView + 's
                 crate::workspace::startup::open_window_then(move |workspace| crate::workspace::projects::open_project(workspace, path));
             })) {{tr!("open-in-new-window")}}
             MenuSeparator()
-            MenuItem(on_select = UnsyncCallback::new(move |()| crate::desktop::reveal(&show))) {{show_in_folder()}}
+            MenuItem(on_select = UnsyncCallback::new(move |()| {
+                let path = show.clone();
+                crate::state::tasks::run(async move {
+                    let _ = zgui::reactive::blocking(move || {
+                        if opener::reveal(&path).is_err()
+                            && let Err(error) = opener::open(path.parent().unwrap_or(&path))
+                        {
+                            log::warn!(target: "kirin::ui", "Could not open {}: {error}", path.display());
+                        }
+                    })
+                    .await;
+                });
+            })) {{show_in_folder()}}
             MenuItem(on_select = UnsyncCallback::new(move |()| {
                 if let Some(clipboard) = &clipboard {
                     clipboard.set_text(ClipboardKind::Standard, copy.to_string_lossy().into_owned());

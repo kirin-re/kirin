@@ -39,10 +39,26 @@ fn SignaturesGroup() -> impl IntoView {
         let folder = folder.clone();
         error.set(None);
         spawn_local(async move {
-            if let Err(failure) = crate::desktop::open_folder(folder.clone()).await {
-                error.try_set(Some(
-                    failure.describe(crate::desktop::Folder::Signatures, &folder),
-                ));
+            let path = folder.display().to_string();
+            let result = zgui::reactive::blocking(move || {
+                if let Err(err) = std::fs::create_dir_all(&folder) {
+                    return Err(tr!(
+                        "desktop-signature-folder-create-failed",
+                        path = path,
+                        cause = err.to_string()
+                    ));
+                }
+                opener::open(&folder).map_err(|err| {
+                    tr!(
+                        "desktop-signature-folder-open-failed",
+                        path = path,
+                        cause = err.to_string()
+                    )
+                })
+            })
+            .await;
+            if let Err(message) = result {
+                error.try_set(Some(message));
             }
         });
     };

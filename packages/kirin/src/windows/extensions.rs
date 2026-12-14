@@ -160,7 +160,9 @@ fn ExtensionsWindow() -> impl IntoView {
     let open_folder = move |_: &mut EventCx<'_, events::Click>| {
         let dir = folder();
         let _ = std::fs::create_dir_all(&dir);
-        crate::desktop::open(&dir);
+        if let Err(error) = opener::open(&dir) {
+                                log::warn!(target: "kirin::ui", "Could not open {}: {error}", dir.display());
+                            }
     };
 
     let row: RowView = Rc::new(move |index| {

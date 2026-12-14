@@ -21,7 +21,6 @@ macro_rules! tr {
 }
 
 pub mod analysis;
-mod desktop;
 mod extension_dialogs;
 mod extension_permissions;
 mod extensions;

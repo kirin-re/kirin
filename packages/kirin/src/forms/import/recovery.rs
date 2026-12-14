@@ -248,7 +248,9 @@ fn CrashPart(startup: Startup) -> impl IntoView {
                     variant = ButtonVariant::Ghost,
                     on:click = move |_| {
                         if let Some(report) = startup.crash.get_value() {
-                            crate::desktop::open(&report.path);
+                            if let Err(error) = opener::open(&report.path) {
+                                log::warn!(target: "kirin::ui", "Could not open {}: {error}", report.path.display());
+                            }
                         }
                     }
                 ) {{tr!("form-crash-show-report")}}

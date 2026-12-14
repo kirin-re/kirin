@@ -88,10 +88,26 @@ pub fn AppearancePane() -> impl IntoView {
         folder_error.set(None);
         spawn_local(async move {
             let folder = theme::directory();
-            if let Err(failure) = crate::desktop::open_folder(folder.clone()).await {
-                folder_error.try_set(Some(
-                    failure.describe(crate::desktop::Folder::Themes, &folder),
-                ));
+            let path = folder.display().to_string();
+            let result = zgui::reactive::blocking(move || {
+                if let Err(err) = std::fs::create_dir_all(&folder) {
+                    return Err(tr!(
+                        "desktop-themes-folder-create-failed",
+                        path = path,
+                        cause = err.to_string()
+                    ));
+                }
+                opener::open(&folder).map_err(|err| {
+                    tr!(
+                        "desktop-themes-folder-open-failed",
+                        path = path,
+                        cause = err.to_string()
+                    )
+                })
+            })
+            .await;
+            if let Err(message) = result {
+                folder_error.try_set(Some(message));
             }
         });
     };
