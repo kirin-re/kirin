@@ -130,7 +130,6 @@ panel-program-view = Program view
 panel-welcome = Welcome
 panel-types = Types
 panel-strings = Strings
-panel-follow-target = Follow target
 panel-memory-regions = Memory regions
 
 type-kind-structure = Structure

@@ -16,7 +16,7 @@ use zgui::prelude::*;
 use crate::state::commands::{CommandState, Invocation as CommandInvocation};
 use crate::state::owner::Owner;
 use crate::state::{App, tasks};
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use crate::workspace::frame::Workspace;
 use crate::workspace::dock::workspaces::Workspaces;
 

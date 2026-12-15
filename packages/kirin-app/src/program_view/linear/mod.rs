@@ -248,8 +248,17 @@ impl Listing {
             })
     }
 
-    /// Returns the index of the row that shows `address`.
+    /// Returns the index of the row that shows `address`, keeping a function heading at an entry.
     pub fn row_for_address(&self, address: u64) -> Option<u64> {
+        self.find_row(address, false)
+    }
+
+    /// Returns the index of the item row that shows `address`, skipping past any function heading.
+    pub fn item_row_for_address(&self, address: u64) -> Option<u64> {
+        self.find_row(address, true)
+    }
+
+    fn find_row(&self, address: u64, skip_function: bool) -> Option<u64> {
         // Spans are in address order. The lower bound finds a function heading at an exact entry.
         // The span before it contains the interior bytes. No address index or row expansion is
         // needed.
@@ -268,18 +277,22 @@ impl Listing {
         };
 
         // Region, gap, and label headings are not byte positions, so an address at the start of one
-        // belongs to the row after it. A function heading at that address is kept.
+        // belongs to the row after it. A function heading is kept unless `skip_function` is set.
         let mut candidate = candidate;
 
-        while let Some((
-            _,
-            Span::Single(
-                Row::Region { start, .. } | Row::Gap { start, .. } | Row::Label { address: start },
-            ),
-        )) = self.spans.get(candidate)
-            && *start == address
-        {
-            candidate += 1;
+        while let Some((_, Span::Single(row))) = self.spans.get(candidate) {
+            let skip = match row {
+                Row::Region { start, .. } | Row::Gap { start, .. } | Row::Label { address: start } => {
+                    *start == address
+                }
+                Row::Function { address: start, .. } => skip_function && *start == address,
+                _ => false,
+            };
+            if skip {
+                candidate += 1;
+            } else {
+                break;
+            }
         }
         let (index, span) = self.spans.get(candidate)?;
 

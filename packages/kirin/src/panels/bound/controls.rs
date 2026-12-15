@@ -1,7 +1,7 @@
 //! Toolbar controls that every bound panel can show.
 
 use crate::state::App;
-use crate::widgets::source_menu::SourceToggleProps;
+use crate::widgets::follow_menu::SourceToggleProps;
 use crate::widgets::{IconProps, icons};
 use kirin_app::context::ProgramContext;
 use zgui::prelude::*;

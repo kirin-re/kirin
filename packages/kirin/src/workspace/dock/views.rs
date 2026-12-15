@@ -82,7 +82,7 @@ pub fn show_program(workspace: Workspace, image: &str) {
             }
             Err(error) => workspace
                 .frame
-                .toast(crate::widgets::alerts::Tone::Error, error),
+                .toast(crate::widgets::notifications::Tone::Error, error),
         }
     });
 }

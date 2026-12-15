@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use crate::panels::program::graph::{Camera, GraphViewProps, Request};
 use crate::state::reactive::Shared;
-use crate::widgets::dialogs::{Anchor, Rect};
+use crate::widgets::popover::{Anchor, Rect};
 use kirin_app::navigation::Navigation;
 use zgui::prelude::*;
 
@@ -44,7 +44,7 @@ pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
     let app = App::get();
     // Forms open below the cursor row, or near the top of the surface when that row is off screen.
     if let Some(root) = model.root.get_value() {
-        crate::widgets::dialogs::provide_anchor(root, move || {
+        crate::widgets::popover::provide_anchor(root, move || {
             let (surface, row) = model.graph.cursor_row(model.selected_address());
             let area = Rect::of(surface?)?;
             Some(match row {

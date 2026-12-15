@@ -4,7 +4,7 @@
 //! command instead. Any other unhandled key falls through to the workspace key bindings.
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::navigation::Presentation;
 use zgui::prelude::*;
 

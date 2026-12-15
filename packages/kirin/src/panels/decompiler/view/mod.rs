@@ -10,7 +10,7 @@ mod theme_colors;
 pub(crate) mod toolbar;
 
 use crate::state::App;
-use crate::widgets::dialogs::{Anchor, Rect};
+use crate::widgets::popover::{Anchor, Rect};
 use kirin_app::commands;
 use kirin_app::navigation::{Binding, PanelId};
 use zgui::prelude::*;
@@ -47,7 +47,7 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
     };
     // Forms open below the caret. Without a caret rectangle, they open near the top of the panel.
     let root = NodeRef::new();
-    crate::widgets::dialogs::provide_anchor(root, move || {
+    crate::widgets::popover::provide_anchor(root, move || {
         let caret = model
             .editor
             .get_untracked()
@@ -122,7 +122,7 @@ pub fn DecompilerView(panel: PanelId) -> impl IntoView {
 /// the edit.
 pub(crate) fn panel_menu(panel: PanelId) -> AnyView {
     let app = App::get();
-    use crate::widgets::source_menu::SourceMenuItemsProps;
+    use crate::widgets::follow_menu::SourceMenuItemsProps;
     use zgui::reactive::UnsyncCallback;
     use zgui_ui::prelude::*;
     let Some(model) = app.panels.get::<Decompiler>(panel) else {

@@ -276,8 +276,8 @@ impl Decompiler {
     }
 
     /// Returns the state that the Follow and Unfollow controls show.
-    pub(crate) fn source_state(self) -> crate::widgets::source_menu::SourceState {
-        crate::widgets::source_menu::SourceState {
+    pub(crate) fn source_state(self) -> crate::widgets::follow_menu::SourceState {
+        crate::widgets::follow_menu::SourceState {
             pinned: self.binding.with(|b| matches!(b, Binding::Pinned { .. })),
             retained: self
                 .context
@@ -287,8 +287,8 @@ impl Decompiler {
     }
 
     /// Applies the Follow or Unfollow mode chosen in the source controls.
-    pub(crate) fn change_source(self, mode: crate::widgets::source_menu::SourceMode) {
-        self.set_linked(mode == crate::widgets::source_menu::SourceMode::Linked);
+    pub(crate) fn change_source(self, mode: crate::widgets::follow_menu::SourceMode) {
+        self.set_linked(mode == crate::widgets::follow_menu::SourceMode::Linked);
     }
 
     /// Runs `read` on the bound context, which the refresh effect updates.

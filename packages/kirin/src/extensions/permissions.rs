@@ -8,7 +8,7 @@ use kirin_app::extensions::{
 use zgui::prelude::*;
 
 use crate::Boxed;
-use crate::widgets::alerts::{AlertStripProps, Density, Tone as AlertTone};
+use crate::widgets::alert_strip::{AlertStripProps, Density, Tone as AlertTone};
 use crate::widgets::{IconProps, icons};
 use crate::widgets::dialogs::{Choice, Prompt};
 

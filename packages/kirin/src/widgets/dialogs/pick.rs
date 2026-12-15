@@ -118,7 +118,7 @@ fn report(message: String) {
     match crate::state::App::current() {
         Some(app) => app
             .notifications
-            .show(None, crate::widgets::alerts::Tone::Error, message),
+            .show(None, crate::widgets::notifications::Tone::Error, message),
         None => log::error!(target: "kirin::ui", "{message}"),
     }
 }

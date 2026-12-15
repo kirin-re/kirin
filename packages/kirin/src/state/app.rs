@@ -18,7 +18,7 @@ use crate::state::menus::Menus;
 use crate::state::panels::Panels;
 use crate::state::prefs::Prefs;
 use crate::theme::{Fonts, Themes};
-use crate::widgets::alerts::NotificationCenter;
+use crate::widgets::notifications::NotificationCenter;
 
 thread_local! {
     /// Application for code that runs outside any component (see [`App::current`]).

@@ -5,7 +5,7 @@
 //! the right at 400 px with the Decompiler first, and any References panel joins them.
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::identity;
 use kirin_app::navigation::PanelId;
 use std::collections::BTreeMap;

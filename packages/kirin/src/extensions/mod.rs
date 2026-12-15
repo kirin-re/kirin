@@ -44,7 +44,7 @@ use crate::state::hub::WindowKey;
 use crate::state::menus::MenuContribution;
 use crate::state::owner::Owner;
 use crate::state::{App, tasks};
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use crate::workspace::dock::workspaces::Workspaces;
 
 use commands::register_command;

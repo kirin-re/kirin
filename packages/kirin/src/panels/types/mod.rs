@@ -14,7 +14,7 @@ use kirin_app::commands;
 use kirin_app::knowledge::action::Action;
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::types::TypeEdit;
 use kirin_core::program::Program;

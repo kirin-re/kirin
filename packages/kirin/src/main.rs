@@ -119,7 +119,6 @@ fn register() {
     panels::context::register();
     panels::references::register();
     panels::strings::register();
-    panels::targets::register();
     panels::memory_regions::register();
     panels::types::register();
     forms::register();

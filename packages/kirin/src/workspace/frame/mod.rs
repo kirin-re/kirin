@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use crate::state::App;
 use crate::state::hub::WindowKey;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::analysis::open::OpenRequest;
 use kirin_app::context::ProgramContext;
 use kirin_app::navigation::PanelId;

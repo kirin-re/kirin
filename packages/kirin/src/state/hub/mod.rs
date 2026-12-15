@@ -16,7 +16,7 @@ use zgui::prelude::*;
 pub use self::projects::{Projects, State as Project, Status as ProjectStatus};
 use crate::state::App;
 use crate::state::reactive::Channel;
-use crate::widgets::alerts::NotificationCenter;
+use crate::widgets::notifications::NotificationCenter;
 
 /// Key of a main window. Its program views and projects are keyed by it.
 ///

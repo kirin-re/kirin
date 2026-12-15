@@ -15,7 +15,7 @@ use crate::state::commands::{CommandState, Invocation};
 use crate::state::hub::WindowKey;
 use crate::state::owner::Owner;
 use crate::state::panels::{KindSpec, PanelKind, Placement};
-use crate::widgets::source_menu::SourceMenuItemsProps;
+use crate::widgets::follow_menu::SourceMenuItemsProps;
 use kirin_app::context::ProgramContext;
 use kirin_app::navigation::{Binding, PanelId};
 use serde_json::json;

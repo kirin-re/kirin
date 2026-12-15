@@ -4,7 +4,7 @@
 //! may run.
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::commands::Target;
 use kirin_app::extensions::{InvocationSource, Subject};
 use zgui::prelude::*;

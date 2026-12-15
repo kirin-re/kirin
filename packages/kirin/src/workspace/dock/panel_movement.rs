@@ -16,7 +16,7 @@ use crate::workspace::frame::Workspace;
 pub fn open(workspace: Workspace) {
     if workspace.dock().panels().is_empty() {
         workspace.frame.toast(
-            crate::widgets::alerts::Tone::Info,
+            crate::widgets::notifications::Tone::Info,
             tr!("workspace-move-no-panel"),
         );
         return;

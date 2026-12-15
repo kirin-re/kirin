@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use zgui::prelude::*;
 
 use crate::theme::ThemeRootProps;
-use crate::widgets::dialogs::FormHostProps;
+use crate::widgets::popover::PopoverHostProps;
 
 /// Registry of single-instance application windows, keyed by name.
 #[derive(Copy, Clone)]
@@ -75,7 +75,7 @@ impl DialogWindows {
             let here = try_use_window();
             zgui::view! {
                 ThemeRoot {
-                    FormHost()
+                    PopoverHost()
                     column(
                         class = "kirin-dialog-root",
                         style = "height: 100%; min-height: 0;",

@@ -149,7 +149,7 @@
 .kirin-guide-text { color: var(--zui-color-border); }
 
 /* The invisible box a form popover is placed against, at the edited item in window
-   coordinates (`widgets::dialogs::FormHost`). */
+   coordinates (`widgets::popover::PopoverHost`). */
 .kirin-form-anchor {
     position: fixed;
     pointer-events: none;

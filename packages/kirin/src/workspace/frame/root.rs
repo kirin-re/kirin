@@ -7,8 +7,8 @@ use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
 use super::Workspace;
-use crate::widgets::alerts::NotificationToasterProps;
-use crate::widgets::dialogs::FormHostProps;
+use crate::widgets::notifications::NotificationToasterProps;
+use crate::widgets::popover::PopoverHostProps;
 use crate::widgets::dialogs::ModalHostProps;
 use crate::widgets::window::{NATIVE_FRAME, WindowFrameProps};
 use crate::workspace::chrome::{BannersProps, StatusBarProps, TitleBarProps};
@@ -65,7 +65,7 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
             has_statusbar = Signal::derive_local(showing_dock)
         )
         ModalHost()
-        FormHost()
+        PopoverHost()
         WindowFrame {
             column(
                 class = "kirin-window__body",

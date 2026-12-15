@@ -11,13 +11,13 @@
 use crate::state::App;
 use crate::state::hub::WindowKey;
 use crate::theme::ThemeRootProps;
-use crate::widgets::alerts::{NotificationToasterProps, Tone};
+use crate::widgets::notifications::{NotificationToasterProps, Tone};
 use kirin_app::navigation::PanelId;
 use zdock::{Dock, DockState, Place};
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
-use crate::widgets::dialogs::FormHostProps;
+use crate::widgets::popover::PopoverHostProps;
 use crate::widgets::dialogs::ModalHostProps;
 use crate::widgets::window::WindowFrameProps;
 use crate::workspace::dock::dock_host::DockViewProps;
@@ -383,7 +383,7 @@ fn DetachedRoot(detached: Detached) -> impl IntoView {
     view! {
         NotificationToaster(window = frame.window_id(), has_statusbar = false)
         ModalHost()
-        FormHost()
+        PopoverHost()
         WindowFrame {
             column(
                 class = "kirin-window__body",

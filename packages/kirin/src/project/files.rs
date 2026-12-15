@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::state::App;
 use crate::state::hub::WindowKey;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::analysis::open::{OpenRequest, PreparedProgram};
 use kirin_app::knowledge::Knowledge;
 use kirin_app::navigation::PanelId;

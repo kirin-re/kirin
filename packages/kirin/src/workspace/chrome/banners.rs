@@ -3,7 +3,7 @@
 //! The first one shows an import in progress and has a Cancel button. The others show messages that
 //! the user can dismiss. A failed import can be retried from its banner.
 
-use crate::widgets::alerts::{AlertStripProps, Tone};
+use crate::widgets::alert_strip::{AlertStripProps, Tone};
 use crate::widgets::{IconProps, icons};
 use kirin_app::commands;
 use zgui::prelude::*;

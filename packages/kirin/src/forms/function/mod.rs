@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::commands;
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{FunctionEdit, Knowledge, Prototype};

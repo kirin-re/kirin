@@ -44,7 +44,7 @@ const TOGGLES: [Toggle; 4] = [
 ];
 
 #[component]
-pub fn ListingPane() -> impl IntoView {
+pub fn ProgramViewPane() -> impl IntoView {
     let app = App::get();
     let items: Vec<_> = TOGGLES
         .iter()

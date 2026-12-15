@@ -14,7 +14,7 @@ use crate::analysis::runs::Target;
 use crate::project::files::{self as core_project, Load, Opening};
 use crate::state::App;
 use crate::state::hub::WindowKey;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::navigation::PanelId;
 use kirin_app::project::Orphan;
 use zgui::prelude::*;

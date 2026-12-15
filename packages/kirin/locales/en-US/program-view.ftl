@@ -24,6 +24,9 @@ listing-follow-target-ellipsis = Follow target…
 # $target is a hexadecimal address.
 listing-follow-target = Follow target → { $target }
 listing-follow-target-unmapped = Follow target → { $target } (unmapped)
+listing-follow-target-title = Follow target
+listing-follow-target-filter = Filter targets…
+listing-follow-target-empty = No matching targets
 # $incoming and $outgoing are the numbers of references to and from the address.
 listing-show-references = Show references… ({ $incoming } in, { $outgoing } out)
 listing-decompile = Decompile

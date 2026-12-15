@@ -3,7 +3,7 @@
 //! Adopting a record also gives its type to the locals that used it.
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::types::suggest::{self, Suggestion};
 use zgui::prelude::*;
 

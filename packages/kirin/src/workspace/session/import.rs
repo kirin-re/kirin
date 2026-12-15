@@ -13,7 +13,7 @@ use crate::analysis::runs::{Choice, Target};
 use crate::forms::import_target::Destination;
 use crate::state::App;
 use crate::state::commands::Invocation;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use crate::widgets::dialogs::PickFile;
 use crate::widgets::dialogs::pick_file;
 use kirin_app::analysis::open::{self, Member, PreparedProgram};

@@ -6,7 +6,7 @@ use crate::state::App;
 use kirin_app::knowledge::action::Action;
 use std::path::PathBuf;
 
-use crate::widgets::alerts::{AlertStripProps, Density, Tone};
+use crate::widgets::alert_strip::{AlertStripProps, Density, Tone};
 use crate::widgets::dialogs::PickFile;
 use crate::widgets::dialogs::pick_file;
 use kirin_app::knowledge::types::TypeEdit;

@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::decompile::members::Member;
 use kirin_app::decompile::{
     self, ConstantDisplayEdit, DecompileRequest, LocalSplit, UnionFieldEdit,

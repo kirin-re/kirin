@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::widgets::alerts::{AlertStripProps, Density, Tone};
+use crate::widgets::alert_strip::{AlertStripProps, Density, Tone};
 use crate::widgets::{IconProps, icons};
 use kirin_core::program::Program;
 use zgui::prelude::*;

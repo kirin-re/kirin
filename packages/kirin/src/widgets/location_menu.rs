@@ -99,8 +99,8 @@ pub fn LocationMenuItems(
     let anchor = {
         let here = here.clone();
         move || {
-            if let (Some(window), Some(at)) = (&here, crate::widgets::dialogs::Rect::of(mark)) {
-                crate::widgets::dialogs::anchor_at_pointer(window.id(), at.x, at.y);
+            if let (Some(window), Some(at)) = (&here, crate::widgets::popover::Rect::of(mark)) {
+                crate::widgets::popover::anchor_at_pointer(window.id(), at.x, at.y);
             }
         }
     };

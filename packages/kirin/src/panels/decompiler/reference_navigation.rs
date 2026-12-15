@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::decompile::{
     lookup::{self, Outcome},
     references::{self, Reference, Target},

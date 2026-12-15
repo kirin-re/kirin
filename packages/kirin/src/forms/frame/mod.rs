@@ -15,7 +15,8 @@ pub use body::{FormBodyProps, FormFooterProps};
 pub use keys::{autofocus, is_escape, on_enter};
 pub use submission::{CancelButtonProps, SaveButtonProps, Submission};
 
-use crate::widgets::dialogs::{Form, ModalHostProps, modal_open};
+use crate::widgets::dialogs::{ModalHostProps, modal_open};
+use crate::widgets::popover::PopoverHandle;
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
 
@@ -31,7 +32,7 @@ pub fn popover<V: IntoView + 'static>(
     width: f32,
     view: impl FnOnce() -> V + 'static,
 ) {
-    if crate::widgets::dialogs::show_form(window, width, view).is_none() {
+    if crate::widgets::popover::show_popover(window, width, view).is_none() {
         log::info!(target: "kirin::ui", "A form is saving; the new one did not open");
     }
 }
@@ -39,7 +40,7 @@ pub fn popover<V: IntoView + 'static>(
 /// How a form closes: through its popover, or through its window.
 #[derive(Clone)]
 pub enum Close {
-    Popover(Form),
+    Popover(PopoverHandle),
     Window(WindowHandle),
 }
 
@@ -57,7 +58,7 @@ impl Close {
 
 /// Returns how the calling form closes.
 pub fn use_close() -> Close {
-    match Form::current() {
+    match PopoverHandle::current() {
         Some(form) => Close::Popover(form),
         None => Close::Window(use_window()),
     }
@@ -84,7 +85,7 @@ pub fn FormFrame(
     children: Children,
 ) -> AnyView {
     style::install();
-    if let Some(form) = Form::current() {
+    if let Some(form) = PopoverHandle::current() {
         return popover_frame(form, title, busy, focus_window, children);
     }
     let window = use_window();
@@ -145,7 +146,7 @@ pub fn FormFrame(
 ///
 /// Escape closes the popover, and app-wide keys still work in it.
 fn popover_frame(
-    form: Form,
+    form: PopoverHandle,
     title: Signal<String, LocalStorage>,
     busy: Signal<bool, LocalStorage>,
     focus_window: bool,

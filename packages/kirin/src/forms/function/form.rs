@@ -11,7 +11,7 @@ use kirin_app::context::ProgramContext;
 use std::rc::Rc;
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use crate::widgets::type_input::TypeInputProps;
 use kirin_app::knowledge::{FunctionEdit, Prototype};
 use kirin_app::types::c;

@@ -9,7 +9,7 @@ use crate::state::App;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::widgets::dialogs::{Anchor, Rect};
+use crate::widgets::popover::{Anchor, Rect};
 use kirin_app::program_view::linear::Row;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
@@ -218,7 +218,7 @@ fn form_anchor(listing: Listing) -> Option<Anchor> {
     let viewport = listing.viewport.get_untracked();
     let row = model
         .view
-        .with_untracked(|v| v.listing.row_for_address(v.selected_address()))?;
+        .with_untracked(|v| v.listing.item_row_for_address(v.selected_address()))?;
     let height = model.row_height_untracked();
     let item = viewport
         .y_of(row)
@@ -265,7 +265,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
     // Forms open at the cursor row. While the cursor is out of view, they open near the top of the
     // listing.
     if let Some(root) = model.root.get_value() {
-        crate::widgets::dialogs::provide_anchor(root, move || form_anchor(listing));
+        crate::widgets::popover::provide_anchor(root, move || form_anchor(listing));
     }
     let timers = Timers::current();
     // Motions run on this window's frame clock and stop when the listing unmounts.

@@ -2,6 +2,7 @@
 //!
 //! A minimap is shown beside the listing.
 pub mod analysis_notice;
+pub mod follow_target;
 pub mod graph;
 pub mod linear;
 mod menu;

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use crate::state::App;
-use crate::widgets::alerts::{AlertStripProps, Density, Tone};
+use crate::widgets::alert_strip::{AlertStripProps, Density, Tone};
 use crate::widgets::{IconProps, icons};
 use kirin_app::context::ProgramContext;
 use kirin_app::navigation::PanelId;

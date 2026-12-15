@@ -18,7 +18,7 @@ use zgui_ui::prelude::*;
 
 use super::parts::PaneHeadingProps;
 use crate::forms::frame::{autofocus, is_escape};
-use crate::widgets::alerts::AlertStripProps;
+use crate::widgets::alert_strip::AlertStripProps;
 use crate::widgets::search_bar::SearchBarProps;
 
 /// State of the shortcut editor. Its rows use it.
@@ -273,9 +273,9 @@ pub fn ShortcutsPane() -> impl IntoView {
             }
             if move || state.problem.with(Option::is_some) {
                 AlertStrip(
-                    tone = crate::widgets::alerts::Tone::Warning,
+                    tone = crate::widgets::alert_strip::Tone::Warning,
                     message = Signal::derive_local(move || state.problem.get().unwrap_or_default()),
-                    density = crate::widgets::alerts::Density::Compact
+                    density = crate::widgets::alert_strip::Density::Compact
                 )
             }
             SearchBar(value = query, node_ref = search, placeholder = tr!("shortcuts-search"))

@@ -12,7 +12,7 @@ use zgui::prelude::*;
 
 use crate::state::hub::WindowKey;
 use crate::state::{App, tasks};
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use crate::workspace::frame::Workspace;
 use crate::workspace::dock::workspaces::Workspaces;
 

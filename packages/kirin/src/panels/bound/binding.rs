@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::state::App;
 use crate::state::hub::WindowKey;
 use crate::state::reactive::Shared;
-use crate::widgets::source_menu::{SourceMode, SourceState};
+use crate::widgets::follow_menu::{SourceMode, SourceState};
 use kirin_app::context::{BoundContext, ProgramContext};
 use kirin_app::navigation::Binding;
 use kirin_core::program::Program;

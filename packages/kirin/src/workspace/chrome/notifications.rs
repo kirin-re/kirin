@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::state::App;
-use crate::widgets::alerts::{
+use crate::widgets::notifications::{
     NotificationCardProps, NotificationKey, NotificationKind, NotificationSurface,
 };
 use crate::widgets::{IconProps, icons};

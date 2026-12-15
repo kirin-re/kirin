@@ -5,7 +5,7 @@
 //! name from analysis.
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::inventory::Category;
 use kirin_app::knowledge::Property;
 use zgui::prelude::*;

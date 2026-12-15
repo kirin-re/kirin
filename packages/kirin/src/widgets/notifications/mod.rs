@@ -12,7 +12,10 @@ use std::time::Duration;
 
 use zgui::prelude::*;
 
-use super::Tone;
+mod card;
+
+pub use card::{NotificationCardProps, NotificationSurface, NotificationToasterProps};
+pub use crate::widgets::alert_strip::Tone;
 
 const MAX_NOTICES_PER_SCOPE: usize = 50;
 const NOTICE_TOAST_DURATION_INFO: Duration = Duration::from_secs(4);

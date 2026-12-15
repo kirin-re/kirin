@@ -1,9 +1,9 @@
-//! Popovers that forms open in, anchored at the edited item.
+//! Anchored popovers for forms and inline pickers.
 //!
-//! A window that can show forms mounts one [`FormHost`] inside its theme, next to its `ModalHost`.
-//! [`show_form`] builds a form in that host under the owner of the host and inside a zgui-ui
-//! `PopoverContent`. Components inside the form read its handle with [`Form::current`] and close it
-//! with [`Form::close`]. A window shows at most one form, and opening another replaces it unless
+//! A window that can show forms mounts one [`PopoverHost`] inside its theme, next to its `ModalHost`.
+//! [`show_popover`] builds a form in that host under the owner of the host and inside a zgui-ui
+//! `PopoverContent`. Components inside the form read its handle with [`PopoverHandle::current`] and close it
+//! with [`PopoverHandle::close`]. A window shows at most one form, and opening another replaces it unless
 //! the current one is saving.
 //!
 //! A context menu that opens a form passes the pointer position with [`anchor_at_pointer`].
@@ -82,9 +82,9 @@ impl Anchor {
     }
 }
 
-/// Form opened by [`show_form`].
+/// Form opened by [`show_popover`].
 #[derive(Copy, Clone)]
-pub struct Form {
+pub struct PopoverHandle {
     open: RwSignal<bool, LocalStorage>,
     /// If true, the form is saving. A saving form stays open.
     busy: RwSignal<bool, LocalStorage>,
@@ -94,7 +94,7 @@ pub struct Form {
     restore: StoredValue<Option<NodeRef>, LocalStorage>,
 }
 
-impl Form {
+impl PopoverHandle {
     /// Returns the form that encloses the calling component, or `None` outside a form.
     pub fn current() -> Option<Self> {
         use_local_context::<Self>()
@@ -142,17 +142,17 @@ impl Form {
 
 type Build = Box<dyn FnOnce() -> AnyView>;
 
-/// Form that a host shows, placed at its anchor. The view passed to `show_form` builds its
+/// Form that a host shows, placed at its anchor. The view passed to `show_popover` builds its
 /// contents.
 #[derive(Clone)]
 struct Entry {
     id: u64,
-    form: Form,
+    form: PopoverHandle,
     anchor: Option<Anchor>,
     build: Rc<RefCell<Option<Build>>>,
 }
 
-/// Form state of one window. [`FormHost`] mounts it.
+/// Form state of one window. [`PopoverHost`] mounts it.
 #[derive(Copy, Clone)]
 struct Host {
     window: WindowId,
@@ -170,7 +170,7 @@ struct Provider {
 }
 
 thread_local! {
-    /// Registered [`FormHost`] instances, in mount order.
+    /// Registered [`PopoverHost`] instances, in mount order.
     static HOSTS: RefCell<Vec<Host>> = const { RefCell::new(Vec::new()) };
     /// Anchors that panels provide, grouped by window.
     static PROVIDERS: RefCell<HashMap<WindowId, Vec<Provider>>> = RefCell::new(HashMap::new());
@@ -259,7 +259,7 @@ fn anchor_for(host: Host) -> (Option<Anchor>, Option<NodeRef>) {
 ///
 /// Put one inside the theme root of each window.
 #[component]
-pub fn FormHost() -> AnyView {
+pub fn PopoverHost() -> AnyView {
     let Some(window) = try_use_window() else {
         return AnyView::new(view! { box(style = "display: none;") {} });
     };
@@ -315,7 +315,7 @@ fn form_view(entry: Entry) -> impl IntoView {
         .anchored_to(anchor)
         .provide();
     // The build runs when the popover first mounts its content. A closed form never reopens,
-    // because the next `show_form` creates a new entry.
+    // because the next `show_popover` creates a new entry.
     let build = Rc::clone(&entry.build);
     let content = move || build.borrow_mut().take().map(|build| build());
     // The box of the item, or the point near the top of an area. Without an anchor, the form is
@@ -364,11 +364,11 @@ fn form_view(entry: Entry) -> impl IntoView {
 /// # Returns
 ///
 /// Returns `None` if no window has a host, or if the chosen host has a form that is saving.
-pub fn show_form<V: IntoView + 'static>(
+pub fn show_popover<V: IntoView + 'static>(
     window: Option<WindowId>,
     width: f32,
     view: impl FnOnce() -> V + 'static,
-) -> Option<Form> {
+) -> Option<PopoverHandle> {
     let host = HOSTS.with(|hosts| {
         let hosts = hosts.borrow();
         window
@@ -385,7 +385,7 @@ pub fn show_form<V: IntoView + 'static>(
     }
     let (anchor, restore) = anchor_for(host);
     let owner = host.owner.try_get_value()?;
-    let form = owner.with(|| Form {
+    let form = owner.with(|| PopoverHandle {
         open: RwSignal::new_local(true),
         busy: RwSignal::new_local(false),
         width,

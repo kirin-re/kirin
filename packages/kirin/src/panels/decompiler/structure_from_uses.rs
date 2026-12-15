@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use crate::state::App;
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::decompile::DecompileRequest;
 use kirin_app::types::uses;
 use kirin_core::decompiler::Variable;

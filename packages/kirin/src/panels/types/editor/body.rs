@@ -3,7 +3,7 @@
 //! The main area of the Types panel shows either the import page or the header of the selected
 //! type, its notices, and its layout or C text.
 
-use crate::widgets::alerts::{AlertStripProps, Density, Tone};
+use crate::widgets::alert_strip::{AlertStripProps, Density, Tone};
 use crate::widgets::icons;
 use crate::widgets::panel_state::EmptyStateProps;
 use kirin_app::types::problems::problem_text;

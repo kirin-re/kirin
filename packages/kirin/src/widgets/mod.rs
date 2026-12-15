@@ -1,16 +1,19 @@
 //! Components shared by several screens.
 //!
-//! They include alerts, dialogs, icons, tables, menus, the region editor, and type completion. They
-//! contain no application state.
+//! They include alert strips, notifications, dialogs, popovers, icons, tables, menus, the region
+//! editor, and type completion.
 
-pub mod alerts;
+pub mod alert_strip;
 pub mod assembly;
 pub mod controls;
 pub mod dialogs;
+pub mod follow_menu;
 mod icon;
 pub mod location_menu;
 pub mod master_list;
+pub mod notifications;
 pub mod panel_state;
+pub mod popover;
 pub mod press;
 pub mod region_editor;
 pub mod scroll;
@@ -18,7 +21,6 @@ pub mod search_bar;
 pub mod search_popover;
 pub mod settings;
 pub mod sidebar_row;
-pub mod source_menu;
 pub mod table;
 pub mod type_input;
 pub mod warnings;

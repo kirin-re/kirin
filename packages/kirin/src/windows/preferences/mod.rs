@@ -8,7 +8,7 @@
 mod analysis;
 mod appearance;
 pub mod fonts;
-mod listing;
+mod program_view;
 mod parts;
 mod shortcuts;
 
@@ -100,7 +100,7 @@ fn PreferencesWindow() -> impl IntoView {
                     appearance::AppearancePane()
                 }
                 SettingsPane(value = "program-view") {
-                    listing::ListingPane()
+                    program_view::ProgramViewPane()
                 }
                 SettingsPane(value = "analysis") {
                     analysis::AnalysisPane()

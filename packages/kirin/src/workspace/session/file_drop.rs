@@ -8,7 +8,7 @@
 
 use std::path::PathBuf;
 
-use crate::widgets::alerts::Tone;
+use crate::widgets::notifications::Tone;
 use kirin_app::project;
 use zgui::prelude::*;
 

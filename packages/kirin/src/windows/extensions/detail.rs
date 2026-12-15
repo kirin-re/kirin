@@ -10,7 +10,7 @@ use zgui_ui::prelude::*;
 use crate::Boxed;
 use crate::extensions as desktop_ext;
 use crate::state::App;
-use crate::widgets::alerts::{AlertStripProps, Density, Tone as AlertTone};
+use crate::widgets::alert_strip::{AlertStripProps, Density, Tone as AlertTone};
 use crate::widgets::dialogs::{ButtonStyle, Prompt, show_prompt};
 use crate::widgets::master_list::PropertyProps;
 use crate::widgets::settings::SettingsCardProps;

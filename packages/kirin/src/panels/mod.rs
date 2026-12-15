@@ -9,6 +9,5 @@ pub mod memory_regions;
 pub mod program;
 pub mod references;
 pub mod strings;
-pub mod targets;
 pub mod types;
 pub mod unavailable;

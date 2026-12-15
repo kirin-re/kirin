@@ -13,7 +13,7 @@ use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 use crate::widgets::controls::ToolButtonProps;
-use crate::widgets::source_menu::SourceToggleProps;
+use crate::widgets::follow_menu::SourceToggleProps;
 use crate::widgets::warnings::WarningsButtonProps;
 
 use crate::panels::decompiler::menu;

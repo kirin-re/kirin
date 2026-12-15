@@ -4,7 +4,7 @@
 //! - [`Notice`] is a slim strip above content that is still shown (e.g. text that is stale
 //!   or being refreshed).
 
-use crate::widgets::alerts::{AlertStripProps, Density};
+use crate::widgets::alert_strip::{AlertStripProps, Density};
 use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
@@ -79,9 +79,9 @@ pub fn Notice(
     #[prop(default = false)] busy: bool,
 ) -> impl IntoView {
     let tone = match (busy, tone) {
-        (true, _) => crate::widgets::alerts::Tone::Progress,
-        (false, Tone::Neutral) => crate::widgets::alerts::Tone::Info,
-        (false, Tone::Warning) => crate::widgets::alerts::Tone::Warning,
+        (true, _) => crate::widgets::alert_strip::Tone::Progress,
+        (false, Tone::Neutral) => crate::widgets::alert_strip::Tone::Info,
+        (false, Tone::Warning) => crate::widgets::alert_strip::Tone::Warning,
     };
     view! {
         AlertStrip(tone = tone, message = text, density = Density::Compact) {

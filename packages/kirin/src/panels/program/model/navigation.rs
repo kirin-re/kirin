@@ -357,7 +357,7 @@ impl ProgramModel {
 
     /// Follows the reference at `address`.
     ///
-    /// A single target is navigated to. Several targets are listed in the Follow target panel.
+    /// A single target is navigated to. Several targets are listed in an anchored popover.
     pub fn follow_at(self, address: u64) {
         let targets = self
             .view
@@ -365,7 +365,7 @@ impl ProgramModel {
         if targets.len() == 1 {
             self.navigate(targets[0].target);
         } else if !targets.is_empty() {
-            crate::panels::targets::show(self.context_at(address));
+            crate::panels::program::follow_target::show(self.context_at(address));
         }
     }
 
