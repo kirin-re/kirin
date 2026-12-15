@@ -468,7 +468,7 @@ fn render_loaded_detail(
     let description = manifest.description.clone();
     let has_security_section = !requested_caps.is_empty();
     let capabilities_list = has_security_section
-        .then(|| crate::extension_permissions::render_capabilities_list(&requested_caps));
+        .then(|| crate::extensions::permissions::render_capabilities_list(&requested_caps));
 
     AnyView::new(view! {
         column(class = "kirin-master-detail__stack") {

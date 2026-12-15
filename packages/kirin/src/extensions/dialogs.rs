@@ -89,8 +89,8 @@ impl DialogSender {
 impl DialogRunner {
     /// Processes dialog requests on the UI thread until the sender drops or `cancel` fires.
     pub async fn drive(self, window: Option<WindowId>, cancel: Cancellation) {
-        install_stylesheet("kirin-ext-dialog", include_str!("extension_dialogs.css"));
-        install_stylesheet("kirin-ext-ui", include_str!("widgets/extension_ui.css"));
+        install_stylesheet("kirin-ext-dialog", include_str!("dialogs.css"));
+        install_stylesheet("kirin-ext-ui", include_str!("../widgets/extension_ui.css"));
         loop {
             match self.rx.try_recv() {
                 Ok(pending) => {

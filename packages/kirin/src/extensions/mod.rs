@@ -12,6 +12,9 @@
 //! with concurrent conflict checking. Extensions that declare a background `service` and hold `run-in-background`
 //! auto-start per workspace according to their activation trigger.
 
+pub mod dialogs;
+pub mod permissions;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -293,11 +296,11 @@ fn enable_approval_prompt(mgr: ExtensionManager, extension: Arc<Extension>) -> P
     });
     let requested = extensions::requested_capabilities(manifest, stored_prefs.as_ref());
     let ext_allow = Arc::clone(&extension);
-    crate::extension_permissions::build_approval_prompt(
+    permissions::build_approval_prompt(
         &extension,
         &requested,
         hash_changed,
-        crate::extension_permissions::ApprovalContext::Enable,
+        permissions::ApprovalContext::Enable,
         std::rc::Rc::new(move || {
             approve_and_enable(mgr, Arc::clone(&ext_allow), true);
         }),
@@ -1403,11 +1406,11 @@ fn ask_then_run(
         .map(|c| c.label.clone())
         .unwrap_or_default();
     workspace.frame.ask(
-        crate::extension_permissions::build_approval_prompt(
+        permissions::build_approval_prompt(
             &extension,
             &requested,
             hash_changed,
-            crate::extension_permissions::ApprovalContext::Command { command_label },
+            permissions::ApprovalContext::Command { command_label },
             on_allow,
             std::rc::Rc::new(|| {}),
         ),
@@ -1467,7 +1470,7 @@ fn start(
     let reported = Arc::clone(&progress);
     let cancel_worker = cancel.clone();
 
-    let (dialog_sender, dialog_runner) = crate::extension_dialogs::bridge();
+    let (dialog_sender, dialog_runner) = dialogs::bridge();
     let dialog_task = tasks::run_with_reply(dialog_runner.drive(
         workspace.frame.window_id(),
         cancel.clone(),

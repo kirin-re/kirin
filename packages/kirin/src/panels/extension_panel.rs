@@ -196,7 +196,7 @@ impl ExtensionPanelModel {
         let ext_id = extension.manifest.id.clone();
 
         tasks::run(async move {
-            let (dialog_sender, dialog_runner) = crate::extension_dialogs::bridge();
+            let (dialog_sender, dialog_runner) = crate::extensions::dialogs::bridge();
             let dialog_task =
                 tasks::run_with_reply(dialog_runner.drive(window_id, cancel.clone()));
             let (report_tx, report_rx) = mpsc::channel();
@@ -353,7 +353,7 @@ impl ExtensionPanelModel {
                     }
                 }
                 PanelWork::Event(event) => {
-                    let (dialog_sender, dialog_runner) = crate::extension_dialogs::bridge();
+                    let (dialog_sender, dialog_runner) = crate::extensions::dialogs::bridge();
                     let dialog_task =
                         tasks::run_with_reply(dialog_runner.drive(window_id, cancel.clone()));
                     let (report_tx, report_rx) = mpsc::channel();

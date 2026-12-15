@@ -1,6 +1,6 @@
 //! Shared declarative form and panel input controls (RFC 0009, RFC 0011, RFC 0012).
 //!
-//! Used by both extension dialog forms (`extension_dialogs`) and declarative extension panels
+//! Used by both extension dialog forms (`extensions::dialogs`) and declarative extension panels
 //! (`widgets::extension_ui`) so text, bounded number, checkbox, and choice controls share one
 //! visual style and one integer-bounds validation path.
 

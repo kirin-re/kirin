@@ -115,7 +115,7 @@ pub fn render_capabilities_list(requested: &RequestedCapabilities) -> AnyView {
 fn render_items(items: &[CapabilityItem]) -> AnyView {
     install_stylesheet(
         "kirin-ext-perm-prompt",
-        include_str!("extension_permissions.css"),
+        include_str!("permissions.css"),
     );
     let rows: Vec<AnyView> = items.iter().map(render_item).collect();
     AnyView::new(view! {
