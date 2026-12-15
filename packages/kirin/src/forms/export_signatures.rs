@@ -23,19 +23,15 @@ static NEXT_OWNER: AtomicU64 = AtomicU64::new(1 << 62);
 pub fn export(invocation: &Invocation, kind: SignatureKind) {
     let app = App::get();
     let here = invocation.here.as_ref().map(WindowHandle::id);
-    let Some(panel) = App::get().hub.active_panel(invocation.window) else {
+    let Some(context) = app.hub.active_context(invocation.window) else {
         return;
     };
-    let Some(program) = app
-        .hub
-        .contexts
-        .with_untracked(|c| c.get(&panel).map(|c| c.program.clone()))
-    else {
+    let Some(source) = crate::forms::knowledge::source(&context) else {
+        app.notifications
+            .show(here, Tone::Warning, tr!("binary-unavailable"));
         return;
     };
-    let Some(source) = crate::panels::program::source(panel) else {
-        return;
-    };
+    let program = context.program;
     let knowledge = app.hub.projects.with_untracked(|p| {
         p.get(&program.image)
             .and_then(|state| state.document.clone())
@@ -52,7 +48,7 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
         SignatureKind::Flirt => tr!("form-export-flirt-title"),
         SignatureKind::Fid => tr!("form-export-fid-title"),
     };
-    spawn_local(async move {
+    zgui::reactive::spawn_detached(async move {
         // The functions that have names of their own are found. The signatures folder is created
         // on first use. Both steps run off the UI thread.
         let named = std::sync::Arc::clone(&program);

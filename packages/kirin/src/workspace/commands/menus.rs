@@ -135,7 +135,7 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 };
                 view! {
                     MenuSub {
-                        MenuSubTrigger {{sub.title}}
+                        MenuSubTrigger {{sub.title()}}
                         MenuSubContent(class = "kirin-menu") {{items}}
                     }
                 }
@@ -302,7 +302,7 @@ fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 };
                 view! {
                     MenuSub {
-                        MenuSubTrigger {{sub.title}}
+                        MenuSubTrigger {{sub.title()}}
                         MenuSubContent(class = "kirin-menu") {{items}}
                     }
                 }

@@ -62,7 +62,7 @@ pub fn open(
 ///
 /// The Import as raw binary command uses this.
 pub fn choose(then: impl FnOnce(PathBuf) + 'static) {
-    spawn_local(async move {
+    zgui::reactive::spawn_detached(async move {
         let picked = pick_file(PickFile {
             title: tr!("import-raw-title"),
             ..PickFile::default()
