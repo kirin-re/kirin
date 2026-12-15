@@ -32,7 +32,7 @@ CREDITS = {
     "jetbrains": "the IntelliJ Platform's New UI themes, Apache-2.0",
     "kanagawa": "rebelot's Kanagawa, MIT",
     "lume": "Daniel Fry's Lume, MIT",
-    "monokai": "the Monokai Pro palette by Wimer Hazenberg",
+    "monokai": "the Monokai palette",
     "nord": "the Nord palette, MIT",
     "one": "Atom's One Dark, MIT",
     "rose": "the Rosé Pine palette, MIT",
