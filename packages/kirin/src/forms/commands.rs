@@ -1,4 +1,4 @@
-//! Command handlers for knowledge edits, Preferences, the shortcut editor, and About.
+//! Command handlers for knowledge edits, import/analysis dialogs, Preferences, Shortcuts, and About.
 //!
 //! Each command acts on the active program view of the window where it ran. A command that
 //! cannot run is greyed out and states its reason.
@@ -8,10 +8,14 @@ use crate::state::commands::{CommandState, Invocation};
 use kirin_app::commands::{self, Command};
 use kirin_app::context::ProgramContext;
 use kirin_app::knowledge::{Classification, Property};
+use kirin_core::analysis::SignatureKind;
 use kirin_core::data::{DataType, Encoding};
 use zgui::prelude::*;
 
-use crate::forms::{annotation, classify, function, knowledge};
+use crate::forms::{
+    analysis_options, annotation, classify, export_signatures, function, import_raw_binary,
+    knowledge,
+};
 use crate::windows::{about, preferences};
 
 // Returns a handler that runs `run` on the context of the active program view.
@@ -33,7 +37,7 @@ fn knowledge_command(command: &Command, run: impl Fn(ProgramContext, Option<Wind
 }
 
 /// Applies `kind` to the selection of the active view.
-fn classify(context: ProgramContext, kind: Option<Classification>, at: Option<WindowId>) {
+fn apply_classification(context: ProgramContext, kind: Option<Classification>, at: Option<WindowId>) {
     let source = knowledge::source(&context);
     classify::apply_to_selection(context, kind, source, at);
 }
@@ -49,6 +53,62 @@ pub fn register() {
         .register(&commands::SHORTCUTS, move |_| preferences::open_shortcuts());
     app.commands
         .register(&commands::ABOUT, move |_| about::open());
+
+    app.commands
+        .register(&commands::IMPORT_RAW, move |invocation: &Invocation| {
+            let invocation = invocation.clone();
+            import_raw_binary::choose(move |path| {
+                crate::workspace::session::import::begin_for(&invocation, path, true)
+            });
+        });
+    app.commands.register_with_state(
+        &commands::ANALYZE,
+        move |invocation: &Invocation| {
+            let Some(panel) = App::get().hub.active_panel(invocation.window) else {
+                return;
+            };
+            let Some(context) = app.hub.contexts.with_untracked(|c| c.get(&panel).cloned()) else {
+                return;
+            };
+            let Some(source) = crate::panels::program::source(panel) else {
+                return;
+            };
+            let program = context.program;
+            let target = crate::analysis::runs::Target {
+                image: program.image.clone(),
+                name: program.name.clone(),
+                source,
+                program,
+            };
+            let window = invocation.here.as_ref().map(WindowHandle::id);
+            analysis_options::ask(window, vec![target]);
+        },
+        move |invocation: &Invocation| match App::get().hub.active_context(invocation.window) {
+            Some(context) if crate::analysis::runs::running(&context.program.image) => {
+                CommandState::disabled(tr!("form-program-analyzing"))
+            }
+            _ => CommandState::READY,
+        },
+    );
+    app.commands
+        .register(&commands::MEMORY_BLOCKS, move |invocation: &Invocation| {
+            let Some(panel) = App::get().hub.active_panel(invocation.window) else {
+                return;
+            };
+            let Some(context) = app.hub.contexts.with_untracked(|c| c.get(&panel).cloned()) else {
+                return;
+            };
+            crate::panels::memory_regions::open(context, false);
+        });
+    for (command, kind) in [
+        (&commands::EXPORT_FLIRT, SignatureKind::Flirt),
+        (&commands::EXPORT_FID, SignatureKind::Fid),
+    ] {
+        app.commands
+            .register(command, move |invocation: &Invocation| {
+                export_signatures::export(invocation, kind)
+            });
+    }
 
     knowledge_command(&commands::EDIT_NAME, |context, _| {
         annotation::edit(context, Property::Name)
@@ -81,26 +141,26 @@ pub fn register() {
                 context.address(),
                 forward,
             );
-            classify(context, Some(Classification::Data(kind)), at);
+            apply_classification(context, Some(Classification::Data(kind)), at);
         });
     }
     knowledge_command(&commands::DEFINE_STRING, |context, at| {
         let kind = DataType::String(Encoding::Ascii);
-        classify(context, Some(Classification::Data(kind)), at);
+        apply_classification(context, Some(Classification::Data(kind)), at);
     });
     app.commands.register_with_state(
         &commands::DISASSEMBLE,
-        on_context(|context, at| classify(context, Some(Classification::Code), at)),
+        on_context(|context, at| apply_classification(context, Some(Classification::Code), at)),
         move |invocation| match app.hub.active_context(invocation.window) {
             Some(context) if knowledge::source(&context).is_some() => CommandState::READY,
             _ => CommandState::disabled(tr!("binary-unavailable")),
         },
     );
     knowledge_command(&commands::UNDEFINE, |context, at| {
-        classify(context, Some(Classification::Undefined), at)
+        apply_classification(context, Some(Classification::Undefined), at)
     });
     knowledge_command(&commands::RESTORE_CLASSIFICATION, |context, at| {
-        classify(context, None, at)
+        apply_classification(context, None, at)
     });
     for (command, isa) in [
         (&commands::DISASSEMBLE_ARM, "arm"),

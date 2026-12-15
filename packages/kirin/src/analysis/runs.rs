@@ -1,7 +1,7 @@
 //! Starting, cancelling, and applying analysis after import.
 //!
 //! Importing only loads a program. The Analysis options dialog in
-//! [`crate::forms::import::analysis`] lets the user choose how to analyze it and then calls
+//! [`crate::forms::analysis_options`] lets the user choose how to analyze it and then calls
 //! [`start`] or [`apply`].
 //! When a run finishes, its result replaces the loaded baseline in every view through
 //! [`crate::analysis::decode::replace_baseline`] and is recorded in the project.
@@ -134,7 +134,7 @@ pub fn prompt(targets: Vec<Target>, here: Option<WindowHandle>) {
     if targets.is_empty() {
         return;
     }
-    crate::forms::import::analysis::ask(here.as_ref().map(WindowHandle::id), targets);
+    crate::forms::analysis_options::ask(here.as_ref().map(WindowHandle::id), targets);
 }
 
 /// Returns the published baseline of `image`, which analysis and background decoding update.

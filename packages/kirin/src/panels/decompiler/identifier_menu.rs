@@ -9,7 +9,7 @@ use kirin_core::decompiler::{DisplayAs, OutputLanguage};
 use zgui::prelude::*;
 use zgui_editor::{Clipboard, Command};
 
-use crate::forms::field::Part;
+use crate::forms::type_field::Part;
 use crate::panels::decompiler::menu::Entry;
 use crate::panels::decompiler::model::Decompiler;
 
@@ -93,7 +93,7 @@ impl Decompiler {
             ] {
                 let (context, owner, index) = (context.clone(), member.owner, member.index);
                 entries.push(Entry::item(label, move || {
-                    crate::forms::field::edit(context.clone(), owner, index, part)
+                    crate::forms::type_field::edit(context.clone(), owner, index, part)
                 }));
             }
         }
@@ -335,7 +335,7 @@ impl Decompiler {
         self.here.get_value().or_else(|| {
             let _app = App::get();
             let window = self.window.get_untracked()?;
-            crate::workspace::shell::handle(window)
+            crate::workspace::dock::shell::handle(window)
         })
     }
 }

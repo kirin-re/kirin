@@ -12,9 +12,9 @@ use zgui_ui::listbox::Listbox;
 use zgui_ui::prelude::*;
 
 use super::footer::FooterProps;
-use crate::workspace::availability;
+use crate::workspace::commands::availability;
 use crate::workspace::frame::Frame;
-use crate::workspace::workspaces::Workspaces;
+use crate::workspace::dock::workspaces::Workspaces;
 
 /// Command row as the palette lists it.
 #[derive(Clone)]
@@ -155,7 +155,7 @@ fn Item(frame: Frame, row: Row) -> impl IntoView {
             recent.truncate(5);
         });
         frame.palette.set(None);
-        crate::workspace::dispatch::run(frame, &id);
+        crate::workspace::commands::dispatch::run(frame, &id);
     });
     view! {
         CommandItem(value = row.id.clone(), text = text, disabled = disabled, on_select = select) {

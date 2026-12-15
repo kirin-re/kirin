@@ -373,7 +373,7 @@ impl Decompiler {
         ) else {
             return;
         };
-        crate::forms::signature::retype(
+        crate::forms::decompiler_overrides::retype(
             context,
             (*baseline).clone(),
             local.variable,
@@ -428,7 +428,7 @@ impl Decompiler {
         ) else {
             return;
         };
-        crate::forms::signature::override_call_signature(context, function, call);
+        crate::forms::decompiler_overrides::override_call_signature(context, function, call);
     }
 
     /// Follows the link for the token at `offset`, matching Ctrl+click.

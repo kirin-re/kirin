@@ -10,7 +10,7 @@ use zgui::reactive::UnsyncCallback;
 
 use crate::widgets::window::{Side, WindowControlsProps};
 use crate::workspace::frame::Workspace;
-use crate::workspace::menus::{MenuBarProps, MenuOverflowProps};
+use crate::workspace::commands::menus::{MenuBarProps, MenuOverflowProps};
 
 /// Returns `true` if the menus are collapsed because they do not fit beside the wordmark.
 ///
@@ -36,7 +36,7 @@ pub fn TitleBar(workspace: Workspace) -> impl IntoView {
     let available = slot.observe_border_size();
     let natural = measure.observe_border_size();
     let collapsed = Memo::new(move |_| {
-        !crate::workspace::native_menu::NATIVE
+        !crate::workspace::commands::native_menu::NATIVE
             && collapsed(
                 natural.get().map(|s| s.width.0),
                 available.get().map(|s| s.width.0),
@@ -48,7 +48,7 @@ pub fn TitleBar(workspace: Workspace) -> impl IntoView {
         move || window.no_drag_handler()
     };
     let keep_menus = keep.clone();
-    let close = UnsyncCallback::new(move |()| crate::workspace::projects::close_window(workspace));
+    let close = UnsyncCallback::new(move |()| crate::workspace::session::projects::close_window(workspace));
     view! {
         row(class = "kirin-titlebar", on:pointer_down = drag) {
             WindowControls(side = Side::Start, on_close = close)
@@ -61,7 +61,7 @@ pub fn TitleBar(workspace: Workspace) -> impl IntoView {
                 text {"K"} text {"I"} text {"R"} text {"I"} text {"N"}
             }
             box(class = "kirin-titlebar__menus", node_ref = slot) {
-                if move || !crate::workspace::native_menu::NATIVE && !collapsed.get() {
+                if move || !crate::workspace::commands::native_menu::NATIVE && !collapsed.get() {
                     box(class = "kirin-titlebar__menubar", on:pointer_down = keep_menus()) {
                         MenuBar(workspace = workspace)
                     }

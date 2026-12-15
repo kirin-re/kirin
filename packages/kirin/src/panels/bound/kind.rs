@@ -188,8 +188,8 @@ pub fn add<M: Copy + 'static>(kind: &Kind<M>, window: WindowKey) -> PanelId {
     let id = kirin_app::identity::allocate();
     let panel = kind.insert(id, Binding::FollowActive);
     panel.bound.window.set(Some(window));
-    crate::workspace::shell::add_panel(window, id);
-    crate::workspace::shell::show_panel(id);
+    crate::workspace::dock::shell::add_panel(window, id);
+    crate::workspace::dock::shell::show_panel(id);
     id
 }
 
@@ -197,7 +197,7 @@ pub fn add<M: Copy + 'static>(kind: &Kind<M>, window: WindowKey) -> PanelId {
 ///
 /// If the window has no panel of `kind`, opens one at the kind's default placement.
 pub fn reveal<M: Copy + 'static>(kind: &Kind<M>, window: WindowKey, binding: Binding) -> Panel<M> {
-    let id = crate::workspace::shell::show_or_open(window, kind.id, || {
+    let id = crate::workspace::dock::shell::show_or_open(window, kind.id, || {
         let id = kirin_app::identity::allocate();
         let panel = kind.insert(id, binding.clone());
         panel.bound.window.set(Some(window));

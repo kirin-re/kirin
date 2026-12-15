@@ -83,7 +83,7 @@ pub fn duplicate(window: WindowKey, source: PanelId) -> Option<PanelId> {
     let notes = model.notes.with_untracked(|n| n.list().to_vec());
     let id = identity::allocate();
     create(id, view, notes, model.source.get_untracked());
-    crate::workspace::shell::add_panel(window, id);
+    crate::workspace::dock::shell::add_panel(window, id);
     Some(id)
 }
 

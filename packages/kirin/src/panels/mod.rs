@@ -3,7 +3,7 @@
 pub mod bound;
 pub mod context;
 pub mod decompiler;
-pub mod extension_panel;
+pub mod extension;
 pub mod inventory;
 pub mod memory_regions;
 pub mod program;

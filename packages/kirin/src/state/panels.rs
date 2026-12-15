@@ -40,7 +40,7 @@ pub struct KindSpec {
     pub restore: Rc<dyn Fn(PanelId, serde_json::Value) -> Result<(), String>>,
     /// Callback called when the panel is added to a window or moved to another one.
     pub placed: Option<Rc<dyn Fn(PanelId, crate::state::hub::WindowKey)>>,
-    /// Place where `crate::workspace::shell::show_or_open` opens a new panel of this kind.
+    /// Place where `crate::workspace::dock::shell::show_or_open` opens a new panel of this kind.
     pub placement: Placement,
 }
 

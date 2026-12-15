@@ -62,10 +62,10 @@ impl DialogWindows {
             return Some(handle);
         }
         let windows = self.registry()?;
-        let parent = crate::workspace::workspaces::Workspaces::get()
+        let parent = crate::workspace::dock::workspaces::Workspaces::get()
             .focused
             .get_untracked()
-            .and_then(crate::workspace::shell::handle);
+            .and_then(crate::workspace::dock::shell::handle);
         if let Some(parent) = &parent {
             options = options.with_parent(parent);
         }
@@ -111,7 +111,7 @@ fn global_keys(_here: Option<WindowHandle>, event: &EventCx<'_, events::KeyDown>
     else {
         return;
     };
-    if crate::workspace::shell::run_app_command(&id) {
+    if crate::workspace::dock::shell::run_app_command(&id) {
         event.prevent_default();
         event.stop_propagation();
     }

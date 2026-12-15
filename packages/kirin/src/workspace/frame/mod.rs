@@ -4,7 +4,7 @@
 //! before the last reset. That state belongs to the reactive owner of the window (see
 //! [`Workspaces::own`]) so that zgui can rebuild the view of the window without losing it.
 //!
-//! [`Workspaces::own`]: crate::workspace::workspaces::Workspaces::own
+//! [`Workspaces::own`]: crate::workspace::dock::workspaces::Workspaces::own
 
 mod root;
 
@@ -296,7 +296,7 @@ impl Workspace {
         // The program panels are read with tracking so that a caller runs again when they change.
         let _ = App::get()
             .panels
-            .of_kind(crate::workspace::panel_kinds::PROGRAM);
+            .of_kind(crate::workspace::dock::panel_kinds::PROGRAM);
         !self.views().is_empty()
     }
 

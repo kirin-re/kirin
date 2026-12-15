@@ -175,7 +175,7 @@ fn ProgramSegment(
             .map(|(key, (file, label))| {
                 let program = file.clone();
                 Entry::new(key as u64, label.clone(), move || {
-                    crate::workspace::views::show_program(workspace, &program)
+                    crate::workspace::dock::views::show_program(workspace, &program)
                 })
                 .detail((!open.contains(file)).then(|| tr!("status-file-not-open")))
                 .checked(*file == image)
@@ -227,7 +227,7 @@ fn AddressSegment(workspace: Workspace, address: u64, selected: Option<u64>) -> 
                 class = "kirin-status-segment__button kirin-status-address kirin-ellipsis",
                 a11y:label = tooltip,
                 attr:title = Signal::derive_local(move || Some(tooltip())),
-                on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::FIND.id)
+                on:click = move |_| crate::workspace::commands::dispatch::run(workspace.frame, &commands::FIND.id)
             ) {
                 {{(!prefix.is_empty()).then(|| view! { text {{prefix}} }.into_view())}}
                 text(class = "kirin-status-address__hex kirin-mono") {{hex}}

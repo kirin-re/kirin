@@ -1,31 +1,12 @@
 //! Main windows and everything in them except the panels.
 //!
-//! This includes the window chrome, menus, dock, session, palette, and the flows for
-//! opening, importing, and saving projects.
+//! Organized into window chrome, commands/menus, dock/layout, frame state, command palette,
+//! session/project lifecycle, and the welcome screen.
 
-pub mod availability;
 pub mod chrome;
 pub mod commands;
-pub mod detached;
-pub mod dispatch;
-pub mod dock_host;
-pub mod file_drop;
+pub mod dock;
 pub mod frame;
-pub mod import;
-pub mod keys;
-pub mod layout;
-pub mod menu_trigger;
-pub mod menus;
-pub mod native_menu;
 pub mod palette;
-pub mod panel_kinds;
-pub mod panel_movement;
-pub mod projects;
-pub mod recent;
 pub mod session;
-pub mod shell;
-pub mod startup;
-pub mod tabs;
-pub mod views;
 pub mod welcome;
-pub mod workspaces;

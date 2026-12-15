@@ -25,7 +25,7 @@ use crate::state::tasks;
 use crate::widgets::dialogs::{
     Choice, Modal, PickFile, Prompt, SaveFile, pick_file, save_file, show_modal, show_prompt,
 };
-use crate::widgets::fields::{
+use super::fields::{
     render_checkbox, render_number_input, render_select, render_text_input, validate_number,
 };
 
@@ -90,7 +90,7 @@ impl DialogRunner {
     /// Processes dialog requests on the UI thread until the sender drops or `cancel` fires.
     pub async fn drive(self, window: Option<WindowId>, cancel: Cancellation) {
         install_stylesheet("kirin-ext-dialog", include_str!("dialogs.css"));
-        install_stylesheet("kirin-ext-ui", include_str!("../widgets/extension_ui.css"));
+        install_stylesheet("kirin-ext-ui", include_str!("ui.css"));
         loop {
             match self.rx.try_recv() {
                 Ok(pending) => {

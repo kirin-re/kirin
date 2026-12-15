@@ -19,7 +19,7 @@ use crate::panels::program::Boxed;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-use crate::forms::field::Part;
+use crate::forms::type_field::Part;
 use crate::panels::program::model::ProgramModel;
 use kirin_app::types::FieldTarget;
 
@@ -274,8 +274,8 @@ pub fn run(model: ProgramModel, id: &str, here: Option<WindowHandle>) {
         subject: None,
         source: kirin_app::extensions::InvocationSource::ContextMenu,
     };
-    if let Some(frame) = crate::workspace::workspaces::Workspaces::get().asked_in(&invocation) {
-        crate::workspace::dispatch::run(frame, id);
+    if let Some(frame) = crate::workspace::dock::workspaces::Workspaces::get().asked_in(&invocation) {
+        crate::workspace::commands::dispatch::run(frame, id);
     }
 }
 
@@ -507,7 +507,7 @@ pub fn ListingMenu(
             items.push(
                 view! {
                     ActionItem(label = label, disabled = !ready, action = action(move || {
-                        crate::forms::field::edit(model.context(), owner, index, part)
+                        crate::forms::type_field::edit(model.context(), owner, index, part)
                     }))
                 }
                 .boxed(),
@@ -523,7 +523,7 @@ pub fn ListingMenu(
             .boxed(),
         );
     }
-    if let Some(workspace) = crate::workspace::workspaces::Workspaces::get().frontmost() {
+    if let Some(workspace) = crate::workspace::dock::workspaces::Workspaces::get().frontmost() {
         let mut places = vec![(
             kirin_app::extensions::MenuPlace::Address,
             kirin_app::extensions::Subject::Address(address),
@@ -543,7 +543,7 @@ pub fn ListingMenu(
                 kirin_app::extensions::Subject::Selection(ranges),
             ));
         }
-        items.extend(crate::workspace::menus::extension_context_items(
+        items.extend(crate::workspace::commands::menus::extension_context_items(
             workspace, &places,
         ));
     }

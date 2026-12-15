@@ -12,12 +12,12 @@ use crate::widgets::dialogs::FormHostProps;
 use crate::widgets::dialogs::ModalHostProps;
 use crate::widgets::window::{NATIVE_FRAME, WindowFrameProps};
 use crate::workspace::chrome::{BannersProps, StatusBarProps, TitleBarProps};
-use crate::workspace::dock_host::DockViewProps;
-use crate::workspace::file_drop::DropOverlayProps;
+use crate::workspace::dock::dock_host::DockViewProps;
+use crate::workspace::session::file_drop::DropOverlayProps;
 use crate::workspace::palette::PaletteProps;
-use crate::workspace::panel_movement::MovePanelDialogProps;
+use crate::workspace::dock::panel_movement::MovePanelDialogProps;
 use crate::workspace::welcome::WelcomeProps;
-use crate::workspace::workspaces::Workspaces;
+use crate::workspace::dock::workspaces::Workspaces;
 
 #[component]
 pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
@@ -31,7 +31,7 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
 
     // Closing from the desktop runs the same `close_window` path as the × button of the title bar.
     let guard = on_close_request(move || {
-        crate::workspace::projects::close_window(workspace);
+        crate::workspace::session::projects::close_window(workspace);
         CloseResponse::Veto
     });
     let guard = StoredValue::new_local(Some(guard));
@@ -47,12 +47,12 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     };
     on_cleanup_local(move || drop(focus));
 
-    let title = crate::workspace::tabs::window_title_effect(workspace);
+    let title = crate::workspace::dock::tabs::window_title_effect(workspace);
     on_cleanup_local(move || drop(title));
 
     let root = NodeRef::new();
-    let keys = crate::workspace::keys::handler(frame, root);
-    let focus_kept = crate::workspace::keys::keep_focus(root);
+    let keys = crate::workspace::commands::keys::handler(frame, root);
+    let focus_kept = crate::workspace::commands::keys::keep_focus(root);
     on_cleanup_local(move || drop(focus_kept));
     let showing_dock = move || workspace.has_views();
     // In full screen on macOS, the menus are in the system menubar and there are no window buttons,
@@ -78,7 +78,7 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
                 on:drag_leave = move |_| frame.dragging.set(false),
                 on:drop = move |event| {
                     frame.dragging.set(false);
-                    crate::workspace::file_drop::dropped(workspace, event.paths.clone());
+                    crate::workspace::session::file_drop::dropped(workspace, event.paths.clone());
                 }
             ) {
                 if move || should_show_titlebar() {

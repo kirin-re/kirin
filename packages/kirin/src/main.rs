@@ -1,7 +1,7 @@
 //! Kirin desktop application.
 //!
 //! `main` sets up logging and fonts and registers every panel kind and command. It then passes the
-//! command line to `workspace::startup`, which restores the saved windows or opens a new one.
+//! command line to `workspace::session::startup`, which restores the saved windows or opens a new one.
 //!
 //! The screens are in `workspace`, `panels`, `windows`, and `forms`. Their shared state is in
 //! `state`, `analysis`, and `project`.
@@ -69,15 +69,15 @@ fn main() -> Result<(), zgui::Error> {
             .and_then(|values| values.language.as_deref()),
     );
     let fonts = Fonts::installed();
-    let arguments = workspace::startup::Arguments::parse(std::env::args_os().skip(1));
+    let arguments = workspace::session::startup::Arguments::parse(std::env::args_os().skip(1));
     let builder = app()
         .with_title("Kirin")
         .with_application_id(APP_ID)
         .without_primary_window()
         .with_exit_policy(ExitPolicy::Explicit);
     Fonts::register(builder.fonts());
-    let builder = if workspace::native_menu::NATIVE {
-        builder.with_menu(workspace::native_menu::menus)
+    let builder = if workspace::commands::native_menu::NATIVE {
+        builder.with_menu(workspace::commands::native_menu::menus)
     } else {
         builder
     };
@@ -87,13 +87,13 @@ fn main() -> Result<(), zgui::Error> {
             app.dialogs.attach(windows);
         }
         register();
-        if workspace::native_menu::NATIVE {
-            let workspaces = workspace::workspaces::Workspaces::get();
+        if workspace::commands::native_menu::NATIVE {
+            let workspaces = workspace::dock::workspaces::Workspaces::get();
             std::mem::forget(zgui::desktop::on_menu(move |id| {
-                workspace::native_menu::picked(workspaces, id)
+                workspace::commands::native_menu::picked(workspaces, id)
             }));
         }
-        workspace::startup::start(arguments);
+        workspace::session::startup::start(arguments);
     });
     #[cfg(feature = "headless")]
     if let Some(script) = std::env::var_os("KIRIN_HEADLESS") {
@@ -123,10 +123,9 @@ fn register() {
     panels::memory_regions::register();
     panels::types::register();
     forms::register();
-    forms::import::register();
-    workspace::workspaces::Workspaces::provide();
-    workspace::shell::install();
-    workspace::panel_kinds::register();
+    workspace::dock::workspaces::Workspaces::provide();
+    workspace::dock::shell::install();
+    workspace::dock::panel_kinds::register();
     workspace::commands::register();
 }
 

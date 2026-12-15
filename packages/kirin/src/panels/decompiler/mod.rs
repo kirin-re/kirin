@@ -96,7 +96,7 @@ pub fn add(invocation: &Invocation) -> PanelId {
         .panels
         .insert(id, KIND, || Decompiler::new(id, binding, 1.0));
     model.place(window);
-    crate::workspace::shell::add_panel(window, id);
+    crate::workspace::dock::shell::add_panel(window, id);
     id
 }
 
@@ -105,12 +105,12 @@ pub fn add(invocation: &Invocation) -> PanelId {
 /// A decompiler that follows the program view shows the function at the cursor.
 pub fn show(invocation: &Invocation) {
     let app = App::get();
-    let found = crate::workspace::shell::panels_of(invocation.window, KIND)
+    let found = crate::workspace::dock::shell::panels_of(invocation.window, KIND)
         .into_iter()
         .next();
     match found {
         Some(id) => {
-            crate::workspace::shell::show_panel(id);
+            crate::workspace::dock::shell::show_panel(id);
             if let Some(handle) = app
                 .panels
                 .get::<Decompiler>(id)

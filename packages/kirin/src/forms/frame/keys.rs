@@ -61,7 +61,7 @@ pub(super) fn app_command(ev: &mut EventCx<'_, events::KeyDown>, _here: &WindowH
     let Some(command) = app.keymap.resolve(&chords, Scopes::default()) else {
         return;
     };
-    if crate::workspace::shell::run_app_command(&command) {
+    if crate::workspace::dock::shell::run_app_command(&command) {
         ev.stop_propagation();
         ev.prevent_default();
     }

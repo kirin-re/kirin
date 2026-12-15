@@ -19,7 +19,7 @@ use crate::Boxed;
 use crate::widgets::{IconProps, icons};
 
 use crate::workspace::frame::Frame;
-use crate::workspace::workspaces::Workspaces;
+use crate::workspace::dock::workspaces::Workspaces;
 
 /// Open palette.
 #[derive(Clone, PartialEq)]

@@ -21,7 +21,7 @@ pub fn Banners(workspace: Workspace) -> impl IntoView {
                     Button(
                         size = ButtonSize::Xs,
                         variant = ButtonVariant::Outline,
-                        on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::CANCEL_ANALYSIS.id)
+                        on:click = move |_| crate::workspace::commands::dispatch::run(workspace.frame, &commands::CANCEL_ANALYSIS.id)
                     ) {{tr!("cancel")}}
                 }
             }.into_view())}}
@@ -40,7 +40,7 @@ fn BannerStrip(workspace: Workspace, banner: Banner) -> impl IntoView {
             Button(
                 size = ButtonSize::Xs,
                 variant = ButtonVariant::Outline,
-                on:click = move |_| crate::workspace::import::run(workspace, path.clone(), raw.clone())
+                on:click = move |_| crate::workspace::session::import::run(workspace, path.clone(), raw.clone())
             ) {{tr!("retry")}}
         }
         .into_view()

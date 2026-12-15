@@ -2,7 +2,7 @@
 //!
 //! Each entry pairs a command from `kirin_app::commands` (or an extension) with its [`Owner`] and
 //! the handler that runs it. Menus, the palette, key bindings, and toolbar buttons find a command
-//! here by its ID (`kirin.save`, for example) and run it through `crate::workspace::dispatch`.
+//! here by its ID (`kirin.save`, for example) and run it through `crate::workspace::commands::dispatch`.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -193,7 +193,7 @@ impl Commands {
 
     /// Returns the command state reported by `id`'s handler for `invocation`.
     ///
-    /// The requirements of the command are checked in `crate::workspace::availability`, not here.
+    /// The requirements of the command are checked in `crate::workspace::commands::availability`, not here.
     /// Reading this inside a reactive scope subscribes to changes, so open menus update.
     ///
     /// Returns a disabled state for an unknown `id`.
@@ -209,7 +209,7 @@ impl Commands {
 
     /// Calls the handler of `id` for `invocation` without checking whether it can run.
     ///
-    /// Callers use `crate::workspace::dispatch::run`, which checks first.
+    /// Callers use `crate::workspace::commands::dispatch::run`, which checks first.
     pub fn call(self, id: &str, invocation: &Invocation) {
         // The handler runs once, so its reads must not subscribe to later changes.
         let _zone = zgui::reactive::enter_non_reactive_zone();

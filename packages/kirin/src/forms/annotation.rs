@@ -11,7 +11,7 @@ use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-use crate::forms::field::{self, Part};
+use crate::forms::type_field::{self, Part};
 use crate::forms::frame::{self, *};
 use crate::forms::style::*;
 use crate::project::knowledge;
@@ -51,7 +51,7 @@ pub fn edit(context: ProgramContext, property: Property) {
         } else {
             Part::Comment
         };
-        field::edit(context, target.owner, target.index, part);
+        type_field::edit(context, target.owner, target.index, part);
         return;
     }
     let title = title(&context, &document, property);

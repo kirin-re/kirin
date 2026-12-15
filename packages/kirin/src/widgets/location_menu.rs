@@ -81,7 +81,7 @@ pub fn LocationMenuItems(
                 );
             }
         }
-        crate::workspace::shell::show_panel(source);
+        crate::workspace::dock::shell::show_panel(source);
     });
     let references =
         UnsyncCallback::new(move |()| crate::panels::references::show(source, address));
@@ -211,7 +211,7 @@ pub fn LocationMenuItems(
             AnyView::new(view! { {rename_item} {rename_form} {comment} {own} })
         }
     };
-    let ext_items = crate::workspace::workspaces::Workspaces::get()
+    let ext_items = crate::workspace::dock::workspaces::Workspaces::get()
         .frontmost()
         .map(|workspace| {
             let mut places = vec![(
@@ -224,7 +224,7 @@ pub fn LocationMenuItems(
                     kirin_app::extensions::Subject::Address(address),
                 ));
             }
-            crate::workspace::menus::extension_context_items(workspace, &places)
+            crate::workspace::commands::menus::extension_context_items(workspace, &places)
         })
         .unwrap_or_default();
     view! {

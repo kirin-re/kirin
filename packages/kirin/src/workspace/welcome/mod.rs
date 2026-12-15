@@ -14,7 +14,7 @@ use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 use crate::workspace::frame::Workspace;
-use crate::workspace::workspaces::Workspaces;
+use crate::workspace::dock::workspaces::Workspaces;
 
 mod sky;
 
@@ -122,7 +122,7 @@ fn Heading(workspace: Workspace) -> impl IntoView {
                 variant = ButtonVariant::Ghost,
                 size = ButtonSize::Sm,
                 attr:title = move || Some(preferences()),
-                on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::PREFERENCES.id)
+                on:click = move |_| crate::workspace::commands::dispatch::run(workspace.frame, &commands::PREFERENCES.id)
             ) {
                 Icon(icon = icons::SETTINGS)
                 text {{commands::PREFERENCES.label()}}
@@ -146,7 +146,7 @@ fn ActionCard(
             class = "kirin-welcome__card",
             tabindex = Focus::Sequential,
             a11y:label = title.clone(),
-            on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &command.id)
+            on:click = move |_| crate::workspace::commands::dispatch::run(workspace.frame, &command.id)
         ) {
             Icon(icon = icon, class = "kirin-welcome__card-icon")
             column(class = "kirin-welcome__card-text") {
@@ -226,7 +226,7 @@ fn RecentRow(workspace: Workspace, path: PathBuf) -> impl IntoView {
     let open = {
         let path = path.clone();
         move |_: &mut EventCx<'_, events::Click>| {
-            crate::workspace::projects::open_project(workspace, path.clone())
+            crate::workspace::session::projects::open_project(workspace, path.clone())
         }
     };
     let menu = recent_menu(workspace, path.clone());
@@ -264,10 +264,10 @@ fn recent_menu(workspace: Workspace, path: PathBuf) -> impl Fn() -> AnyView + 's
             path.clone(),
         );
         view! {
-            MenuItem(on_select = UnsyncCallback::new(move |()| crate::workspace::projects::open_project(workspace, open.clone()))) {{tr!("open")}}
+            MenuItem(on_select = UnsyncCallback::new(move |()| crate::workspace::session::projects::open_project(workspace, open.clone()))) {{tr!("open")}}
             MenuItem(on_select = UnsyncCallback::new(move |()| {
                 let path = new_window.clone();
-                crate::workspace::startup::open_window_then(move |workspace| crate::workspace::projects::open_project(workspace, path));
+                crate::workspace::session::startup::open_window_then(move |workspace| crate::workspace::session::projects::open_project(workspace, path));
             })) {{tr!("open-in-new-window")}}
             MenuSeparator()
             MenuItem(on_select = UnsyncCallback::new(move |()| {
@@ -326,7 +326,7 @@ fn Shortcuts(workspace: Workspace) -> impl IntoView {
                     variant = ButtonVariant::Ghost,
                     size = ButtonSize::Xs,
                     attr:title = tr!("welcome-all-shortcuts-tooltip"),
-                    on:click = move |_| crate::workspace::dispatch::run(workspace.frame, &commands::SHORTCUTS.id)
+                    on:click = move |_| crate::workspace::commands::dispatch::run(workspace.frame, &commands::SHORTCUTS.id)
                 ) {{tr!("welcome-all-shortcuts")}}
             }
             {rows}

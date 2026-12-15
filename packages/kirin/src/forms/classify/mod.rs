@@ -4,10 +4,10 @@
 //! is selected. Each edit is made against a specific program and project revision, and it can be
 //! undone.
 
-mod confirm;
-mod type_form;
+mod change_type;
+mod replace_code;
 
-pub use type_form::change_type;
+pub use change_type::change_type;
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -131,7 +131,7 @@ pub fn apply_to_selection(
     if replaced == 0 {
         edit.commit(at);
     } else {
-        confirm::replace_code(at, replaced, move || edit.commit(at));
+        replace_code::replace_code(at, replaced, move || edit.commit(at));
     }
 }
 

@@ -340,7 +340,7 @@ pub fn recent_label(image: &str, file: &Path, source: Option<&Path>) -> (String,
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let detail = match program.as_ref().and_then(|p| p.raw_image.as_ref()) {
-        Some(raw) => crate::workspace::recent::raw_label(raw, source.unwrap_or(file)),
+        Some(raw) => crate::workspace::session::recent::raw_label(raw, source.unwrap_or(file)),
         None => file.display().to_string(),
     };
     (title, detail)
