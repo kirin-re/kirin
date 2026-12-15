@@ -166,7 +166,6 @@ fn button_variant(style: ButtonStyle) -> ButtonVariant {
 
 /// Shows `prompt` as a modal dialog over `window` (falling back to the last registered host).
 pub fn show_prompt(window: Option<WindowId>, prompt: Prompt) -> Option<Modal> {
-    install_stylesheet("kirin-prompt", include_str!("prompt.css"));
     show_modal(window, move |modal| {
         let dismiss = StoredValue::new_local(prompt.dismiss.clone());
         modal.on_close(move || {
@@ -189,6 +188,7 @@ fn PromptBody(
     prompt: StoredValue<Prompt, LocalStorage>,
     dismiss: StoredValue<Option<Rc<dyn Fn()>>, LocalStorage>,
 ) -> impl IntoView {
+    install_stylesheet("kirin-prompt", include_str!("prompt.css"));
     let prompt = prompt.get_value();
     let mut autofocused = false;
     let mut render_choice = |choice: Choice, size: Option<ButtonSize>, allow_autofocus: bool| {
