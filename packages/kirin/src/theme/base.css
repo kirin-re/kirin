@@ -170,3 +170,17 @@
     width: 0px;
     height: 0px;
 }
+
+/* zdock sets `display: none` on `.zd-tab__end[data-closable="false"]`, leaving `.zd-tab` with
+   10 px left padding and 4 px right padding. Keep a 2 px spacer (4 px gap + 2 px + 4 px = 10 px)
+   and hide the slot's children instead. The extra class outranks zdock's sheet. */
+.zd-tab__end.zd-tab__end[data-closable="false"] {
+    display: flex;
+    width: 2px;
+    height: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+.zd-tab__end.zd-tab__end[data-closable="false"] > * {
+    display: none;
+}
