@@ -7355,7 +7355,7 @@ dependencies = [
 [[package]]
 name = "zdock"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zdock#798e88bb5e21723639507a5d74ae850817d8580f"
+source = "git+https://github.com/kirin-re/zdock#e704d0cc20d7320ef7c5a27124fe32247e6330aa"
 dependencies = [
  "serde",
  "zgui",
