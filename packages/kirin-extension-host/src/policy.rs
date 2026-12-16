@@ -221,7 +221,7 @@ impl WasiHttpHooks for KirinHttpHooks {
         let policy_handle = self.policy.clone();
         Box::new(async move {
             if !policy_handle.is_running() {
-                return Err(HttpError::HttpRequestDenied.into());
+                return Err(HttpError::HttpRequestDenied);
             }
             let policy = policy_handle.snapshot_network();
             let scheme = request
@@ -235,7 +235,7 @@ impl WasiHttpHooks for KirinHttpHooks {
                .map(|a| a.as_str().to_owned())
                .unwrap_or_default();
             if !policy.allows_http(&scheme, &authority) {
-                return Err(HttpError::HttpRequestDenied.into());
+                return Err(HttpError::HttpRequestDenied);
             }
 
             // SSRF guard: resolve host and verify no private/special IPs unless explicitly granted.
@@ -258,15 +258,14 @@ impl WasiHttpHooks for KirinHttpHooks {
                 for addr in addrs {
                     any = true;
                     if is_private_or_special_ip(addr.ip()) {
-                        return Err(HttpError::HttpRequestDenied.into());
+                        return Err(HttpError::HttpRequestDenied);
                     }
                 }
                 if !any {
                     return Err(HttpError::DnsError {
                         rcode: None,
                         info_code: None,
-                    }
-                   .into());
+                    });
                 }
             }
 

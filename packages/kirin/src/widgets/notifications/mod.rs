@@ -253,10 +253,12 @@ impl NotificationCenter {
                 });
                 if should_show {
                     self.entries.update(|map| {
-                        if let Some(entry) = map.get_mut(&owner) {
-                            if entry.seq == seq && !entry.closing && !entry.toast_dismissed {
-                                entry.toast_visible = true;
-                            }
+                        if let Some(entry) = map.get_mut(&owner)
+                            && entry.seq == seq
+                            && !entry.closing
+                            && !entry.toast_dismissed
+                        {
+                            entry.toast_visible = true;
                         }
                     });
                 }
@@ -276,21 +278,22 @@ impl NotificationCenter {
             return;
         };
         self.entries.update(|map| {
-            if let Some(entry) = map.get_mut(&key) {
-                if entry.seq == seq {
-                    entry.toast_dismissed = true;
-                    entry.toast_closing = true;
-                }
+            if let Some(entry) = map.get_mut(&key)
+                && entry.seq == seq
+            {
+                entry.toast_dismissed = true;
+                entry.toast_closing = true;
             }
         });
         crate::state::tasks::run(async move {
             crate::state::tasks::sleep(EXIT_ANIMATION_DURATION).await;
             self.entries.update(|map| {
-                if let Some(entry) = map.get_mut(&key) {
-                    if entry.seq == seq && entry.toast_closing {
-                        entry.toast_visible = false;
-                        entry.toast_closing = false;
-                    }
+                if let Some(entry) = map.get_mut(&key)
+                    && entry.seq == seq
+                    && entry.toast_closing
+                {
+                    entry.toast_visible = false;
+                    entry.toast_closing = false;
                 }
             });
         });
@@ -306,13 +309,13 @@ impl NotificationCenter {
             return;
         };
         self.entries.update(|map| {
-            if let Some(entry) = map.get_mut(&key) {
-                if entry.seq == seq {
-                    entry.closing = true;
-                    entry.toast_dismissed = true;
-                    entry.toast_closing = true;
-                    entry.unread = false;
-                }
+            if let Some(entry) = map.get_mut(&key)
+                && entry.seq == seq
+            {
+                entry.closing = true;
+                entry.toast_dismissed = true;
+                entry.toast_closing = true;
+                entry.unread = false;
             }
         });
         crate::state::tasks::run(async move {
@@ -446,7 +449,7 @@ impl NotificationCenter {
                 .filter(|entry| entry.toast_visible && entry.scope.matches(window))
                 .map(|entry| (entry.seq, entry.key))
                 .collect();
-            visible.sort_by(|a, b| b.0.cmp(&a.0));
+            visible.sort_by_key(|a| std::cmp::Reverse(a.0));
             visible.truncate(limit);
             visible.reverse();
             visible.into_iter().map(|(_, key)| key).collect()
@@ -476,8 +479,8 @@ impl NotificationCenter {
                     }
                 }
             }
-            active.sort_by(|a, b| b.seq.cmp(&a.seq));
-            notices.sort_by(|a, b| b.seq.cmp(&a.seq));
+            active.sort_by_key(|a| std::cmp::Reverse(a.seq));
+            notices.sort_by_key(|a| std::cmp::Reverse(a.seq));
             (active, notices, unread)
         })
     }

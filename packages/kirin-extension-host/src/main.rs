@@ -77,10 +77,10 @@ fn main() {
 
 // Answers the first pending request with `failure` and exits.
 fn fail_first_request(failure: Failure) {
-    if let Ok(Some(envelope)) = connection::read_request() {
-        if !matches!(envelope.payload, Request::Shutdown) {
-            connection::send_message(envelope.id, Message::Done(Err(failure)));
-        }
+    if let Ok(Some(envelope)) = connection::read_request()
+        && !matches!(envelope.payload, Request::Shutdown)
+    {
+        connection::send_message(envelope.id, Message::Done(Err(failure)));
     }
 }
 

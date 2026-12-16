@@ -526,7 +526,7 @@ mod tests {
             name: format!("sub_{entry:x}"),
             language: lang_id.into(),
             code: "int sub_1000(void *param_1) {\n  int var_1 = 42;\n  return callee(param_1, var_1);\n}".into(),
-            body: vec![entry..entry + 0x20],
+            body: std::iter::once(entry..entry + 0x20).collect(),
             mappings: vec![
                 CoreLineMapping {
                     line: 2,
@@ -568,7 +568,7 @@ mod tests {
             name: "main_renamed".into(),
             language: lang_id.into(),
             code: "int main_renamed(void *param_1) {\n  int count = 42;\n  return callee(param_1, count);\n}".into(),
-            body: vec![entry..entry + 0x20],
+            body: std::iter::once(entry..entry + 0x20).collect(),
             mappings: vec![
                 CoreLineMapping {
                     line: 2,

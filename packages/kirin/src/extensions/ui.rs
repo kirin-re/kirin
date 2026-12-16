@@ -247,17 +247,12 @@ fn render_node(tree: &ViewTree, index: usize, cb: &UiCallbacks) -> AnyView {
             }
         }
         NodeKind::Progress(prog) => {
-            if prog.total == 0 {
-                let title = Signal::stored_local(if prog.message.is_empty() {
-                    tr!("extension-panel-loading")
-                } else {
-                    prog.message.clone()
-                });
-                AnyView::new(view! {
-                    Loading(title = title)
-                })
-            } else {
-                let pct = prog.done.min(prog.total).saturating_mul(100) / prog.total;
+            if let Some(pct) = prog
+                .done
+                .min(prog.total)
+                .saturating_mul(100)
+                .checked_div(prog.total)
+            {
                 let text = if prog.message.is_empty() {
                     format!("{pct}% ({}/{})", prog.done, prog.total)
                 } else {
@@ -265,6 +260,15 @@ fn render_node(tree: &ViewTree, index: usize, cb: &UiCallbacks) -> AnyView {
                 };
                 AnyView::new(view! {
                     Notice(text = Signal::stored_local(text), tone = PanelTone::Neutral, busy = true)
+                })
+            } else {
+                let title = Signal::stored_local(if prog.message.is_empty() {
+                    tr!("extension-panel-loading")
+                } else {
+                    prog.message.clone()
+                });
+                AnyView::new(view! {
+                    Loading(title = title)
                 })
             }
         }

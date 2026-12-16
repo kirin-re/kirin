@@ -105,7 +105,7 @@ pub async fn serve(engine: &Engine, component: &Component, state: State) {
             return;
         }
         store.data_mut().request_id = envelope.id;
-        let (result, poisoned) = handle_request(&mut store, &ext, panels, service, envelope.payload).await;
+        let (result, poisoned) = handle_request(&mut store, ext, panels, service, envelope.payload).await;
         connection::send_message(envelope.id, Message::Done(result));
         if poisoned {
             // A Wasmtime trap poisons the instance; exit so Kirin starts a fresh host next time.

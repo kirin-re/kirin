@@ -450,7 +450,9 @@ mod tests {
             );
             assert_eq!(
                 session.answer(Call::Functions(FnCall::FunctionBlocks(0x1060))),
-                ProtoReturn::Functions(FnReturn::Blocks(vec![0x1060..0x1070]))
+                ProtoReturn::Functions(FnReturn::Blocks(
+                    std::iter::once(0x1060..0x1070).collect(),
+                ))
             );
 
             // 5. Removing VTable while referenced must fail.
