@@ -106,7 +106,6 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
             selected: context.selection.byte_len(),
         })
     });
-    let wide = move || workspace.frame.size.get().0 >= 900.0;
     // A change to the files of the project rebuilds the program segment and, with it, the file
     // picker.
     let members = Memo::new(move |_| {
@@ -118,7 +117,7 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
             {{move || shown.get().filter(|_| members.with(|_| true)).map(|shown| view! {
                 ProgramSegment(workspace = workspace, view = shown.view, image = shown.image.clone(), name = shown.name.clone())
             }.into_view())}}
-            {{move || shown.get().filter(|_| wide()).map(|shown| view! {
+            {{move || shown.get().map(|shown| view! {
                 StatusSegment(fixed = true) {
                     text(class = "kirin-ellipsis") {{shown.architecture}}
                 }
