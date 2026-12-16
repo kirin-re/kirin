@@ -11,7 +11,7 @@ use kirin_core::program::Program;
 use zgui::prelude::*;
 
 use crate::panels::program::graph::camera::{
-    Camera, DETAIL_SCALE, LABEL_SCALE, MAX_SCALE, MIN_SCALE,
+    Camera, DETAIL_SCALE, LABEL_SCALE, MAX_SCALE, MIN_SCALE, TEXT_BAR_SCALE,
 };
 use crate::panels::program::graph::motion::{
     Coast, DURATION, Debounce, Inertia, Tween, keeps_layout,
@@ -141,11 +141,17 @@ impl GraphState {
         let laid_out_zoom = Memo::new(move |laid_out: Option<&f32>| {
             let zoom = camera.with(Camera::zoom);
             let zooming = zooming.get();
-            let detail = |zoom: f32| (zoom >= DETAIL_SCALE, zoom >= LABEL_SCALE);
+            let detail = |zoom: f32| {
+                (
+                    zoom >= TEXT_BAR_SCALE,
+                    zoom >= DETAIL_SCALE,
+                    zoom >= LABEL_SCALE,
+                )
+            };
             match laid_out {
                 Some(&laid_out)
-                    if zooming
-                        || (keeps_layout(zoom, laid_out) && detail(zoom) == detail(laid_out)) =>
+                    if detail(zoom) == detail(laid_out)
+                        && ((zooming && zoom >= laid_out) || keeps_layout(zoom, laid_out)) =>
                 {
                     laid_out
                 }
