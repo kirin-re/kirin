@@ -79,7 +79,7 @@ jobs:
             libx11-xcb-dev libxcb1-dev libegl-dev libvulkan-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked -p kirin -p kirin-engine
+      - run: cargo build --release --locked -p kirin -p kirin-engine -p kirin-extension-host
       - uses: actions/download-artifact@v4
         with:
           name: notices
@@ -95,6 +95,7 @@ jobs:
       - run: >
           python packaging/package.py appimage --arch ${{ matrix.arch }}
           --kirin target/release/kirin --engine target/release/kirin-engine
+          --extension-host target/release/kirin-extension-host
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
@@ -109,6 +110,7 @@ jobs:
           path: |
             target/release/kirin
             target/release/kirin-engine
+            target/release/kirin-extension-host
           if-no-files-found: error
           retention-days: 1
 
@@ -142,6 +144,7 @@ jobs:
       - run: >
           python packaging/package.py flatpak --arch ${{ matrix.arch }}
           --kirin binaries/kirin --engine binaries/kirin-engine
+          --extension-host binaries/kirin-extension-host
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
@@ -160,13 +163,14 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked -p kirin -p kirin-engine
+      - run: cargo build --release --locked -p kirin -p kirin-engine -p kirin-extension-host
       - uses: actions/download-artifact@v4
         with:
           name: notices
       - run: >
           python packaging/package.py dmg
           --kirin target/release/kirin --engine target/release/kirin-engine
+          --extension-host target/release/kirin-extension-host
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:
@@ -185,7 +189,7 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked -p kirin -p kirin-engine
+      - run: cargo build --release --locked -p kirin -p kirin-engine -p kirin-extension-host
       - uses: actions/download-artifact@v4
         with:
           name: notices
@@ -193,10 +197,12 @@ jobs:
       - run: >
           python packaging/package.py msi
           --kirin target/release/kirin.exe --engine target/release/kirin-engine.exe
+          --extension-host target/release/kirin-extension-host.exe
           --notices THIRD-PARTY-NOTICES.html --out dist
       - run: >
           python packaging/package.py zip
           --kirin target/release/kirin.exe --engine target/release/kirin-engine.exe
+          --extension-host target/release/kirin-extension-host.exe
           --notices THIRD-PARTY-NOTICES.html --out dist
       - uses: actions/upload-artifact@v4
         with:

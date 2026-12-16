@@ -46,7 +46,7 @@ impl Session<'_> {
                     if let Some(end) = edit.end
                         && end > entry
                     {
-                        return Return::Blocks(vec![entry..end]);
+                        return Return::Blocks(std::iter::once(entry..end).collect());
                     }
                 }
                 let ranges = self
@@ -231,7 +231,7 @@ impl Session<'_> {
 pub(crate) fn function_block_ranges(function: &kirin_core::program::Function) -> Vec<Range<u64>> {
     if function.blocks.is_empty() {
         return if function.end > function.start {
-            vec![function.start..function.end]
+            std::iter::once(function.start..function.end).collect()
         } else {
             Vec::new()
         };

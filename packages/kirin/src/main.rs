@@ -43,7 +43,7 @@ use zgui::prelude::*;
 /// The same value is the Flatpak ID, the name of the Linux `.desktop` file, and the Wayland app ID.
 /// The desktop matches them to find Kirin's icon, so they must agree. The packaging files under
 /// `packaging/` repeat the value.
-pub const APP_ID: &str = "re.kirin.Kirin";
+pub const APP_ID: &str = "sh.tropical.kirin";
 
 // Kirin uses mimalloc as the global allocator, except in `dynamic_linking` builds.
 //

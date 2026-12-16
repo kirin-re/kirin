@@ -88,7 +88,7 @@ All text that the user reads goes through Fluent catalogs. `kirin-app/src/i18n` 
 - `kirin-core`, `kirin-analysis`, and `kirin-project` return typed errors and notes, and `kirin-app` formats them. Text that the engine reports, and errors that indicate a bug in Kirin, stay English inside a translated sentence.
 - Log text, technical tokens (addresses, mnemonics, C types, format names), and the text that a listing copies are not translated.
 - The language is chosen at startup from Preferences, the system, or `KIRIN_LANGUAGE`. `KIRIN_LANGUAGE=en-XA` shows a pseudo-translation, which makes untranslated text and layouts too narrow for longer text easy to spot.
-- Adding a locale means adding a folder of `.ftl` files to both crates, with `language-name` in the `kirin` one. The desktop also needs translated `GenericName`, `Comment`, and `Keywords` entries (e.g. `Comment[de]=`) in `packaging/linux/re.kirin.Kirin.desktop`, and translated `summary` and `description` elements (`xml:lang`) in the metainfo file.
+- Adding a locale means adding a folder of `.ftl` files to both crates, with `language-name` in the `kirin` one. The desktop also needs translated `GenericName`, `Comment`, and `Keywords` entries (e.g. `Comment[de]=`) in `packaging/linux/sh.tropical.kirin.desktop`, and translated `summary` and `description` elements (`xml:lang`) in the metainfo file.
 - The test `i18n::tests::catalog_has_no_problems` in each crate checks that every `tr!` ID exists, that every message is used, and that translations use only the variables of the English message.
 
 ## Visual style

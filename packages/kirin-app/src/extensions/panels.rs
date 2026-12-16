@@ -182,7 +182,20 @@ pub fn panel_event_on_snapshot(
     })
 }
 
-/// Runs `panel-rows` on a snapshot to fetch `[start, start + count)` rows of table `key`.
+/// Slice of virtualized table rows requested from an extension panel.
+pub struct PanelRowsQuery<'a> {
+    /// Table key within the panel's view tree.
+    pub key: &'a str,
+    /// Zero-based index of the first row to return.
+    pub start: u32,
+    /// Maximum number of rows to return.
+    pub count: u32,
+    /// Active sort order, if any.
+    pub sort: Option<TableSort>,
+}
+
+/// Runs `panel-rows` on a snapshot to fetch `[query.start, query.start + query.count)` rows of
+/// table `query.key`.
 ///
 /// # Errors
 ///
@@ -190,10 +203,7 @@ pub fn panel_event_on_snapshot(
 pub fn panel_rows_on_snapshot(
     host: &Host,
     ctx: PanelContext<'_>,
-    key: &str,
-    start: u32,
-    count: u32,
-    sort: Option<TableSort>,
+    query: PanelRowsQuery<'_>,
     cancel: &Cancellation,
     report: impl FnMut(Report),
 ) -> Result<Vec<TableRow>, RunError> {
@@ -206,10 +216,10 @@ pub fn panel_rows_on_snapshot(
     host.panel_rows(
         &extension_path,
         &panel_id,
-        key,
-        start,
-        count,
-        sort,
+        query.key,
+        query.start,
+        query.count,
+        query.sort,
         network,
         &filesystem,
         cancel,

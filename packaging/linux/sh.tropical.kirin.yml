@@ -1,7 +1,8 @@
 # Flatpak manifest for the release bundle. packaging/package.py builds it from a directory that
-# holds the release builds of Kirin and the engine, the desktop files and the licenses. The
-# binaries are the ones the AppImage ships, built against an older glibc than the runtime's.
-id: re.kirin.Kirin
+# holds the release builds of Kirin, the engine, and the extension host, the desktop files, and the
+# licenses. The binaries are the ones the AppImage ships, built against an older glibc than the
+# runtime's.
+id: sh.tropical.kirin
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
@@ -29,7 +30,8 @@ modules:
     build-commands:
       - install -Dm755 kirin /app/bin/kirin
       - install -Dm755 kirin-engine /app/bin/kirin-engine
-      - install -Dm644 re.kirin.Kirin.desktop /app/share/applications/re.kirin.Kirin.desktop
-      - install -Dm644 re.kirin.Kirin.metainfo.xml /app/share/metainfo/re.kirin.Kirin.metainfo.xml
-      - install -Dm644 re.kirin.Kirin.png /app/share/icons/hicolor/256x256/apps/re.kirin.Kirin.png
-      - mkdir -p /app/share/licenses/re.kirin.Kirin && cp licenses/* /app/share/licenses/re.kirin.Kirin/
+      - install -Dm755 kirin-extension-host /app/bin/kirin-extension-host
+      - install -Dm644 sh.tropical.kirin.desktop /app/share/applications/sh.tropical.kirin.desktop
+      - install -Dm644 sh.tropical.kirin.metainfo.xml /app/share/metainfo/sh.tropical.kirin.metainfo.xml
+      - install -Dm644 sh.tropical.kirin.png /app/share/icons/hicolor/256x256/apps/sh.tropical.kirin.png
+      - mkdir -p /app/share/licenses/sh.tropical.kirin && cp licenses/* /app/share/licenses/sh.tropical.kirin/

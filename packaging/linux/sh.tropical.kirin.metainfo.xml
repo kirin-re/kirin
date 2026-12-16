@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- packaging/package.py adds the <releases> entry for the version it packages. -->
 <component type="desktop-application">
-  <id>re.kirin.Kirin</id>
+  <id>sh.tropical.kirin</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MPL-2.0</project_license>
   <name>Kirin</name>
   <summary>Analyze, disassemble and decompile programs</summary>
-  <developer id="re.kirin">
+  <developer id="sh.tropical">
     <name>Tropical</name>
   </developer>
   <description>
@@ -19,7 +19,7 @@
       Kirin is in early development and is not yet ready for general use.
     </p>
   </description>
-  <launchable type="desktop-id">re.kirin.Kirin.desktop</launchable>
+  <launchable type="desktop-id">sh.tropical.kirin.desktop</launchable>
   <url type="homepage">https://github.com/kirin-re/kirin</url>
   <url type="bugtracker">https://github.com/kirin-re/kirin/issues</url>
   <url type="vcs-browser">https://github.com/kirin-re/kirin</url>

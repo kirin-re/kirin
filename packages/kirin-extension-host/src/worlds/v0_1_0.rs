@@ -127,7 +127,8 @@ async fn handle_request(
             store.data().policy.end_request();
             match ext.call_manifest(&mut *store).await {
                 Ok(manifest) => (
-                    manifest_of(manifest, panels.is_some(), service.is_some()).map(Outcome::Manifest),
+                    manifest_of(manifest, panels.is_some(), service.is_some())
+                        .map(|m| Outcome::Manifest(Box::new(m))),
                     false,
                 ),
                 Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),

@@ -12,7 +12,7 @@
   <key>CFBundleIconFile</key>
   <string>kirin</string>
   <key>CFBundleIdentifier</key>
-  <string>re.kirin.Kirin</string>
+  <string>sh.tropical.kirin</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>

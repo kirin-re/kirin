@@ -24,7 +24,7 @@ fn main() {
 #[cfg(windows)]
 fn windows_resources() {
     let icon =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/icons/re.kirin.Kirin.ico");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/icons/sh.tropical.kirin.ico");
     println!("cargo::rerun-if-changed={}", icon.display());
     winresource::WindowsResource::new()
         .set_icon(&icon.to_string_lossy())

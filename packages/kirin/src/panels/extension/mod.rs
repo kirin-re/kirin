@@ -320,10 +320,12 @@ impl ExtensionPanelModel {
                                 dialogs: None,
                                 source: source_path.as_deref(),
                             },
-                            &key_worker,
-                            start,
-                            count,
-                            sort,
+                            extensions::PanelRowsQuery {
+                                key: &key_worker,
+                                start,
+                                count,
+                                sort,
+                            },
                             &cancel,
                             |_| {},
                         )

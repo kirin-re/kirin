@@ -340,6 +340,8 @@ impl ResidentSlot {
     }
 }
 
+type ResidentPool = Arc<Mutex<HashMap<(u64, PathBuf), Arc<ResidentSlot>>>>;
+
 /// Handle to the host executable and its pool of long-lived resident host processes.
 ///
 /// Cloning a `Host` shares the same underlying pool of warm resident processes.
@@ -347,7 +349,7 @@ impl ResidentSlot {
 pub struct Host {
     executable: PathBuf,
     /// Resident hosts keyed by `(workspace_id, component_path)`.
-    residents: Arc<Mutex<HashMap<(u64, PathBuf), Arc<ResidentSlot>>>>,
+    residents: ResidentPool,
 }
 
 impl std::fmt::Debug for Host {
@@ -521,7 +523,7 @@ impl Host {
                 if let Some(ref digest) = digest {
                     write_manifest_cache(digest, &manifest);
                 }
-                Ok(manifest)
+                Ok(*manifest)
             }
             other => Err(Error::Protocol(format!(
                 "unexpected outcome for a manifest: {other:?}"

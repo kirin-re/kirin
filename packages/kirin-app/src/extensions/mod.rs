@@ -36,9 +36,9 @@ pub use dialogs::{DialogAnswerer, DialogRequest, DialogResponse};
 pub use transactions::TransactionCommitter;
 pub use workspace::{WorkspaceHandler, WorkspaceRequest};
 pub use panels::{
-    PanelContext, PanelQueue, PanelWork, StagedPanelTree, close_panel_best_effort, close_panel_on_snapshot,
-    open_panel_on_snapshot, panel_event_on_snapshot, panel_kind_id, panel_rows_on_snapshot,
-    save_panel_on_snapshot, show_panel_command_id,
+    PanelContext, PanelQueue, PanelRowsQuery, PanelWork, StagedPanelTree, close_panel_best_effort,
+    close_panel_on_snapshot, open_panel_on_snapshot, panel_event_on_snapshot, panel_kind_id,
+    panel_rows_on_snapshot, save_panel_on_snapshot, show_panel_command_id,
 };
 pub use kirin_extension_protocol::{
     Activation, AddressLink, AppliesTo, ButtonNode, ButtonStyle, CallError, Capabilities,
@@ -188,8 +188,8 @@ fn discover_with_cache(
 
     let workers = count.min(DISCOVERY_WORKERS);
     let next = AtomicUsize::new(0);
-    let slots: Vec<std::sync::Mutex<Option<Result<(Manifest, String), Error>>>> =
-        (0..count).map(|_| std::sync::Mutex::new(None)).collect();
+    type DiscoverySlot = std::sync::Mutex<Option<Result<(Manifest, String), Error>>>;
+    let slots: Vec<DiscoverySlot> = (0..count).map(|_| std::sync::Mutex::new(None)).collect();
 
     std::thread::scope(|scope| {
         for _ in 0..workers {

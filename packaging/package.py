@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Builds Kirin's release packages from release builds of Kirin and its engine, or the source.
+"""Builds Kirin's release packages from release builds of Kirin, its engine, and its extension host.
 
     python3 packaging/package.py notices  --out DIR
-    python3 packaging/package.py appimage --kirin BIN --engine BIN --notices FILE --out DIR
-    python3 packaging/package.py flatpak  --kirin BIN --engine BIN --notices FILE --out DIR
-    python3 packaging/package.py dmg      --kirin BIN --engine BIN --notices FILE --out DIR
-    python3 packaging/package.py msi      --kirin BIN --engine BIN --notices FILE --out DIR
-    python3 packaging/package.py zip      --kirin BIN --engine BIN --notices FILE --out DIR
+    python3 packaging/package.py appimage --kirin BIN --engine BIN --extension-host BIN --notices FILE --out DIR
+    python3 packaging/package.py flatpak  --kirin BIN --engine BIN --extension-host BIN --notices FILE --out DIR
+    python3 packaging/package.py dmg      --kirin BIN --engine BIN --extension-host BIN --notices FILE --out DIR
+    python3 packaging/package.py msi      --kirin BIN --engine BIN --extension-host BIN --notices FILE --out DIR
+    python3 packaging/package.py zip      --kirin BIN --engine BIN --extension-host BIN --notices FILE --out DIR
 
 The engine is `kirin-engine`, built with `cargo build --release --locked -p kirin-engine`.
+The extension host is `kirin-extension-host`, built with `cargo build --release --locked -p kirin-extension-host`.
 
-`notices` writes THIRD-PARTY-NOTICES.html with cargo-about, for the crates of Kirin and of the
-engine. Each package then holds Kirin, the engine beside it, and the licenses: Kirin's, the
+`notices` writes THIRD-PARTY-NOTICES.html with cargo-about, for the crates of the workspace. Each
+package then holds Kirin, the engine and extension host beside it, and the licenses: Kirin's, the
 license and notice of Kuna (from the source of the Kuna fork the engine pins), the JetBrains Mono
 font license and the third-party notices.
 
-Every format takes one Kirin executable and one engine executable, for the architecture this
-runs on or the one `--arch` names. The macOS package is for Apple silicon only.
+Every format takes one Kirin executable, one engine executable, and one extension host executable,
+for the architecture this runs on or the one `--arch` names. The macOS package is for Apple
+silicon only.
 
 The tools each format needs:
 
@@ -42,7 +44,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PACKAGING = ROOT / "packaging"
-APP_ID = "re.kirin.Kirin"
+APP_ID = "sh.tropical.kirin"
 REPOSITORY = ("kirin-re", "kirin")
 
 
@@ -144,10 +146,11 @@ def notices(args):
 #
 
 def linux_stage(args, directory):
-    """Fills `directory` with Kirin, the engine and what both Linux formats install beside them."""
+    """Fills `directory` with Kirin, the engine, the extension host and what both Linux formats install beside them."""
     directory.mkdir(parents=True)
     shutil.copy2(executable(args.kirin), directory / "kirin")
     shutil.copy2(executable(args.engine), directory / "kirin-engine")
+    shutil.copy2(executable(args.extension_host), directory / "kirin-extension-host")
     shutil.copyfile(PACKAGING / "linux" / f"{APP_ID}.desktop", directory / f"{APP_ID}.desktop")
     shutil.copyfile(PACKAGING / "icons" / f"{APP_ID}.png", directory / f"{APP_ID}.png")
     metainfo(directory / f"{APP_ID}.metainfo.xml")
@@ -166,6 +169,7 @@ def appimage(args):
         for source, target, mode in [
             ("kirin", "usr/bin/kirin", 0o755),
             ("kirin-engine", "usr/bin/kirin-engine", 0o755),
+            ("kirin-extension-host", "usr/bin/kirin-extension-host", 0o755),
             (f"{APP_ID}.desktop", f"usr/share/applications/{APP_ID}.desktop", 0o644),
             (f"{APP_ID}.metainfo.xml", f"usr/share/metainfo/{APP_ID}.appdata.xml", 0o644),
             (f"{APP_ID}.png", f"usr/share/icons/hicolor/256x256/apps/{APP_ID}.png", 0o644),
@@ -227,7 +231,11 @@ def dmg(args):
         (contents / "MacOS").mkdir(parents=True)
         (contents / "Resources").mkdir()
 
-        for binary, target in [(args.kirin, "kirin"), (args.engine, "kirin-engine")]:
+        for binary, target in [
+            (args.kirin, "kirin"),
+            (args.engine, "kirin-engine"),
+            (args.extension_host, "kirin-extension-host"),
+        ]:
             shutil.copy2(executable(binary), contents / "MacOS" / target)
             (contents / "MacOS" / target).chmod(0o755)
 
@@ -245,8 +253,9 @@ def dmg(args):
         licenses(contents / "Resources" / "licenses", args.notices)
 
         # Without a Developer ID, the app is signed ad hoc, because Apple silicon runs only signed
-        # code. The engine is signed before the app that seals it.
+        # code. Helper executables are signed before the app that seals them.
         run(tool("codesign"), "--force", "--sign", "-", contents / "MacOS" / "kirin-engine")
+        run(tool("codesign"), "--force", "--sign", "-", contents / "MacOS" / "kirin-extension-host")
         run(tool("codesign"), "--force", "--sign", "-", volume / "Kirin.app")
         (volume / "Applications").symlink_to("/Applications")
         run(tool("hdiutil"), "create", "-volname", "Kirin", "-srcfolder", volume, "-format", "UDZO",
@@ -262,6 +271,7 @@ def windows_stage(args, directory):
     directory.mkdir(parents=True)
     shutil.copy2(executable(args.kirin), directory / "kirin.exe")
     shutil.copy2(executable(args.engine), directory / "kirin-engine.exe")
+    shutil.copy2(executable(args.extension_host), directory / "kirin-extension-host.exe")
     licenses(directory / "licenses", args.notices)
 
 
@@ -304,14 +314,15 @@ def main():
     parser.add_argument("format", choices=["notices", "appimage", "flatpak", "dmg", "msi", "zip"])
     parser.add_argument("--kirin", help="the release build of Kirin")
     parser.add_argument("--engine", help="the release build of kirin-engine")
+    parser.add_argument("--extension-host", help="the release build of kirin-extension-host")
     parser.add_argument("--notices", help="THIRD-PARTY-NOTICES.html, written by the notices format")
     parser.add_argument("--arch", choices=["x86_64", "arm64"], help="the architecture of the build (default: this machine's)")
     parser.add_argument("--out", required=True, help="the directory the package is written to")
     args = parser.parse_args()
 
     if args.format != "notices":
-        if not args.kirin or not args.engine or not args.notices:
-            parser.error(f"{args.format} needs --kirin, --engine and --notices")
+        if not args.kirin or not args.engine or not args.extension_host or not args.notices:
+            parser.error(f"{args.format} needs --kirin, --engine, --extension-host and --notices")
     {
         "notices": notices,
         "appimage": appimage,

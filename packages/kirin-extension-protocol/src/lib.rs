@@ -295,7 +295,7 @@ pub enum Level {
 /// Successful result of a [`Request`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Outcome {
-    Manifest(Manifest),
+    Manifest(Box<Manifest>),
     /// The command finished, with the message it returned for the user.
     Ran(Option<String>),
     /// View tree returned by `open-panel` or `panel-event`.
