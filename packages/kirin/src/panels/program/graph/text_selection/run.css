@@ -4,7 +4,7 @@
     flex-shrink: 0;
     white-space: pre;
 }
-.kirin-selectable-filler { opacity: 0.65; }
+.kirin-selectable-filler { opacity: 0.5; }
 .kirin-selectable__selected {
     background-color: color-mix(in oklab, var(--zui-color-primary) 30%, transparent);
 }
