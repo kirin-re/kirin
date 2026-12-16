@@ -464,7 +464,7 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
         let delta = ev.delta.to_pixels(zgui::geom::CssPx(line));
         let (mut dx, mut dy) = (delta.width.0, delta.height.0);
         // Wheel steps ease, while touchpad scrolling follows the fingers 1:1.
-        let stepped = crate::panels::program::graph::motion::stepped(&ev.delta, (**ev).phase);
+        let stepped = crate::widgets::graph::motion::stepped(&ev.delta, (**ev).phase);
         if ev.modifiers.primary() {
             let anchor = node.window_bounds().map(|b| {
                 let scale = node.scale().max(0.1);

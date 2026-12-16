@@ -49,20 +49,16 @@
 
 pub mod assembly_style;
 mod block;
-pub mod camera;
 mod context;
 mod edge_label;
 pub mod host;
-mod layers;
-pub mod motion;
-mod overview;
 mod scene;
 mod state;
 pub mod text_selection;
 mod toolbar;
 mod view;
 
-pub use camera::Camera;
+pub use crate::widgets::graph::Camera;
 pub use context::Request;
 pub use state::GraphState;
 pub use text_selection::{Links, TextSelection};

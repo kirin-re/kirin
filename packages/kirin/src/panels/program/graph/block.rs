@@ -1,6 +1,6 @@
 //! Detailed graph blocks.
 //!
-//! At zooms of [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE) and above, the
+//! At zooms of [`DETAIL_SCALE`](crate::widgets::graph::DETAIL_SCALE) and above, the
 //! graph draws each block as elements for its heading, function comment, and rows in view.
 
 use std::rc::Rc;
@@ -10,11 +10,11 @@ use kirin_app::program_view::graph::{BLOCK_HEADER_HEIGHT, INSTRUCTION_HEIGHT};
 use zgui::prelude::*;
 
 use crate::panels::program::graph::assembly_style::AssemblyTextProps;
-use crate::panels::program::graph::camera::snap_to_device;
 use crate::panels::program::graph::context::{Ctx, Request, Requests, px, rows_in, slot};
 use crate::panels::program::graph::scene::selected;
 use crate::panels::program::graph::state::Laid;
 use crate::panels::program::graph::text_selection::{Links, SelectableTextProps};
+use crate::widgets::graph::camera::snap_to_device;
 
 /// Shows block `index` of `laid` at its place in world pixels.
 #[component]

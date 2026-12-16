@@ -1,6 +1,7 @@
 //! Dock panels of the desktop, one module per panel kind.
 
 pub mod bound;
+pub mod call_graph;
 pub mod context;
 pub mod decompiler;
 pub mod extension;

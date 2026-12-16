@@ -6,7 +6,7 @@
 //! into the view, and placing the overview.
 
 use kirin_app::navigation::Navigation;
-use kirin_app::program_view::graph::{Graph, overview};
+use kirin_app::program_view::graph::{fit_size, overview};
 
 /// Smallest zoom that the graph allows.
 pub const MIN_SCALE: f32 = 0.01;
@@ -145,19 +145,19 @@ pub fn overview_position(dragged: Option<[f32; 2]>, size: [f32; 2]) -> [f32; 2] 
     ]
 }
 
-/// Returns the number of overview pixels per layout unit of `graph`.
-pub fn overview_scale(graph: &Graph) -> f32 {
-    ((OVERVIEW_SIZE[0] - 16.) / graph.size[0])
-        .min((OVERVIEW_SIZE[1] - OVERVIEW_HEADER - 16.) / graph.size[1])
+/// Returns the number of overview pixels per layout unit for a graph of `graph_size`.
+pub fn overview_scale(graph_size: [f32; 2]) -> f32 {
+    ((OVERVIEW_SIZE[0] - 16.) / graph_size[0])
+        .min((OVERVIEW_SIZE[1] - OVERVIEW_HEADER - 16.) / graph_size[1])
 }
 
-/// Returns the center and zoom that fit the whole graph in the surface.
+/// Returns the center and zoom that fit a graph of `graph_size` in a surface of `size`.
 ///
 /// If the overview at `overview` covers the fitted graph, fits the graph into the free area on
 /// one side of the overview instead, choosing whichever side (left, right, above, or below)
 /// allows the largest zoom.
-pub fn fit(graph: &Graph, size: [f32; 2], overview: Option<[f32; 2]>) -> ([f32; 2], f32) {
-    let whole = graph.fit(size);
+pub fn fit(graph_size: [f32; 2], size: [f32; 2], overview: Option<[f32; 2]>) -> ([f32; 2], f32) {
+    let whole = fit_size(graph_size, size, [0., 0., size[0], size[1]]);
     let Some([x, y]) = overview else {
         return whole;
     };
@@ -165,7 +165,7 @@ pub fn fit(graph: &Graph, size: [f32; 2], overview: Option<[f32; 2]>) -> ([f32; 
     let covers = |(center, scale): ([f32; 2], f32)| {
         let left = (0. - center[0]) * scale + size[0] / 2.;
         let top = (0. - center[1]) * scale + size[1] / 2.;
-        let (width, height) = (graph.size[0] * scale, graph.size[1] * scale);
+        let (width, height) = (graph_size[0] * scale, graph_size[1] * scale);
         left < right && x < left + width && top < bottom && y < top + height
     };
     if !covers(whole) {
@@ -179,7 +179,7 @@ pub fn fit(graph: &Graph, size: [f32; 2], overview: Option<[f32; 2]>) -> ([f32; 
     ]
     .into_iter()
     .filter(|area| area[2] > 0. && area[3] > 0.)
-    .map(|area| graph.fit_within(size, area))
+    .map(|area| fit_size(graph_size, size, area))
     .max_by(|a, b| a.1.total_cmp(&b.1))
     .unwrap_or(whole)
 }
@@ -217,6 +217,7 @@ pub fn held(previous: Option<Area>, visible: Area, grow: f32, keep: f32, device:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kirin_app::program_view::graph::Graph;
 
     #[test]
     fn snapped_rows_tile_their_block() {
@@ -282,9 +283,9 @@ mod tests {
         let graph = Graph::layout(&program, &program.functions[0]);
         let size = [400., 300.];
         let whole = graph.fit(size);
-        assert_eq!(fit(&graph, size, None), whole);
+        assert_eq!(fit(graph.size, size, None), whole);
         let corner = overview_position(None, size);
-        let (center, scale) = fit(&graph, size, Some(corner));
+        let (center, scale) = fit(graph.size, size, Some(corner));
         let left = -center[0] * scale + size[0] / 2.;
         let top = -center[1] * scale + size[1] / 2.;
         let (right, bottom) = (left + graph.size[0] * scale, top + graph.size[1] * scale);

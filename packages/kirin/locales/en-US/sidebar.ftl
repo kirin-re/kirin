@@ -128,3 +128,13 @@ stack-frame-footer-count = { $count } { $count ->
         [one] stack slot
        *[other] stack slots
     }
+
+## Call graph
+call-graph-fit = Fit
+call-graph-center = Center
+call-graph-empty = No function selected
+call-graph-empty-detail = Move the cursor into a function to see its call graph.
+call-graph-laying-out = Laying out call graph…
+call-graph-role-caller = caller
+call-graph-role-callee = callee
+call-graph-role-both = caller / callee

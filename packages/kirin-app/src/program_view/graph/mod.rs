@@ -436,16 +436,7 @@ impl Graph {
     /// The scale is between 0.15 and 1. A small graph is not enlarged, and a large one can extend
     /// past `area`.
     pub fn fit_within(&self, viewport: [f32; 2], area: [f32; 4]) -> ([f32; 2], f32) {
-        let scale = (area[2] / self.size[0])
-            .min(area[3] / self.size[1])
-            .clamp(0.15, 1.);
-        (
-            [
-                self.size[0] / 2. - (area[0] + area[2] / 2. - viewport[0] / 2.) / scale,
-                self.size[1] / 2. - (area[1] + area[3] / 2. - viewport[1] / 2.) / scale,
-            ],
-            scale,
-        )
+        fit_size(self.size, viewport, area)
     }
 
     /// Returns the centre that shows the instruction at `address` with the least panning.
@@ -490,6 +481,20 @@ impl Graph {
         }
         center
     }
+}
+
+/// Returns the centre and scale that fit a graph of `graph_size` into `area` within `viewport`.
+pub fn fit_size(graph_size: [f32; 2], viewport: [f32; 2], area: [f32; 4]) -> ([f32; 2], f32) {
+    let scale = (area[2] / graph_size[0])
+        .min(area[3] / graph_size[1])
+        .clamp(0.15, 1.);
+    (
+        [
+            graph_size[0] / 2. - (area[0] + area[2] / 2. - viewport[0] / 2.) / scale,
+            graph_size[1] / 2. - (area[1] + area[3] / 2. - viewport[1] / 2.) / scale,
+        ],
+        scale,
+    )
 }
 
 //

@@ -331,6 +331,9 @@ pub static CONTEXT: Command = builtin("kirin.context", &[Requirement::Views]).fo
 /// Command that adds a Stack frame panel showing the current function's stack layout.
 pub static STACK_FRAME: Command =
     builtin("kirin.stack-frame", &[Requirement::Views]).for_main_window();
+/// Command that adds a Call graph panel showing callers and callees of the current function.
+pub static CALL_GRAPH: Command =
+    builtin("kirin.call-graph", &[Requirement::Views]).for_main_window();
 /// Command that adds a References panel.
 pub static REFERENCES_PANEL: Command =
     builtin("kirin.references-panel", &[Requirement::Views]).for_main_window();
@@ -438,6 +441,7 @@ pub static BUILTINS: &[&Command] = &[
     &INVENTORY,
     &CONTEXT,
     &STACK_FRAME,
+    &CALL_GRAPH,
     &REFERENCES_PANEL,
     &PROGRAM_VIEW,
     &QUIT,
@@ -547,6 +551,7 @@ pub static MENUS: &[Menu] = &[
             Entry::Command(&INVENTORY),
             Entry::Command(&CONTEXT),
             Entry::Command(&STACK_FRAME),
+            Entry::Command(&CALL_GRAPH),
             Entry::Command(&REFERENCES_PANEL),
             Entry::Command(&DECOMPILER),
             Entry::Command(&MEMORY_BLOCKS),

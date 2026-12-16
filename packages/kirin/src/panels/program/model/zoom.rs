@@ -10,7 +10,7 @@ use kirin_app::navigation::Presentation;
 use zgui::prelude::*;
 
 use super::ProgramModel;
-use crate::panels::program::graph::motion::{self, keeps_layout};
+use crate::widgets::graph::motion::{self, keeps_layout};
 use crate::panels::program::linear::viewport::Position;
 
 /// Zoom multiplier for one Ctrl+= or Ctrl+− step.

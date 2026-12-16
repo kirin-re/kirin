@@ -9,6 +9,7 @@ pub mod cell_editor;
 pub mod controls;
 pub mod dialogs;
 pub mod follow_menu;
+pub mod graph;
 mod icon;
 pub mod layout_bar;
 pub mod location_menu;

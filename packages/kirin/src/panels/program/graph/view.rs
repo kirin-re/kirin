@@ -14,17 +14,16 @@ use zgui::reactive::RenderEffect;
 use zgui_ui::prelude::*;
 
 use crate::panels::program::graph::block::BlockProps;
-use crate::panels::program::graph::camera::{
+use crate::panels::program::graph::context::{Ctx, Request, Requests, px};
+use crate::panels::program::graph::edge_label::EdgeLabelProps;
+use crate::panels::program::graph::scene::{self, Input, LAYERS, Layer, Scene};
+use crate::panels::program::graph::state::{CameraAction, GraphKey, GraphState, Laid};
+use crate::panels::program::graph::toolbar::ToolbarProps;
+use crate::widgets::graph::camera::{
     Area, Camera, DETAIL_SCALE, LABEL_SCALE, OVERVIEW_SIZE, fit, held, overview_position,
     overview_scale,
 };
-use crate::panels::program::graph::context::{Ctx, Request, Requests, px};
-use crate::panels::program::graph::edge_label::EdgeLabelProps;
-use crate::panels::program::graph::layers::Layers;
-use crate::panels::program::graph::overview::OverviewProps;
-use crate::panels::program::graph::scene::{self, Input, Scene};
-use crate::panels::program::graph::state::{CameraAction, GraphKey, GraphState, Laid};
-use crate::panels::program::graph::toolbar::ToolbarProps;
+use crate::widgets::graph::{OverviewProps, PaintLayers};
 use crate::widgets::icons;
 use crate::widgets::panel_state::{EmptyStateProps, LoadingProps};
 
@@ -95,14 +94,15 @@ pub fn GraphView(
     row_menu: Rc<dyn Fn(u64) -> AnyView>,
     #[prop(default = None)] on_camera_changed: Option<Rc<dyn Fn(Camera)>>,
 ) -> impl IntoView {
+    crate::widgets::graph::install_stylesheet();
     install_stylesheet("kirin-graph", CSS);
     crate::panels::program::graph::assembly_style::install();
     // Motions run on the frame clock of this window and stop with the view.
-    state.timers.set_value(Timers::current());
+    state.viewport.timers.set_value(Timers::current());
     on_cleanup_local(move || {
-        state.settle();
-        state.end_zoom();
-        let _ = state.timers.try_set_value(None);
+        state.viewport.settle();
+        state.viewport.end_zoom();
+        let _ = state.viewport.timers.try_set_value(None);
     });
     let device: Signal<f32, LocalStorage> = match try_use_window() {
         Some(window) => {
@@ -193,8 +193,8 @@ pub fn GraphView(
     let measure = RenderEffect::new(move |_| {
         let (size, device) = (content.get(), device.get());
         let size = [size.width.0 / device, size.height.0 / device];
-        if state.size.get_untracked() != size {
-            state.size.set(size);
+        if state.viewport.size.get_untracked() != size {
+            state.viewport.size.set(size);
         }
     });
 
@@ -204,25 +204,25 @@ pub fn GraphView(
         let Some(laid) = laid.filter(|l| key.get().as_ref() == Some(&l.key)) else {
             return;
         };
-        let size = state.size.get();
+        let size = state.viewport.size.get();
         let (fit_pending, pending) = (state.fit_pending.get(), state.pending.get());
         if size[0] <= 0. || size[1] <= 0. {
             return;
         }
-        let overview = state.overview.get_untracked();
+        let overview = state.viewport.overview.get_untracked();
         let overview = overview
             .visible
             .then(|| overview_position(overview.position, size));
         let cursor = cursor.get_untracked();
         let graph = &laid.graph;
-        let mut camera = state.camera.get_untracked();
+        let mut camera = state.viewport.camera.get_untracked();
         let center = |camera: &mut Camera| {
             if let Some(node) = graph.node_at(cursor) {
                 camera.center = node.center();
             }
         };
         let fitted =
-            |camera: &mut Camera| (camera.center, camera.scale) = fit(graph, size, overview);
+            |camera: &mut Camera| (camera.center, camera.scale) = fit(graph.size, size, overview);
         if fit_pending {
             state.fit_pending.set(false);
             fitted(&mut camera);
@@ -259,13 +259,13 @@ pub fn GraphView(
             center(&mut camera);
         }
         camera.function = Some(laid.key.start);
-        if camera != state.camera.get_untracked() {
-            state.camera.set(camera);
+        if camera != state.viewport.camera.get_untracked() {
+            state.viewport.camera.set(camera);
         }
     });
     let saved = on_camera_changed.map(|changed| {
         RenderEffect::new(move |seen: Option<()>| {
-            let camera = state.camera.get();
+            let camera = state.viewport.camera.get();
             if seen.is_some() {
                 changed(camera);
             }
@@ -278,15 +278,16 @@ pub fn GraphView(
 
     // Blocks, labels, and painted marks are laid out at `scale`. The zoom of the camera then scales
     // them by `ratio`.
-    let scale = state.laid_out_zoom;
-    let ratio = Memo::new(move |_| state.camera.with(Camera::zoom) / scale.get());
+    let scale = state.viewport.laid_out_zoom;
+    let ratio = Memo::new(move |_| state.viewport.camera.with(Camera::zoom) / scale.get());
     let corner = Memo::new(move |_| {
         state
+            .viewport
             .camera
-            .with(|c| c.corner(state.size.get(), device.get()))
+            .with(|c| c.corner(state.viewport.size.get(), device.get()))
     });
     let visible = move || {
-        let (c, s, r) = (corner.get(), state.size.get(), ratio.get());
+        let (c, s, r) = (corner.get(), state.viewport.size.get(), ratio.get());
         [c[0] / r, c[1] / r, (c[0] + s[0]) / r, (c[1] + s[1]) / r]
     };
     let detailed = Memo::new(move |_| scale.get() >= DETAIL_SCALE);
@@ -303,10 +304,10 @@ pub fn GraphView(
         (scale, held(previous, visible(), 0.5, 0.1, device.get()))
     });
 
-    let (layers, layer_views) = Layers::new();
+    let (layers, layer_views) = PaintLayers::new((0..LAYERS).map(Layer::class));
     let paint = RenderEffect::new(move |_| {
         let Some(laid) = current.get() else {
-            layers.show(Scene::default());
+            layers.show(Scene::default().layers);
             return;
         };
         let area = painted.get().1;
@@ -322,7 +323,7 @@ pub fn GraphView(
                 detailed: detailed.get(),
             })
         });
-        layers.show(scene);
+        layers.show(scene.layers);
     });
     on_cleanup_local(move || {
         drop((layout, measure, aim, saved, paint));
@@ -399,8 +400,8 @@ pub fn GraphView(
     };
     let hit = move |at: [f32; 2]| -> Option<(Laid, usize, Hit)> {
         let laid = current.get_untracked()?;
-        let size = state.size.get_untracked();
-        let overview = state.overview.get_untracked();
+        let size = state.viewport.size.get_untracked();
+        let overview = state.viewport.overview.get_untracked();
         if overview.visible {
             let [x, y] = overview_position(overview.position, size);
             if (x..x + OVERVIEW_SIZE[0]).contains(&at[0])
@@ -409,7 +410,7 @@ pub fn GraphView(
                 return None;
             }
         }
-        let point = state.camera.get_untracked().unproject(at, size);
+        let point = state.viewport.camera.get_untracked().unproject(at, size);
         let (node, hit) = laid.graph.hit(point)?;
         Some((laid, node, hit))
     };
@@ -421,7 +422,7 @@ pub fn GraphView(
         move |ev: &mut EventCx<'_, events::PointerDown>| {
             let at = local(ev.position);
             // A press stops the camera where it is (e.g. during a coast).
-            state.settle();
+            state.viewport.settle();
             match ev.button {
                 Some(PointerButton::Primary) => {
                     requests(Request::Focus);
@@ -490,8 +491,9 @@ pub fn GraphView(
             if let Some(last) = pan.get_value() {
                 let now = [ev.position.x.0, ev.position.y.0];
                 pan.set_value(Some(now));
-                state.settle();
+                state.viewport.settle();
                 state
+                    .viewport
                     .camera
                     .update(|c| *c = c.panned([last[0] - now[0], last[1] - now[1]]));
                 return;
@@ -534,29 +536,7 @@ pub fn GraphView(
         state.text.end_drag();
     };
     let wheel = move |ev: &mut EventCx<'_, events::Wheel>| {
-        let delta = ev.delta.to_pixels(CssPx(24.));
-        let (dx, dy) = (delta.width.0, delta.height.0);
-        // Wheel steps ease, while touchpad movement follows the fingers.
-        let stepped = crate::panels::program::graph::motion::stepped(&ev.delta, (**ev).phase);
-        if ev.modifiers.held().primary() {
-            let at = local(ev.position);
-            let factor = crate::widgets::wheel::zoom(&ev.delta);
-            if stepped {
-                state.zoom_smoothly(factor, Some(at));
-            } else {
-                state.zoom_now(factor, at);
-            }
-        } else if stepped {
-            state.pan_smoothly([dx, dy]);
-        } else {
-            state.settle();
-            state.camera.update(|c| *c = c.panned([dx, dy]));
-            if let Some(coast) = state.inertia.follow((**ev).phase, [dx, dy], ev.timestamp) {
-                state.coast(coast);
-            }
-        }
-        ev.prevent_default();
-        ev.stop_propagation();
+        state.viewport.wheel(ev, local(ev.position));
     };
     let keys = move |held: Modifiers| state.text.set_command(held.held().primary());
 
@@ -567,27 +547,17 @@ pub fn GraphView(
     let toolbar_requests = requests.clone();
     let block_requests = requests.clone();
     let label_requests = requests.clone();
-    let overview_shown = Memo::new(move |_| state.overview.with(|o| o.visible));
+    let overview_shown = Memo::new(move |_| state.viewport.overview.with(|o| o.visible));
     let overview_selected = Signal::derive_local(move || {
         let cursor = cursor.get();
         current.with(|laid| {
             let graph = &laid.as_ref()?.graph;
             graph
                 .node_at(cursor)
-                .map(|n| Rect::node(n, overview_scale(graph)))
+                .map(|n| Rect::node(n, overview_scale(graph.size)))
         })
     });
-    let overview_visible = Signal::derive_local(move || {
-        let (camera, size) = (state.camera.get(), state.size.get());
-        let scale = camera.zoom();
-        let (width, height) = (size[0] / scale, size[1] / scale);
-        [
-            camera.center[0] - width / 2.,
-            camera.center[1] - height / 2.,
-            width,
-            height,
-        ]
-    });
+    let overview_visible = Signal::derive_local(move || state.viewport.visible_rect());
     view! {
         column(
             class = "kirin-graph",
@@ -639,8 +609,9 @@ pub fn GraphView(
                             let laid = current.get()?;
                             overview_shown.get().then(|| AnyView::new(view! {
                                 Overview(
-                                    state = state,
-                                    graph = laid.graph.clone(),
+                                    viewport = state.viewport,
+                                    rects = laid.graph.overview.clone(),
+                                    graph_size = laid.graph.size,
                                     selected = overview_selected,
                                     visible = overview_visible
                                 )

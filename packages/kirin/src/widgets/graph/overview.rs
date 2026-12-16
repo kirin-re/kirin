@@ -1,26 +1,18 @@
-//! Floating overview map of the whole graph.
+//! Floating overview map of a graph.
 //!
-//! It shows the selected block and visible area.
-//!
-//! Pressing or dragging on the map moves the camera to that point. Dragging the header moves the
-//! overview. The × button hides it.
+//! Shows the selected node and visible viewport. Pressing or dragging on the map moves the camera;
+//! dragging the header repositions the overview.
 
-use std::sync::Arc;
-
-use crate::widgets::{IconProps, icons};
-use kirin_app::program_view::graph::{Graph, overview::Rect};
+use kirin_app::program_view::graph::overview::Rect;
 use zgui::canvas::zgui_color::Color;
 use zgui::geom::{CssPx, Device, DevicePx, Point, Size};
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-use crate::panels::program::graph::camera::{
-    OVERVIEW_HEADER, OVERVIEW_SIZE, overview_position, overview_scale,
-};
-use crate::panels::program::graph::context::px;
-use crate::panels::program::graph::state::GraphState;
+use super::camera::{OVERVIEW_HEADER, OVERVIEW_SIZE, overview_position, overview_scale};
+use super::viewport::{GraphViewport, px};
+use crate::widgets::{IconProps, icons};
 
-/// Element that paints the graph's overview rectangles in its CSS `color`.
 struct Blocks {
     rects: Vec<Rect>,
 }
@@ -58,41 +50,35 @@ impl CustomElement for Blocks {
 
 #[derive(Clone, Copy)]
 enum Drag {
-    /// Moves the overview. The fields are the pointer position and overview corner at the time of
-    /// the press.
     Move([f32; 2], [f32; 2]),
-    /// Moves the camera while the pointer drags over the map.
     Navigate,
 }
 
+/// Floating overview minimap for a graph surface.
 #[component]
-pub(crate) fn Overview(
-    state: GraphState,
-    graph: Arc<Graph>,
-    /// Selected block as a rectangle at the map's scale.
+pub fn Overview(
+    viewport: GraphViewport,
+    rects: Vec<Rect>,
+    graph_size: [f32; 2],
+    /// Selected node as a rectangle at the map's scale.
     selected: Signal<Option<Rect>, LocalStorage>,
     /// Visible area in layout units as `[x, y, width, height]`.
     visible: Signal<[f32; 4], LocalStorage>,
 ) -> impl IntoView {
-    let map_scale = overview_scale(&graph);
-    let (blocks, handle) = zgui::custom::custom(Blocks {
-        // Rectangles are already in map pixels at the scale returned by `overview_scale`.
-        rects: graph.overview.clone(),
-    });
+    let map_scale = overview_scale(graph_size);
+    let (blocks, handle) = zgui::custom::custom(Blocks { rects });
     let _keep = handle;
     let drag = StoredValue::new_local(None::<Drag>);
-    let corner = move || overview_position(state.overview.with(|o| o.position), state.size.get());
-    let size = graph.size;
+    let corner = move || overview_position(viewport.overview.with(|o| o.position), viewport.size.get());
     let navigate = move |position: zgui::geom::Point<CssPx, zgui::geom::Css>, map: [f32; 2]| {
         let local = [position.x.0 - map[0] - 8., position.y.0 - map[1] - 8.];
-        state.camera.update(|camera| {
+        viewport.camera.update(|camera| {
             camera.center = [
-                (local[0] / map_scale).clamp(0., size[0]),
-                (local[1] / map_scale).clamp(0., size[1]),
+                (local[0] / map_scale).clamp(0., graph_size[0]),
+                (local[1] / map_scale).clamp(0., graph_size[1]),
             ];
         });
     };
-    // Pointer events carry no geometry, so read the map's box from the last laid-out frame.
     let map = NodeRef::new();
     let css_origin = move || {
         let device = map.scale().max(0.1);
@@ -100,7 +86,7 @@ pub(crate) fn Overview(
             .map_or([0., 0.], |b| [b.origin.x.0 / device, b.origin.y.0 / device])
     };
     let rect_style = move |rect: Option<[f32; 4]>, index: usize| rect.and_then(|r| px(r[index]));
-    let viewport = move || {
+    let viewport_rect = move || {
         let v = visible.get();
         Some([
             8. + v[0] * map_scale,
@@ -142,7 +128,7 @@ pub(crate) fn Overview(
                             origin[0] + ev.position.x.0 - start[0],
                             origin[1] + ev.position.y.0 - start[1],
                         ];
-                        state.overview.update(|o| o.position = Some(position));
+                        viewport.overview.update(|o| o.position = Some(position));
                     }
                 },
                 on:pointer_up = move |ev| {
@@ -158,7 +144,7 @@ pub(crate) fn Overview(
                             size = ButtonSize::IconXs,
                             a11y:label = tr!("graph-hide-overview"),
                             on:pointer_down = move |ev| ev.stop_propagation(),
-                            on:click = move |_| state.overview.update(|o| o.visible = false)
+                            on:click = move |_| viewport.overview.update(|o| o.visible = false)
                         ) {
                             Icon(icon = icons::X)
                         }
@@ -198,10 +184,10 @@ pub(crate) fn Overview(
                 )
                 box(
                     class = "kirin-graph-overview__viewport",
-                    style:left = move || rect_style(viewport(), 0),
-                    style:top = move || rect_style(viewport(), 1),
-                    style:width = move || rect_style(viewport(), 2),
-                    style:height = move || rect_style(viewport(), 3)
+                    style:left = move || rect_style(viewport_rect(), 0),
+                    style:top = move || rect_style(viewport_rect(), 1),
+                    style:width = move || rect_style(viewport_rect(), 2),
+                    style:height = move || rect_style(viewport_rect(), 3)
                 )
             }
         }
@@ -211,12 +197,13 @@ pub(crate) fn Overview(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kirin_app::program_view::graph::Graph;
 
     #[test]
     fn the_map_is_drawn_at_the_overview_scale() {
         let program = kirin_core::program::sample();
         let graph = Graph::layout(&program, &program.functions[0]);
-        let scale = overview_scale(&graph);
+        let scale = overview_scale(graph.size);
         for (rect, node) in graph.overview.iter().zip(&graph.nodes) {
             assert!((rect.origin[0] - node.origin[0] * scale).abs() < 1e-3);
         }

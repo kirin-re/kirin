@@ -38,6 +38,7 @@ macro_rules! tr {
 
 pub mod analysis;
 pub mod assembly;
+pub mod call_graph;
 pub mod classification;
 pub mod commands;
 pub mod context;

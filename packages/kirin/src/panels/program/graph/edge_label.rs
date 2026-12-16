@@ -1,7 +1,7 @@
 //! Labels at the start of graph edges.
 //!
 //! A label is drawn at the start of each edge from
-//! [`LABEL_SCALE`](crate::panels::program::graph::camera::LABEL_SCALE) up.
+//! [`LABEL_SCALE`](crate::widgets::graph::LABEL_SCALE) up.
 //!
 //! The taken edge of a conditional branch is labeled T, and its fall-through edge F. Other edges
 //! show ↳. Clicking a label follows the edge.
@@ -10,8 +10,8 @@ use kirin_app::program_view::graph::Edge;
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
-use crate::panels::program::graph::camera::snap_to_device;
 use crate::panels::program::graph::context::{Ctx, Request, Requests, px};
+use crate::widgets::graph::camera::snap_to_device;
 
 fn mark(label: &str) -> &'static str {
     match label {

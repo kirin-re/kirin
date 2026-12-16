@@ -118,6 +118,7 @@ fn register() {
     panels::inventory::register();
     panels::context::register();
     panels::stack_frame::register();
+    panels::call_graph::register();
     panels::references::register();
     panels::strings::register();
     panels::memory_regions::register();

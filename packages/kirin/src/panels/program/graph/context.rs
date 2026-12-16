@@ -10,8 +10,8 @@ use kirin_core::Selection;
 use zgui::geom::{Css, CssPx, Rect};
 use zgui::prelude::*;
 
-use crate::panels::program::graph::camera::{Area, snap_to_device};
 use crate::panels::program::graph::text_selection::TextSelection;
+use crate::widgets::graph::camera::{Area, snap_to_device};
 
 /// Request that the graph sends to the program view that hosts it.
 #[derive(Clone, Copy, Debug, PartialEq)]

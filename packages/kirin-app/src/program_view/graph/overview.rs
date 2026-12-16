@@ -28,18 +28,32 @@ pub struct Rect {
 impl Rect {
     /// Returns the overview rectangle for `node` at `scale`.
     pub fn node(node: &Node, scale: f32) -> Self {
+        Self::box_at(node.origin, node.size, scale)
+    }
+
+    /// Returns the overview rectangle for a box at `origin` with `size` at `scale`.
+    pub fn box_at(origin: [f32; 2], size: [f32; 2], scale: f32) -> Self {
         Self {
-            origin: node.origin.map(|v| v * scale),
-            size: node.size.map(|v| (v * scale).max(1.)),
+            origin: origin.map(|v| v * scale),
+            size: size.map(|v| (v * scale).max(1.)),
         }
     }
 }
 
 /// Returns the overview rectangles for `nodes`, scaled to fit a drawing of `size`.
 pub(super) fn build(nodes: &[Node], size: [f32; 2]) -> Vec<Rect> {
+    build_rects(nodes.iter().map(|node| (node.origin, node.size)), size)
+}
+
+/// Returns the overview rectangles for `(origin, size)` boxes, scaled to fit a drawing of `size`.
+pub fn build_rects(
+    boxes: impl ExactSizeIterator<Item = ([f32; 2], [f32; 2])>,
+    size: [f32; 2],
+) -> Vec<Rect> {
     let scale = (WIDTH as f32 / size[0]).min(HEIGHT as f32 / size[1]);
-    let rects = nodes.iter().map(|node| Rect::node(node, scale));
-    if nodes.len() <= EXACT_LIMIT {
+    let count = boxes.len();
+    let rects = boxes.map(|(origin, box_size)| Rect::box_at(origin, box_size, scale));
+    if count <= EXACT_LIMIT {
         return rects.collect();
     }
     raster(rects)

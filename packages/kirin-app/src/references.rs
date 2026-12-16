@@ -290,6 +290,11 @@ impl Index {
     pub fn outgoing(&self, address: u64) -> &[Reference] {
         Self::equal(&self.outgoing, |r| r.source, address)
     }
+
+    /// Returns the outgoing references whose source lies in `range`, in source order.
+    pub fn outgoing_in(&self, range: std::ops::Range<u64>) -> &[Reference] {
+        Self::within(&self.outgoing, |r| r.source, range)
+    }
 }
 
 #[cfg(test)]

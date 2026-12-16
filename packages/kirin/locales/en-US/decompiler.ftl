@@ -96,7 +96,7 @@ decompiler-rename = Rename { $name }
 decompiler-change-type-of = Change type of { $variable }…
 # $structure is the name of the structure that $variable points to.
 decompiler-fill-structure = Fill { $structure } from the uses of { $variable }
-decompiler-create-structure = Create structure from the uses of { $variable }
+decompiler-create-structure = Create structure from uses of { $variable }
 decompiler-split-variable = Split out as new variable
 # Submenu that chooses how a constant is shown.
 decompiler-display-as = Display as

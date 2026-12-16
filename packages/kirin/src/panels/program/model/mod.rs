@@ -15,7 +15,7 @@ mod zoom;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::panels::program::graph::motion::Coast;
+use crate::widgets::graph::motion::Coast;
 use crate::state::hub::WindowKey;
 use crate::state::reactive::Shared;
 use kirin_app::navigation::{PanelId, Presentation};
@@ -133,16 +133,16 @@ pub struct ProgramModel {
     /// Graph camera as last reported, for history and session saving.
     pub camera: RwSignal<crate::panels::program::graph::Camera, LocalStorage>,
     /// Motion easing listing wheel steps and zooms toward their targets.
-    pub scroll_motion: crate::panels::program::graph::motion::Tween,
+    pub scroll_motion: crate::widgets::graph::motion::Tween,
     pub scroll_target: StoredValue<Option<Position>, LocalStorage>,
     /// Touchpad scroll tracker for the listing, coasting after fingers lift.
-    pub inertia: crate::panels::program::graph::motion::Inertia,
-    pub zoom_motion: crate::panels::program::graph::motion::Tween,
+    pub inertia: crate::widgets::graph::motion::Inertia,
+    pub zoom_motion: crate::widgets::graph::motion::Tween,
     pub zoom_target: StoredValue<Option<f32>, LocalStorage>,
     /// Anchor of the zoom in progress as x and y from the top left corner of the listing.
     pub zoom_gesture: RwSignal<Option<(f32, f32)>, LocalStorage>,
     /// Debounce that settles the zoom once zoom input pauses.
-    pub zoom_settle: crate::panels::program::graph::motion::Debounce,
+    pub zoom_settle: crate::widgets::graph::motion::Debounce,
     /// Frame clock of the mounted view. The motions run on it.
     pub timers: StoredValue<Option<Timers>, LocalStorage>,
     /// Saved prototypes for function headings, keyed by start address.
@@ -200,13 +200,13 @@ impl ProgramModel {
             layout_zoom,
             cursor,
             saved_signatures: RwSignal::new_local(Arc::default()),
-            scroll_motion: crate::panels::program::graph::motion::Tween::new(),
+            scroll_motion: crate::widgets::graph::motion::Tween::new(),
             scroll_target: StoredValue::new_local(None),
-            inertia: crate::panels::program::graph::motion::Inertia::new(),
-            zoom_motion: crate::panels::program::graph::motion::Tween::new(),
+            inertia: crate::widgets::graph::motion::Inertia::new(),
+            zoom_motion: crate::widgets::graph::motion::Tween::new(),
             zoom_target: StoredValue::new_local(None),
             zoom_gesture,
-            zoom_settle: crate::panels::program::graph::motion::Debounce::new(),
+            zoom_settle: crate::widgets::graph::motion::Debounce::new(),
             timers: StoredValue::new_local(None),
             text: crate::panels::program::graph::TextSelection::new(),
             graph: crate::panels::program::graph::GraphState::new(),
@@ -300,7 +300,7 @@ impl ProgramModel {
         self.scroll_target.set_value(Some(target));
         self.scroll_motion.run(
             &timers,
-            crate::panels::program::graph::motion::DURATION,
+            crate::widgets::graph::motion::DURATION,
             move |p| {
                 let top = if p >= 1.0 {
                     target

@@ -1,7 +1,7 @@
 //! Marks that the graph paints instead of laying out.
 //!
 //! Edges are painted at every zoom. Below
-//! [`DETAIL_SCALE`](crate::panels::program::graph::camera::DETAIL_SCALE), whole blocks are painted
+//! [`DETAIL_SCALE`](crate::widgets::graph::DETAIL_SCALE), whole blocks are painted
 //! too, with their text drawn as bars.
 //!
 //! Each mark belongs to a [`Layer`] according to its color. A custom element paints in its CSS
@@ -14,10 +14,11 @@ use kirin_app::assembly::{Kind, Line};
 use kirin_app::program_view::graph::{BLOCK_HEADER_HEIGHT, Graph, INSTRUCTION_HEIGHT};
 use kirin_core::Selection;
 use kirin_core::program::Program;
-use zgui::elements::kurbo::{BezPath, Point, Vec2};
 
 use crate::panels::program::graph::assembly_style::KINDS;
-use crate::panels::program::graph::camera::{Area, CHARACTER_WIDTH, TEXT_BAR_SCALE};
+use crate::widgets::graph::camera::{Area, CHARACTER_WIDTH, TEXT_BAR_SCALE};
+pub use crate::widgets::graph::scene::{Box4, Marks};
+use crate::widgets::graph::scene::edge_marks as shared_edge_marks;
 
 /// Color of marks. The variants are in paint order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,20 +125,6 @@ impl Layer {
             (_, true) => Self::EdgeActive,
         }
     }
-}
-
-/// Rectangle given as `[x, y, width, height]`.
-pub type Box4 = [f32; 4];
-
-/// Marks of one layer.
-#[derive(Default)]
-pub struct Marks {
-    /// Filled rectangles and their corner radius.
-    pub fills: Vec<(Box4, f32)>,
-    /// Outlined rectangles, each with its corner radius and line width.
-    pub outlines: Vec<(Box4, f32, f32)>,
-    /// Filled shapes that are not rectangles (e.g. arrowheads and slanted segments).
-    pub path: BezPath,
 }
 
 /// Marks painted for one camera, with one [`Marks`] for each layer.
@@ -340,50 +327,8 @@ pub fn build(input: &Input) -> Scene {
 }
 
 /// Adds the route of one edge to `scene`.
-///
-/// Axis-aligned segments are painted as rectangles. The arrowheads and any slanted segments are
-/// painted as paths.
 fn edge_marks(scene: &mut Scene, layer: Layer, points: &[[f32; 2]], width: f32, arrow: f32) {
-    let half = width / 2.;
-    let marks = &mut scene.layers[layer.index()];
-    for pair in points.windows(2) {
-        let ([ax, ay], [bx, by]) = (pair[0], pair[1]);
-        if (ax - bx).abs() < 0.01 {
-            let left = (ax - half).round();
-            let (top, bottom) = ((ay.min(by) - half).round(), (ay.max(by) + half).round());
-            marks.fills.push(([left, top, width, bottom - top], 0.));
-        } else if (ay - by).abs() < 0.01 {
-            let top = (ay - half).round();
-            let (left, right) = ((ax.min(bx) - half).round(), (ax.max(bx) + half).round());
-            marks.fills.push(([left, top, right - left, width], 0.));
-        } else {
-            stroke(&mut marks.path, [ax, ay], [bx, by], width);
-        }
-    }
-    if let Some(&[tx, ty]) = points.last() {
-        let tip = [tx, ty];
-        stroke(&mut marks.path, [tx - arrow, ty - arrow * 1.6], tip, width);
-        stroke(&mut marks.path, [tx + arrow, ty - arrow * 1.6], tip, width);
-    }
-}
-
-/// Adds the line from `a` to `b` to `path` as a filled outline that is `width` wide.
-fn stroke(path: &mut BezPath, a: [f32; 2], b: [f32; 2], width: f32) {
-    let (a, b) = (
-        Point::new(f64::from(a[0]), f64::from(a[1])),
-        Point::new(f64::from(b[0]), f64::from(b[1])),
-    );
-    let along = b - a;
-    let length = along.hypot();
-    if length < 1e-3 {
-        return;
-    }
-    let normal = Vec2::new(-along.y, along.x) * (f64::from(width) / 2. / length);
-    path.move_to(a + normal);
-    path.line_to(b + normal);
-    path.line_to(b - normal);
-    path.line_to(a - normal);
-    path.close_path();
+    shared_edge_marks(&mut scene.layers[layer.index()], points, width, arrow);
 }
 
 /// Returns the words of `line`, each with its column range and the token kind where it starts.
