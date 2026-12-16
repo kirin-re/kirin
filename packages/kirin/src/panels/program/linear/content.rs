@@ -134,6 +134,9 @@ pub struct RowData {
     /// If true, the row is drawn muted. Unclassified and unmapped bytes, gaps, padding, and field
     /// bytes that no field covers are muted.
     pub muted: bool,
+    /// If true, the row is a filler instruction (such as a `nop`) whose body text is drawn at
+    /// lower opacity.
+    pub filler: bool,
 }
 
 impl RowData {
@@ -427,6 +430,7 @@ pub fn build(source: &Source, index: u64) -> RowData {
             closes: None,
             selectable: false,
             muted: false,
+            filler: false,
         },
     }
 }
@@ -571,6 +575,12 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
         row,
         Row::Unmapped { .. } | Row::Gap { .. } | Row::Region { .. }
     );
+    let filler = matches!(row, Row::Instruction { .. })
+        && program
+            .instructions
+            .binary_search_by_key(&address, |instruction| instruction.address)
+            .ok()
+            .is_some_and(|index| program.instructions[index].filler);
     RowData {
         index,
         address,
@@ -589,6 +599,7 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
         closes,
         selectable,
         muted,
+        filler,
     }
 }
 

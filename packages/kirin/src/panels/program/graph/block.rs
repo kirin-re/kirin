@@ -141,7 +141,13 @@ fn Row(laid: Laid, node: usize, line: usize, cx: Ctx, requests: Requests) -> imp
                     follow(Request::Follow(address));
                 }
             ) {{format!("{address:0digits$x}")}}
-            SelectableText(selection = cx.text, order = order, line = assembly, links = links)
+            SelectableText(
+                selection = cx.text,
+                order = order,
+                line = assembly,
+                links = links,
+                filler = instruction.filler
+            )
         }
     }
 }

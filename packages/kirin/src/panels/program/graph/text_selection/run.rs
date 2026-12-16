@@ -165,6 +165,9 @@ pub fn SelectableText(
     /// Byte ranges for an import stub or slot, drawn in the import color.
     #[prop(optional)]
     imported: Vec<Range<usize>>,
+    /// If true, the instruction is filler (such as a `nop`) and is drawn at lower opacity.
+    #[prop(default = false)]
+    filler: bool,
 ) -> impl IntoView {
     assembly_style::install();
     install_stylesheet("kirin-selectable", CSS);
@@ -297,6 +300,7 @@ pub fn SelectableText(
         box(
             node_ref = node,
             class = "kirin-selectable kirin-asm",
+            class:kirin-selectable-filler = filler,
             on:pointer_down = down,
             on:double_click = twice,
             on:pointer_move = moved,

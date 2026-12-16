@@ -113,13 +113,15 @@ fn run(
     } else {
         Vec::new()
     };
+    let filler = part == 1 && data.filler;
     view! {
         SelectableText(
             selection = model.text,
             order = data.index * 3 + part,
             line = line,
             links = links,
-            imported = imported
+            imported = imported,
+            filler = filler
         )
     }
     .boxed()
