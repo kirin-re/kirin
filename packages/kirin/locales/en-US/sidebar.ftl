@@ -102,3 +102,29 @@ references-none = No references
 references-none-detail = Nothing refers to this address directly.
 references-no-matches = No matching references
 references-filter = Filter references…
+
+## Stack frame
+
+stack-frame-no-program = No program open
+stack-frame-no-program-detail = Open a program to inspect its stack frame.
+stack-frame-no-function = No function selected
+stack-frame-no-function-detail = Move the cursor into a function to see its stack frame.
+stack-frame-no-source = Binary file unavailable
+stack-frame-no-source-detail = The binary file is needed to decompile this function's stack frame.
+stack-frame-loading = Loading stack frame…
+stack-frame-failed = Stack frame unavailable
+stack-frame-empty = No stack variables
+stack-frame-empty-detail = This function has no stack-allocated variables or parameters.
+stack-frame-col-offset = Offset
+stack-frame-col-size = Size
+stack-frame-col-type = Type
+stack-frame-col-name = Name
+stack-frame-bar-hover = Hover a slot to inspect its offset and type.
+stack-frame-bar-summary = { $size } frame ({ $slots } { $slots ->
+        [one] slot
+       *[other] slots
+    })
+stack-frame-footer-count = { $count } { $count ->
+        [one] stack slot
+       *[other] stack slots
+    }

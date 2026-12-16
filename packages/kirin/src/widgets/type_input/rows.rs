@@ -1,5 +1,6 @@
-//! Suggestion list under a type input.
+//! Suggestion list under a type input or inline declaration draft.
 
+use kirin_app::types::complete::Candidate;
 use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, UnsyncCallback};
 use zgui_ui::overlay::{AnchoredSurfaceProps, OverlayState};
@@ -19,7 +20,13 @@ pub(super) fn CompletionRows(
     surface: OverlayState,
     on_pick: UnsyncCallback<usize>,
 ) -> impl IntoView {
-    install_stylesheet("kirin-type-completion", include_str!("rows.css"));
+    let items = Signal::derive_local(move || {
+        state
+            .found
+            .with(|f| f.as_ref().map_or_else(Vec::new, |c| c.items.clone()))
+    });
+    let chosen = Signal::derive_local(move || state.chosen.get());
+    let on_hover = UnsyncCallback::new(move |index| state.chosen.set(Some(index)));
     view! {
         AnchoredSurface(
             state = surface,
@@ -29,22 +36,25 @@ pub(super) fn CompletionRows(
             dismiss_on_escape = false,
             class = "kirin-type-rows"
         ) {
-            RowList(state = state, on_pick = on_pick)
+            CompletionList(items = items, chosen = chosen, on_pick = on_pick, on_hover = on_hover)
         }
     }
 }
 
+/// Virtualized list of type completion candidates, shared by `TypeInput` and the decompiler popup.
 #[component]
-fn RowList(state: TypeCompletion, on_pick: UnsyncCallback<usize>) -> impl IntoView {
-    let count = Signal::derive_local(move || {
-        state
-            .found
-            .with(|f| f.as_ref().map_or(0, |c| c.items.len()))
-    });
+pub fn CompletionList(
+    #[prop(into)] items: Signal<Vec<Candidate>, LocalStorage>,
+    #[prop(into)] chosen: Signal<Option<usize>, LocalStorage>,
+    on_pick: UnsyncCallback<usize>,
+    on_hover: UnsyncCallback<usize>,
+) -> impl IntoView {
+    install_stylesheet("kirin-type-completion", include_str!("rows.css"));
+    let count = Signal::derive_local(move || items.with(Vec::len));
     let viewport = NodeRef::new();
     // The chosen row is kept in view as Up and Down move past the edge.
     let follow = RenderEffect::new(move |_| {
-        if let Some(index) = state.chosen.get() {
+        if let Some(index) = chosen.get() {
             crate::widgets::scroll::reveal_row(viewport, index, ROW);
         }
     });
@@ -56,36 +66,52 @@ fn RowList(state: TypeCompletion, on_pick: UnsyncCallback<usize>) -> impl IntoVi
             label = tr!("section-types"),
             node_ref = viewport,
             style:height = move || Some(format!("{}px", count.get().min(VISIBLE) as f32 * ROW)),
-            row = move |index: usize| view! { CompletionRow(state = state, index = index, on_pick = on_pick) }
+            row = move |index: usize| {
+                view! {
+                    CompletionRow(
+                        items = items,
+                        chosen = chosen,
+                        index = index,
+                        on_pick = on_pick,
+                        on_hover = on_hover
+                    )
+                }
+            }
         )
     }
 }
 
 #[component]
 fn CompletionRow(
-    state: TypeCompletion,
+    items: Signal<Vec<Candidate>, LocalStorage>,
+    chosen: Signal<Option<usize>, LocalStorage>,
     index: usize,
     on_pick: UnsyncCallback<usize>,
+    on_hover: UnsyncCallback<usize>,
 ) -> impl IntoView {
-    let item = move || {
-        state
-            .found
-            .with(|f| f.as_ref().and_then(|c| c.items.get(index).cloned()))
-    };
-    let chosen = move || state.chosen.get() == Some(index);
+    let item = move || items.with(|list| list.get(index).cloned());
+    let is_chosen = move || chosen.get() == Some(index);
     view! {
         row(
             class = "kirin-type-row",
-            class:chosen = chosen,
+            class:chosen = is_chosen,
             a11y:role = Role::ListBoxOption,
-            a11y:selected = chosen,
+            a11y:selected = is_chosen,
             on:pointer_down = activate_on_press_keeping_focus(),
-            on:pointer_enter = move |_| state.chosen.set(Some(index)),
+            on:pointer_enter = move |_| on_hover.run(index),
             on:click = move |_| on_pick.run(index)
         ) {
-            text(class = "kirin-type-row-kind") {{move || item().map(|c| c.kind).unwrap_or_default()}}
             text(class = "kirin-type-row-name") {{move || item().map(|c| c.name).unwrap_or_default()}}
-            text(class = "kirin-type-row-detail kirin-ellipsis") {{move || item().map(|c| c.detail).unwrap_or_default()}}
+            text(class = "kirin-type-row-detail") {{move || {
+                item().map(|c| {
+                    if c.detail.is_empty() {
+                        c.kind
+                    } else {
+                        format!("{} · {}", c.kind, c.detail)
+                    }
+                })
+                .unwrap_or_default()
+            }}}
         }
     }
 }

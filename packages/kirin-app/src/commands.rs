@@ -328,6 +328,9 @@ pub static COPY_ADDRESS: Command = builtin("kirin.copy-address", &[Requirement::
 pub static INVENTORY: Command = builtin("kirin.inventory", &[Requirement::Views]).for_main_window();
 /// Command that adds a Context panel with the details of the selection.
 pub static CONTEXT: Command = builtin("kirin.context", &[Requirement::Views]).for_main_window();
+/// Command that adds a Stack frame panel showing the current function's stack layout.
+pub static STACK_FRAME: Command =
+    builtin("kirin.stack-frame", &[Requirement::Views]).for_main_window();
 /// Command that adds a References panel.
 pub static REFERENCES_PANEL: Command =
     builtin("kirin.references-panel", &[Requirement::Views]).for_main_window();
@@ -434,6 +437,7 @@ pub static BUILTINS: &[&Command] = &[
     &COPY_ADDRESS,
     &INVENTORY,
     &CONTEXT,
+    &STACK_FRAME,
     &REFERENCES_PANEL,
     &PROGRAM_VIEW,
     &QUIT,
@@ -542,6 +546,7 @@ pub static MENUS: &[Menu] = &[
             Entry::Command(&PROGRAM_VIEW),
             Entry::Command(&INVENTORY),
             Entry::Command(&CONTEXT),
+            Entry::Command(&STACK_FRAME),
             Entry::Command(&REFERENCES_PANEL),
             Entry::Command(&DECOMPILER),
             Entry::Command(&MEMORY_BLOCKS),

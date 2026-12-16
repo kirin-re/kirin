@@ -291,7 +291,12 @@ pub fn complete_in(
             .then(x.name.len().cmp(&y.name.len()))
             .then(x.name.cmp(&y.name))
     });
-    let items: Vec<_> = ranked.into_iter().map(|(_, c)| c).collect();
+    let mut seen = std::collections::HashSet::new();
+    let items: Vec<_> = ranked
+        .into_iter()
+        .map(|(_, c)| c)
+        .filter(|c| seen.insert(c.name.clone()))
+        .collect();
     (!items.is_empty()).then(|| Completion {
         range: start..end,
         word: word.to_owned(),

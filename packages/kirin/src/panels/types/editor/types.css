@@ -137,68 +137,6 @@
 
 /* The layout bar. */
 
-.kirin-types-bar {
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 8px 10px 6px;
-}
-
-.kirin-types-bar-track {
-    position: relative;
-    height: 20px;
-    background: var(--zui-color-muted);
-    cursor: pointer;
-}
-
-.kirin-types-bar-span {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    min-width: 1px;
-    background: var(--zui-color-info);
-    opacity: 0.45;
-    border-left: 1px solid var(--kirin-panel, var(--zui-color-background));
-    box-sizing: border-box;
-}
-
-.kirin-types-bar-span.odd {
-    opacity: 0.65;
-}
-
-.kirin-types-bar-span.first {
-    border-left: none;
-}
-
-.kirin-types-bar-outline {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    min-width: 2px;
-    border: 2px solid var(--zui-color-foreground);
-    box-sizing: border-box;
-}
-
-.kirin-types-bar-line {
-    gap: 10px;
-    font-size: var(--zui-type-size-sm);
-    color: var(--zui-color-muted-foreground);
-}
-
-.kirin-types-bar-detail {
-    white-space: pre;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.kirin-types-bar-summary {
-    flex-shrink: 0;
-    font-family: var(--kirin-font-mono);
-}
-
 /* C text. */
 
 .kirin-types-code {

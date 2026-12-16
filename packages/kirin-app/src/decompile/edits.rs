@@ -53,6 +53,21 @@ pub struct LocalRename<'a> {
     pub name: &'a str,
 }
 
+/// Type change of a local variable in the decompiler or stack frame.
+pub struct LocalRetype<'a> {
+    /// Baseline output. Debug info is applied to it, but no user knowledge.
+    pub baseline: &'a DecompilerOutput,
+
+    /// Variable of `baseline` being retyped.
+    pub variable: &'a kirin_core::decompiler::Variable,
+
+    /// Name of the local as printed in `baseline`.
+    pub selector: &'a str,
+
+    /// New C type expression. An empty string clears the saved type.
+    pub ty: &'a str,
+}
+
 /// Value of a merged variable to split out (see [`DecompileRequest::split_local`]).
 pub struct LocalSplit<'a> {
     /// Baseline output of the panel. Debug info is applied to it, but no user knowledge.
@@ -884,6 +899,58 @@ impl DecompileRequest {
             rename.selector,
             rename.name,
         )?;
+        Ok((saved, output))
+    }
+
+    /// Saves a new C type expression for a local variable as one undo step and re-decompiles.
+    ///
+    /// An empty `ty` clears the saved type override.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the baseline is stale, `ty` fails to parse, or saving fails.
+    pub fn retype_local(
+        &self,
+        source: &Path,
+        program: &Program,
+        knowledge: &crate::knowledge::Knowledge,
+        retype: LocalRetype<'_>,
+    ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
+        let baseline = retype.baseline;
+        if baseline.function.image != program.image
+            || baseline.function.address_space != program.address_space
+            || baseline.revision != program.revision
+        {
+            return Err(tr!("decompiled-function-changed"));
+        }
+        let trimmed = retype.ty.trim();
+        let parsed = if trimmed.is_empty() {
+            None
+        } else {
+            Some(crate::types::c::parse_type(
+                trimmed,
+                &knowledge.types(program),
+                program.layout,
+            )?)
+        };
+        if self.cancellation.is_cancelled() {
+            return Err(tr!("edit-cancelled"));
+        }
+        let saved = knowledge.edit_local_type(
+            knowledge.revision(),
+            program,
+            baseline,
+            retype.variable,
+            retype.selector,
+            parsed.as_ref(),
+        )?;
+        let function = baseline.function.virtual_address;
+        let output = self
+            .run_with_knowledge(source, program, function, Some(&saved))
+            .unwrap_or_else(|_| Decompilation {
+                baseline: baseline.clone(),
+                display: baseline.clone(),
+            });
         Ok((saved, output))
     }
 

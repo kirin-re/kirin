@@ -1,8 +1,10 @@
 //! Popup of type names under the caret in a declaration draft.
 
 use zgui::prelude::*;
+use zgui::reactive::UnsyncCallback;
 
 use crate::panels::decompiler::model::Decompiler;
+use crate::widgets::type_input::CompletionListProps;
 
 #[component]
 pub(crate) fn CompletionPopup(model: Decompiler) -> impl IntoView {
@@ -14,51 +16,46 @@ pub(crate) fn CompletionPopup(model: Decompiler) -> impl IntoView {
         let handle = model.editor.get()?;
         handle.local_point_for_byte(open)
     };
+    let items = Signal::derive_local(move || {
+        model
+            .completion
+            .with(|c| c.as_ref().map_or_else(Vec::new, |c| c.items.clone()))
+    });
+    let chosen = Signal::derive_local(move || {
+        model
+            .completion
+            .with(|c| c.as_ref().map(|c| c.selected))
+    });
+    let on_pick = UnsyncCallback::new(move |index: usize| {
+        model.completion.update(|c| {
+            if let Some(c) = c {
+                c.selected = index;
+            }
+        });
+        model.accept_completion();
+    });
+    let on_hover = UnsyncCallback::new(move |index: usize| {
+        model.completion.update(|c| {
+            if let Some(c) = c {
+                c.selected = index;
+            }
+        });
+    });
     view! {
         if move || model.completion.with(Option::is_some) {
             column(
-                class = "kirin-decompiler__completion",
+                class = "kirin-type-rows kirin-decompiler__completion",
                 a11y:role = Role::ListBox,
                 a11y:label = tr!("decompiler-type-suggestions"),
                 style:left = move || place().map(|rect| format!("{}px", rect.x)),
                 style:top = move || place().map(|rect| format!("{}px", rect.y + rect.height + 2.0))
             ) {
-                for entry in move || {
-                    model.completion.with(|c| {
-                        c.as_ref()
-                            .map(|c| c.items.iter().cloned().enumerate().collect::<Vec<_>>())
-                            .unwrap_or_default()
-                    })
-                }, key = |entry: &(usize, crate::panels::decompiler::type_completion::Item)| entry.1.name.clone() {
-                    row(
-                        class = "kirin-decompiler__completion-item",
-                        a11y:role = Role::ListBoxOption,
-                        attr:data-active = {
-                            let index = entry.0;
-                            move || {
-                                let active = model
-                                    .completion
-                                    .with(|c| c.as_ref().is_some_and(|c| c.selected == index));
-                                Some(active.to_string())
-                            }
-                        },
-                        on:pointer_down = {
-                            let index = entry.0;
-                            move |cx: &mut EventCx<'_, events::PointerDown>| {
-                                cx.prevent_default();
-                                model.completion.update(|c| {
-                                    if let Some(c) = c {
-                                        c.selected = index;
-                                    }
-                                });
-                                model.accept_completion();
-                            }
-                        }
-                    ) {
-                        text {{entry.1.name.clone()}}
-                        text(class = "kirin-decompiler__completion-detail") {{entry.1.detail.clone()}}
-                    }
-                }
+                CompletionList(
+                    items = items,
+                    chosen = chosen,
+                    on_pick = on_pick,
+                    on_hover = on_hover
+                )
             }
         }
     }

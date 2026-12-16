@@ -100,22 +100,4 @@
     font-style: italic;
 }
 
-.kirin-types-editor {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-}
 
-.kirin-types-panel .kirin-types-cell-input,
-.kirin-types-panel .kirin-types-cell-input:focus-visible {
-    flex: 1;
-    min-width: 0;
-    width: auto;
-    height: 20px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-    font-size: var(--zui-type-size-sm);
-    font-family: inherit;
-}

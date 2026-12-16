@@ -84,6 +84,7 @@
 
 .kirin-titlebar .zui-menubar__trigger {
     font-size: var(--zui-type-size-md);
+    line-height: var(--zui-type-leading-md);
     font-weight: var(--zui-type-weight-normal);
     padding: 3px 8px;
     height: 24px;

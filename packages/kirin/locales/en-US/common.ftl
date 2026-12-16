@@ -124,6 +124,7 @@ permission-read = Read
 
 panel-inventory = Inventory
 panel-context = Context
+panel-stack-frame = Stack frame
 panel-references = References
 panel-decompiler = Decompiler
 panel-program-view = Program view

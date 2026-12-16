@@ -1,13 +1,14 @@
 //! Rows of the layout table with their cells, including the cell being edited.
 
+use std::rc::Rc;
+
 use zgui::prelude::*;
-use zgui::reactive::RenderEffect;
-use zgui_ui::prelude::*;
+use zgui::reactive::UnsyncCallback;
 
 use super::super::model::Model;
 use super::view::{Shape, column_key};
 use super::{Column, Cursor, Key, Move};
-use crate::widgets::type_input::TypeInputProps;
+use crate::widgets::cell_editor::{CellEditorProps, KeyHandler, TypeCell};
 
 /// Draws the row at `index` in `shape` with a cell for each column.
 #[component]
@@ -154,7 +155,7 @@ fn GridCell(
             }
         ) {
             if move || editing() {
-                CellEditor(model = model, column = column)
+                GridCellEditor(model = model, column = column)
             } else {
                 if move || placeholder().is_some() {
                     text(class = "kirin-types-placeholder", class:new = move || key() == Key::New) {
@@ -170,53 +171,41 @@ fn GridCell(
 
 /// Creates the field that edits a cell. In the Type column, it offers type names as the user types.
 #[component]
-fn CellEditor(model: Model, column: Column) -> impl IntoView {
-    let field = model.grid.field;
-    // The field is focused once it exists, with the caret after its text.
-    let focus = RenderEffect::new(move |done: Option<bool>| {
-        if done == Some(true) || field.get().is_none() {
-            return done.unwrap_or(false);
-        }
-        field.focus();
-        let end = model.grid.cell.with_untracked(String::len);
-        field.set_selection(end..end);
-        true
-    });
-    on_cleanup_local(move || drop(focus));
-    let on_key = move |ev: &mut EventCx<'_, events::KeyDown>| {
+fn GridCellEditor(model: Model, column: Column) -> impl IntoView {
+    let on_key: KeyHandler = Rc::new(move |ev| {
         if model.cell_key(ev) {
             ev.prevent_default();
             ev.stop_propagation();
         }
-    };
+    });
     // Leaving the cell commits its text, so a click elsewhere keeps what was typed.
-    let on_blur = move |_: &mut EventCx<'_, events::FocusOut>| model.commit_edit(Move::Stay);
+    let on_blur = UnsyncCallback::new(move |()| model.commit_edit(Move::Stay));
     if column == Column::Type {
-        let types = model.type_source();
+        let type_cell = TypeCell {
+            types: model.type_source(),
+            layout: model.layout,
+            completion: model.grid.completion,
+            on_submit: None,
+        };
         AnyView::new(view! {
-            box(class = "kirin-types-editor", on:key_down = on_key, on:focus_out = on_blur) {
-                TypeInput(
-                    value = model.grid.cell,
-                    types = types,
-                    layout = model.layout,
-                    completion = model.grid.completion,
-                    open_on_down = false,
-                    node_ref = field,
-                    label = tr!("column-type"),
-                    class = "kirin-types-cell-input"
-                )
-            }
+            CellEditor(
+                value = model.grid.cell,
+                field = model.grid.field,
+                label = tr!("column-type"),
+                type_cell = type_cell,
+                on_key = on_key,
+                on_blur = on_blur
+            )
         })
     } else {
         AnyView::new(view! {
-            box(class = "kirin-types-editor", on:key_down = on_key, on:focus_out = on_blur) {
-                Input(
-                    value = model.grid.cell,
-                    node_ref = field,
-                    label = tr!("types-cell"),
-                    class = "kirin-types-cell-input"
-                )
-            }
+            CellEditor(
+                value = model.grid.cell,
+                field = model.grid.field,
+                label = tr!("types-cell"),
+                on_key = on_key,
+                on_blur = on_blur
+            )
         })
     }
 }

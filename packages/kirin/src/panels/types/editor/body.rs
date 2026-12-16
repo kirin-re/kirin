@@ -10,7 +10,7 @@ use kirin_app::types::problems::problem_text;
 use kirin_core::types::{Provenance, TypeKind};
 use zgui::prelude::*;
 
-use super::bar::LayoutBarProps;
+use super::bar::TypeBarProps;
 use super::grid::GridProps;
 use super::model::{Model, View};
 #[allow(unused_imports)]
@@ -137,7 +137,7 @@ fn LayoutBody(model: Model) -> impl IntoView {
     view! {
         column(class = "kirin-types-body") {
             if move || shape.get() == Shape::Table {
-                LayoutBar(model = model)
+                TypeBar(model = model)
                 Grid(model = model)
                 Footer(model = model)
             } else {

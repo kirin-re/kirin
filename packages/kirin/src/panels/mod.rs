@@ -8,6 +8,7 @@ pub mod inventory;
 pub mod memory_regions;
 pub mod program;
 pub mod references;
+pub mod stack_frame;
 pub mod strings;
 pub mod types;
 pub mod unavailable;

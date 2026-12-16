@@ -9,7 +9,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::widgets::type_input::{Vocabulary, offer};
+use crate::widgets::type_input::{Candidate, Vocabulary, offer};
 use kirin_core::program::Program;
 use kirin_core::types::TypeTable;
 
@@ -28,17 +28,10 @@ pub(crate) struct Scope {
     may_start: bool,
 }
 
-/// Offered type name.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Item {
-    pub name: String,
-    pub detail: String,
-}
-
 /// Open completion popup with its items and the selected item.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Completion {
-    pub items: Vec<Item>,
+    pub items: Vec<Candidate>,
     pub selected: usize,
     /// Byte range that an accepted item replaces.
     pub replaces: Range<usize>,
@@ -111,18 +104,7 @@ impl Scope {
             program.layout,
         )?;
         Some(Completion {
-            items: found
-                .items
-                .iter()
-                .map(|item| Item {
-                    name: item.name.clone(),
-                    detail: if item.detail.is_empty() {
-                        item.kind.to_owned()
-                    } else {
-                        format!("{} · {}", item.kind, item.detail)
-                    },
-                })
-                .collect(),
+            items: found.items,
             selected: 0,
             replaces: region.start + found.range.start..region.start + found.range.end,
             word: found.word,

@@ -117,6 +117,7 @@ fn register() {
     panels::decompiler::register();
     panels::inventory::register();
     panels::context::register();
+    panels::stack_frame::register();
     panels::references::register();
     panels::strings::register();
     panels::memory_regions::register();

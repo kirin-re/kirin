@@ -5,10 +5,12 @@
 
 pub mod alert_strip;
 pub mod assembly;
+pub mod cell_editor;
 pub mod controls;
 pub mod dialogs;
 pub mod follow_menu;
 mod icon;
+pub mod layout_bar;
 pub mod location_menu;
 pub mod master_list;
 pub mod notifications;

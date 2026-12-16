@@ -1,0 +1,33 @@
+/* Seamless inline editor for table and grid cells. */
+
+.kirin-cell-editor {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    cursor: text;
+}
+
+.kirin-cell-input.kirin-cell-input,
+.kirin-cell-input.kirin-cell-input:focus-visible {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    height: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    cursor: text;
+    font-size: var(--zui-type-size-sm);
+    font-family: var(--kirin-font-mono);
+    font-variant-ligatures: none;
+}
+
+.kirin-cell-editing {
+    height: 100%;
+    outline: 1px solid var(--zui-color-ring);
+    outline-offset: -1px;
+    cursor: text;
+}
