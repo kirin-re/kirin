@@ -16,7 +16,7 @@ wit_bindgen::generate!({
     path: "wit/since_v0.1.0",
     world: "kirin-full",
     pub_export_macro: true,
-    export_macro_name: "export_full",
+    export_macro_name: "__wit_export_full",
     default_bindings_module: "kirin_extension_api",
 });
 
@@ -228,13 +228,39 @@ impl<T: Extension + service::Service> service::Service for __ServiceOnly<T> {
     }
 }
 
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __export_impl {
+    ($ty:ty) => {
+        #[doc(hidden)]
+        type __KirinExport = $ty;
+        #[cfg(target_arch = "wasm32")]
+        $crate::__wit_export_full!(__KirinExport with_types_in $crate);
+        // `wit-bindgen` emits `#[export_name = "...:..."]` symbols for the Wasm component ABI,
+        // which `rust-lld` rejects in ELF version scripts when `cdylib` examples are linked on
+        // Linux during `cargo test --workspace`. Keep type-checking active on host targets.
+        #[cfg(not(target_arch = "wasm32"))]
+        #[doc(hidden)]
+        pub extern "C" fn __kirin_export_typecheck() {
+            let _ = <__KirinExport as $crate::Extension>::manifest;
+            let _ = <__KirinExport as $crate::Extension>::run_command;
+            let _ = <__KirinExport as $crate::panels::Panels>::open_panel;
+            let _ = <__KirinExport as $crate::panels::Panels>::panel_event;
+            let _ = <__KirinExport as $crate::panels::Panels>::panel_rows;
+            let _ = <__KirinExport as $crate::panels::Panels>::save_panel;
+            let _ = <__KirinExport as $crate::panels::Panels>::close_panel;
+            let _ = <__KirinExport as $crate::service::Service>::start;
+            let _ = <__KirinExport as $crate::service::Service>::on_event;
+            let _ = <__KirinExport as $crate::service::Service>::stop;
+        }
+    };
+}
+
 /// Registers a command-only extension implementing [`Extension`].
 #[macro_export]
 macro_rules! export {
     ($ty:ty) => {
-        #[doc(hidden)]
-        type __KirinExport = $crate::__CommandOnly<$ty>;
-        $crate::export_full!(__KirinExport with_types_in $crate);
+        $crate::__export_impl!($crate::__CommandOnly<$ty>);
     };
 }
 
@@ -242,9 +268,7 @@ macro_rules! export {
 #[macro_export]
 macro_rules! export_panels {
     ($ty:ty) => {
-        #[doc(hidden)]
-        type __KirinExport = $crate::__PanelsOnly<$ty>;
-        $crate::export_full!(__KirinExport with_types_in $crate);
+        $crate::__export_impl!($crate::__PanelsOnly<$ty>);
     };
 }
 
@@ -252,8 +276,14 @@ macro_rules! export_panels {
 #[macro_export]
 macro_rules! export_service {
     ($ty:ty) => {
-        #[doc(hidden)]
-        type __KirinExport = $crate::__ServiceOnly<$ty>;
-        $crate::export_full!(__KirinExport with_types_in $crate);
+        $crate::__export_impl!($crate::__ServiceOnly<$ty>);
+    };
+}
+
+/// Registers a full extension implementing [`Extension`], [`panels::Panels`], and [`service::Service`].
+#[macro_export]
+macro_rules! export_full {
+    ($ty:ty) => {
+        $crate::__export_impl!($ty);
     };
 }
