@@ -240,7 +240,7 @@ pub fn Table(
     let headings: Vec<AnyView> = columns
         .iter()
         .enumerate()
-        .map(|(index, column)| AnyView::new(heading(state, index, column.label.clone())))
+        .map(|(index, column)| AnyView::new(heading(state, index, column)))
         .collect();
     let column_count = columns.len();
     let menu_items = move || {
@@ -314,7 +314,7 @@ pub fn Table(
 }
 
 /// Shows a column heading. Pressing it sorts ascending, then descending, and then not at all.
-fn heading(state: TableState, index: usize, label: String) -> impl IntoView {
+fn heading(state: TableState, index: usize, column: &Column) -> impl IntoView {
     let cell = NodeRef::new();
     let sorted = move || {
         state
@@ -330,6 +330,15 @@ fn heading(state: TableState, index: usize, label: String) -> impl IntoView {
             }
         });
     });
+    let default_width = column.width;
+    let reset = UnsyncCallback::new(move |()| {
+        state.widths.update(|w| {
+            if let Some(slot) = w.get_mut(index) {
+                *slot = default_width;
+            }
+        });
+    });
+    let label = column.label.clone();
     let name = label.clone();
     view! {
         control(
@@ -349,7 +358,13 @@ fn heading(state: TableState, index: usize, label: String) -> impl IntoView {
             {move || sorted().map(|sort| AnyView::new(view! {
                 Icon(icon = if sort == Sort::Ascending { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN })
             }))}
-            ColumnResizer(header = cell, label = name, on_resize = resize)
+            ColumnResizer(
+                header = cell,
+                label = name,
+                class = "kirin-table__grip",
+                on_resize = resize,
+                on_reset = reset
+            )
         }
     }
 }
