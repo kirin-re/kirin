@@ -13,8 +13,8 @@ use zdock::{DockState, Edge, Place};
 use zgui::prelude::*;
 
 use crate::panels::{bound, context, inventory, references};
-use crate::workspace::frame::Workspace;
 use crate::workspace::dock::panel_kinds::{DECOMPILER, PROGRAM, WELCOME};
+use crate::workspace::frame::Workspace;
 use crate::workspace::session::{Layout, PanelRecord};
 
 /// Panel kinds that have a default placement in the layout.
@@ -207,7 +207,9 @@ fn lay_out_home(workspace: Workspace) {
         if *role == Some(Role::Welcome) && has_views {
             dock.remove(*id);
             let id = *id;
-            crate::workspace::session::projects::after_unmount(vec![id], move || app.panels.remove(id));
+            crate::workspace::session::projects::after_unmount(vec![id], move || {
+                app.panels.remove(id)
+            });
             continue;
         }
         let column = Column::of(*role);

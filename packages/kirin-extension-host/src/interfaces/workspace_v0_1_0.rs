@@ -25,11 +25,11 @@ impl workspace::Host for State {
     ) -> wasmtime::Result<Result<workspace::OpenedProject, common::Error>> {
         match self.call(Call::Workspace(protocol::Call::OpenProject { path }))? {
             Return::Workspace(protocol::Return::Opened(result)) => Ok(result
-               .map(|opened| workspace::OpenedProject {
+                .map(|opened| workspace::OpenedProject {
                     same_workspace: opened.same_workspace,
                     workspace_id: opened.workspace_id,
                 })
-               .map_err(error_of)),
+                .map_err(error_of)),
             other => Err(unexpected(other)),
         }
     }
@@ -44,11 +44,11 @@ impl workspace::Host for State {
             project_path,
         }))? {
             Return::Workspace(protocol::Return::Opened(result)) => Ok(result
-               .map(|opened| workspace::OpenedProject {
+                .map(|opened| workspace::OpenedProject {
                     same_workspace: opened.same_workspace,
                     workspace_id: opened.workspace_id,
                 })
-               .map_err(error_of)),
+                .map_err(error_of)),
             other => Err(unexpected(other)),
         }
     }

@@ -15,18 +15,18 @@ impl Session<'_> {
                 let first = incoming.partition_point(|r| r.source < start);
                 Return::References(
                     incoming[first..]
-                       .iter()
-                       .take(limit.min(PAGE) as usize)
-                       .map(reference_of)
-                       .collect(),
+                        .iter()
+                        .take(limit.min(PAGE) as usize)
+                        .map(reference_of)
+                        .collect(),
                 )
             }
             Call::ReferencesFrom(source) => Return::References(
                 self.references
-                   .containing(source)
-                   .iter()
-                   .map(reference_of)
-                   .collect(),
+                    .containing(source)
+                    .iter()
+                    .map(reference_of)
+                    .collect(),
             ),
         }
     }

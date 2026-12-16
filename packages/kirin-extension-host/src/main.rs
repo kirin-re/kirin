@@ -14,8 +14,8 @@
 
 mod component;
 mod connection;
-mod policy;
 mod interfaces;
+mod policy;
 mod worlds;
 
 use kirin_extension_protocol::{Call, Failure, FilesystemPolicy, Message, Request, Return};
@@ -43,7 +43,7 @@ fn main() {
 
     let engine = component::engine();
     let loaded = component::load(&engine, &load)
-       .and_then(|component| Ok((component::api_version(&engine, &component)?, component)));
+        .and_then(|component| Ok((component::api_version(&engine, &component)?, component)));
 
     let (version, component) = match loaded {
         Ok(pair) => pair,
@@ -54,8 +54,8 @@ fn main() {
     };
 
     let runtime = match tokio::runtime::Builder::new_current_thread()
-       .enable_all()
-       .build()
+        .enable_all()
+        .build()
     {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -115,11 +115,11 @@ impl State {
         // The standard output of this process carries frames to Kirin, so whatever the extension
         // prints goes to standard error, which Kirin writes to its log.
         wasi.stdout(std::io::stderr())
-           .inherit_stderr()
-           .allow_tcp(true)
-           .allow_udp(true)
-           .allow_ip_name_lookup(true)
-           .socket_addr_check(move |addr, use_kind| {
+            .inherit_stderr()
+            .allow_tcp(true)
+            .allow_udp(true)
+            .allow_ip_name_lookup(true)
+            .socket_addr_check(move |addr, use_kind| {
                 let allowed = socket_policy.allows_socket(addr, use_kind);
                 Box::pin(async move { allowed })
             });
@@ -133,8 +133,8 @@ impl State {
             http_hooks,
             table: ResourceTable::new(),
             limits: StoreLimitsBuilder::new()
-               .memory_size(usize::try_from(memory).unwrap_or(usize::MAX))
-               .build(),
+                .memory_size(usize::try_from(memory).unwrap_or(usize::MAX))
+                .build(),
             policy,
             request_id: 0,
             running: false,
@@ -146,7 +146,7 @@ impl State {
     pub(crate) fn add_wasi(linker: &mut Linker<Self>) -> Result<(), Failure> {
         wasmtime_wasi::p3::add_to_linker(linker).map_err(|e| Failure::Load(format!("{e:#}")))?;
         wasmtime_wasi_http::p3::add_to_linker(linker)
-           .map_err(|e| Failure::Load(format!("{e:#}")))?;
+            .map_err(|e| Failure::Load(format!("{e:#}")))?;
         Ok(())
     }
 
@@ -157,7 +157,7 @@ impl State {
             wasmtime::bail!("{call:?} is not available while Kirin reads the manifest");
         }
         connection::call(self.request_id, call)
-           .map_err(|e| wasmtime::format_err!("Kirin stopped answering: {e}"))
+            .map_err(|e| wasmtime::format_err!("Kirin stopped answering: {e}"))
     }
 }
 

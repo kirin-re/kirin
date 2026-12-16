@@ -89,7 +89,10 @@ pub fn reason_for(
         return Some(reason);
     }
     app.commands
-        .state(id, &workspace.invocation_with(here, subject.cloned(), source))
+        .state(
+            id,
+            &workspace.invocation_with(here, subject.cloned(), source),
+        )
         .enabled
         .err()
 }
@@ -169,7 +172,10 @@ fn program_unmet(
             let has_selection = match subject {
                 Some(Subject::Selection(ranges)) => !ranges.is_empty(),
                 Some(_) => false,
-                None => context.selection.byte_ranges().is_some_and(|r| !r.is_empty()),
+                None => context
+                    .selection
+                    .byte_ranges()
+                    .is_some_and(|r| !r.is_empty()),
             };
             if !has_selection {
                 tr!("select-bytes-first")

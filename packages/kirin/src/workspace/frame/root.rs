@@ -7,17 +7,17 @@ use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
 use super::Workspace;
+use crate::widgets::dialogs::ModalHostProps;
 use crate::widgets::notifications::NotificationToasterProps;
 use crate::widgets::popover::PopoverHostProps;
-use crate::widgets::dialogs::ModalHostProps;
 use crate::widgets::window::{NATIVE_FRAME, WindowFrameProps};
 use crate::workspace::chrome::{BannersProps, StatusBarProps, TitleBarProps};
 use crate::workspace::dock::dock_host::DockViewProps;
-use crate::workspace::session::file_drop::DropOverlayProps;
-use crate::workspace::palette::PaletteProps;
 use crate::workspace::dock::panel_movement::MovePanelDialogProps;
-use crate::workspace::welcome::WelcomeProps;
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::palette::PaletteProps;
+use crate::workspace::session::file_drop::DropOverlayProps;
+use crate::workspace::welcome::WelcomeProps;
 
 #[component]
 pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {

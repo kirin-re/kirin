@@ -10,8 +10,8 @@ use kirin_app::analysis::open::PreparedProgram;
 use kirin_app::navigation::PanelId;
 use zgui::prelude::*;
 
-use crate::workspace::frame::Workspace;
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Workspace;
 
 /// Shows a prepared program in a new program view of `workspace` and focuses it.
 ///

@@ -29,20 +29,12 @@ pub fn validate_number(
     if let Some(min) = min
         && value < min
     {
-        return Err(tr!(
-            "extension-dialog-number-min",
-            field = label,
-            min = min
-        ));
+        return Err(tr!("extension-dialog-number-min", field = label, min = min));
     }
     if let Some(max) = max
         && value > max
     {
-        return Err(tr!(
-            "extension-dialog-number-max",
-            field = label,
-            max = max
-        ));
+        return Err(tr!("extension-dialog-number-max", field = label, max = max));
     }
     Ok(value)
 }
@@ -62,12 +54,9 @@ pub fn render_text_input(
     if focus {
         autofocus(node);
     }
-    let label_view = label.map(|l| {
-        view! { text(class = "kirin-ext-ui__label") {{l}} }.into_view()
-    });
-    let desc_view = description.map(|d| {
-        view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view()
-    });
+    let label_view = label.map(|l| view! { text(class = "kirin-ext-ui__label") {{l}} }.into_view());
+    let desc_view =
+        description.map(|d| view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view());
     let input_view = match on_change {
         Some(cb) => AnyView::new(view! {
             Input(
@@ -114,12 +103,9 @@ pub fn render_number_input(
         autofocus(node);
     }
     let field_name = label.clone().unwrap_or_else(|| aria_label.clone());
-    let label_view = label.map(|l| {
-        view! { text(class = "kirin-ext-ui__label") {{l}} }.into_view()
-    });
-    let desc_view = description.map(|d| {
-        view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view()
-    });
+    let label_view = label.map(|l| view! { text(class = "kirin-ext-ui__label") {{l}} }.into_view());
+    let desc_view =
+        description.map(|d| view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view());
     let on_change = on_valid.map(|cb| {
         UnsyncCallback::new(move |raw: String| {
             if let Ok(value) = validate_number(&raw, &field_name, min, max) {
@@ -170,9 +156,8 @@ pub fn render_checkbox(
             }
         },
     );
-    let desc_view = description.map(|d| {
-        view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view()
-    });
+    let desc_view =
+        description.map(|d| view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view());
     AnyView::new(view! {
         column(class = "kirin-ext-ui__field") {
             row(class = "kirin-ext-ui__checkbox-row") {
@@ -195,12 +180,9 @@ pub fn render_select(
     on_change: Option<UnsyncCallback<String>>,
 ) -> AnyView {
     let options = StoredValue::new_local(options);
-    let label_view = label.map(|l| {
-        view! { text(class = "kirin-ext-ui__label") {{l}} }.into_view()
-    });
-    let desc_view = description.map(|d| {
-        view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view()
-    });
+    let label_view = label.map(|l| view! { text(class = "kirin-ext-ui__label") {{l}} }.into_view());
+    let desc_view =
+        description.map(|d| view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view());
     let value_binding = Binding::controlled(
         Signal::derive_local(move || sig.get()),
         move |next: String| {
@@ -242,7 +224,10 @@ mod tests {
     #[test]
     fn validate_number_checks_integer_and_bounds() {
         assert_eq!(validate_number("42", "Count", Some(0), Some(100)), Ok(42));
-        assert_eq!(validate_number("  -5 ", "Count", Some(-10), Some(0)), Ok(-5));
+        assert_eq!(
+            validate_number("  -5 ", "Count", Some(-10), Some(0)),
+            Ok(-5)
+        );
         assert!(validate_number("abc", "Count", None, None).is_err());
         assert!(validate_number("-1", "Count", Some(0), Some(10)).is_err());
         assert!(validate_number("11", "Count", Some(0), Some(10)).is_err());

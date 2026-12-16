@@ -316,7 +316,11 @@ impl ViewTree {
     }
 }
 
-fn validate_tree_items(tree: &TreeNode, base_depth: usize, visited: &mut usize) -> Result<(), String> {
+fn validate_tree_items(
+    tree: &TreeNode,
+    base_depth: usize,
+    visited: &mut usize,
+) -> Result<(), String> {
     if tree.items.len() > MAX_TREE_NODES {
         return Err(format!(
             "panel tree widget has {} items (maximum is {MAX_TREE_NODES})",
@@ -418,11 +422,11 @@ mod tests {
         let oversized = ViewTree {
             root: 0,
             nodes: (0..=MAX_TREE_NODES)
-               .map(|_| ViewNode {
+                .map(|_| ViewNode {
                     key: None,
                     kind: NodeKind::Heading("x".into()),
                 })
-               .collect(),
+                .collect(),
         };
         assert!(oversized.validate().is_err());
     }

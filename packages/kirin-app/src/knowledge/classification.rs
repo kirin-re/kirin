@@ -332,7 +332,10 @@ impl Knowledge {
             if let Some(last) = normalized.last_mut()
                 && last.range.end == current.range.start
                 && last.classification == current.classification
-                && !matches!(current.classification, Classification::Data(DataType::String(_)))
+                && !matches!(
+                    current.classification,
+                    Classification::Data(DataType::String(_))
+                )
                 && validate_range(&overlaid, &(last.range.start..current.range.end)).is_ok()
             {
                 last.range.end = current.range.end;

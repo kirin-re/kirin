@@ -66,8 +66,14 @@ pub(super) fn render_loaded_detail(
 
     let contributions = tr!(
         "extensions-provides",
-        commands = tr!("extensions-provides-commands", count = manifest.commands.len()),
-        menus = tr!("extensions-provides-menus", count = manifest.menu_items.len()),
+        commands = tr!(
+            "extensions-provides-commands",
+            count = manifest.commands.len()
+        ),
+        menus = tr!(
+            "extensions-provides-menus",
+            count = manifest.menu_items.len()
+        ),
         panels = tr!("extensions-provides-panels", count = manifest.panels.len())
     );
     let ext_name = manifest.name.clone();
@@ -177,7 +183,10 @@ pub(super) fn confirm_remove_extension(
         .unwrap_or_else(|| path.display().to_string());
     let prompt = Prompt::confirm(
         tr!("extensions-remove-confirm-title", name = name.as_str()),
-        tr!("extensions-remove-confirm-description", file = file.as_str()),
+        tr!(
+            "extensions-remove-confirm-description",
+            file = file.as_str()
+        ),
         tr!("extensions-remove"),
         ButtonStyle::Destructive,
         move || {
@@ -187,10 +196,7 @@ pub(super) fn confirm_remove_extension(
     let _ = show_prompt(window, prompt);
 }
 
-pub(super) fn render_broken_detail(
-    broken: Broken,
-    window: Option<WindowId>,
-) -> AnyView {
+pub(super) fn render_broken_detail(broken: Broken, window: Option<WindowId>) -> AnyView {
     let name = broken
         .path
         .file_name()
@@ -231,4 +237,3 @@ pub(super) fn render_broken_detail(
         }
     })
 }
-

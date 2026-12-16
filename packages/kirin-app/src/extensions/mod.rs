@@ -28,40 +28,39 @@ pub mod transactions;
 mod types;
 pub mod workspace;
 
+pub use dialogs::{DialogAnswerer, DialogRequest, DialogResponse};
 pub use kirin_analysis::{
     Cancellation,
     extension::{Host, Report, folder, sha256_hex},
 };
-pub use dialogs::{DialogAnswerer, DialogRequest, DialogResponse};
-pub use transactions::TransactionCommitter;
-pub use workspace::{WorkspaceHandler, WorkspaceRequest};
+pub use kirin_extension_protocol as protocol;
+pub use kirin_extension_protocol::ui;
+pub use kirin_extension_protocol::{
+    Activation, AddressLink, AppliesTo, ButtonNode, ButtonStyle, CallError, Capabilities,
+    CheckboxNode, ChoiceField, Command, ConfirmButton, DecompilerToken, DecompilerTokenKind,
+    DialogFile, DialogForm, DirectoryPreference, EmptyStateNode, Field, FieldKind, FieldValue,
+    FilesystemPolicy, FsAccess, GrantedDirectory, Invocation, InvocationSource, Level,
+    MAX_TREE_DEPTH, MAX_TREE_NODES, Manifest, MenuItem, MenuPlace, NetworkPolicy, NodeKind,
+    NotificationTone, NumberField, NumberInputNode, OpenedProject, Panel, PanelEvent,
+    PanelPlacement, PanelScope, Permission, Preference, PreferenceKind, PreferenceValue,
+    ProgressNode, ProjectState, Scope, SelectNode, ServiceConfig, ServiceEvent,
+    ServiceEventPayload, SocketEndpoint, SocketProtocol, Subject, TableCell, TableColumn,
+    TableNode, TableRow, TableSort, TextField, TextInputNode, TextNode, TextStyle, TreeItem,
+    TreeNode, UrlPreference, ViewNode, ViewTree, WindowSize,
+};
 pub use panels::{
     PanelContext, PanelQueue, PanelRowsQuery, PanelWork, StagedPanelTree, close_panel_best_effort,
     close_panel_on_snapshot, open_panel_on_snapshot, panel_event_on_snapshot, panel_kind_id,
     panel_rows_on_snapshot, save_panel_on_snapshot, show_panel_command_id,
 };
-pub use kirin_extension_protocol::{
-    Activation, AddressLink, AppliesTo, ButtonNode, ButtonStyle, CallError, Capabilities,
-    CheckboxNode,
-    ChoiceField, Command, ConfirmButton, DecompilerToken, DecompilerTokenKind, DialogFile, DialogForm,
-    DirectoryPreference, EmptyStateNode, Field, FieldKind, FieldValue, FilesystemPolicy, FsAccess,
-    GrantedDirectory, Invocation, InvocationSource, Level, MAX_TREE_DEPTH, MAX_TREE_NODES,
-    Manifest, MenuItem, MenuPlace, NetworkPolicy, NodeKind, NotificationTone, NumberField,
-    NumberInputNode, OpenedProject, Panel,
-    PanelEvent, PanelPlacement, PanelScope, Permission, Preference, PreferenceKind,
-    PreferenceValue, ProgressNode, ProjectState, Scope, SelectNode, ServiceConfig, ServiceEvent,
-    ServiceEventPayload, SocketEndpoint, SocketProtocol, Subject,
-    TableCell, TableColumn, TableNode, TableRow, TableSort, TextField, TextInputNode, TextNode,
-    TextStyle, TreeItem, TreeNode, UrlPreference, ViewNode, ViewTree, WindowSize,
-};
 pub use preferences::{
     RequestedCapabilities, approve_grant, effective_policies, needs_approval,
     requested_capabilities,
 };
-pub use kirin_extension_protocol as protocol;
-pub use kirin_extension_protocol::ui;
 pub use session::Session;
 pub use storage::{StagedStorage, clear_user_storage, user_storage_bytes};
+pub use transactions::TransactionCommitter;
+pub use workspace::{WorkspaceHandler, WorkspaceRequest};
 
 use crate::{
     knowledge::{Batch, Knowledge, action::Action},
@@ -163,12 +162,12 @@ fn discover_with_cache(
 ) -> (Vec<Extension>, Vec<Broken>) {
     let mut paths: Vec<PathBuf> = match std::fs::read_dir(folder) {
         Ok(entries) => entries
-           .filter_map(|entry| Some(entry.ok()?.path()))
-           .filter(|path| {
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|path| {
                 path.extension()
-                   .is_some_and(|extension| extension == "wasm")
+                    .is_some_and(|extension| extension == "wasm")
             })
-           .collect(),
+            .collect(),
         // The folder does not exist until the user installs an extension.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(error) => {
@@ -205,7 +204,7 @@ fn discover_with_cache(
                     } else {
                         host.manifest_uncached(path, cancel)
                     }
-                   .map(|manifest| {
+                    .map(|manifest| {
                         let sha256 = sha256_hex(path).unwrap_or_default();
                         (manifest, sha256)
                     });
@@ -219,9 +218,9 @@ fn discover_with_cache(
     let mut broken = Vec::new();
     for (path, slot) in paths.into_iter().zip(slots) {
         let outcome = slot
-           .into_inner()
-           .expect("discovery slot lock")
-           .expect("discovery slot filled");
+            .into_inner()
+            .expect("discovery slot lock")
+            .expect("discovery slot filled");
         match outcome {
             Ok((manifest, _)) if extensions.iter().any(|e| e.manifest.id == manifest.id) => {
                 broken.push(Broken {
@@ -352,13 +351,13 @@ pub fn run_on_snapshot(
         resolved_prefs,
         storage_root,
     )
-   .with_source(source)
-   .with_cancel(cancel.clone());
+    .with_source(source)
+    .with_cancel(cancel.clone());
     if let Some(answerer) = dialogs {
         session = session.with_dialogs(manifest.name.clone(), cancel.clone(), answerer);
     }
     let message = host
-       .run(
+        .run(
             &extension.path,
             &command.id,
             invocation,
@@ -368,7 +367,7 @@ pub fn run_on_snapshot(
             |call| session.answer(call),
             report,
         )
-       .map_err(|error| match error {
+        .map_err(|error| match error {
             Error::Cancelled => RunError::Cancelled,
             error => RunError::Failed(error_text(&error)),
         })?;
@@ -398,16 +397,16 @@ pub fn commit_staged(current_knowledge: &Knowledge, staged: StagedRun) -> Result
             command: staged.command_label,
         };
         let committed = current_knowledge
-           .commit_batch_merging(staged.base_revision, action, staged.batch)
-           .map_err(RunError::Failed)?;
+            .commit_batch_merging(staged.base_revision, action, staged.batch)
+            .map_err(RunError::Failed)?;
         updated = Some(committed);
     }
 
     if let Some((namespace, payload)) = staged.storage.project_update() {
         let base = updated.as_ref().unwrap_or(current_knowledge);
         let committed = base
-           .set_extension_payload(base.revision(), &namespace, payload)
-           .map_err(RunError::Failed)?;
+            .set_extension_payload(base.revision(), &namespace, payload)
+            .map_err(RunError::Failed)?;
         updated = Some(committed);
     }
 

@@ -14,10 +14,10 @@ impl Session<'_> {
                 let first = instructions.partition_point(|i| i.address < start);
                 Return::Instructions(
                     instructions[first..]
-                       .iter()
-                       .take(limit.min(PAGE) as usize)
-                       .map(instruction_of)
-                       .collect(),
+                        .iter()
+                        .take(limit.min(PAGE) as usize)
+                        .map(instruction_of)
+                        .collect(),
                 )
             }
             Call::FunctionInstructions {

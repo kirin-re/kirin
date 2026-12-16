@@ -10,8 +10,8 @@ use kirin_app::extensions::{InvocationSource, Subject};
 use zgui::prelude::*;
 
 use crate::workspace::commands::availability;
-use crate::workspace::frame::Frame;
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Frame;
 
 /// Runs command `id` as requested from the window `frame`.
 ///
@@ -43,7 +43,8 @@ pub fn run_with(frame: Frame, id: &str, subject: Option<Subject>, source: Invoca
         return;
     }
     let here = frame.handle();
-    if let Some(reason) = availability::reason_for(workspace, id, here.clone(), subject.as_ref(), source)
+    if let Some(reason) =
+        availability::reason_for(workspace, id, here.clone(), subject.as_ref(), source)
     {
         frame.toast(Tone::Info, reason);
         return;

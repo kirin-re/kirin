@@ -13,8 +13,8 @@ use zgui_ui::prelude::*;
 
 use super::footer::FooterProps;
 use crate::workspace::commands::availability;
-use crate::workspace::frame::Frame;
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Frame;
 
 /// Command row as the palette lists it.
 #[derive(Clone)]

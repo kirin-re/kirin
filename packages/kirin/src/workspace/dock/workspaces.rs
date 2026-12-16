@@ -14,8 +14,8 @@ use zgui::reactive::{Mounted, Scope};
 
 use crate::workspace::dock::detached::Detached;
 use crate::workspace::frame::{Frame, Workspace};
-use crate::workspace::session::recent::Recent;
 use crate::workspace::session::Saver;
+use crate::workspace::session::recent::Recent;
 
 /// Last pointer position that a window received, with the time when it arrived.
 #[derive(Copy, Clone, Debug)]

@@ -56,7 +56,7 @@ pub fn send_message(request_id: u64, message: Message) {
 pub fn call(request_id: u64, call: Call) -> io::Result<Return> {
     send_message(request_id, Message::Call(call));
     let envelope: Envelope<Return> = frame::read(&mut io::stdin().lock())?
-       .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+        .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
     if envelope.id != request_id {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

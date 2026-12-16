@@ -19,9 +19,9 @@ use kirin_app::navigation::PanelId;
 use kirin_app::project::Orphan;
 use zgui::prelude::*;
 
-use crate::workspace::frame::{Banner, Frame, Workspace};
 use crate::widgets::dialogs::{Decision, Prompt};
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::{Banner, Frame, Workspace};
 
 //
 // MARK: Opening
@@ -386,7 +386,10 @@ pub fn remove_panel(id: PanelId) {
             // The welcome panel is added before the view leaves so that it takes over the tab group
             // of the view. It then fills the middle column until the next program view opens there,
             // both in the same session and after a restart.
-            crate::workspace::dock::layout::add(workspace, crate::workspace::dock::layout::Role::Welcome);
+            crate::workspace::dock::layout::add(
+                workspace,
+                crate::workspace::dock::layout::Role::Welcome,
+            );
         }
         frame.dock.remove(id);
     }
@@ -467,9 +470,10 @@ fn reopen(id: PanelId, frame: Frame) {
         .frame(frame.own)
         .or_else(|| workspaces.workspace_untracked(frame.main).map(|w| w.frame));
     if let Some(target) = target {
-        target
-            .dock
-            .insert(id, crate::workspace::dock::shell::place_for(target.dock, id));
+        target.dock.insert(
+            id,
+            crate::workspace::dock::shell::place_for(target.dock, id),
+        );
         crate::workspace::dock::shell::placed(id, target.main);
         // The welcome panel that replaced the view while it was away is removed.
         if let Some(workspace) = workspaces.workspace_untracked(target.main)

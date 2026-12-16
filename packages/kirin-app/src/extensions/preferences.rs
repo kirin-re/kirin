@@ -91,21 +91,21 @@ pub fn needs_approval(
         return true;
     }
     let missing_perm = requested
-       .permissions
-       .iter()
-       .any(|p| !grant.permissions.contains(p));
+        .permissions
+        .iter()
+        .any(|p| !grant.permissions.contains(p));
     let missing_host = requested
-       .http_hosts
-       .iter()
-       .any(|h| !grant.http_hosts.contains(h));
+        .http_hosts
+        .iter()
+        .any(|h| !grant.http_hosts.contains(h));
     let missing_socket = requested
-       .socket_endpoints
-       .iter()
-       .any(|ep| !grant.socket_endpoints.contains(ep));
+        .socket_endpoints
+        .iter()
+        .any(|ep| !grant.socket_endpoints.contains(ep));
     let missing_dir = requested
-       .directories
-       .iter()
-       .any(|d| !grant.directories.contains(d));
+        .directories
+        .iter()
+        .any(|d| !grant.directories.contains(d));
     missing_perm || missing_host || missing_socket || missing_dir
 }
 
@@ -119,23 +119,23 @@ pub fn effective_policies(
         return (NetworkPolicy::DenyAll, FilesystemPolicy::None);
     };
     let http_hosts: Vec<String> = requested
-       .http_hosts
-       .iter()
-       .filter(|h| grant.http_hosts.contains(h))
-       .cloned()
-       .collect();
+        .http_hosts
+        .iter()
+        .filter(|h| grant.http_hosts.contains(h))
+        .cloned()
+        .collect();
     let socket_endpoints: Vec<SocketEndpoint> = requested
-       .socket_endpoints
-       .iter()
-       .filter(|ep| grant.socket_endpoints.contains(ep))
-       .cloned()
-       .collect();
+        .socket_endpoints
+        .iter()
+        .filter(|ep| grant.socket_endpoints.contains(ep))
+        .cloned()
+        .collect();
     let directories: Vec<GrantedDirectory> = requested
-       .directories
-       .iter()
-       .filter(|d| grant.directories.contains(d))
-       .cloned()
-       .collect();
+        .directories
+        .iter()
+        .filter(|d| grant.directories.contains(d))
+        .cloned()
+        .collect();
     (
         NetworkPolicy::scoped(http_hosts, socket_endpoints),
         FilesystemPolicy::scoped(directories),
@@ -278,9 +278,9 @@ fn parse_value(pref: &Preference, raw: &serde_json::Value) -> Option<PreferenceV
         PreferenceKind::Choice(c) => {
             let value = raw.as_str()?;
             c.options
-               .iter()
-               .any(|opt| opt.value == value)
-               .then(|| PreferenceValue::Choice(value.to_owned()))
+                .iter()
+                .any(|opt| opt.value == value)
+                .then(|| PreferenceValue::Choice(value.to_owned()))
         }
         PreferenceKind::Directory(_) | PreferenceKind::Url(_) => None,
     }
@@ -372,10 +372,15 @@ mod tests {
         assert_eq!(net, NetworkPolicy::DenyAll);
         assert_eq!(fs, FilesystemPolicy::None);
         let prefs = resolve(&manifest, Some(&stored), &fs);
-        assert_eq!(prefs.get("export-dir"), Some(&PreferenceValue::Directory(None)));
+        assert_eq!(
+            prefs.get("export-dir"),
+            Some(&PreferenceValue::Directory(None))
+        );
         assert_eq!(
             prefs.get("endpoint"),
-            Some(&PreferenceValue::Url(Some("http://localhost:8080/api".into())))
+            Some(&PreferenceValue::Url(Some(
+                "http://localhost:8080/api".into()
+            )))
         );
 
         // Approved -> Scoped policies, and directory preference resolves to `/kirin/export-dir`.
@@ -387,7 +392,9 @@ mod tests {
         let prefs = resolve(&manifest, Some(&stored), &fs);
         assert_eq!(
             prefs.get("export-dir"),
-            Some(&PreferenceValue::Directory(Some("/kirin/export-dir".into())))
+            Some(&PreferenceValue::Directory(Some(
+                "/kirin/export-dir".into()
+            )))
         );
 
         // Changing directory path triggers re-approval.

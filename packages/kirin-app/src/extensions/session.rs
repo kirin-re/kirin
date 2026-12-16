@@ -9,8 +9,8 @@
 
 use crate::{
     extensions::{
-        dialogs::DialogAnswerer, storage::StagedStorage,
-        transactions::TransactionCommitter, workspace::WorkspaceHandler,
+        dialogs::DialogAnswerer, storage::StagedStorage, transactions::TransactionCommitter,
+        workspace::WorkspaceHandler,
     },
     knowledge::{Batch, Knowledge, Property},
     references::Index,
@@ -72,10 +72,10 @@ impl<'a> Session<'a> {
         extensions_folder: &Path,
     ) -> Self {
         let effective_permissions = declared
-           .iter()
-           .copied()
-           .filter(|permission| granted.contains(permission))
-           .collect();
+            .iter()
+            .copied()
+            .filter(|permission| granted.contains(permission))
+            .collect();
         let namespace = format!("extension.{extension}");
         let storage = StagedStorage::load(
             extensions_folder,
@@ -197,8 +197,8 @@ impl<'a> Session<'a> {
         Function {
             entry: function.start,
             name: self
-               .name(function.start)
-               .unwrap_or_else(|| function.name.clone()),
+                .name(function.start)
+                .unwrap_or_else(|| function.name.clone()),
             extent: function.start..function.end,
             noreturn: function.noreturn,
         }

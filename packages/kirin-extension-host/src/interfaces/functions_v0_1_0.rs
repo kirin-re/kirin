@@ -39,12 +39,12 @@ impl functions::Host for State {
     fn function_blocks(&mut self, entry: u64) -> wasmtime::Result<Vec<common::AddressRange>> {
         match self.call(Call::Functions(proto::Call::FunctionBlocks(entry)))? {
             Return::Functions(proto::Return::Blocks(blocks)) => Ok(blocks
-               .into_iter()
-               .map(|range| common::AddressRange {
+                .into_iter()
+                .map(|range| common::AddressRange {
                     start: range.start,
                     end: range.end,
                 })
-               .collect()),
+                .collect()),
             other => Err(unexpected(other)),
         }
     }

@@ -10,8 +10,8 @@ use crate::Boxed;
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
 
-use super::{NotificationKey, NotificationKind};
 use super::Tone;
+use super::{NotificationKey, NotificationKind};
 
 const MAX_VISIBLE_TOASTS: usize = 5;
 

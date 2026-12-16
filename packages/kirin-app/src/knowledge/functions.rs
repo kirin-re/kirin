@@ -245,7 +245,13 @@ impl Knowledge {
         batch.record_function_range(program, start, end);
 
         if let Some(name) = prototype.name {
-            self.batch_annotation(batch, program, program.location(start), Property::Name, name)?;
+            self.batch_annotation(
+                batch,
+                program,
+                program.location(start),
+                Property::Name,
+                name,
+            )?;
         }
         if let Some(signature) = prototype.signature {
             self.batch_declaration(batch, program, start, signature)?;

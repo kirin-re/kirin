@@ -6,11 +6,7 @@ use serde::{Deserialize, Serialize};
 /// Call of the `references` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
-    ReferencesTo {
-        target: u64,
-        start: u64,
-        limit: u32,
-    },
+    ReferencesTo { target: u64, start: u64, limit: u32 },
     ReferencesFrom(u64),
 }
 

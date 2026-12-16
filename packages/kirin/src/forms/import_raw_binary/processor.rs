@@ -8,8 +8,8 @@ use zgui_ui::prelude::*;
 
 use super::wizard::Wizard;
 use crate::widgets::controls::SegmentedProps;
-use crate::widgets::search_bar::SearchBarProps;
 use crate::widgets::scroll::follow_row;
+use crate::widgets::search_bar::SearchBarProps;
 
 const ROW: f32 = 28.0;
 

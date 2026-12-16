@@ -52,10 +52,18 @@ impl CatalogEntry {
             Self::Loaded(ext) => {
                 ext.manifest.name.to_ascii_lowercase().contains(needle)
                     || ext.manifest.id.to_ascii_lowercase().contains(needle)
-                    || ext.manifest.description.to_ascii_lowercase().contains(needle)
+                    || ext
+                        .manifest
+                        .description
+                        .to_ascii_lowercase()
+                        .contains(needle)
             }
             Self::Broken(broken) => {
-                broken.path.to_string_lossy().to_ascii_lowercase().contains(needle)
+                broken
+                    .path
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .contains(needle)
                     || broken.reason.to_ascii_lowercase().contains(needle)
             }
         }
@@ -162,8 +170,8 @@ fn ExtensionsWindow() -> impl IntoView {
         let dir = folder();
         let _ = std::fs::create_dir_all(&dir);
         if let Err(error) = opener::open(&dir) {
-                                log::warn!(target: "kirin::ui", "Could not open {}: {error}", dir.display());
-                            }
+            log::warn!(target: "kirin::ui", "Could not open {}: {error}", dir.display());
+        }
     };
 
     let row: RowView = Rc::new(move |index| {
@@ -255,4 +263,3 @@ fn ExtensionsWindow() -> impl IntoView {
         }
     }
 }
-

@@ -25,7 +25,8 @@ pub(crate) fn document(context: &ProgramContext, at: Option<WindowId>) -> Option
     let app = App::get();
     let document = crate::project::knowledge::document(&context.program.image);
     if document.is_none() {
-        app.notifications.show(at, Tone::Warning, tr!("project-busy"));
+        app.notifications
+            .show(at, Tone::Warning, tr!("project-busy"));
     }
     document
 }
@@ -76,7 +77,8 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<Windo
         return;
     };
     let Some(source) = source else {
-        app.notifications.show(at, Tone::Error, tr!("binary-unavailable"));
+        app.notifications
+            .show(at, Tone::Error, tr!("binary-unavailable"));
         return;
     };
     // In images whose functions have ISA modes, the new function inherits the mode of the function
@@ -113,7 +115,8 @@ pub fn delete(context: ProgramContext, at: Option<WindowId>) {
     let app = App::get();
     let program = Arc::clone(&context.program);
     let Some(start) = program.function_at(context.address()).map(|f| f.start) else {
-        app.notifications.show(at, Tone::Info, tr!("not-in-function"));
+        app.notifications
+            .show(at, Tone::Info, tr!("not-in-function"));
         return;
     };
     let Some(document) = document(&context, at) else {

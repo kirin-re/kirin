@@ -25,8 +25,8 @@ impl program::Host for State {
     fn regions(&mut self) -> wasmtime::Result<Vec<program::Region>> {
         match self.call(Call::Program(proto::Call::Regions))? {
             Return::Program(proto::Return::Regions(regions)) => Ok(regions
-               .into_iter()
-               .map(|region| program::Region {
+                .into_iter()
+                .map(|region| program::Region {
                     name: region.name,
                     range: common::AddressRange {
                         start: region.range.start,
@@ -36,7 +36,7 @@ impl program::Host for State {
                     writable: region.writable,
                     executable: region.executable,
                 })
-               .collect()),
+                .collect()),
             other => Err(unexpected(other)),
         }
     }

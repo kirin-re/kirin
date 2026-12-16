@@ -23,8 +23,8 @@ use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 use crate::workspace::commands::availability;
-use crate::workspace::frame::Workspace;
 use crate::workspace::commands::menu_trigger::PressTriggerProps;
+use crate::workspace::frame::Workspace;
 
 /// Entry of a menu after the commands that do not apply are left out.
 #[derive(Clone, Debug, PartialEq)]

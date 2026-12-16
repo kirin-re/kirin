@@ -110,7 +110,12 @@ impl storage::Host for State {
         }
     }
 
-    fn addresses_with(&mut self, key: String, start: u64, limit: u32) -> wasmtime::Result<Vec<u64>> {
+    fn addresses_with(
+        &mut self,
+        key: String,
+        start: u64,
+        limit: u32,
+    ) -> wasmtime::Result<Vec<u64>> {
         match self.call(Call::Storage(proto::Call::AddressesWith {
             key,
             start,

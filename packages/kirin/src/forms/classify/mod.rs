@@ -93,7 +93,8 @@ pub fn apply_to_selection(
 ) {
     let app = App::get();
     let Some(document) = crate::project::knowledge::document(&context.program.image) else {
-        app.notifications.show(at, Tone::Warning, tr!("project-busy"));
+        app.notifications
+            .show(at, Tone::Warning, tr!("project-busy"));
         return;
     };
     // Disassembling at a cursor seeds automatic analysis there, which follows the flow from it. A

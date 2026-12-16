@@ -166,12 +166,12 @@ impl ResidentProcess {
     ) -> Result<Self, Error> {
         let mut command = engine_command(executable, Some(PROCESS_MEMORY));
         command
-           .stdin(Stdio::piped())
-           .stdout(Stdio::piped())
-           .stderr(Stdio::piped());
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut child = command
-           .spawn()
-           .map_err(|e| Error::Start(format!("{}: {e}", executable.display())))?;
+            .spawn()
+            .map_err(|e| Error::Start(format!("{}: {e}", executable.display())))?;
         let mut stdin = child.stdin.take().expect("piped stdin");
         let messages = read_messages(child.stdout.take().expect("piped stdout"));
         let diagnostics = Some(log_diagnostics(child.stderr.take().expect("piped stderr")));
@@ -215,9 +215,9 @@ impl ResidentProcess {
                 return Err(Error::TimedOut);
             }
             if self
-               .watch
-               .resident()
-               .is_some_and(|resident| resident > PROCESS_MEMORY)
+                .watch
+                .resident()
+                .is_some_and(|resident| resident > PROCESS_MEMORY)
             {
                 return Err(Error::Memory);
             }
@@ -230,7 +230,7 @@ impl ResidentProcess {
                 }
                 Ok(Ok(Envelope {
                     payload: Message::Call(call),
-                   ..
+                    ..
                 })) => {
                     let reply = Envelope {
                         id,
@@ -241,7 +241,7 @@ impl ResidentProcess {
                 }
                 Ok(Ok(Envelope {
                     payload: Message::Log { level, text },
-                   ..
+                    ..
                 })) => report(Report::Log { level, text }),
                 Ok(Ok(Envelope {
                     payload:
@@ -250,7 +250,7 @@ impl ResidentProcess {
                             total,
                             message,
                         },
-                   ..
+                    ..
                 })) => report(Report::Progress {
                     done,
                     total,
@@ -264,7 +264,7 @@ impl ResidentProcess {
                             done,
                             total,
                         },
-                   ..
+                    ..
                 })) => report(Report::ProgressSet {
                     id,
                     message,
@@ -273,19 +273,19 @@ impl ResidentProcess {
                 }),
                 Ok(Ok(Envelope {
                     payload: Message::ProgressClear { id },
-                   ..
+                    ..
                 })) => report(Report::ProgressClear { id }),
                 Ok(Ok(Envelope {
                     payload: Message::Notify { tone, message },
-                   ..
+                    ..
                 })) => report(Report::Notify { tone, message }),
                 Ok(Ok(Envelope {
                     payload: Message::InvalidatePanel { panel },
-                   ..
+                    ..
                 })) => report(Report::InvalidatePanel { panel }),
                 Ok(Ok(Envelope {
                     payload: Message::Done(result),
-                   ..
+                    ..
                 })) => {
                     return result.map_err(Error::Failed);
                 }
@@ -294,10 +294,10 @@ impl ResidentProcess {
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     let status = self.child.wait();
                     let last = self
-                       .diagnostics
-                       .take()
-                       .and_then(|handle| handle.join().ok())
-                       .unwrap_or_default();
+                        .diagnostics
+                        .take()
+                        .and_then(|handle| handle.join().ok())
+                        .unwrap_or_default();
                     return Err(Error::Crashed(match status {
                         Ok(status) => format!("{status}: {last}"),
                         Err(error) => error.to_string(),
@@ -355,8 +355,8 @@ pub struct Host {
 impl std::fmt::Debug for Host {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Host")
-           .field("executable", &self.executable)
-           .finish_non_exhaustive()
+            .field("executable", &self.executable)
+            .finish_non_exhaustive()
     }
 }
 
@@ -392,9 +392,9 @@ impl Host {
     fn slot(&self, workspace_id: u64, component: &Path) -> Arc<ResidentSlot> {
         let mut residents = self.residents.lock().expect("extension host pool lock");
         residents
-           .entry((workspace_id, component.to_path_buf()))
-           .or_insert_with(|| Arc::new(ResidentSlot::new()))
-           .clone()
+            .entry((workspace_id, component.to_path_buf()))
+            .or_insert_with(|| Arc::new(ResidentSlot::new()))
+            .clone()
     }
 
     /// Stops all resident host processes for `component` across every workspace.
@@ -402,13 +402,13 @@ impl Host {
         let removed: Vec<_> = {
             let mut residents = self.residents.lock().expect("extension host pool lock");
             let keys: Vec<_> = residents
-               .keys()
-               .filter(|(_, path)| path == component)
-               .cloned()
-               .collect();
+                .keys()
+                .filter(|(_, path)| path == component)
+                .cloned()
+                .collect();
             keys.into_iter()
-               .filter_map(|key| residents.remove(&key))
-               .collect()
+                .filter_map(|key| residents.remove(&key))
+                .collect()
         };
         for slot in removed {
             if let Some(process) = slot.process.lock().expect("resident process lock").take() {
@@ -435,13 +435,13 @@ impl Host {
         let removed: Vec<_> = {
             let mut residents = self.residents.lock().expect("extension host pool lock");
             let keys: Vec<_> = residents
-               .keys()
-               .filter(|(ws, _)| *ws == workspace_id)
-               .cloned()
-               .collect();
+                .keys()
+                .filter(|(ws, _)| *ws == workspace_id)
+                .cloned()
+                .collect();
             keys.into_iter()
-               .filter_map(|key| residents.remove(&key))
-               .collect()
+                .filter_map(|key| residents.remove(&key))
+                .collect()
         };
         for slot in removed {
             if let Some(process) = slot.process.lock().expect("resident process lock").take() {
@@ -673,10 +673,10 @@ impl Host {
         report: impl FnMut(Report),
     ) -> Result<(), Error> {
         let has_slot = self
-           .residents
-           .lock()
-           .expect("extension host pool lock")
-           .contains_key(&(workspace_id, component.to_path_buf()));
+            .residents
+            .lock()
+            .expect("extension host pool lock")
+            .contains_key(&(workspace_id, component.to_path_buf()));
         if !has_slot {
             return Ok(());
         }
@@ -711,10 +711,10 @@ impl Host {
         cancel: &Cancellation,
     ) -> Result<(), Error> {
         let has_slot = self
-           .residents
-           .lock()
-           .expect("extension host pool lock")
-           .contains_key(&(workspace_id, component.to_path_buf()));
+            .residents
+            .lock()
+            .expect("extension host pool lock")
+            .contains_key(&(workspace_id, component.to_path_buf()));
         if !has_slot {
             return Ok(());
         }
@@ -982,13 +982,13 @@ fn write_manifest_cache(digest: &str, manifest: &Manifest) {
         manifest: manifest.clone(),
     };
     let written = path
-       .parent()
-       .map_or(Ok(()), std::fs::create_dir_all)
-       .and_then(|()| {
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| {
             serde_json::to_vec(&cached).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
         })
-       .and_then(|bytes| std::fs::write(&temporary, bytes))
-       .and_then(|()| std::fs::rename(&temporary, &path));
+        .and_then(|bytes| std::fs::write(&temporary, bytes))
+        .and_then(|()| std::fs::rename(&temporary, &path));
     if written.is_err() {
         let _ = std::fs::remove_file(&temporary);
     }

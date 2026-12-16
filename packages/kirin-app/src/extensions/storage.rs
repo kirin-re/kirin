@@ -51,8 +51,8 @@ impl StagedStorage {
         let user_path = user_storage_path(extensions_folder, extension_id);
         let user_values = read_map_file(&user_path);
         let project_values = project_payload
-           .and_then(|v| serde_json::from_value::<BTreeMap<String, String>>(v.clone()).ok())
-           .unwrap_or_default();
+            .and_then(|v| serde_json::from_value::<BTreeMap<String, String>>(v.clone()).ok())
+            .unwrap_or_default();
         Self {
             extension_id: extension_id.to_owned(),
             user_path,
@@ -73,7 +73,7 @@ impl StagedStorage {
             return Ok(());
         }
         write_map_file(&self.user_path, &self.user_values)
-           .map_err(|e| format!("Cannot save extension storage: {e}"))
+            .map_err(|e| format!("Cannot save extension storage: {e}"))
     }
 
     /// Returns the project `extension_data` namespace (`extension.<id>`) and JSON payload if
@@ -96,8 +96,8 @@ pub fn user_storage_path(extensions_folder: &Path, extension_id: &str) -> PathBu
 /// Returns the size in bytes of an extension's user-scope storage file, or `0` if none exists.
 pub fn user_storage_bytes(extensions_folder: &Path, extension_id: &str) -> u64 {
     std::fs::metadata(user_storage_path(extensions_folder, extension_id))
-       .map(|meta| meta.len())
-       .unwrap_or(0)
+        .map(|meta| meta.len())
+        .unwrap_or(0)
 }
 
 /// Deletes an extension's user-scope storage file if present.
@@ -115,9 +115,9 @@ pub fn clear_user_storage(extensions_folder: &Path, extension_id: &str) -> io::R
 
 fn read_map_file(path: &Path) -> BTreeMap<String, String> {
     std::fs::read(path)
-       .ok()
-       .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-       .unwrap_or_default()
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
 }
 
 fn write_map_file(path: &Path, map: &BTreeMap<String, String>) -> io::Result<()> {
@@ -126,8 +126,10 @@ fn write_map_file(path: &Path, map: &BTreeMap<String, String>) -> io::Result<()>
     }
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
     let bytes = serde_json::to_vec(map)
-       .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    if let Err(error) = std::fs::write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, path)) {
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    if let Err(error) =
+        std::fs::write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, path))
+    {
         let _ = std::fs::remove_file(&temporary);
         return Err(error);
     }
@@ -166,11 +168,11 @@ impl Session<'_> {
                 };
                 let cap = limit.min(PAGE) as usize;
                 let keys = map
-                   .keys()
-                   .filter(|key| key.starts_with(&prefix) && key.as_str() > after.as_str())
-                   .take(cap)
-                   .cloned()
-                   .collect();
+                    .keys()
+                    .filter(|key| key.starts_with(&prefix) && key.as_str() > after.as_str())
+                    .take(cap)
+                    .cloned()
+                    .collect();
                 Return::Keys(keys)
             }
             Call::AddressData { address, key } => {
@@ -193,10 +195,10 @@ impl Session<'_> {
             Call::AddressesWith { key, start, limit } => {
                 let property = address_property(&self.storage.extension_id, &key);
                 let mut addresses: BTreeSet<u64> = self
-                   .knowledge
-                   .addresses_with_property(self.program, &property)
-                   .into_iter()
-                   .collect();
+                    .knowledge
+                    .addresses_with_property(self.program, &property)
+                    .into_iter()
+                    .collect();
                 for (address, present) in self.batch.staged_addresses_for_property(
                     &self.program.image,
                     &self.program.address_space,
@@ -280,13 +282,13 @@ impl Session<'_> {
         }
         let property = address_property(&self.storage.extension_id, key);
         self.knowledge
-           .batch_extension_data(
+            .batch_extension_data(
                 &mut self.batch,
                 self.program,
                 self.program.location(address),
                 property,
                 value,
             )
-           .map_err(CallError::Invalid)
+            .map_err(CallError::Invalid)
     }
 }

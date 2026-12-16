@@ -22,8 +22,8 @@ use kirin_core::raw_image::RawImage;
 use zdock::Dock;
 use zgui::prelude::*;
 
-use crate::workspace::palette::Request;
 use crate::widgets::dialogs::{Modal, Prompt, modal_open, show_prompt};
+use crate::workspace::palette::Request;
 use crate::workspace::session::Layout;
 
 /// State shared by every window with a dock, main or detached.
@@ -71,7 +71,9 @@ impl Frame {
 
     /// Shows a toast in this window.
     pub fn toast(self, tone: Tone, message: impl Into<String>) {
-        App::get().notifications.show(self.window_id(), tone, message);
+        App::get()
+            .notifications
+            .show(self.window_id(), tone, message);
     }
 
     /// Returns `true` if this is a detached window.

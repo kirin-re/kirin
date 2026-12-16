@@ -5,15 +5,8 @@ use serde::{Deserialize, Serialize};
 /// Call of the `instructions` interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
-    Instructions {
-        start: u64,
-        limit: u32,
-    },
-    FunctionInstructions {
-        entry: u64,
-        start: u64,
-        limit: u32,
-    },
+    Instructions { start: u64, limit: u32 },
+    FunctionInstructions { entry: u64, start: u64, limit: u32 },
 }
 
 /// Answer to an `instructions` [`Call`].

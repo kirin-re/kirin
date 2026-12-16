@@ -274,7 +274,8 @@ pub fn run(model: ProgramModel, id: &str, here: Option<WindowHandle>) {
         subject: None,
         source: kirin_app::extensions::InvocationSource::ContextMenu,
     };
-    if let Some(frame) = crate::workspace::dock::workspaces::Workspaces::get().asked_in(&invocation) {
+    if let Some(frame) = crate::workspace::dock::workspaces::Workspaces::get().asked_in(&invocation)
+    {
         crate::workspace::commands::dispatch::run(frame, id);
     }
 }

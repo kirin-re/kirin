@@ -50,7 +50,10 @@ pub use commands::{
     AppliesTo, Command, DecompilerToken, DecompilerTokenKind, Invocation, InvocationSource, Subject,
 };
 pub use common::{CallError, Permission};
-pub use data::{ArrayType, Classification as DataClassification, ClassifiedRange as DataClassifiedRange, DataType as ExtensionDataType, Scalar as DataScalar, StringEncoding, TypedData};
+pub use data::{
+    ArrayType, Classification as DataClassification, ClassifiedRange as DataClassifiedRange,
+    DataType as ExtensionDataType, Scalar as DataScalar, StringEncoding, TypedData,
+};
 pub use dialogs::{ConfirmButton, DialogFile, Form as DialogForm};
 pub use functions::Function;
 pub use instructions::Instruction;
@@ -64,14 +67,17 @@ pub use program::{ProgramInfo, Region};
 pub use references::Reference;
 pub use service::{Activation, ServiceConfig, ServiceEvent, ServiceEventPayload};
 pub use storage::Scope;
-pub use workspace::{OpenedProject, ProjectState};
-pub use types::{EnumBody, EnumMember, MAX_TYPE_SOURCE_BYTES, RecordBody, StructField, TypeBody, TypeDefinition, TypeKind as ExtensionTypeKind, TypeSummary};
+pub use types::{
+    EnumBody, EnumMember, MAX_TYPE_SOURCE_BYTES, RecordBody, StructField, TypeBody, TypeDefinition,
+    TypeKind as ExtensionTypeKind, TypeSummary,
+};
 pub use ui::{
     AddressLink, ButtonNode, ButtonStyle, CheckboxNode, ChoiceField, EmptyStateNode, Field,
     FieldKind, FieldValue, MAX_TREE_DEPTH, MAX_TREE_NODES, NodeKind, NumberField, NumberInputNode,
     ProgressNode, SelectNode, TableCell, TableColumn, TableNode, TableRow, TableSort, TextField,
     TextInputNode, TextNode, TextStyle, TreeItem, TreeNode, ViewNode, ViewTree,
 };
+pub use workspace::{OpenedProject, ProjectState};
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -166,28 +172,18 @@ pub enum Request {
     },
     /// Asks the panel for its opaque saved session state. Outcome is
     /// [`Outcome::PanelState`].
-    SavePanel {
-        panel: String,
-    },
+    SavePanel { panel: String },
     /// Notifies the extension that a panel was closed. Outcome is
     /// [`Outcome::PanelClosed`].
-    ClosePanel {
-        panel: String,
-    },
+    ClosePanel { panel: String },
     /// Starts the extension's per-workspace background service.
-    StartService {
-        network: NetworkPolicy,
-    },
+    StartService { network: NetworkPolicy },
     /// Delivers a subscribed workspace/program event to a running service.
-    ServiceEvent {
-        event: ServiceEventPayload,
-    },
+    ServiceEvent { event: ServiceEventPayload },
     /// Stops the extension's background service cleanly.
     StopService,
     /// Updates the active network policy of a resident host without restarting it.
-    SetNetworkPolicy {
-        network: NetworkPolicy,
-    },
+    SetNetworkPolicy { network: NetworkPolicy },
     /// Asks the resident host process to exit cleanly.
     Shutdown,
 }

@@ -68,8 +68,8 @@ fn make_session<'a>(
         resolved_prefs,
         storage_root,
     )
-   .with_source(ctx.source)
-   .with_cancel(cancel.clone());
+    .with_source(ctx.source)
+    .with_cancel(cancel.clone());
     if let Some(answerer) = ctx.dialogs {
         session = session.with_dialogs(manifest.name.clone(), cancel.clone(), answerer);
     }
@@ -100,7 +100,7 @@ pub fn open_panel_on_snapshot(
     let default_folder = folder();
     let mut session = make_session(ctx, &default_folder, cancel);
     let tree = host
-       .open_panel(
+        .open_panel(
             &extension_path,
             &panel_id,
             saved_state,
@@ -110,7 +110,7 @@ pub fn open_panel_on_snapshot(
             |call| session.answer(call),
             report,
         )
-       .map_err(|error| match error {
+        .map_err(|error| match error {
             Error::Cancelled => RunError::Cancelled,
             error => RunError::Failed(error_text(&error)),
         })?;
@@ -153,7 +153,7 @@ pub fn panel_event_on_snapshot(
     let default_folder = folder();
     let mut session = make_session(ctx, &default_folder, cancel);
     let tree = host
-       .panel_event(
+        .panel_event(
             &extension_path,
             &panel_id,
             event,
@@ -163,7 +163,7 @@ pub fn panel_event_on_snapshot(
             |call| session.answer(call),
             report,
         )
-       .map_err(|error| match error {
+        .map_err(|error| match error {
             Error::Cancelled => RunError::Cancelled,
             error => RunError::Failed(error_text(&error)),
         })?;
@@ -226,7 +226,7 @@ pub fn panel_rows_on_snapshot(
         |call| session.answer(call),
         report,
     )
-   .map_err(|error| match error {
+    .map_err(|error| match error {
         Error::Cancelled => RunError::Cancelled,
         error => RunError::Failed(error_text(&error)),
     })
@@ -254,7 +254,7 @@ pub fn save_panel_on_snapshot(
         |call| session.answer(call),
         report,
     )
-   .map_err(|error| match error {
+    .map_err(|error| match error {
         Error::Cancelled => RunError::Cancelled,
         error => RunError::Failed(error_text(&error)),
     })
@@ -282,12 +282,11 @@ pub fn close_panel_on_snapshot(
         |call| session.answer(call),
         report,
     )
-   .map_err(|error| match error {
+    .map_err(|error| match error {
         Error::Cancelled => RunError::Cancelled,
         error => RunError::Failed(error_text(&error)),
     })
 }
-
 
 /// Best-effort `close-panel` notification used when a UI panel unmounts without a live program
 /// snapshot.
@@ -374,8 +373,8 @@ impl PanelQueue {
             return Some(PanelWork::Event(event));
         }
         self.pending_cursor
-           .take()
-           .map(|addr| PanelWork::Event(PanelEvent::CursorMoved(addr)))
+            .take()
+            .map(|addr| PanelWork::Event(PanelEvent::CursorMoved(addr)))
     }
 
     /// Clears all queued work (used on reload or close).

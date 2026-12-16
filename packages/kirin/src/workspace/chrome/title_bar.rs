@@ -9,8 +9,8 @@ use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 
 use crate::widgets::window::{Side, WindowControlsProps};
-use crate::workspace::frame::Workspace;
 use crate::workspace::commands::menus::{MenuBarProps, MenuOverflowProps};
+use crate::workspace::frame::Workspace;
 
 /// Returns `true` if the menus are collapsed because they do not fit beside the wordmark.
 ///
@@ -48,7 +48,8 @@ pub fn TitleBar(workspace: Workspace) -> impl IntoView {
         move || window.no_drag_handler()
     };
     let keep_menus = keep.clone();
-    let close = UnsyncCallback::new(move |()| crate::workspace::session::projects::close_window(workspace));
+    let close =
+        UnsyncCallback::new(move |()| crate::workspace::session::projects::close_window(workspace));
     view! {
         row(class = "kirin-titlebar", on:pointer_down = drag) {
             WindowControls(side = Side::Start, on_close = close)

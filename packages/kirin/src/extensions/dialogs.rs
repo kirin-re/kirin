@@ -13,20 +13,19 @@ use std::time::Duration;
 
 use kirin_app::extensions::{
     CallError, Cancellation, ConfirmButton, DialogFile, DialogForm, DialogRequest, DialogResponse,
-    Field, FieldKind,
-    FieldValue,
+    Field, FieldKind, FieldValue,
     dialogs::{MAX_OPEN_FILE_BYTES, base_file_name},
 };
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
+use super::fields::{
+    render_checkbox, render_number_input, render_select, render_text_input, validate_number,
+};
 use crate::forms::frame::autofocus;
 use crate::state::tasks;
 use crate::widgets::dialogs::{
     Choice, Modal, PickFile, Prompt, SaveFile, pick_file, save_file, show_modal, show_prompt,
-};
-use super::fields::{
-    render_checkbox, render_number_input, render_select, render_text_input, validate_number,
 };
 
 /// How often the worker checks [`Cancellation`] while blocked on a dialog, and how often the UI
@@ -123,11 +122,7 @@ fn dismissed_for(request: &DialogRequest) -> DialogResponse {
     }
 }
 
-async fn handle_request(
-    window: Option<WindowId>,
-    pending: PendingDialog,
-    cancel: Cancellation,
-) {
+async fn handle_request(window: Option<WindowId>, pending: PendingDialog, cancel: Cancellation) {
     let PendingDialog { request, reply } = pending;
     match request {
         DialogRequest::OpenFile {
@@ -318,10 +313,13 @@ fn show_confirm(
             "extension-dialog-attribution",
             extension = extension.as_str()
         ))
-        .with_leading_choice(Choice::destructive(tr!("extension-dialog-stop"), move || {
-            stop_cancel.cancel();
-            stop_send(DialogResponse::Confirm(None));
-        }))
+        .with_leading_choice(Choice::destructive(
+            tr!("extension-dialog-stop"),
+            move || {
+                stop_cancel.cancel();
+                stop_send(DialogResponse::Confirm(None));
+            },
+        ))
         .with_choices(choices)
         .on_dismiss(move || dismiss_send(DialogResponse::Confirm(None)));
 
@@ -354,7 +352,10 @@ fn show_input(
     let fallback = reply.clone();
     let shown = show_modal(window, move |modal| {
         let once = ReplyOnce::new(modal, reply, DialogResponse::Input(None), cancel.clone());
-        let attribution = tr!("extension-dialog-attribution", extension = extension.as_str());
+        let attribution = tr!(
+            "extension-dialog-attribution",
+            extension = extension.as_str()
+        );
         let cancel = StoredValue::new_local(cancel);
         let attribution = StoredValue::new_local(attribution);
         let title = StoredValue::new_local(title);
@@ -453,7 +454,10 @@ fn show_choose(
     let fallback = reply.clone();
     let shown = show_modal(window, move |modal| {
         let once = ReplyOnce::new(modal, reply, DialogResponse::Choose(None), cancel.clone());
-        let attribution = tr!("extension-dialog-attribution", extension = extension.as_str());
+        let attribution = tr!(
+            "extension-dialog-attribution",
+            extension = extension.as_str()
+        );
         let cancel = StoredValue::new_local(cancel);
         let attribution = StoredValue::new_local(attribution);
         let title = StoredValue::new_local(title);
@@ -637,7 +641,10 @@ fn show_form_dialog(
     let fallback = reply.clone();
     let shown = show_modal(window, move |modal| {
         let once = ReplyOnce::new(modal, reply, DialogResponse::Form(None), cancel.clone());
-        let attribution = tr!("extension-dialog-attribution", extension = extension.as_str());
+        let attribution = tr!(
+            "extension-dialog-attribution",
+            extension = extension.as_str()
+        );
         let cancel = StoredValue::new_local(cancel);
         let attribution = StoredValue::new_local(attribution);
         let form = StoredValue::new_local(form);
@@ -698,9 +705,7 @@ fn FormBody(
                         }
                     }
                 }
-                FieldState::Checkbox(sig) => {
-                    values.push(FieldValue::Checkbox(sig.get_untracked()))
-                }
+                FieldState::Checkbox(sig) => values.push(FieldValue::Checkbox(sig.get_untracked())),
                 FieldState::Choice(sig) => values.push(FieldValue::Choice(sig.get_untracked())),
             }
         }
@@ -795,7 +800,14 @@ fn build_field_control(field: Field, focus: bool) -> (FieldState, AnyView) {
                     .unwrap_or_default()
             };
             let sig = RwSignal::new_local(initial);
-            let view = render_select(sig, Some(label.clone()), label, description, c.options, None);
+            let view = render_select(
+                sig,
+                Some(label.clone()),
+                label,
+                description,
+                c.options,
+                None,
+            );
             (FieldState::Choice(sig), view)
         }
     }

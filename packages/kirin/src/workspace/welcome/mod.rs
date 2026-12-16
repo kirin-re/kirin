@@ -13,8 +13,8 @@ use crate::Boxed;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-use crate::workspace::frame::Workspace;
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Workspace;
 
 mod sky;
 

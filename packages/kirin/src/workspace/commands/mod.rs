@@ -14,8 +14,8 @@ use crate::state::commands::{CommandState, Invocation};
 use kirin_app::commands::{self, Command};
 use zgui::prelude::*;
 
-use crate::workspace::frame::{Frame, Workspace};
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::{Frame, Workspace};
 
 /// Returns the workspace that a command acts on, or `None` if its window has closed.
 fn workspace(invocation: &Invocation) -> Option<Workspace> {
@@ -76,11 +76,20 @@ pub fn register() {
             crate::workspace::session::projects::close_project(workspace, image);
         }
     });
-    on_workspace(&commands::CANCEL_ANALYSIS, crate::workspace::session::import::cancel);
+    on_workspace(
+        &commands::CANCEL_ANALYSIS,
+        crate::workspace::session::import::cancel,
+    );
 
     // Layout and tabs.
-    on_workspace(&commands::RESET_LAYOUT, crate::workspace::dock::layout::reset);
-    on_workspace(&commands::RESTORE_LAYOUT, crate::workspace::dock::layout::restore);
+    on_workspace(
+        &commands::RESET_LAYOUT,
+        crate::workspace::dock::layout::reset,
+    );
+    on_workspace(
+        &commands::RESTORE_LAYOUT,
+        crate::workspace::dock::layout::restore,
+    );
     on_workspace(
         &commands::MOVE_PANEL,
         crate::workspace::dock::panel_movement::open,
@@ -156,8 +165,8 @@ pub fn register() {
         if let Some(folder) = kirin_app::diagnostics::logs_directory() {
             let _ = std::fs::create_dir_all(&folder);
             if let Err(error) = opener::open(&folder) {
-                                log::warn!(target: "kirin::ui", "Could not open {}: {error}", folder.display());
-                            }
+                log::warn!(target: "kirin::ui", "Could not open {}: {error}", folder.display());
+            }
         }
     });
 }

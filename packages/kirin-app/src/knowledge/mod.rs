@@ -196,7 +196,10 @@ impl Batch {
         program: &Program,
         id: TypeId,
     ) {
-        let existed_as_user = base.user_types(program).get(&id).is_some_and(Option::is_some);
+        let existed_as_user = base
+            .user_types(program)
+            .get(&id)
+            .is_some_and(Option::is_some);
         self.referenced_types
             .insert((program.image.clone(), id, existed_as_user));
     }
@@ -644,7 +647,10 @@ impl Knowledge {
 
     /// Returns the JSON payload stored in the project's `extension_data` table under `namespace`.
     pub fn extension_payload(&self, namespace: &str) -> Option<&serde_json::Value> {
-        self.project.extensions.get(namespace).map(|data| &data.value)
+        self.project
+            .extensions
+            .get(namespace)
+            .map(|data| &data.value)
     }
 
     /// Writes `value` into the project's `extension_data` table under `namespace` and returns the

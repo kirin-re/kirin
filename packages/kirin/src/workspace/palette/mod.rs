@@ -18,8 +18,8 @@ use zgui_ui::prelude::*;
 use crate::Boxed;
 use crate::widgets::{IconProps, icons};
 
-use crate::workspace::frame::Frame;
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Frame;
 
 /// Open palette.
 #[derive(Clone, PartialEq)]

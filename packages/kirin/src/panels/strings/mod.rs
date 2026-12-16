@@ -324,7 +324,10 @@ mod tests {
         assert_eq!(parse_saved_query(&serde_json::Value::Null).unwrap(), "");
         assert_eq!(parse_saved_query(&json!({})).unwrap(), "");
         assert_eq!(parse_saved_query(&json!({ "query": null })).unwrap(), "");
-        assert_eq!(parse_saved_query(&json!({ "query": "http" })).unwrap(), "http");
+        assert_eq!(
+            parse_saved_query(&json!({ "query": "http" })).unwrap(),
+            "http"
+        );
     }
 
     #[test]

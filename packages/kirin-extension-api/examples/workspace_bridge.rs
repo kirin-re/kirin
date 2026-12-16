@@ -14,8 +14,8 @@
 use std::sync::{Mutex, OnceLock};
 
 use kirin_extension_api::{
-    annotations, commands, dialogs, functions, log, manifest, notifications, panels,
-    preferences, prelude::*, program, service, transactions, ui, workspace,
+    annotations, commands, dialogs, functions, log, manifest, notifications, panels, preferences,
+    prelude::*, program, service, transactions, ui, workspace,
 };
 
 const PROGRESS_SLOT: &str = "bridge";
@@ -212,7 +212,11 @@ impl Panels for WorkspaceBridge {
         if panel != PANEL_ID {
             return None;
         }
-        let filter = panel_state().lock().expect("panel state lock").filter.clone();
+        let filter = panel_state()
+            .lock()
+            .expect("panel state lock")
+            .filter
+            .clone();
         (!filter.is_empty()).then_some(filter)
     }
 
@@ -231,7 +235,10 @@ impl Service for WorkspaceBridge {
         );
         notifications::notify(
             notifications::Tone::Info,
-            &format!("Workspace Bridge active on workspace #{}", state.workspace_id),
+            &format!(
+                "Workspace Bridge active on workspace #{}",
+                state.workspace_id
+            ),
         );
         Ok(())
     }
@@ -244,7 +251,12 @@ impl Service for WorkspaceBridge {
                 if auto_annotate_enabled()
                     && let Some(first) = funcs.first()
                 {
-                    notifications::set_progress(PROGRESS_SLOT, &format!("Annotating {}", info.name), 0, 1);
+                    notifications::set_progress(
+                        PROGRESS_SLOT,
+                        &format!("Annotating {}", info.name),
+                        0,
+                        1,
+                    );
                     if let Err(err) = annotate_entry_in_transaction(first.entry, &info.name) {
                         log::log(
                             log::Level::Warning,
@@ -352,7 +364,10 @@ fn build_panel_tree(st: &PanelState) -> ui::ViewTree {
             disabled: false,
         }),
     );
-    let toolbar = push(None, ui::NodeKind::Row(vec![filter, annotate_btn, refresh_btn]));
+    let toolbar = push(
+        None,
+        ui::NodeKind::Row(vec![filter, annotate_btn, refresh_btn]),
+    );
 
     let body = if st.rows.is_empty() {
         push(
@@ -382,7 +397,10 @@ fn build_panel_tree(st: &PanelState) -> ui::ViewTree {
         )
     };
 
-    let root = push(None, ui::NodeKind::Column(vec![heading, meta, toolbar, body]));
+    let root = push(
+        None,
+        ui::NodeKind::Column(vec![heading, meta, toolbar, body]),
+    );
     ui::ViewTree { root, nodes }
 }
 

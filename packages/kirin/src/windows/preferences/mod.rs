@@ -8,8 +8,8 @@
 mod analysis;
 mod appearance;
 pub mod fonts;
-mod program_view;
 mod parts;
+mod program_view;
 mod shortcuts;
 
 use std::cell::{Cell, RefCell};

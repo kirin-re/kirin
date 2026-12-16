@@ -116,9 +116,10 @@ pub async fn save_file(request: SaveFile) -> Option<PathBuf> {
 /// The toast goes to the window that registered last.
 fn report(message: String) {
     match crate::state::App::current() {
-        Some(app) => app
-            .notifications
-            .show(None, crate::widgets::notifications::Tone::Error, message),
+        Some(app) => {
+            app.notifications
+                .show(None, crate::widgets::notifications::Tone::Error, message)
+        }
         None => log::error!(target: "kirin::ui", "{message}"),
     }
 }

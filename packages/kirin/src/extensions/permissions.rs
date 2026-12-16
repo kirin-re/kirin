@@ -9,8 +9,8 @@ use zgui::prelude::*;
 
 use crate::Boxed;
 use crate::widgets::alert_strip::{AlertStripProps, Density, Tone as AlertTone};
-use crate::widgets::{IconProps, icons};
 use crate::widgets::dialogs::{Choice, Prompt};
+use crate::widgets::{IconProps, icons};
 
 /// Context in which a permission approval prompt is shown.
 pub enum ApprovalContext {
@@ -113,10 +113,7 @@ pub fn render_capabilities_list(requested: &RequestedCapabilities) -> AnyView {
 }
 
 fn render_items(items: &[CapabilityItem]) -> AnyView {
-    install_stylesheet(
-        "kirin-ext-perm-prompt",
-        include_str!("permissions.css"),
-    );
+    install_stylesheet("kirin-ext-perm-prompt", include_str!("permissions.css"));
     let rows: Vec<AnyView> = items.iter().map(render_item).collect();
     AnyView::new(view! {
         column(class = "kirin-perm-prompt__list") {

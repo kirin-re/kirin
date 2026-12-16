@@ -18,9 +18,9 @@ use zgui::prelude::*;
 use crate::state::App;
 use crate::state::menus::PlaceEntry;
 use crate::workspace::commands::availability;
-use crate::workspace::frame::Workspace;
 use crate::workspace::commands::menus::{Entry, entries};
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Workspace;
 
 /// If true, the system draws the menubar. This is the case on macOS.
 pub const NATIVE: bool = cfg!(target_os = "macos");

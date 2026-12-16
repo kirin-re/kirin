@@ -37,7 +37,11 @@ fn knowledge_command(command: &Command, run: impl Fn(ProgramContext, Option<Wind
 }
 
 /// Applies `kind` to the selection of the active view.
-fn apply_classification(context: ProgramContext, kind: Option<Classification>, at: Option<WindowId>) {
+fn apply_classification(
+    context: ProgramContext,
+    kind: Option<Classification>,
+    at: Option<WindowId>,
+) {
     let source = knowledge::source(&context);
     classify::apply_to_selection(context, kind, source, at);
 }

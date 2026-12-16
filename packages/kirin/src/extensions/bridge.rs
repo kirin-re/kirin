@@ -57,11 +57,11 @@ pub(super) fn answer_service_call(
             };
             let (reply_tx, reply_rx) = mpsc::sync_channel(1);
             if ws_tx
-               .send(PendingWorkspaceCall {
+                .send(PendingWorkspaceCall {
                     request,
                     reply: reply_tx,
                 })
-               .is_err()
+                .is_err()
             {
                 return proto::Return::Workspace(proto::workspace::Return::State(ProjectState {
                     workspace_id: ws_key,
@@ -91,9 +91,7 @@ pub(super) fn answer_service_call(
 }
 
 pub(super) fn default_no_program_return() -> proto::Return {
-    proto::Return::Transactions(proto::transactions::Return::Ack(Err(
-        CallError::NoProgram,
-    )))
+    proto::Return::Transactions(proto::transactions::Return::Ack(Err(CallError::NoProgram)))
 }
 
 pub(super) async fn drive_workspace_calls(
@@ -126,8 +124,8 @@ fn handle_workspace_request(
         WorkspaceRequest::State => {
             let open = workspace.occupied();
             let name = workspace
-               .active_context()
-               .map(|ctx| ctx.program.name.clone());
+                .active_context()
+                .map(|ctx| ctx.program.name.clone());
             proto::workspace::Return::State(ProjectState {
                 workspace_id: workspace.key,
                 open,
@@ -221,8 +219,9 @@ pub(crate) fn forward_report(id: &str, report: Report, tx: &mpsc::Sender<UiRepor
             let _ = tx.send(UiReport::Notify { tone, message });
         }
         Report::InvalidatePanel { panel } => {
-            let _ = tx.send(UiReport::InvalidatePanel { panel_id: (!panel.is_empty()).then_some(panel) });
+            let _ = tx.send(UiReport::InvalidatePanel {
+                panel_id: (!panel.is_empty()).then_some(panel),
+            });
         }
     }
 }
-

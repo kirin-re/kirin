@@ -17,8 +17,8 @@ use crate::state::commands::{CommandState, Invocation as CommandInvocation};
 use crate::state::owner::Owner;
 use crate::state::{App, tasks};
 use crate::widgets::notifications::Tone;
-use crate::workspace::frame::Workspace;
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Workspace;
 
 use super::grants::component_file_name;
 use super::services::{apply_ui_report, start_service_for_open_workspaces};
@@ -79,7 +79,6 @@ pub(super) fn register_command(
     );
 }
 
-
 fn ask_then_run(
     host: Host,
     workspace: Workspace,
@@ -92,18 +91,20 @@ fn ask_then_run(
     let manifest = &extension.manifest;
     let file_name = component_file_name(&extension);
     let (existing_grant, stored_prefs) = prefs.values.with_untracked(|values| {
-        let grant = values.extension_grants.get(&manifest.id).cloned().filter(|r| {
-            r.file_name.is_empty() || r.file_name == file_name
-        });
+        let grant = values
+            .extension_grants
+            .get(&manifest.id)
+            .cloned()
+            .filter(|r| r.file_name.is_empty() || r.file_name == file_name);
         let ext_prefs = values.extension_preferences.get(&manifest.id).cloned();
         (grant, ext_prefs)
     });
     let requested = extensions::requested_capabilities(manifest, stored_prefs.as_ref());
     if !extensions::needs_approval(&requested, existing_grant.as_ref(), &file_name) {
         let granted = existing_grant
-           .as_ref()
-           .map(|g| g.permissions.clone())
-           .unwrap_or_default();
+            .as_ref()
+            .map(|g| g.permissions.clone())
+            .unwrap_or_default();
         let (network, filesystem) =
             extensions::effective_policies(&requested, existing_grant.as_ref());
         start(
@@ -132,11 +133,8 @@ fn ask_then_run(
         let file_name = file_name.clone();
         let command_invocation = command_invocation.clone();
         std::rc::Rc::new(move || {
-            let record = extensions::approve_grant(
-                &requested,
-                file_name.clone(),
-                extension.sha256.clone(),
-            );
+            let record =
+                extensions::approve_grant(&requested, file_name.clone(), extension.sha256.clone());
             let id = extension.manifest.id.clone();
             let to_store = record.clone();
             prefs.edit(move |values| {
@@ -145,8 +143,7 @@ fn ask_then_run(
             if let Some(mgr) = manager() {
                 start_service_for_open_workspaces(mgr, Arc::clone(&extension));
             }
-            let (network, filesystem) =
-                extensions::effective_policies(&requested, Some(&record));
+            let (network, filesystem) = extensions::effective_policies(&requested, Some(&record));
             start(
                 host.clone(),
                 workspace,
@@ -165,16 +162,14 @@ fn ask_then_run(
         .get(index)
         .map(|c| c.label.clone())
         .unwrap_or_default();
-    workspace.frame.ask(
-        permissions::build_approval_prompt(
-            &extension,
-            &requested,
-            hash_changed,
-            permissions::ApprovalContext::Command { command_label },
-            on_allow,
-            std::rc::Rc::new(|| {}),
-        ),
-    );
+    workspace.frame.ask(permissions::build_approval_prompt(
+        &extension,
+        &requested,
+        hash_changed,
+        permissions::ApprovalContext::Command { command_label },
+        on_allow,
+        std::rc::Rc::new(|| {}),
+    ));
 }
 
 // Runs command `index` on a snapshot of the active program without marking the project busy, then
@@ -198,8 +193,8 @@ fn start(
     let image = context.program.image.clone();
     let Some(snapshot) = crate::project::knowledge::snapshot(&image) else {
         workspace
-           .frame
-           .toast(Tone::Warning, tr!("extension-project-busy"));
+            .frame
+            .toast(Tone::Warning, tr!("extension-project-busy"));
         return;
     };
     if running.with_untracked(Option::is_some) {
@@ -217,10 +212,13 @@ fn start(
         Some(tr!("extension-running", command = label.as_str())),
     );
 
-    let stored_prefs: Option<BTreeMap<String, serde_json::Value>> = app
-       .prefs
-       .values
-       .with_untracked(|values| values.extension_preferences.get(&extension.manifest.id).cloned());
+    let stored_prefs: Option<BTreeMap<String, serde_json::Value>> =
+        app.prefs.values.with_untracked(|values| {
+            values
+                .extension_preferences
+                .get(&extension.manifest.id)
+                .cloned()
+        });
 
     // The worker writes the latest progress here, and the UI copies it into the status bar.
     let progress: Arc<Mutex<Option<String>>> = Arc::default();
@@ -231,10 +229,8 @@ fn start(
     let cancel_worker = cancel.clone();
 
     let (dialog_sender, dialog_runner) = dialogs::bridge();
-    let dialog_task = tasks::run_with_reply(dialog_runner.drive(
-        workspace.frame.window_id(),
-        cancel.clone(),
-    ));
+    let dialog_task =
+        tasks::run_with_reply(dialog_runner.drive(workspace.frame.window_id(), cancel.clone()));
 
     let shown = label.clone();
     let ext_id_poll = extension.manifest.id.clone();
@@ -268,8 +264,7 @@ fn start(
     tasks::run(async move {
         let staged = zgui::reactive::blocking(move || {
             let command = &extension.manifest.commands[index];
-            let mut answer_dialog =
-                |req, cancel: &Cancellation| dialog_sender.answer(req, cancel);
+            let mut answer_dialog = |req, cancel: &Cancellation| dialog_sender.answer(req, cancel);
             extensions::run_on_snapshot(
                 &host,
                 Run {
@@ -291,7 +286,7 @@ fn start(
                 |report| record(&extension.manifest.id, report, &reported, &ui_report_tx),
             )
         })
-       .await;
+        .await;
         let _ = dialog_task.await;
 
         let outcome: Result<Option<String>, RunError> = match staged {
@@ -303,8 +298,8 @@ fn start(
         if let Some(mgr) = manager() {
             mgr.busy_extension.set(None);
             let next_seq = mgr
-               .panel_notice
-               .with_untracked(|n| n.as_ref().map_or(1, |(seq, _, _)| seq.wrapping_add(1)));
+                .panel_notice
+                .with_untracked(|n| n.as_ref().map_or(1, |(seq, _, _)| seq.wrapping_add(1)));
             let notice = match &outcome {
                 Ok(_) => PanelNotice::CommandFinished,
                 Err(RunError::Cancelled) => PanelNotice::HostFailed(tr!("extension-cancelled")),
@@ -351,7 +346,7 @@ pub(crate) async fn commit_to_project(
                 Err(error) => (latest, Err(error)),
             })
         })
-       .await;
+        .await;
         match committed {
             Ok(result) => result,
             Err(reason) => Err(RunError::Failed(reason)),
@@ -361,18 +356,19 @@ pub(crate) async fn commit_to_project(
             staged.storage.commit_user().map_err(RunError::Failed)?;
             Ok(staged.message)
         })
-       .await
+        .await
     }
 }
 
 // Resolves the extension `Invocation` from the desktop `CommandInvocation` and active selection.
 fn build_invocation(command: &CommandInvocation, selection: &Selection) -> Invocation {
-    let subject = command.subject.clone().unwrap_or_else(|| {
-        match selection.byte_ranges() {
+    let subject = command
+        .subject
+        .clone()
+        .unwrap_or_else(|| match selection.byte_ranges() {
             Some(ranges) if !ranges.is_empty() => Subject::Selection(ranges),
             _ => Subject::Address(selection.location().virtual_address),
-        }
-    });
+        });
     Invocation {
         subject,
         source: command.source,
@@ -439,7 +435,9 @@ fn record(
             let _ = ui_tx.send(UiReport::Notify { tone, message });
         }
         Report::InvalidatePanel { panel } => {
-            let _ = ui_tx.send(UiReport::InvalidatePanel { panel_id: (!panel.is_empty()).then_some(panel) });
+            let _ = ui_tx.send(UiReport::InvalidatePanel {
+                panel_id: (!panel.is_empty()).then_some(panel),
+            });
         }
     }
 }

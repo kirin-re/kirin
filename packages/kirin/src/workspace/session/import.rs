@@ -13,9 +13,9 @@ use crate::analysis::runs::{Choice, Target};
 use crate::forms::import_target::Destination;
 use crate::state::App;
 use crate::state::commands::Invocation;
-use crate::widgets::notifications::Tone;
 use crate::widgets::dialogs::PickFile;
 use crate::widgets::dialogs::pick_file;
+use crate::widgets::notifications::Tone;
 use kirin_app::analysis::open::{self, Member, PreparedProgram};
 use kirin_core::analysis::AnalysisOptions;
 use kirin_core::raw_image::RawImage;
@@ -159,9 +159,12 @@ pub fn run(workspace: Workspace, path: PathBuf, raw: Option<RawImage>) {
 /// Shows the raw-import wizard. `detected` is true if the file had no executable header.
 fn raw_wizard(workspace: Workspace, path: PathBuf, detected: bool) {
     let again = path.clone();
-    crate::forms::import_raw_binary::open(workspace.frame.window_id(), path, detected, move |raw| {
-        run(workspace, again.clone(), Some(raw))
-    });
+    crate::forms::import_raw_binary::open(
+        workspace.frame.window_id(),
+        path,
+        detected,
+        move |raw| run(workspace, again.clone(), Some(raw)),
+    );
 }
 
 /// Shows the static-library member picker and imports the chosen members into one project.

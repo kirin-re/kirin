@@ -219,7 +219,7 @@ fn an_extension_reads_the_program_and_edits_it_in_one_undo_step() {
                 preferences: None,
                 storage_folder: Some(&folder),
                 dialogs: None,
-            source: None,
+                source: None,
             },
             &Cancellation::default(),
             |report| reports.push(report),
@@ -340,8 +340,11 @@ fn lazy_resident_host_and_sections_on_sample_program() {
         "comment-prefix".to_owned(),
         serde_json::json!(42), // wrong type -> falls back to default
     )]);
-    let resolved_default =
-        extensions::preferences::resolve(&extension.manifest, Some(&invalid_stored), &extensions::FilesystemPolicy::None);
+    let resolved_default = extensions::preferences::resolve(
+        &extension.manifest,
+        Some(&invalid_stored),
+        &extensions::FilesystemPolicy::None,
+    );
     assert_eq!(
         resolved_default.get("comment-prefix"),
         Some(&PreferenceValue::Text("Called from".into()))
@@ -542,7 +545,10 @@ fn lazy_resident_host_and_sections_on_sample_program() {
     assert!(!reports.is_empty());
     assert!(extensions::user_storage_bytes(&folder, &extension.manifest.id) > 0);
     extensions::clear_user_storage(&folder, &extension.manifest.id).unwrap();
-    assert_eq!(extensions::user_storage_bytes(&folder, &extension.manifest.id), 0);
+    assert_eq!(
+        extensions::user_storage_bytes(&folder, &extension.manifest.id),
+        0
+    );
 
     // Run 2 on the same warm host: denied without permission.
     let denied = extensions::run(
@@ -748,4 +754,3 @@ fn lazy_resident_host_and_sections_on_sample_program() {
 
     host.stop_all();
 }
-

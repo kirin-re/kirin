@@ -13,8 +13,8 @@ use zgui::prelude::*;
 use crate::state::hub::WindowKey;
 use crate::state::{App, tasks};
 use crate::widgets::notifications::Tone;
-use crate::workspace::frame::Workspace;
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Workspace;
 
 use super::bridge::{
     PendingWorkspaceCall, answer_service_call, default_no_program_return, drive_workspace_calls,
@@ -28,9 +28,8 @@ use super::{ExtensionManager, MAX_PROGRESS_SLOTS, PanelNotice, UiReport, manager
 pub(crate) fn is_service_running(extension_id: &str) -> bool {
     let Some(mgr) = manager() else { return false };
     mgr.running_services
-       .with(|set| set.iter().any(|(_, id)| id == extension_id))
+        .with(|set| set.iter().any(|(_, id)| id == extension_id))
 }
-
 
 /// Called when a new main workspace window opens (including the welcome screen).
 /// Starts any enabled, approved `on-workspace-open` background services.
@@ -38,18 +37,18 @@ pub fn on_workspace_opened(workspace: Workspace) {
     let Some(mgr) = manager() else { return };
     let loaded = mgr.catalog.with_untracked(|cat| cat.loaded.clone());
     let disabled = App::get()
-       .prefs
-       .values
-       .with_untracked(|v| v.disabled_extensions.clone());
+        .prefs
+        .values
+        .with_untracked(|v| v.disabled_extensions.clone());
     for ext in loaded {
         if disabled.contains(&ext.manifest.id) || needs_approval(&ext) {
             continue;
         }
         if ext
-           .manifest
-           .service
-           .as_ref()
-           .is_some_and(|svc| svc.activation == Activation::OnWorkspaceOpen)
+            .manifest
+            .service
+            .as_ref()
+            .is_some_and(|svc| svc.activation == Activation::OnWorkspaceOpen)
         {
             start_service_in_workspace(mgr, workspace, ext);
         }
@@ -62,7 +61,7 @@ pub fn on_workspace_closed(key: WindowKey) {
     let Some(mgr) = manager() else { return };
     clear_workspace_activities(mgr, key);
     mgr.running_services
-       .update(|set| set.retain(|(ws, _)| *ws != key));
+        .update(|set| set.retain(|(ws, _)| *ws != key));
     let host = mgr.host.with_value(Host::clone);
     tasks::run(async move {
         zgui::reactive::blocking(move || host.stop_workspace(key)).await;
@@ -75,9 +74,9 @@ pub fn on_program_opened(workspace: Workspace) {
     let Some(mgr) = manager() else { return };
     let loaded = mgr.catalog.with_untracked(|cat| cat.loaded.clone());
     let disabled = App::get()
-       .prefs
-       .values
-       .with_untracked(|v| v.disabled_extensions.clone());
+        .prefs
+        .values
+        .with_untracked(|v| v.disabled_extensions.clone());
     for ext in loaded {
         if disabled.contains(&ext.manifest.id) || needs_approval(&ext) {
             continue;
@@ -86,8 +85,8 @@ pub fn on_program_opened(workspace: Workspace) {
             continue;
         };
         let is_running = mgr
-           .running_services
-           .with_untracked(|set| set.contains(&(workspace.key, ext.manifest.id.clone())));
+            .running_services
+            .with_untracked(|set| set.contains(&(workspace.key, ext.manifest.id.clone())));
         if !is_running && svc.activation == Activation::OnProgramOpen {
             start_service_in_workspace(mgr, workspace, Arc::clone(&ext));
         } else if is_running && svc.events.contains(&ServiceEvent::ProjectOpened) {
@@ -108,19 +107,21 @@ pub(super) fn stop_service(extension_id: &str) {
     clear_extension_activities_all(mgr, extension_id);
     let workspace_keys: Vec<WindowKey> = mgr.running_services.with_untracked(|set| {
         set.iter()
-           .filter(|(_, id)| id == extension_id)
-           .map(|(ws, _)| *ws)
-           .collect()
+            .filter(|(_, id)| id == extension_id)
+            .map(|(ws, _)| *ws)
+            .collect()
     });
     if workspace_keys.is_empty() {
         return;
     }
     mgr.running_services
-       .update(|set| set.retain(|(_, id)| id != extension_id));
-    let Some(extension) = mgr
-       .catalog
-       .with_untracked(|cat| cat.loaded.iter().find(|e| e.manifest.id == extension_id).cloned())
-    else {
+        .update(|set| set.retain(|(_, id)| id != extension_id));
+    let Some(extension) = mgr.catalog.with_untracked(|cat| {
+        cat.loaded
+            .iter()
+            .find(|e| e.manifest.id == extension_id)
+            .cloned()
+    }) else {
         return;
     };
     let host = mgr.host.with_value(Host::clone);
@@ -144,7 +145,7 @@ pub(super) fn stop_service(extension_id: &str) {
                 host.stop_in_workspace(ws_key, &path);
             }
         })
-       .await;
+        .await;
     });
 }
 
@@ -178,7 +179,10 @@ pub(super) fn start_service_in_workspace(
         return;
     }
     let key = (workspace.key, ext_id.clone());
-    if mgr.running_services.with_untracked(|set| set.contains(&key)) {
+    if mgr
+        .running_services
+        .with_untracked(|set| set.contains(&key))
+    {
         return;
     }
     mgr.running_services.update(|set| {
@@ -219,7 +223,7 @@ pub(super) fn start_service_in_workspace(
                 |report| forward_report(&ext_id_worker, report, &report_tx),
             )
         })
-       .await;
+        .await;
         cancel.cancel();
         let _ = ws_driver.await;
         let _ = report_driver.await;
@@ -278,7 +282,7 @@ fn deliver_service_event(
                 |report| forward_report(&ext_id_worker, report, &report_tx),
             )
         })
-       .await;
+        .await;
         cancel.cancel();
         let _ = ws_driver.await;
         let _ = report_driver.await;
@@ -295,7 +299,6 @@ fn deliver_service_event(
         }
     });
 }
-
 
 async fn drive_ui_reports(
     mgr: ExtensionManager,
@@ -335,7 +338,12 @@ pub(crate) fn apply_ui_report(
     report: UiReport,
 ) {
     match report {
-        UiReport::ProgressSet { slot, message, done, total } => {
+        UiReport::ProgressSet {
+            slot,
+            message,
+            done,
+            total,
+        } => {
             set_extension_progress(mgr, workspace, ext_id, &slot, message, done, total);
         }
         UiReport::ProgressClear { slot } => {
@@ -357,8 +365,8 @@ pub(crate) fn apply_ui_report(
         }
         UiReport::InvalidatePanel { panel_id } => {
             let next_seq = mgr
-               .panel_notice
-               .with_untracked(|n| n.as_ref().map_or(1, |(seq, _, _)| seq.wrapping_add(1)));
+                .panel_notice
+                .with_untracked(|n| n.as_ref().map_or(1, |(seq, _, _)| seq.wrapping_add(1)));
             mgr.panel_notice.set(Some((
                 next_seq,
                 ext_id.to_owned(),
@@ -399,8 +407,8 @@ fn set_extension_progress(
 ) {
     let workspace_key = workspace.key;
     let allowed = mgr
-       .progress_slots
-       .try_update_value(|map| {
+        .progress_slots
+        .try_update_value(|map| {
             let slots = map.entry((workspace_key, ext_id.to_owned())).or_default();
             if slots.contains(slot) || slots.len() < MAX_PROGRESS_SLOTS {
                 slots.insert(slot.to_owned());
@@ -409,7 +417,7 @@ fn set_extension_progress(
                 false
             }
         })
-       .unwrap_or(false);
+        .unwrap_or(false);
     if allowed {
         let key = progress_key(workspace_key, ext_id, slot);
         let source = extension_display_name(mgr, ext_id);
@@ -441,9 +449,9 @@ fn clear_extension_progress(
 
 fn clear_extension_activities(mgr: ExtensionManager, workspace_key: WindowKey, ext_id: &str) {
     let slots = mgr
-       .progress_slots
-       .try_update_value(|map| map.remove(&(workspace_key, ext_id.to_owned())))
-       .flatten();
+        .progress_slots
+        .try_update_value(|map| map.remove(&(workspace_key, ext_id.to_owned())))
+        .flatten();
     if let Some(slots) = slots {
         let notifications = App::get().notifications;
         for slot in slots {
@@ -454,18 +462,14 @@ fn clear_extension_activities(mgr: ExtensionManager, workspace_key: WindowKey, e
 
 pub(super) fn clear_extension_activities_all(mgr: ExtensionManager, ext_id: &str) {
     let removed: Vec<(WindowKey, HashSet<String>)> = mgr
-       .progress_slots
-       .try_update_value(|map| {
-            let keys: Vec<_> = map
-               .keys()
-               .filter(|(_, id)| id == ext_id)
-               .cloned()
-               .collect();
+        .progress_slots
+        .try_update_value(|map| {
+            let keys: Vec<_> = map.keys().filter(|(_, id)| id == ext_id).cloned().collect();
             keys.into_iter()
-               .filter_map(|k| map.remove(&k).map(|slots| (k.0, slots)))
-               .collect()
+                .filter_map(|k| map.remove(&k).map(|slots| (k.0, slots)))
+                .collect()
         })
-       .unwrap_or_default();
+        .unwrap_or_default();
     let notifications = App::get().notifications;
     for (ws_key, slots) in removed {
         for slot in slots {
@@ -476,18 +480,18 @@ pub(super) fn clear_extension_activities_all(mgr: ExtensionManager, ext_id: &str
 
 fn clear_workspace_activities(mgr: ExtensionManager, workspace_key: WindowKey) {
     let removed: Vec<(String, HashSet<String>)> = mgr
-       .progress_slots
-       .try_update_value(|map| {
+        .progress_slots
+        .try_update_value(|map| {
             let keys: Vec<_> = map
-               .keys()
-               .filter(|(ws, _)| *ws == workspace_key)
-               .cloned()
-               .collect();
+                .keys()
+                .filter(|(ws, _)| *ws == workspace_key)
+                .cloned()
+                .collect();
             keys.into_iter()
-               .filter_map(|k| map.remove(&k).map(|slots| (k.1, slots)))
-               .collect()
+                .filter_map(|k| map.remove(&k).map(|slots| (k.1, slots)))
+                .collect()
         })
-       .unwrap_or_default();
+        .unwrap_or_default();
     let notifications = App::get().notifications;
     for (ext_id, slots) in removed {
         for slot in slots {
@@ -495,4 +499,3 @@ fn clear_workspace_activities(mgr: ExtensionManager, workspace_key: WindowKey) {
         }
     }
 }
-

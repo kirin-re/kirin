@@ -18,27 +18,27 @@ impl Session<'_> {
             Call::Functions { start, limit } => {
                 let effective = self.effective_functions();
                 let page = effective
-                   .range(start..)
-                   .take(limit.min(PAGE) as usize)
-                   .map(|(_, f)| f.clone())
-                   .collect();
+                    .range(start..)
+                    .take(limit.min(PAGE) as usize)
+                    .map(|(_, f)| f.clone())
+                    .collect();
                 Return::Functions(page)
             }
             Call::FunctionAt(address) => {
                 let effective = self.effective_functions();
                 // Innermost function containing `address` (smallest extent length).
                 let found = effective
-                   .values()
-                   .filter(|f| f.extent.contains(&address) || f.entry == address)
-                   .min_by_key(|f| f.extent.end.saturating_sub(f.extent.start))
-                   .cloned();
+                    .values()
+                    .filter(|f| f.extent.contains(&address) || f.entry == address)
+                    .min_by_key(|f| f.extent.end.saturating_sub(f.extent.start))
+                    .cloned();
                 Return::Function(found)
             }
             Call::FunctionBlocks(entry) => {
                 let edits = self
-                   .knowledge
-                   .function_edits_with_batch(self.program, &self.batch)
-                   .unwrap_or_default();
+                    .knowledge
+                    .function_edits_with_batch(self.program, &self.batch)
+                    .unwrap_or_default();
                 if let Some(edit) = edits.get(&entry) {
                     if edit.deleted {
                         return Return::Blocks(Vec::new());
@@ -50,11 +50,11 @@ impl Session<'_> {
                     }
                 }
                 let ranges = self
-                   .program
-                   .functions
-                   .starting_at(entry)
-                   .map(function_block_ranges)
-                   .unwrap_or_default();
+                    .program
+                    .functions
+                    .starting_at(entry)
+                    .map(function_block_ranges)
+                    .unwrap_or_default();
                 Return::Blocks(ranges)
             }
             Call::Signature(entry) => {
@@ -63,14 +63,8 @@ impl Session<'_> {
                     return Return::Signature(None);
                 };
                 let table = self.knowledge.types_with_batch(self.program, &self.batch);
-                let name = self
-                   .name(entry)
-                   .unwrap_or_else(|| format!("sub_{entry:x}"));
-                let decl = table.declare(
-                    &TypeExpr::Function(Box::new(sig)),
-                    &name,
-                    Spelling::C,
-                );
+                let name = self.name(entry).unwrap_or_else(|| format!("sub_{entry:x}"));
+                let decl = table.declare(&TypeExpr::Function(Box::new(sig)), &name, Spelling::C);
                 Return::Signature(Some(decl))
             }
             Call::IsNoreturn(entry) => {
@@ -85,10 +79,7 @@ impl Session<'_> {
                     deleted: false,
                     end,
                     noreturn: None,
-                    isa: self
-                       .program
-                       .function_at(entry)
-                       .and_then(|f| f.isa.clone()),
+                    isa: self.program.function_at(entry).and_then(|f| f.isa.clone()),
                 };
                 let proto = Prototype {
                     name,
@@ -111,7 +102,7 @@ impl Session<'_> {
                 }
                 let edit = FunctionEdit {
                     deleted: true,
-                   ..Default::default()
+                    ..Default::default()
                 };
                 match self.knowledge.batch_function(
                     &mut self.batch,
@@ -132,17 +123,15 @@ impl Session<'_> {
                     None
                 } else {
                     let table = self.knowledge.types_with_batch(self.program, &self.batch);
-                    let fn_name = self
-                       .name(entry)
-                       .unwrap_or_else(|| format!("sub_{entry:x}"));
+                    let fn_name = self.name(entry).unwrap_or_else(|| format!("sub_{entry:x}"));
                     match c::parse_prototype(&prototype, &fn_name, &table, self.program.layout) {
                         Ok(sig) => Some(sig),
                         Err(msg) => return Return::Edited(Err(CallError::Invalid(msg))),
                     }
                 };
                 match self
-                   .knowledge
-                   .batch_declaration(&mut self.batch, self.program, entry, sig)
+                    .knowledge
+                    .batch_declaration(&mut self.batch, self.program, entry, sig)
                 {
                     Ok(()) => Return::Edited(Ok(())),
                     Err(msg) => Return::Edited(Err(CallError::Invalid(msg))),
@@ -153,9 +142,9 @@ impl Session<'_> {
                     return Return::Edited(Err(CallError::Denied(Permission::EditProject)));
                 }
                 let edits = self
-                   .knowledge
-                   .function_edits_with_batch(self.program, &self.batch)
-                   .unwrap_or_default();
+                    .knowledge
+                    .function_edits_with_batch(self.program, &self.batch)
+                    .unwrap_or_default();
                 let mut edit = edits.get(&entry).cloned().unwrap_or_default();
                 if edit.deleted
                     || (!edits.contains_key(&entry)
@@ -183,15 +172,15 @@ impl Session<'_> {
     /// Returns all functions in `self.program` with staged `FunctionEdit`s overlaid.
     fn effective_functions(&self) -> BTreeMap<u64, Function> {
         let mut map: BTreeMap<u64, Function> = self
-           .program
-           .functions
-           .iter()
-           .map(|f| (f.start, self.function(f)))
-           .collect();
+            .program
+            .functions
+            .iter()
+            .map(|f| (f.start, self.function(f)))
+            .collect();
         let edits = self
-           .knowledge
-           .function_edits_with_batch(self.program, &self.batch)
-           .unwrap_or_default();
+            .knowledge
+            .function_edits_with_batch(self.program, &self.batch)
+            .unwrap_or_default();
         for (start, edit) in edits {
             if edit.deleted {
                 map.remove(&start);
@@ -209,9 +198,7 @@ impl Session<'_> {
                 }
             } else {
                 let end = edit.end.unwrap_or(start.saturating_add(1));
-                let name = self
-                   .name(start)
-                   .unwrap_or_else(|| format!("sub_{start:x}"));
+                let name = self.name(start).unwrap_or_else(|| format!("sub_{start:x}"));
                 map.insert(
                     start,
                     Function {
@@ -237,11 +224,11 @@ pub(crate) fn function_block_ranges(function: &kirin_core::program::Function) ->
         };
     }
     let mut ranges: Vec<Range<u64>> = function
-       .blocks
-       .iter()
-       .filter(|block| block.end > block.start)
-       .map(|block| block.start..block.end)
-       .collect();
+        .blocks
+        .iter()
+        .filter(|block| block.end > block.start)
+        .map(|block| block.start..block.end)
+        .collect();
     ranges.sort_by_key(|range| (range.start, range.end));
     let mut merged: Vec<Range<u64>> = Vec::with_capacity(ranges.len());
     for range in ranges {

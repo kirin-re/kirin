@@ -120,7 +120,9 @@ impl Hub {
         if !is_decompiler {
             return;
         }
-        let present = self.decompiler_busy.with_untracked(|set| set.contains(&owner));
+        let present = self
+            .decompiler_busy
+            .with_untracked(|set| set.contains(&owner));
         if busy && !present {
             self.decompiler_busy.update(|set| {
                 set.insert(owner);

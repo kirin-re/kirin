@@ -23,9 +23,9 @@ use std::sync::{Arc, mpsc};
 use kirin_app::commands::{Command, ProvidedText, Target};
 use kirin_app::context::ProgramContext;
 use kirin_app::extensions::{
-    self, Cancellation, Extension, FilesystemPolicy, Host, MenuPlace, NetworkPolicy, Panel, PanelContext, PanelEvent,
-    PanelPlacement, PanelQueue, PanelScope, PanelWork, Permission, RunError, TableSort, ViewTree,
-    panel_kind_id, show_panel_command_id,
+    self, Cancellation, Extension, FilesystemPolicy, Host, MenuPlace, NetworkPolicy, Panel,
+    PanelContext, PanelEvent, PanelPlacement, PanelQueue, PanelScope, PanelWork, Permission,
+    RunError, TableSort, ViewTree, panel_kind_id, show_panel_command_id,
 };
 use kirin_app::navigation::Binding;
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,7 @@ use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, on_cleanup_local};
 use zgui_ui::prelude::*;
 
+use crate::extensions::ui::{TableWindow, UiCallbacks, render_tree};
 use crate::extensions::{ExtensionManager, PanelNotice, commit_to_project};
 use crate::panels::bound::{self, Bound, Kind as BoundKind, State as BoundState};
 use crate::state::App;
@@ -42,11 +43,8 @@ use crate::state::menus::MenuContribution;
 use crate::state::owner::Owner;
 use crate::state::panels::{KindSpec, PanelKind, Placement};
 use crate::state::tasks;
-use crate::extensions::ui::{TableWindow, UiCallbacks, render_tree};
 use crate::widgets::icons;
-use crate::widgets::panel_state::{
-    EmptyStateProps, LoadingProps, NoticeProps, Tone as PanelTone,
-};
+use crate::widgets::panel_state::{EmptyStateProps, LoadingProps, NoticeProps, Tone as PanelTone};
 use crate::workspace::dock::panel_kinds::kind_name;
 use crate::workspace::dock::workspaces::Workspaces;
 
@@ -197,14 +195,12 @@ impl ExtensionPanelModel {
 
         tasks::run(async move {
             let (dialog_sender, dialog_runner) = crate::extensions::dialogs::bridge();
-            let dialog_task =
-                tasks::run_with_reply(dialog_runner.drive(window_id, cancel.clone()));
+            let dialog_task = tasks::run_with_reply(dialog_runner.drive(window_id, cancel.clone()));
             let (report_tx, report_rx) = mpsc::channel();
             let cancel_worker = cancel.clone();
             let ext_id_worker = ext_id.clone();
             let res = zgui::reactive::blocking(move || {
-                let mut answer_dialog =
-                    |req, c: &Cancellation| dialog_sender.answer(req, c);
+                let mut answer_dialog = |req, c: &Cancellation| dialog_sender.answer(req, c);
                 extensions::open_panel_on_snapshot(
                     &host,
                     PanelContext {
@@ -382,7 +378,13 @@ impl ExtensionPanelModel {
                             },
                             event,
                             &cancel_worker,
-                            |report| crate::extensions::forward_report(&ext_id_worker, report, &report_tx),
+                            |report| {
+                                crate::extensions::forward_report(
+                                    &ext_id_worker,
+                                    report,
+                                    &report_tx,
+                                )
+                            },
                         )
                     })
                     .await;
@@ -393,16 +395,17 @@ impl ExtensionPanelModel {
                         }
                     }
                     match res {
-                        Ok(staged_tree) => match commit_to_project(&image, staged_tree.staged).await
-                        {
-                            Ok(_) => {
-                                self.table_windows.update(HashMap::clear);
-                                self.tree.set(Some(staged_tree.tree));
-                                self.error.set(None);
+                        Ok(staged_tree) => {
+                            match commit_to_project(&image, staged_tree.staged).await {
+                                Ok(_) => {
+                                    self.table_windows.update(HashMap::clear);
+                                    self.tree.set(Some(staged_tree.tree));
+                                    self.error.set(None);
+                                }
+                                Err(RunError::Cancelled) => {}
+                                Err(RunError::Failed(err)) => self.error.set(Some(err)),
                             }
-                            Err(RunError::Cancelled) => {}
-                            Err(RunError::Failed(err)) => self.error.set(Some(err)),
-                        },
+                        }
                         Err(RunError::Cancelled) => {}
                         Err(RunError::Failed(reason)) => {
                             self.error.set(Some(reason));
@@ -607,7 +610,9 @@ fn ExtensionPanelView(model: ExtensionPanelModel, mgr: ExtensionManager) -> impl
             return;
         };
         let needs_open = model.tree.with_untracked(Option::is_none)
-            || model.last_image.with_untracked(|prev| prev.as_deref() != Some(image.as_str()));
+            || model
+                .last_image
+                .with_untracked(|prev| prev.as_deref() != Some(image.as_str()));
         if needs_open && !model.in_flight.get_untracked() {
             model.open_now();
         }
@@ -637,9 +642,9 @@ fn ExtensionPanelView(model: ExtensionPanelModel, mgr: ExtensionManager) -> impl
                 model.error.set(Some(reason));
             }
             PanelNotice::Invalidate(panel_id) => {
-                let matches = panel_id.as_deref().is_none_or(|target| {
-                    model.panel.with_value(|p| p.id == target)
-                });
+                let matches = panel_id
+                    .as_deref()
+                    .is_none_or(|target| model.panel.with_value(|p| p.id == target));
                 if matches && model.tree.with_untracked(Option::is_some) {
                     model.enqueue(PanelWork::Event(PanelEvent::Refresh));
                 }

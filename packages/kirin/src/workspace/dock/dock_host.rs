@@ -15,8 +15,8 @@ use crate::Boxed;
 use zgui_ui::prelude::*;
 
 use crate::widgets::window::{Side, WindowControlsProps};
-use crate::workspace::frame::Frame;
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Frame;
 
 /// Registry of the element that contains the content of each mounted panel. All windows use it.
 ///
@@ -63,11 +63,13 @@ pub fn DockView(frame: Frame) -> impl IntoView {
         host = host
             .with_bar_pressed(move |ev| mover(ev))
             .with_start_corner(move || {
-                let close = UnsyncCallback::new(move |()| crate::workspace::dock::detached::close(frame));
+                let close =
+                    UnsyncCallback::new(move |()| crate::workspace::dock::detached::close(frame));
                 AnyView::new(view! { WindowControls(side = Side::Start, on_close = close) })
             })
             .with_end_corner(move || {
-                let close = UnsyncCallback::new(move |()| crate::workspace::dock::detached::close(frame));
+                let close =
+                    UnsyncCallback::new(move |()| crate::workspace::dock::detached::close(frame));
                 AnyView::new(view! { WindowControls(side = Side::End, on_close = close) })
             });
     }
@@ -101,7 +103,9 @@ fn host(frame: Frame) -> DockHost {
     .with_closable(move |id| closable(id))
     .with_activated(move |id| focus_content(frame, mounts, id))
     .with_focused(move |id| focused(frame, id))
-    .with_dropped_outside(move |id, at| crate::workspace::dock::detached::dropped_outside(frame, id, at))
+    .with_dropped_outside(move |id, at| {
+        crate::workspace::dock::detached::dropped_outside(frame, id, at)
+    })
 }
 
 /// Returns the tab title of a panel.

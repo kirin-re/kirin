@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::state::App;
 use crate::state::commands::Invocation;
-use crate::widgets::notifications::Tone;
 use crate::widgets::dialogs::SaveFile;
 use crate::widgets::dialogs::save_file;
+use crate::widgets::notifications::Tone;
 use kirin_app::analysis::signatures;
 use kirin_core::analysis::SignatureKind;
 use zgui::prelude::*;

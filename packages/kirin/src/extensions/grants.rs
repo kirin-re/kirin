@@ -22,17 +22,16 @@ pub(crate) fn needs_approval(extension: &Extension) -> bool {
     let file_name = component_file_name(extension);
     let (existing_grant, stored_prefs) = prefs.values.with_untracked(|values| {
         let grant = values
-           .extension_grants
-           .get(&manifest.id)
-           .cloned()
-           .filter(|r| r.file_name.is_empty() || r.file_name == file_name);
+            .extension_grants
+            .get(&manifest.id)
+            .cloned()
+            .filter(|r| r.file_name.is_empty() || r.file_name == file_name);
         let ext_prefs = values.extension_preferences.get(&manifest.id).cloned();
         (grant, ext_prefs)
     });
     let requested = extensions::requested_capabilities(manifest, stored_prefs.as_ref());
     extensions::needs_approval(&requested, existing_grant.as_ref(), &file_name)
 }
-
 
 /// Enables or disables the extension with `id` immediately, updating preferences and registries.
 ///
@@ -111,9 +110,10 @@ fn approve_and_enable(mgr: ExtensionManager, extension: Arc<Extension>, write_gr
     let file_name = component_file_name(&extension);
     if write_grant {
         let stored_prefs = prefs
-           .values
-           .with_untracked(|v| v.extension_preferences.get(&id).cloned());
-        let requested = extensions::requested_capabilities(&extension.manifest, stored_prefs.as_ref());
+            .values
+            .with_untracked(|v| v.extension_preferences.get(&id).cloned());
+        let requested =
+            extensions::requested_capabilities(&extension.manifest, stored_prefs.as_ref());
         let record = extensions::approve_grant(&requested, file_name, extension.sha256.clone());
         let grant_id = id.clone();
         prefs.edit(move |values| {
@@ -177,17 +177,19 @@ fn push_live_network_policy(extension_id: &str) {
     let Some(mgr) = manager() else { return };
     let workspace_keys: Vec<WindowKey> = mgr.running_services.with_untracked(|set| {
         set.iter()
-           .filter(|(_, id)| id == extension_id)
-           .map(|(ws, _)| *ws)
-           .collect()
+            .filter(|(_, id)| id == extension_id)
+            .map(|(ws, _)| *ws)
+            .collect()
     });
     if workspace_keys.is_empty() {
         return;
     }
-    let Some(extension) = mgr
-       .catalog
-       .with_untracked(|cat| cat.loaded.iter().find(|e| e.manifest.id == extension_id).cloned())
-    else {
+    let Some(extension) = mgr.catalog.with_untracked(|cat| {
+        cat.loaded
+            .iter()
+            .find(|e| e.manifest.id == extension_id)
+            .cloned()
+    }) else {
         return;
     };
     let (_, network, _) = effective_grants_for(&extension);
@@ -200,10 +202,9 @@ fn push_live_network_policy(extension_id: &str) {
                 let _ = host.set_network_policy(ws_key, &path, network.clone(), &cancel);
             }
         })
-       .await;
+        .await;
     });
 }
-
 
 pub(super) fn effective_grants_for(
     extension: &Extension,
@@ -211,29 +212,31 @@ pub(super) fn effective_grants_for(
     let file_name = component_file_name(extension);
     let (grant, stored_prefs) = App::get().prefs.values.with_untracked(|values| {
         let g = values
-           .extension_grants
-           .get(&extension.manifest.id)
-           .cloned()
-           .filter(|r| r.file_name.is_empty() || r.file_name == file_name);
-        let p = values.extension_preferences.get(&extension.manifest.id).cloned();
+            .extension_grants
+            .get(&extension.manifest.id)
+            .cloned()
+            .filter(|r| r.file_name.is_empty() || r.file_name == file_name);
+        let p = values
+            .extension_preferences
+            .get(&extension.manifest.id)
+            .cloned();
         (g, p)
     });
     let requested = extensions::requested_capabilities(&extension.manifest, stored_prefs.as_ref());
     let granted = grant
-       .as_ref()
-       .map(|g| g.permissions.clone())
-       .unwrap_or_default();
+        .as_ref()
+        .map(|g| g.permissions.clone())
+        .unwrap_or_default();
     let (network, filesystem) = extensions::effective_policies(&requested, grant.as_ref());
     (granted, network, filesystem)
 }
 
-
 pub(super) fn component_file_name(extension: &Extension) -> String {
     extension
-       .path
-       .file_name()
-       .map(|name| name.to_string_lossy().into_owned())
-       .unwrap_or_default()
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 // Asks the user to review and approve any ungranted permissions or WASI capabilities

@@ -68,7 +68,11 @@ pub async fn serve(engine: &Engine, component: &Component, state: State) {
     }
     let mut store = Store::new(engine, state);
     store.limiter(|state| &mut state.limits);
-    let raw_instance = match linker.instantiate_async(&mut store, component).await.map_err(load) {
+    let raw_instance = match linker
+        .instantiate_async(&mut store, component)
+        .await
+        .map_err(load)
+    {
         Ok(instance) => instance,
         Err(failure) => {
             fail_first_request(failure);
@@ -85,12 +89,10 @@ pub async fn serve(engine: &Engine, component: &Component, state: State) {
     let panels_instance = panels_world::KirinPanels::new(&mut store, &raw_instance).ok();
     let service_instance = service_world::KirinService::new(&mut store, &raw_instance).ok();
     let ext = instance.kirin_extension_extension();
-    let panels = panels_instance
-       .as_ref()
-       .map(|p| p.kirin_extension_panels());
+    let panels = panels_instance.as_ref().map(|p| p.kirin_extension_panels());
     let service = service_instance
-       .as_ref()
-       .map(|s| s.kirin_extension_service());
+        .as_ref()
+        .map(|s| s.kirin_extension_service());
 
     loop {
         let envelope = match connection::read_request() {
@@ -105,7 +107,8 @@ pub async fn serve(engine: &Engine, component: &Component, state: State) {
             return;
         }
         store.data_mut().request_id = envelope.id;
-        let (result, poisoned) = handle_request(&mut store, ext, panels, service, envelope.payload).await;
+        let (result, poisoned) =
+            handle_request(&mut store, ext, panels, service, envelope.payload).await;
         connection::send_message(envelope.id, Message::Done(result));
         if poisoned {
             // A Wasmtime trap poisons the instance; exit so Kirin starts a fresh host next time.
@@ -142,7 +145,10 @@ async fn handle_request(
             store.data_mut().running = true;
             store.data().policy.begin_request(network);
             let invocation = wit_invocation(invocation);
-            let outcome = match ext.call_run_command(&mut *store, &command, &invocation).await {
+            let outcome = match ext
+                .call_run_command(&mut *store, &command, &invocation)
+                .await
+            {
                 Ok(Ok(message)) => (Ok(Outcome::Ran(message)), false),
                 Ok(Err(message)) => (Err(Failure::Command(message)), false),
                 Err(error) => (Err(Failure::Trap(format!("{error:#}"))), true),
@@ -169,8 +175,8 @@ async fn handle_request(
             store.data_mut().running = true;
             store.data().policy.begin_request(network);
             let outcome = match panels
-               .call_open_panel(&mut *store, &panel, state.as_deref())
-               .await
+                .call_open_panel(&mut *store, &panel, state.as_deref())
+                .await
             {
                 Ok(Ok(tree)) => {
                     let tree = protocol_view_tree(tree);
@@ -205,8 +211,8 @@ async fn handle_request(
             store.data().policy.begin_request(network);
             let wit_event = wit_panel_event(event);
             let outcome = match panels
-               .call_panel_event(&mut *store, &panel, &wit_event)
-               .await
+                .call_panel_event(&mut *store, &panel, &wit_event)
+                .await
             {
                 Ok(Ok(tree)) => {
                     let tree = protocol_view_tree(tree);
@@ -242,8 +248,8 @@ async fn handle_request(
                 descending: s.descending,
             });
             let outcome = match panels
-               .call_panel_rows(&mut *store, &panel, &key, start, count, wit_sort)
-               .await
+                .call_panel_rows(&mut *store, &panel, &key, start, count, wit_sort)
+                .await
             {
                 Ok(rows) => (
                     Ok(Outcome::PanelRows(
@@ -397,9 +403,9 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
     protocol::ViewTree {
         root: tree.root,
         nodes: tree
-           .nodes
-           .into_iter()
-           .map(|node| protocol::ViewNode {
+            .nodes
+            .into_iter()
+            .map(|node| protocol::ViewNode {
                 key: node.key,
                 kind: match node.kind {
                     panel_ui::NodeKind::Column(c) => protocol::NodeKind::Column(c),
@@ -423,13 +429,13 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
                     panel_ui::NodeKind::Table(t) => {
                         protocol::NodeKind::Table(protocol::TableNode {
                             columns: t
-                               .columns
-                               .into_iter()
-                               .map(|c| protocol::TableColumn {
+                                .columns
+                                .into_iter()
+                                .map(|c| protocol::TableColumn {
                                     label: c.label,
                                     sortable: c.sortable,
                                 })
-                               .collect(),
+                                .collect(),
                             row_count: t.row_count,
                             sort: t.sort.map(|s| protocol::TableSort {
                                 column: s.column,
@@ -440,16 +446,16 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
                     panel_ui::NodeKind::Tree(t) => protocol::NodeKind::Tree(protocol::TreeNode {
                         roots: t.roots,
                         items: t
-                           .items
-                           .into_iter()
-                           .map(|item| protocol::TreeItem {
+                            .items
+                            .into_iter()
+                            .map(|item| protocol::TreeItem {
                                 key: item.key,
                                 label: item.label,
                                 detail: item.detail,
                                 address: item.address,
                                 children: item.children,
                             })
-                           .collect(),
+                            .collect(),
                     }),
                     panel_ui::NodeKind::Button(b) => {
                         protocol::NodeKind::Button(protocol::ButtonNode {
@@ -490,13 +496,13 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
                             label: s.label,
                             value: s.value,
                             options: s
-                               .options
-                               .into_iter()
-                               .map(|o| protocol::ui::ChoiceOption {
+                                .options
+                                .into_iter()
+                                .map(|o| protocol::ui::ChoiceOption {
                                     value: o.value,
                                     label: o.label,
                                 })
-                               .collect(),
+                                .collect(),
                         })
                     }
                     panel_ui::NodeKind::Code(c) => protocol::NodeKind::Code(c),
@@ -515,7 +521,7 @@ fn protocol_view_tree(tree: panel_ui::ViewTree) -> protocol::ViewTree {
                     }
                 },
             })
-           .collect(),
+            .collect(),
     }
 }
 
@@ -523,9 +529,9 @@ fn protocol_table_row(row: panel_ui::TableRow) -> protocol::TableRow {
     protocol::TableRow {
         key: row.key,
         cells: row
-           .cells
-           .into_iter()
-           .map(|cell| match cell {
+            .cells
+            .into_iter()
+            .map(|cell| match cell {
                 panel_ui::TableCell::Text(t) => protocol::TableCell::Text(t),
                 panel_ui::TableCell::AddressLink(l) => {
                     protocol::TableCell::AddressLink(protocol::AddressLink {
@@ -534,7 +540,7 @@ fn protocol_table_row(row: panel_ui::TableRow) -> protocol::TableRow {
                     })
                 }
             })
-           .collect(),
+            .collect(),
     }
 }
 
@@ -544,12 +550,12 @@ fn wit_invocation(invocation: Invocation) -> commands::Invocation {
         Subject::Address(address) => commands::Subject::Address(address),
         Subject::Selection(ranges) => commands::Subject::Selection(
             ranges
-               .into_iter()
-               .map(|range| common::AddressRange {
+                .into_iter()
+                .map(|range| common::AddressRange {
                     start: range.start,
                     end: range.end,
                 })
-               .collect(),
+                .collect(),
         ),
         Subject::DecompilerToken(DecompilerToken {
             function,
@@ -603,8 +609,8 @@ pub(crate) fn valid_extension_id(id: &str) -> bool {
         return false;
     }
     bytes
-       .iter()
-       .all(|&b| is_alnum_lower(b) || b == b'-' || b == b'.')
+        .iter()
+        .all(|&b| is_alnum_lower(b) || b == b'-' || b == b'.')
 }
 
 /// Validates a local ID (command, panel, preference, menu group):
@@ -661,14 +667,14 @@ fn manifest_of(
         });
     }
     let mut permissions: Vec<_> = manifest
-       .permissions
-       .into_iter()
-       .map(|permission| match permission {
+        .permissions
+        .into_iter()
+        .map(|permission| match permission {
             common::Permission::EditProject => protocol::Permission::EditProject,
             common::Permission::RunInBackground => protocol::Permission::RunInBackground,
             common::Permission::ManageProjects => protocol::Permission::ManageProjects,
         })
-       .collect();
+        .collect();
     permissions.sort();
     permissions.dedup();
 
@@ -758,13 +764,13 @@ fn manifest_of(
                 protocol::PreferenceKind::Choice(protocol::ChoicePreference {
                     default: c.default,
                     options: c
-                       .options
-                       .into_iter()
-                       .map(|opt| protocol::ChoiceOption {
+                        .options
+                        .into_iter()
+                        .map(|opt| protocol::ChoiceOption {
                             value: opt.value,
                             label: opt.label,
                         })
-                       .collect(),
+                        .collect(),
                 })
             }
             preferences::PreferenceKind::Directory(dir) => {
@@ -813,8 +819,8 @@ fn manifest_of(
             extension::MenuPlace::Decompiler => protocol::MenuPlace::Decompiler,
         };
         if menu_items
-           .iter()
-           .any(|existing| existing.command == item.command && existing.place == place)
+            .iter()
+            .any(|existing| existing.command == item.command && existing.place == place)
         {
             return Err(Failure::Manifest(format!(
                 "Duplicate menu item for command {:?} in {place:?}",
@@ -830,7 +836,7 @@ fn manifest_of(
     if !manifest.panels.is_empty() && !exports_panels {
         return Err(Failure::Manifest(
             "Extension declares panels in its manifest but does not export the panels interface"
-               .into(),
+                .into(),
         ));
     }
     let mut panels: Vec<protocol::Panel> = Vec::with_capacity(manifest.panels.len());
@@ -908,15 +914,11 @@ fn manifest_of(
                 }
             }
             let mut events: Vec<_> = cfg
-               .events
-               .into_iter()
-               .map(|e| match e {
-                    extension::ServiceEvent::ProjectOpened => {
-                        protocol::ServiceEvent::ProjectOpened
-                    }
-                    extension::ServiceEvent::ProjectClosed => {
-                        protocol::ServiceEvent::ProjectClosed
-                    }
+                .events
+                .into_iter()
+                .map(|e| match e {
+                    extension::ServiceEvent::ProjectOpened => protocol::ServiceEvent::ProjectOpened,
+                    extension::ServiceEvent::ProjectClosed => protocol::ServiceEvent::ProjectClosed,
                     extension::ServiceEvent::AnalysisCompleted => {
                         protocol::ServiceEvent::AnalysisCompleted
                     }
@@ -927,7 +929,7 @@ fn manifest_of(
                         protocol::ServiceEvent::SelectionChanged
                     }
                 })
-               .collect();
+                .collect();
             events.sort();
             events.dedup();
             Some(protocol::ServiceConfig { activation, events })
@@ -978,7 +980,11 @@ fn capabilities_of(caps: extension::Capabilities) -> Result<Capabilities, Failur
     let mut socket_endpoints = Vec::with_capacity(caps.socket_endpoints.len());
     for ep in caps.socket_endpoints {
         let host = ep.host.trim().to_ascii_lowercase();
-        if host.is_empty() || host.contains('*') || host.contains('/') || host.contains(char::is_whitespace) {
+        if host.is_empty()
+            || host.contains('*')
+            || host.contains('/')
+            || host.contains(char::is_whitespace)
+        {
             return Err(Failure::Manifest(format!(
                 "Invalid socket endpoint host {:?}",
                 ep.host

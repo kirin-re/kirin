@@ -52,14 +52,14 @@ fn body_of(body: proto::TypeBody) -> types::TypeBody {
             signed: e.signed,
             is_flags: e.flags,
             members: e
-               .members
-               .into_iter()
-               .map(|m| types::EnumMember {
+                .members
+                .into_iter()
+                .map(|m| types::EnumMember {
                     name: m.name,
                     value: m.value,
                     comment: m.comment,
                 })
-               .collect(),
+                .collect(),
         }),
         proto::TypeBody::Typedef(t) => types::TypeBody::TypedefType(t),
         proto::TypeBody::Function(f) => types::TypeBody::FunctionType(f),

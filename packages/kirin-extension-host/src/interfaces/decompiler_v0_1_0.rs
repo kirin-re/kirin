@@ -53,25 +53,25 @@ fn decompilation_from_proto(d: proto::Decompilation) -> decompiler::Decompilatio
         language: lang_from_proto(d.language),
         code: d.code,
         body: d
-           .body
-           .into_iter()
-           .map(|r| common::AddressRange {
+            .body
+            .into_iter()
+            .map(|r| common::AddressRange {
                 start: r.start,
                 end: r.end,
             })
-           .collect(),
+            .collect(),
         line_mappings: d
-           .line_mappings
-           .into_iter()
-           .map(|m| decompiler::LineMapping {
+            .line_mappings
+            .into_iter()
+            .map(|m| decompiler::LineMapping {
                 line: m.line,
                 addresses: m.addresses,
             })
-           .collect(),
+            .collect(),
         variables: d
-           .variables
-           .into_iter()
-           .map(|v| decompiler::Variable {
+            .variables
+            .into_iter()
+            .map(|v| decompiler::Variable {
                 selector: v.selector,
                 name: v.name,
                 kind: v.kind,
@@ -82,11 +82,11 @@ fn decompilation_from_proto(d: proto::Decompilation) -> decompiler::Decompilatio
                 addresses: v.addresses,
                 type_name: v.type_name,
             })
-           .collect(),
+            .collect(),
         tokens: d
-           .tokens
-           .into_iter()
-           .map(|t| decompiler::Token {
+            .tokens
+            .into_iter()
+            .map(|t| decompiler::Token {
                 start: t.start,
                 end: t.end,
                 kind: token_kind_from_proto(t.kind),
@@ -107,16 +107,16 @@ fn decompilation_from_proto(d: proto::Decompilation) -> decompiler::Decompilatio
                     prototype: c.prototype,
                 }),
             })
-           .collect(),
+            .collect(),
         recovered_types: d
-           .recovered_types
-           .into_iter()
-           .map(|rt| decompiler::RecoveredType {
+            .recovered_types
+            .into_iter()
+            .map(|rt| decompiler::RecoveredType {
                 name: rt.name,
                 definition: rt.definition,
                 size: rt.size,
             })
-           .collect(),
+            .collect(),
         warnings: d.warnings,
     }
 }
@@ -143,8 +143,8 @@ impl decompiler::Host for State {
             },
         }))? {
             Return::Decompiler(proto::Return::Decompiled(result)) => Ok(result
-               .map(decompilation_from_proto)
-               .map_err(decompile_error_from_proto)),
+                .map(decompilation_from_proto)
+                .map_err(decompile_error_from_proto)),
             other => Err(unexpected(other)),
         }
     }

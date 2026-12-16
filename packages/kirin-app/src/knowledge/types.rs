@@ -232,7 +232,6 @@ impl Knowledge {
         previous: &[ClassifiedRange],
         edits: &[TypeEdit],
     ) -> Result<Vec<Change>, String> {
-
         // When the engine reads the debug info itself, the decompiler never sees an edit to
         // those types, so such edits are refused.
         if let Some(language) = &program.debug.engine_language {

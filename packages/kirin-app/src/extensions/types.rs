@@ -22,29 +22,29 @@ impl Session<'_> {
             Call::Types { after, limit } => {
                 let table = self.knowledge.types_with_batch(self.program, &self.batch);
                 let mut entries: Vec<(TypeId, &TypeDef)> = table
-                   .iter()
-                   .filter(|(_, def)| def.name.as_str() > after.as_str())
-                   .collect();
+                    .iter()
+                    .filter(|(_, def)| def.name.as_str() > after.as_str())
+                    .collect();
                 entries.sort_by(|a, b| a.1.name.cmp(&b.1.name));
                 entries.truncate(limit.min(PAGE) as usize);
                 let layout = self.program.layout;
                 let summaries = entries
-                   .into_iter()
-                   .map(|(id, def)| TypeSummary {
+                    .into_iter()
+                    .map(|(id, def)| TypeSummary {
                         name: def.name.clone(),
                         kind: proto_kind(&def.kind),
                         size: table.def_size(id, layout).ok(),
                         align: Some(table.align_of(&TypeExpr::Named(id), layout)),
                     })
-                   .collect();
+                    .collect();
                 Return::Types(summaries)
             }
             Call::GetType(name) => {
                 let table = self.knowledge.types_with_batch(self.program, &self.batch);
                 let def = table
-                   .by_name(&name)
-                   .and_then(|id| table.get(id).map(|def| (id, def)))
-                   .map(|(id, def)| proto_definition(&table, id, def, self.program.layout));
+                    .by_name(&name)
+                    .and_then(|id| table.get(id).map(|def| (id, def)))
+                    .map(|(id, def)| proto_definition(&table, id, def, self.program.layout));
                 Return::Type(def)
             }
             Call::DefineTypes(c_source) => {
@@ -58,27 +58,29 @@ impl Session<'_> {
                     ))));
                 }
                 let table = self.knowledge.types_with_batch(self.program, &self.batch);
-                let parsed = match c::parse(&c_source, &table, self.program.layout, Provenance::User)
-                {
-                    Ok(parsed) => parsed,
-                    Err(err) => return Return::Defined(Err(CallError::Invalid(err.to_string()))),
-                };
+                let parsed =
+                    match c::parse(&c_source, &table, self.program.layout, Provenance::User) {
+                        Ok(parsed) => parsed,
+                        Err(err) => {
+                            return Return::Defined(Err(CallError::Invalid(err.to_string())));
+                        }
+                    };
                 if parsed.types.is_empty() {
                     return Return::Defined(Ok(Vec::new()));
                 }
                 let names: Vec<String> = parsed
-                   .types
-                   .iter()
-                   .map(|(_, def)| def.name.clone())
-                   .collect();
+                    .types
+                    .iter()
+                    .map(|(_, def)| def.name.clone())
+                    .collect();
                 let edits: Vec<TypeEdit> = parsed
-                   .types
-                   .into_iter()
-                   .map(|(id, def)| TypeEdit::Set(id, def))
-                   .collect();
+                    .types
+                    .into_iter()
+                    .map(|(id, def)| TypeEdit::Set(id, def))
+                    .collect();
                 match self
-                   .knowledge
-                   .batch_types(&mut self.batch, self.program, &edits)
+                    .knowledge
+                    .batch_types(&mut self.batch, self.program, &edits)
                 {
                     Ok(()) => Return::Defined(Ok(names)),
                     Err(err) => Return::Defined(Err(CallError::Invalid(err))),
@@ -96,8 +98,8 @@ impl Session<'_> {
                 };
                 // Refuse removal if any classification (snapshot + batch) still uses this type.
                 let classifications = match self
-                   .knowledge
-                   .classifications_with_batch(self.program, &self.batch)
+                    .knowledge
+                    .classifications_with_batch(self.program, &self.batch)
                 {
                     Ok(c) => c,
                     Err(err) => return Return::Removed(Err(CallError::Invalid(err))),
@@ -118,8 +120,10 @@ impl Session<'_> {
                 for (start, _) in self.knowledge.signatures(self.program) {
                     let loc = self.program.location(start);
                     if let Some(sig) = self.knowledge.signature_with_batch(&loc, &self.batch)
-                        && crate::knowledge::signatures::named_types(&TypeExpr::Function(Box::new(sig)))
-                           .contains(&id)
+                        && crate::knowledge::signatures::named_types(&TypeExpr::Function(Box::new(
+                            sig,
+                        )))
+                        .contains(&id)
                     {
                         return Return::Removed(Err(CallError::Invalid(format!(
                             "type `{name}` is still used by a function signature"
@@ -136,8 +140,10 @@ impl Session<'_> {
                     }
                     let loc = self.program.location(addr);
                     if let Some(sig) = self.knowledge.signature_with_batch(&loc, &self.batch)
-                        && crate::knowledge::signatures::named_types(&TypeExpr::Function(Box::new(sig)))
-                           .contains(&id)
+                        && crate::knowledge::signatures::named_types(&TypeExpr::Function(Box::new(
+                            sig,
+                        )))
+                        .contains(&id)
                     {
                         return Return::Removed(Err(CallError::Invalid(format!(
                             "type `{name}` is still used by a function signature"
@@ -159,10 +165,10 @@ impl Session<'_> {
 
 fn proto_kind(kind: &CoreTypeKind) -> TypeKind {
     match kind {
-        CoreTypeKind::Struct {.. } => TypeKind::Struct,
-        CoreTypeKind::Union {.. } => TypeKind::Union,
-        CoreTypeKind::Enum {.. } => TypeKind::Enum,
-        CoreTypeKind::Typedef(_) | CoreTypeKind::Opaque {.. } => TypeKind::Typedef,
+        CoreTypeKind::Struct { .. } => TypeKind::Struct,
+        CoreTypeKind::Union { .. } => TypeKind::Union,
+        CoreTypeKind::Enum { .. } => TypeKind::Enum,
+        CoreTypeKind::Typedef(_) | CoreTypeKind::Opaque { .. } => TypeKind::Typedef,
         CoreTypeKind::Function(_) => TypeKind::Function,
     }
 }
@@ -175,15 +181,15 @@ fn proto_definition(
 ) -> TypeDefinition {
     let map_fields = |fields: &[kirin_core::types::Field]| -> Vec<StructField> {
         fields
-           .iter()
-           .map(|f| StructField {
+            .iter()
+            .map(|f| StructField {
                 name: f.name.clone(),
                 offset: f.offset,
                 size: table.size_of(&f.ty, layout).ok(),
                 type_name: table.declare(&f.ty, "", Spelling::C),
                 comment: f.comment.clone(),
             })
-           .collect()
+            .collect()
     };
     let body = match &def.kind {
         CoreTypeKind::Struct { size, fields } => TypeBody::Struct(RecordBody {
@@ -204,13 +210,13 @@ fn proto_definition(
             signed: *signed,
             flags: *flags,
             members: members
-               .iter()
-               .map(|m| EnumMember {
+                .iter()
+                .map(|m| EnumMember {
                     name: m.name.clone(),
                     value: m.value,
                     comment: m.comment.clone(),
                 })
-               .collect(),
+                .collect(),
         }),
         CoreTypeKind::Typedef(expr) => TypeBody::Typedef(table.declare(expr, "", Spelling::C)),
         CoreTypeKind::Function(sig) => TypeBody::Function(table.declare(
@@ -218,7 +224,7 @@ fn proto_definition(
             &def.name,
             Spelling::C,
         )),
-        CoreTypeKind::Opaque {.. } => TypeBody::Typedef(def.name.clone()),
+        CoreTypeKind::Opaque { .. } => TypeBody::Typedef(def.name.clone()),
     };
     TypeDefinition {
         name: def.name.clone(),
@@ -236,8 +242,7 @@ mod tests {
     use crate::{
         knowledge::{
             Classification as KnowledgeClassification, FunctionEdit, Knowledge, Prototype,
-            action::Action,
-            types::TypeEdit,
+            action::Action, types::TypeEdit,
         },
         references::Index,
     };
@@ -259,9 +264,9 @@ mod tests {
     impl TempDir {
         fn new(label: &str) -> Self {
             let unique = std::time::SystemTime::now()
-               .duration_since(std::time::UNIX_EPOCH)
-               .unwrap()
-               .as_nanos();
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
             let path = std::env::temp_dir().join(format!(
                 "kirin-rfc0013-test-{label}-{}-{unique}",
                 std::process::id()
@@ -442,7 +447,10 @@ mod tests {
                 ProtoReturn::Functions(FnReturn::Signature(Some(s))) => s,
                 other => panic!("expected Signature(Some), got {other:?}"),
             };
-            assert!(sig.contains("VTable"), "signature should reference VTable: {sig}");
+            assert!(
+                sig.contains("VTable"),
+                "signature should reference VTable: {sig}"
+            );
 
             assert_eq!(
                 session.answer(Call::Functions(FnCall::IsNoreturn(0x1060))),
@@ -450,9 +458,9 @@ mod tests {
             );
             assert_eq!(
                 session.answer(Call::Functions(FnCall::FunctionBlocks(0x1060))),
-                ProtoReturn::Functions(FnReturn::Blocks(
-                    std::iter::once(0x1060..0x1070).collect(),
-                ))
+                ProtoReturn::Functions(
+                    FnReturn::Blocks(std::iter::once(0x1060..0x1070).collect(),)
+                )
             );
 
             // 5. Removing VTable while referenced must fail.
@@ -466,20 +474,39 @@ mod tests {
 
         // 6. Commit atomically as one undo step.
         let knowledge = knowledge
-           .commit_batch_merging(base_rev, Action::RunExtension { extension: "test.rfc0013".into(), command: "RFC 0013 test".into() }, batch)
-           .expect("commit_batch_merging should succeed");
+            .commit_batch_merging(
+                base_rev,
+                Action::RunExtension {
+                    extension: "test.rfc0013".into(),
+                    command: "RFC 0013 test".into(),
+                },
+                batch,
+            )
+            .expect("commit_batch_merging should succeed");
 
         // Verify persisted state in knowledge.
         assert!(knowledge.types(&program).by_name("VTable").is_some());
         assert_eq!(knowledge.classifications(&program).unwrap().len(), 1);
-        assert!(knowledge.function_edits(&program).unwrap().contains_key(&0x1060));
+        assert!(
+            knowledge
+                .function_edits(&program)
+                .unwrap()
+                .contains_key(&0x1060)
+        );
         assert!(knowledge.signature(&program.location(0x1060)).is_some());
 
         // 7. Single undo reverts everything atomically.
-        let knowledge = knowledge.undo(knowledge.revision()).expect("undo should succeed");
+        let knowledge = knowledge
+            .undo(knowledge.revision())
+            .expect("undo should succeed");
         assert!(knowledge.types(&program).by_name("VTable").is_none());
         assert!(knowledge.classifications(&program).unwrap().is_empty());
-        assert!(!knowledge.function_edits(&program).unwrap().contains_key(&0x1060));
+        assert!(
+            !knowledge
+                .function_edits(&program)
+                .unwrap()
+                .contains_key(&0x1060)
+        );
         assert!(knowledge.signature(&program.location(0x1060)).is_none());
     }
 
@@ -638,7 +665,7 @@ mod tests {
             };
             // Concurrent edit overlaps 0x2004..0x2008.
             let knowledge = knowledge
-               .classify(
+                .classify(
                     base_rev,
                     &program,
                     0x2004..0x2008,
@@ -646,15 +673,18 @@ mod tests {
                         CoreScalar::Unsigned(4),
                     ))),
                 )
-               .unwrap();
+                .unwrap();
             assert!(
                 knowledge
-                   .commit_batch_merging(
+                    .commit_batch_merging(
                         base_rev,
-                        Action::RunExtension { extension: "test.rfc0013".into(), command: "stale data".into() },
+                        Action::RunExtension {
+                            extension: "test.rfc0013".into(),
+                            command: "stale data".into()
+                        },
                         batch,
                     )
-                   .is_err(),
+                    .is_err(),
                 "overlapping concurrent classification must fail commit"
             );
         }
@@ -677,7 +707,7 @@ mod tests {
             };
             // Concurrent edit creates an overlapping function at 0x1064..0x106c.
             let knowledge = knowledge
-               .edit_function(
+                .edit_function(
                     base_rev,
                     &program,
                     0x1064,
@@ -690,15 +720,18 @@ mod tests {
                     Prototype::default(),
                     &[],
                 )
-               .unwrap();
+                .unwrap();
             assert!(
                 knowledge
-                   .commit_batch_merging(
+                    .commit_batch_merging(
                         base_rev,
-                        Action::RunExtension { extension: "test.rfc0013".into(), command: "stale fn".into() },
+                        Action::RunExtension {
+                            extension: "test.rfc0013".into(),
+                            command: "stale fn".into()
+                        },
                         batch,
                     )
-                   .is_err(),
+                    .is_err(),
                 "overlapping concurrent function must fail commit"
             );
         }
@@ -712,16 +745,18 @@ mod tests {
                 program.layout,
                 kirin_core::types::Provenance::User,
             )
-           .unwrap();
+            .unwrap();
             let (widget_id, widget_def) = parsed.types.into_iter().next().unwrap();
             let knowledge = knowledge
-               .edit_types(
+                .edit_types(
                     knowledge.revision(),
                     &program,
-                    Action::CreateType { name: "Widget".into() },
+                    Action::CreateType {
+                        name: "Widget".into(),
+                    },
                     &[TypeEdit::Set(widget_id, widget_def)],
                 )
-               .unwrap();
+                .unwrap();
 
             let base_rev = knowledge.revision();
             let batch = {
@@ -741,21 +776,27 @@ mod tests {
 
             // Concurrent edit deletes Widget before the extension batch commits.
             let knowledge = knowledge
-               .edit_types(
+                .edit_types(
                     base_rev,
                     &program,
-                    Action::DeleteType { name: "Widget".into(), untyped: 0 },
+                    Action::DeleteType {
+                        name: "Widget".into(),
+                        untyped: 0,
+                    },
                     &[TypeEdit::Remove(widget_id)],
                 )
-               .unwrap();
+                .unwrap();
             assert!(
                 knowledge
-                   .commit_batch_merging(
+                    .commit_batch_merging(
                         base_rev,
-                        Action::RunExtension { extension: "test.rfc0013".into(), command: "dangling type".into() },
+                        Action::RunExtension {
+                            extension: "test.rfc0013".into(),
+                            command: "dangling type".into()
+                        },
                         batch,
                     )
-                   .is_err(),
+                    .is_err(),
                 "dangling user type reference must fail commit"
             );
         }

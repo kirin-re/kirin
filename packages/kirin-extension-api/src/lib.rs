@@ -56,9 +56,8 @@ pub mod prelude {
 
 /// WIT interfaces re-exported directly as Rust modules.
 pub use kirin::extension::{
-    annotations, commands, common, data, decompiler, dialogs, functions, instructions,
-    log, notifications, preferences, program, references, storage, transactions, types, ui,
-    workspace,
+    annotations, commands, common, data, decompiler, dialogs, functions, instructions, log,
+    notifications, preferences, program, references, storage, transactions, types, ui, workspace,
 };
 
 /// Internal adapter used by [`export!`] so command-only extensions do not have to implement

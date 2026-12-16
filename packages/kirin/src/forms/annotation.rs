@@ -11,9 +11,9 @@ use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
-use crate::forms::type_field::{self, Part};
 use crate::forms::frame::{self, *};
 use crate::forms::style::*;
+use crate::forms::type_field::{self, Part};
 use crate::project::knowledge;
 use crate::widgets::controls::ErrorLineProps;
 

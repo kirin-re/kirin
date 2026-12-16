@@ -47,7 +47,11 @@ impl SocketEndpoint {
             Some(p) => p.to_string(),
             None => "*".to_owned(),
         };
-        let bind = if self.allow_bind { " (connect & bind)" } else { "" };
+        let bind = if self.allow_bind {
+            " (connect & bind)"
+        } else {
+            ""
+        };
         format!("{proto} {}:{port}{bind}", self.host)
     }
 }
@@ -99,7 +103,7 @@ impl NetworkPolicy {
     /// Returns `true` if `authority` (`host` or `host:port`) and `scheme` (`"http"` / `"https"`)
     /// are permitted by this policy.
     pub fn allows_http(&self, scheme: &str, authority: &str) -> bool {
-        let Self::Scoped { http_hosts,.. } = self else {
+        let Self::Scoped { http_hosts, .. } = self else {
             return false;
         };
         let (host, port) = split_authority(authority);
@@ -115,26 +119,22 @@ impl NetworkPolicy {
             return false;
         }
         http_hosts
-           .iter()
-           .any(|pattern| host_matches_pattern(host, port, pattern))
+            .iter()
+            .any(|pattern| host_matches_pattern(host, port, pattern))
     }
 
     /// Returns `true` if `http_hosts` explicitly allows connecting to a private/loopback IP.
     pub fn explicitly_allows_private_host(&self, authority: &str) -> bool {
-        let Self::Scoped { http_hosts,.. } = self else {
+        let Self::Scoped { http_hosts, .. } = self else {
             return false;
         };
         let (host, port) = split_authority(authority);
-        if !is_loopback_host(host)
-            && !host
-               .parse::<IpAddr>()
-               .is_ok_and(is_private_or_special_ip)
-        {
+        if !is_loopback_host(host) && !host.parse::<IpAddr>().is_ok_and(is_private_or_special_ip) {
             return false;
         }
         http_hosts
-           .iter()
-           .any(|pattern| host_matches_pattern(host, port, pattern))
+            .iter()
+            .any(|pattern| host_matches_pattern(host, port, pattern))
     }
 
     /// Returns `true` if this policy allows DNS resolution for raw sockets.
@@ -188,14 +188,20 @@ pub fn validate_http_host_pattern(pattern: &str) -> Result<(), String> {
     if trimmed.is_empty() {
         return Err("HTTP host pattern cannot be empty".into());
     }
-    if trimmed.contains("://") || trimmed.contains('/') || trimmed.contains('?') || trimmed.contains('#') {
+    if trimmed.contains("://")
+        || trimmed.contains('/')
+        || trimmed.contains('?')
+        || trimmed.contains('#')
+    {
         return Err(format!(
             "HTTP host pattern {pattern:?} must be host[:port], without scheme or path"
         ));
     }
     let (host, port_part) = split_authority_raw(trimmed)?;
     if host.is_empty() {
-        return Err(format!("HTTP host pattern {pattern:?} is missing a hostname"));
+        return Err(format!(
+            "HTTP host pattern {pattern:?} is missing a hostname"
+        ));
     }
     if let Some(rest) = host.strip_prefix("*.") {
         if rest.is_empty() || rest.contains('*') || !rest.contains('.') {
@@ -210,7 +216,7 @@ pub fn validate_http_host_pattern(pattern: &str) -> Result<(), String> {
     }
     if let Some(p) = port_part {
         p.parse::<u16>()
-           .map_err(|_| format!("invalid port in HTTP host pattern {pattern:?}"))?;
+            .map_err(|_| format!("invalid port in HTTP host pattern {pattern:?}"))?;
     }
     Ok(())
 }
@@ -221,13 +227,10 @@ pub fn validate_http_host_pattern(pattern: &str) -> Result<(), String> {
 pub fn extract_url_authority(url: &str) -> Result<String, String> {
     let trimmed = url.trim();
     let rest = trimmed
-       .strip_prefix("https://")
-       .or_else(|| trimmed.strip_prefix("http://"))
-       .ok_or_else(|| "URL must start with https:// or http://".to_owned())?;
-    let authority = rest
-       .split(['/', '?', '#'])
-       .next()
-       .unwrap_or("");
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or_else(|| "URL must start with https:// or http://".to_owned())?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.is_empty() {
         return Err("URL is missing a host".into());
     }
@@ -242,7 +245,10 @@ pub fn extract_url_authority(url: &str) -> Result<String, String> {
         return Err("URL is missing a host".into());
     }
     let port = match port_part {
-        Some(p) => Some(p.parse::<u16>().map_err(|_| "URL has an invalid port".to_owned())?),
+        Some(p) => Some(
+            p.parse::<u16>()
+                .map_err(|_| "URL has an invalid port".to_owned())?,
+        ),
         None => None,
     };
     let lower_host = host.to_ascii_lowercase();
@@ -256,7 +262,9 @@ pub fn extract_url_authority(url: &str) -> Result<String, String> {
 
 /// Returns `true` if `host` (lowercase) is a loopback name or address.
 pub fn is_loopback_host(host: &str) -> bool {
-    let h = host.trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
+    let h = host
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_ascii_lowercase();
     if h == "localhost" || h.ends_with(".localhost") {
         return true;
     }
@@ -308,8 +316,8 @@ pub fn split_authority(authority: &str) -> (&str, Option<u16>) {
 fn split_authority_raw(authority: &str) -> Result<(&str, Option<&str>), String> {
     if let Some(after_open) = authority.strip_prefix('[') {
         let close = after_open
-           .find(']')
-           .ok_or_else(|| format!("unclosed IPv6 bracket in {authority:?}"))?;
+            .find(']')
+            .ok_or_else(|| format!("unclosed IPv6 bracket in {authority:?}"))?;
         let host = &after_open[..close];
         let rest = &after_open[close + 1..];
         if rest.is_empty() {
@@ -340,8 +348,12 @@ pub fn host_matches_pattern(host: &str, port: Option<u16>, pattern: &str) -> boo
     {
         return false;
     }
-    let host_l = host.trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
-    let pat_l = pat_host.trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
+    let host_l = host
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_ascii_lowercase();
+    let pat_l = pat_host
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_ascii_lowercase();
     if let Some(suffix) = pat_l.strip_prefix("*.") {
         host_l.len() > suffix.len() + 1
             && host_l.ends_with(suffix)
@@ -428,8 +440,12 @@ mod tests {
         assert!(is_private_or_special_ip("192.168.1.1".parse().unwrap()));
         assert!(is_private_or_special_ip("169.254.169.254".parse().unwrap()));
         assert!(is_private_or_special_ip("::1".parse().unwrap()));
-        assert!(is_private_or_special_ip("::ffff:127.0.0.1".parse().unwrap()));
+        assert!(is_private_or_special_ip(
+            "::ffff:127.0.0.1".parse().unwrap()
+        ));
         assert!(!is_private_or_special_ip("8.8.8.8".parse().unwrap()));
-        assert!(!is_private_or_special_ip("2606:4700:4700::1111".parse().unwrap()));
+        assert!(!is_private_or_special_ip(
+            "2606:4700:4700::1111".parse().unwrap()
+        ));
     }
 }

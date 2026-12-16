@@ -119,7 +119,8 @@ impl Startup {
         let Some(orphan) = self.orphans.with_value(|o| o.get(index).cloned()) else {
             return;
         };
-        let Some(workspace) = crate::workspace::dock::workspaces::Workspaces::get().frontmost() else {
+        let Some(workspace) = crate::workspace::dock::workspaces::Workspaces::get().frontmost()
+        else {
             return;
         };
         self.set(index, State::Recovering);

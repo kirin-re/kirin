@@ -9,9 +9,9 @@ use zdock::{Dock, DockState};
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
+use crate::workspace::dock::workspaces::Workspaces;
 use crate::workspace::frame::{Workspace, WorkspaceRootProps};
 use crate::workspace::session::{self, SessionFile, WindowState};
-use crate::workspace::dock::workspaces::Workspaces;
 
 /// Options given on the command line.
 #[derive(Clone, Default, Debug, PartialEq)]

@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 /// When Kirin automatically starts an extension's workspace service.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Activation {
     /// Never auto-start; start lazily on first command or panel open (default).

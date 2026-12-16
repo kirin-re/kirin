@@ -4,9 +4,7 @@ use http::Request;
 use http_body_util::BodyExt;
 use kirin_extension_protocol::{
     FilesystemPolicy, FsAccess, NetworkPolicy, SocketEndpoint, SocketProtocol,
-    capabilities::{
-        is_private_or_special_ip, socket_addr_matches_endpoint, split_authority,
-    },
+    capabilities::{is_private_or_special_ip, socket_addr_matches_endpoint, split_authority},
 };
 use std::{
     future::Future,
@@ -38,14 +36,14 @@ impl ResolvedNetworkPolicy {
         let resolved_endpoints = match &policy {
             NetworkPolicy::DenyAll => Vec::new(),
             NetworkPolicy::Scoped {
-                socket_endpoints,..
+                socket_endpoints, ..
             } => socket_endpoints
-               .iter()
-               .map(|ep| {
+                .iter()
+                .map(|ep| {
                     let ips = resolve_endpoint_ips(&ep.host, ep.port.unwrap_or(0));
                     (ep.clone(), ips)
                 })
-               .collect(),
+                .collect(),
         };
         Self {
             policy,
@@ -62,46 +60,46 @@ impl ResolvedNetworkPolicy {
             SocketAddrUse::TcpBind => {
                 if is_ephemeral_unspecified {
                     // Implicit ephemeral bind performed by the OS before `connect`.
-                    self.resolved_endpoints
-                       .iter()
-                       .any(|(ep, _)| matches!(ep.protocol, SocketProtocol::Tcp | SocketProtocol::Any))
+                    self.resolved_endpoints.iter().any(|(ep, _)| {
+                        matches!(ep.protocol, SocketProtocol::Tcp | SocketProtocol::Any)
+                    })
                 } else {
                     self.resolved_endpoints
-                       .iter()
-                       .any(|(ep, ips)| socket_addr_matches_endpoint(addr, true, true, ep, ips))
+                        .iter()
+                        .any(|(ep, ips)| socket_addr_matches_endpoint(addr, true, true, ep, ips))
                 }
             }
             SocketAddrUse::TcpListen => self
-               .resolved_endpoints
-               .iter()
-               .any(|(ep, ips)| socket_addr_matches_endpoint(addr, true, true, ep, ips)),
-            SocketAddrUse::TcpAccept => self
-               .resolved_endpoints
-               .iter()
-               .any(|(ep, _)| matches!(ep.protocol, SocketProtocol::Tcp | SocketProtocol::Any) && ep.allow_bind),
+                .resolved_endpoints
+                .iter()
+                .any(|(ep, ips)| socket_addr_matches_endpoint(addr, true, true, ep, ips)),
+            SocketAddrUse::TcpAccept => self.resolved_endpoints.iter().any(|(ep, _)| {
+                matches!(ep.protocol, SocketProtocol::Tcp | SocketProtocol::Any) && ep.allow_bind
+            }),
             SocketAddrUse::TcpConnect => self
-               .resolved_endpoints
-               .iter()
-               .any(|(ep, ips)| socket_addr_matches_endpoint(addr, true, false, ep, ips)),
+                .resolved_endpoints
+                .iter()
+                .any(|(ep, ips)| socket_addr_matches_endpoint(addr, true, false, ep, ips)),
             SocketAddrUse::UdpBind => {
                 if is_ephemeral_unspecified {
-                    self.resolved_endpoints
-                       .iter()
-                       .any(|(ep, _)| matches!(ep.protocol, SocketProtocol::Udp | SocketProtocol::Any))
+                    self.resolved_endpoints.iter().any(|(ep, _)| {
+                        matches!(ep.protocol, SocketProtocol::Udp | SocketProtocol::Any)
+                    })
                 } else {
                     self.resolved_endpoints
-                       .iter()
-                       .any(|(ep, ips)| socket_addr_matches_endpoint(addr, false, true, ep, ips))
+                        .iter()
+                        .any(|(ep, ips)| socket_addr_matches_endpoint(addr, false, true, ep, ips))
                 }
             }
             SocketAddrUse::UdpSend => self
-               .resolved_endpoints
-               .iter()
-               .any(|(ep, ips)| socket_addr_matches_endpoint(addr, false, false, ep, ips)),
+                .resolved_endpoints
+                .iter()
+                .any(|(ep, ips)| socket_addr_matches_endpoint(addr, false, false, ep, ips)),
             _ => {
                 // Incoming UDP datagrams on an allowed bound socket or from an allowed peer.
                 self.resolved_endpoints.iter().any(|(ep, ips)| {
-                    (matches!(ep.protocol, SocketProtocol::Udp | SocketProtocol::Any) && ep.allow_bind)
+                    (matches!(ep.protocol, SocketProtocol::Udp | SocketProtocol::Any)
+                        && ep.allow_bind)
                         || socket_addr_matches_endpoint(addr, false, false, ep, ips)
                 })
             }
@@ -153,25 +151,22 @@ impl PolicyHandle {
             return false;
         }
         self.network
-           .read()
-           .expect("network policy lock")
-           .allows_socket(addr, use_kind)
+            .read()
+            .expect("network policy lock")
+            .allows_socket(addr, use_kind)
     }
 
     pub(crate) fn snapshot_network(&self) -> NetworkPolicy {
         self.network
-           .read()
-           .expect("network policy lock")
-           .policy
-           .clone()
+            .read()
+            .expect("network policy lock")
+            .policy
+            .clone()
     }
 }
 
 /// Applies [`FilesystemPolicy`] preopens to `builder` before building `WasiCtx`.
-pub(crate) fn apply_filesystem_policy(
-    builder: &mut WasiCtxBuilder,
-    filesystem: &FilesystemPolicy,
-) {
+pub(crate) fn apply_filesystem_policy(builder: &mut WasiCtxBuilder, filesystem: &FilesystemPolicy) {
     let FilesystemPolicy::Scoped(directories) = filesystem else {
         return;
     };
@@ -224,16 +219,12 @@ impl WasiHttpHooks for KirinHttpHooks {
                 return Err(HttpError::HttpRequestDenied);
             }
             let policy = policy_handle.snapshot_network();
-            let scheme = request
-               .uri()
-               .scheme_str()
-               .unwrap_or("https")
-               .to_owned();
+            let scheme = request.uri().scheme_str().unwrap_or("https").to_owned();
             let authority = request
-               .uri()
-               .authority()
-               .map(|a| a.as_str().to_owned())
-               .unwrap_or_default();
+                .uri()
+                .authority()
+                .map(|a| a.as_str().to_owned())
+                .unwrap_or_default();
             if !policy.allows_http(&scheme, &authority) {
                 return Err(HttpError::HttpRequestDenied);
             }
@@ -249,8 +240,8 @@ impl WasiHttpHooks for KirinHttpHooks {
             let clean_host = host.trim_matches(|c| c == '[' || c == ']').to_owned();
             if !policy.explicitly_allows_private_host(&authority) {
                 let addrs = tokio::net::lookup_host((clean_host.as_str(), port))
-                   .await
-                   .map_err(|_| HttpError::DnsError {
+                    .await
+                    .map_err(|_| HttpError::DnsError {
                         rcode: None,
                         info_code: None,
                     })?;
@@ -270,7 +261,8 @@ impl WasiHttpHooks for KirinHttpHooks {
             }
 
             let bounded = bound_options(options);
-            let (res, io) = wasmtime_wasi_http::default_send_request(request, Some(bounded)).await?;
+            let (res, io) =
+                wasmtime_wasi_http::default_send_request(request, Some(bounded)).await?;
             Ok((
                 res.map(BodyExt::boxed_unsync),
                 Box::new(io) as Box<dyn Future<Output = Result<(), HttpError>> + Send>,
@@ -283,17 +275,17 @@ fn bound_options(options: Option<RequestOptions>) -> RequestOptions {
     let mut opts = options.unwrap_or_default();
     opts.connect_timeout = Some(
         opts.connect_timeout
-           .map_or(DEFAULT_CONNECT_TIMEOUT, |t| t.min(DEFAULT_CONNECT_TIMEOUT)),
+            .map_or(DEFAULT_CONNECT_TIMEOUT, |t| t.min(DEFAULT_CONNECT_TIMEOUT)),
     );
     opts.first_byte_timeout = Some(
         opts.first_byte_timeout
-           .map_or(DEFAULT_FIRST_BYTE_TIMEOUT, |t| {
+            .map_or(DEFAULT_FIRST_BYTE_TIMEOUT, |t| {
                 t.min(DEFAULT_FIRST_BYTE_TIMEOUT)
             }),
     );
     opts.between_bytes_timeout = Some(
         opts.between_bytes_timeout
-           .map_or(DEFAULT_BETWEEN_BYTES_TIMEOUT, |t| {
+            .map_or(DEFAULT_BETWEEN_BYTES_TIMEOUT, |t| {
                 t.min(DEFAULT_BETWEEN_BYTES_TIMEOUT)
             }),
     );

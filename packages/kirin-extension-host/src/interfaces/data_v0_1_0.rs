@@ -121,14 +121,17 @@ impl data::Host for State {
     ) -> wasmtime::Result<Vec<data::ClassifiedRange>> {
         match self.call(Call::Data(proto::Call::Classifications { start, limit }))? {
             Return::Data(proto::Return::Classifications(ranges)) => Ok(ranges
-               .into_iter()
-               .map(classified_range_from_proto)
-               .collect()),
+                .into_iter()
+                .map(classified_range_from_proto)
+                .collect()),
             other => Err(unexpected(other)),
         }
     }
 
-    fn classification_at(&mut self, address: u64) -> wasmtime::Result<Option<data::ClassifiedRange>> {
+    fn classification_at(
+        &mut self,
+        address: u64,
+    ) -> wasmtime::Result<Option<data::ClassifiedRange>> {
         match self.call(Call::Data(proto::Call::ClassificationAt(address)))? {
             Return::Data(proto::Return::Classification(range)) => {
                 Ok(range.map(classified_range_from_proto))
@@ -161,11 +164,11 @@ impl data::Host for State {
             kind: data_type_to_proto(kind),
         }))? {
             Return::Data(proto::Return::Defined(res)) => Ok(res
-               .map(|r| common::AddressRange {
+                .map(|r| common::AddressRange {
                     start: r.start,
                     end: r.end,
                 })
-               .map_err(error_of)),
+                .map_err(error_of)),
             other => Err(unexpected(other)),
         }
     }

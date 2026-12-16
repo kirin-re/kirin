@@ -13,8 +13,8 @@
 //! auto-start per workspace according to their activation trigger.
 
 pub mod dialogs;
-pub mod permissions;
 pub mod fields;
+pub mod permissions;
 pub mod ui;
 
 mod bridge;
@@ -77,10 +77,22 @@ pub enum PanelNotice {
 
 /// UI-bound report forwarded from a worker thread to the UI thread.
 pub(crate) enum UiReport {
-    ProgressSet { slot: String, message: String, done: u64, total: u64 },
-    ProgressClear { slot: String },
-    Notify { tone: NotificationTone, message: String },
-    InvalidatePanel { panel_id: Option<String> },
+    ProgressSet {
+        slot: String,
+        message: String,
+        done: u64,
+        total: u64,
+    },
+    ProgressClear {
+        slot: String,
+    },
+    Notify {
+        tone: NotificationTone,
+        message: String,
+    },
+    InvalidatePanel {
+        panel_id: Option<String>,
+    },
 }
 
 /// Shared handles for extension discovery, reloading, background services, and running.
@@ -147,7 +159,7 @@ pub fn register() {
     );
 
     app.commands
-       .register(&app_commands::MANAGE_EXTENSIONS, move |_| {
+        .register(&app_commands::MANAGE_EXTENSIONS, move |_| {
             crate::windows::extensions::open();
         });
 
@@ -174,7 +186,7 @@ pub fn reload_one(path: PathBuf) {
             host.stop(&path);
             extensions::discover_one(&host, &path, &Cancellation::default(), false)
         })
-       .await;
+        .await;
 
         let mut old_ids: Vec<String> = Vec::new();
         mgr.catalog.update(|cat| {
@@ -200,15 +212,15 @@ pub fn reload_one(path: PathBuf) {
         for id in old_ids {
             clear_extension_activities_all(mgr, &id);
             mgr.running_services
-               .update(|set| set.retain(|(_, ext_id)| ext_id != &id));
+                .update(|set| set.retain(|(_, ext_id)| ext_id != &id));
             unregister_owner(&id);
         }
         if let Ok(ext) = result {
             let ext = Arc::new(ext);
             let disabled = App::get()
-               .prefs
-               .values
-               .with_untracked(|v| v.disabled_extensions.contains(&ext.manifest.id));
+                .prefs
+                .values
+                .with_untracked(|v| v.disabled_extensions.contains(&ext.manifest.id));
             if !disabled {
                 register_extension(mgr, Arc::clone(&ext));
                 if !extension_needs_approval(&ext) {
@@ -218,7 +230,6 @@ pub fn reload_one(path: PathBuf) {
         }
     });
 }
-
 
 /// Clears the user-scoped storage of extension `id`.
 pub fn clear_storage(id: &str) -> Result<(), String> {
@@ -249,7 +260,6 @@ pub fn remove_extension(path: PathBuf, id: Option<String>) -> Result<(), String>
     }
 }
 
-
 fn discover_and_install(mgr: ExtensionManager, fresh: bool) {
     mgr.reloading.set(true);
     let host = mgr.host.with_value(Host::clone);
@@ -262,13 +272,13 @@ fn discover_and_install(mgr: ExtensionManager, fresh: bool) {
                 extensions::discover(&host, &folder(), &Cancellation::default())
             }
         })
-       .await;
+        .await;
 
         let previous_ids: Vec<String> = mgr.catalog.with_untracked(|cat| {
             cat.loaded
-               .iter()
-               .map(|ext| ext.manifest.id.clone())
-               .collect()
+                .iter()
+                .map(|ext| ext.manifest.id.clone())
+                .collect()
         });
         for id in previous_ids {
             clear_extension_activities_all(mgr, &id);
@@ -286,9 +296,9 @@ fn discover_and_install(mgr: ExtensionManager, fresh: bool) {
         }
 
         let disabled = App::get()
-           .prefs
-           .values
-           .with_untracked(|values| values.disabled_extensions.clone());
+            .prefs
+            .values
+            .with_untracked(|values| values.disabled_extensions.clone());
 
         let loaded: Vec<Arc<Extension>> = found.into_iter().map(Arc::new).collect();
         for ext in &loaded {
@@ -319,8 +329,8 @@ fn discover_and_install(mgr: ExtensionManager, fresh: bool) {
 
         if fresh && let Some(workspace) = Workspaces::get().frontmost() {
             workspace
-               .frame
-               .toast(Tone::Info, tr!("extension-reloaded", count = count));
+                .frame
+                .toast(Tone::Info, tr!("extension-reloaded", count = count));
         }
     });
 }
@@ -350,9 +360,9 @@ pub(super) fn register_extension(mgr: ExtensionManager, extension: Arc<Extension
     }
 
     let menu_contributions: Vec<MenuContribution> = manifest
-       .menu_items
-       .iter()
-       .filter_map(|item| {
+        .menu_items
+        .iter()
+        .filter_map(|item| {
             let offered = manifest.commands.iter().find(|c| c.id == item.command)?;
             Some(MenuContribution {
                 owner: owner.clone(),
@@ -362,7 +372,7 @@ pub(super) fn register_extension(mgr: ExtensionManager, extension: Arc<Extension
                 place: item.place,
             })
         })
-       .collect();
+        .collect();
     if !menu_contributions.is_empty() {
         app.menus.extend(menu_contributions);
     }
@@ -371,4 +381,3 @@ pub(super) fn register_extension(mgr: ExtensionManager, extension: Arc<Extension
         crate::panels::extension::register_panels(mgr, host, extension);
     }
 }
-

@@ -282,9 +282,9 @@ impl Listing {
 
         while let Some((_, Span::Single(row))) = self.spans.get(candidate) {
             let skip = match row {
-                Row::Region { start, .. } | Row::Gap { start, .. } | Row::Label { address: start } => {
-                    *start == address
-                }
+                Row::Region { start, .. }
+                | Row::Gap { start, .. }
+                | Row::Label { address: start } => *start == address,
                 Row::Function { address: start, .. } => skip_function && *start == address,
                 _ => false,
             };

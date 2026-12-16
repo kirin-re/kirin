@@ -17,15 +17,15 @@ use zdock::{Dock, DockState, Place};
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 
-use crate::widgets::popover::PopoverHostProps;
 use crate::widgets::dialogs::ModalHostProps;
+use crate::widgets::dialogs::{Decision, Prompt};
+use crate::widgets::popover::PopoverHostProps;
 use crate::widgets::window::WindowFrameProps;
 use crate::workspace::dock::dock_host::DockViewProps;
+use crate::workspace::dock::workspaces::Workspaces;
 use crate::workspace::frame::{Frame, Workspace};
 use crate::workspace::palette::PaletteProps;
-use crate::widgets::dialogs::{Decision, Prompt};
 use crate::workspace::session::{DetachedState, Layout};
-use crate::workspace::dock::workspaces::Workspaces;
 
 /// Detached window.
 #[derive(Copy, Clone)]
@@ -140,8 +140,10 @@ pub fn reattach(frame: Frame, id: PanelId) {
         return;
     };
     frame.dock.take(id);
-    main.dock()
-        .insert(id, crate::workspace::dock::shell::place_for(main.dock(), id));
+    main.dock().insert(
+        id,
+        crate::workspace::dock::shell::place_for(main.dock(), id),
+    );
     crate::workspace::dock::shell::placed(id, main.key);
     activate_moved(id);
     if let Some(handle) = main.frame.handle() {
@@ -219,9 +221,10 @@ fn move_into(from: Frame, target: Frame, id: PanelId, x: f32, y: f32) {
     }
     from.dock.take(id);
     if !target.dock.receive(id, x, y) {
-        target
-            .dock
-            .insert(id, crate::workspace::dock::shell::place_for(target.dock, id));
+        target.dock.insert(
+            id,
+            crate::workspace::dock::shell::place_for(target.dock, id),
+        );
     }
     crate::workspace::dock::shell::placed(id, target.main);
     activate_moved(id);
@@ -290,13 +293,16 @@ pub fn close(frame: Frame) {
         tr!("workspace-unsaved-last-view"),
         tr!("save"),
         move |decision| match decision {
-            Decision::Save => {
-                crate::workspace::session::projects::save_project(main, image.clone(), false, move |saved| {
+            Decision::Save => crate::workspace::session::projects::save_project(
+                main,
+                image.clone(),
+                false,
+                move |saved| {
                     if saved {
                         close_now(frame);
                     }
-                })
-            }
+                },
+            ),
             Decision::Discard => {
                 crate::project::knowledge::close(&image);
                 close_now(frame);
@@ -368,9 +374,10 @@ fn DetachedRoot(detached: Detached) -> impl IntoView {
     let title_effect = {
         let window = window.clone();
         RenderEffect::new(move |_| {
-            let title = Workspaces::get()
-                .workspace(frame.main)
-                .map_or_else(|| "Kirin".to_owned(), crate::workspace::dock::tabs::window_title);
+            let title = Workspaces::get().workspace(frame.main).map_or_else(
+                || "Kirin".to_owned(),
+                crate::workspace::dock::tabs::window_title,
+            );
             window.set_title(title);
         })
     };

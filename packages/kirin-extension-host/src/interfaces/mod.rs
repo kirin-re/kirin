@@ -1,6 +1,5 @@
 //! Per-section host adapters shared across API worlds.
 
-pub mod notifications_v0_1_0;
 pub mod annotations_v0_1_0;
 pub mod commands_v0_1_0;
 pub mod common_v0_1_0;
@@ -10,6 +9,7 @@ pub mod dialogs_v0_1_0;
 pub mod functions_v0_1_0;
 pub mod instructions_v0_1_0;
 pub mod log_v0_1_0;
+pub mod notifications_v0_1_0;
 pub mod panel_control_v0_1_0;
 pub mod preferences_v0_1_0;
 pub mod program_v0_1_0;

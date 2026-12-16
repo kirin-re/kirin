@@ -14,8 +14,8 @@ use zgui::prelude::*;
 
 mod card;
 
-pub use card::{NotificationCardProps, NotificationSurface, NotificationToasterProps};
 pub use crate::widgets::alert_strip::Tone;
+pub use card::{NotificationCardProps, NotificationSurface, NotificationToasterProps};
 
 const MAX_NOTICES_PER_SCOPE: usize = 50;
 const NOTICE_TOAST_DURATION_INFO: Duration = Duration::from_secs(4);
@@ -193,7 +193,9 @@ impl NotificationCenter {
         fraction: Option<(u64, u64)>,
     ) {
         let scope = window.map_or(NotificationScope::Global, NotificationScope::Window);
-        let fraction = fraction.filter(|(_, total)| *total > 0).map(|(d, t)| (d.min(t), t));
+        let fraction = fraction
+            .filter(|(_, total)| *total > 0)
+            .map(|(d, t)| (d.min(t), t));
         let unchanged = self.entries.with_untracked(|map| {
             map.get(&owner).is_some_and(|cur| {
                 !cur.closing
@@ -302,9 +304,9 @@ impl NotificationCenter {
     /// Animates out and removes a progress item or notice from both the toast stack and the
     /// Notification Center.
     pub fn clear(self, key: NotificationKey) {
-        let seq = self.entries.with_untracked(|map| {
-            map.get(&key).filter(|e| !e.closing).map(|e| e.seq)
-        });
+        let seq = self
+            .entries
+            .with_untracked(|map| map.get(&key).filter(|e| !e.closing).map(|e| e.seq));
         let Some(seq) = seq else {
             return;
         };
@@ -460,7 +462,10 @@ impl NotificationCenter {
     ///
     /// Entries currently playing their exit animation are included in the returned lists so
     /// popover rows animate out smoothly, while `unread_count` counts only non-closing notices.
-    pub fn snapshot(self, window: Option<WindowId>) -> (Vec<Notification>, Vec<Notification>, usize) {
+    pub fn snapshot(
+        self,
+        window: Option<WindowId>,
+    ) -> (Vec<Notification>, Vec<Notification>, usize) {
         self.entries.with(|map| {
             let mut active = Vec::new();
             let mut notices = Vec::new();

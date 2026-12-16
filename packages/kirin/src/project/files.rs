@@ -250,7 +250,8 @@ pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option
         })
     });
     let Some((Some(document), file, source, title)) = state else {
-        core.notifications.show(here, Tone::Info, tr!("project-busy"));
+        core.notifications
+            .show(here, Tone::Info, tr!("project-busy"));
         return None;
     };
     let file = match file.clone().filter(|_| !choose) {

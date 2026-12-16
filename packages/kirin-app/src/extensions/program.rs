@@ -23,16 +23,16 @@ impl Session<'_> {
             }),
             Call::Regions => Return::Regions(
                 program
-                   .regions
-                   .iter()
-                   .map(|region| Region {
+                    .regions
+                    .iter()
+                    .map(|region| Region {
                         name: region.name.clone(),
                         range: region.start..region.start.saturating_add(region.length),
                         readable: region.readable,
                         writable: region.writable,
                         executable: region.executable,
                     })
-                   .collect(),
+                    .collect(),
             ),
             Call::ReadBytes(range) => Return::Bytes(if range.end < range.start {
                 Err(CallError::Invalid(tr!("extension-range-reversed")))
@@ -40,8 +40,8 @@ impl Session<'_> {
                 Err(CallError::Invalid(tr!("extension-range-too-long")))
             } else {
                 program
-                   .read(range)
-                   .ok_or_else(|| CallError::Invalid(tr!("address-not-mapped-here")))
+                    .read(range)
+                    .ok_or_else(|| CallError::Invalid(tr!("address-not-mapped-here")))
             }),
             Call::Name(address) => Return::Name(self.name(address)),
         }

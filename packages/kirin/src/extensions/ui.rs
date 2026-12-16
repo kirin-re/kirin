@@ -16,13 +16,9 @@ use zgui::prelude::*;
 use zgui::reactive::{RenderEffect, on_cleanup_local};
 use zgui_ui::prelude::*;
 
-use super::fields::{
-    render_checkbox, render_number_input, render_select, render_text_input,
-};
+use super::fields::{render_checkbox, render_number_input, render_select, render_text_input};
 use crate::widgets::icons;
-use crate::widgets::panel_state::{
-    EmptyStateProps, LoadingProps, NoticeProps, Tone as PanelTone,
-};
+use crate::widgets::panel_state::{EmptyStateProps, LoadingProps, NoticeProps, Tone as PanelTone};
 use crate::widgets::table::{Column, Sort, TableProps, TableState};
 
 /// Default column width in CSS pixels for extension table columns.
@@ -233,10 +229,7 @@ fn render_node(tree: &ViewTree, index: usize, cb: &UiCallbacks) -> AnyView {
         }
         NodeKind::EmptyState(empty) => {
             let title = Signal::stored_local(empty.title.clone());
-            let detail = empty
-                .description
-                .clone()
-                .map(Signal::stored_local);
+            let detail = empty.description.clone().map(Signal::stored_local);
             match detail {
                 Some(detail) => AnyView::new(view! {
                     EmptyState(icon = icons::INBOX, title = title, detail = detail)
@@ -327,13 +320,17 @@ fn render_table(key: String, table: &TableNode, cb: &UiCallbacks) -> AnyView {
         if row_count == 0 {
             return;
         }
-        let fetch_count = (count as u32).max(TABLE_PAGE_SIZE).min(
-            (row_count as u32).saturating_sub(start as u32),
-        );
+        let fetch_count = (count as u32)
+            .max(TABLE_PAGE_SIZE)
+            .min((row_count as u32).saturating_sub(start as u32));
         if fetch_count == 0 {
             return;
         }
-        let sort = table_sort_from_state(state.sort.get_untracked(), &sortable_for_window, default_sort);
+        let sort = table_sort_from_state(
+            state.sort.get_untracked(),
+            &sortable_for_window,
+            default_sort,
+        );
         on_rows_win(key_win.clone(), start as u32, fetch_count, sort);
     });
 
@@ -504,9 +501,10 @@ fn collect_tree_rows(
     let toggle_text = format!("{indent}{glyph}");
     let key = item.key.clone();
     let label = item.label.clone();
-    let detail_view = item.detail.clone().map(|d| {
-        view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view()
-    });
+    let detail_view = item
+        .detail
+        .clone()
+        .map(|d| view! { text(class = "kirin-ext-ui__text--muted") {{d}} }.into_view());
     let addr_view = item.address.map(|addr| {
         let on_nav = Rc::clone(on_navigate);
         let text = format!("0x{addr:x}");
