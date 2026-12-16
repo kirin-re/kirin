@@ -17,7 +17,7 @@ use kirin_core::program::Program;
 use zgui::elements::kurbo::{BezPath, Point, Vec2};
 
 use crate::panels::program::graph::assembly_style::KINDS;
-use crate::panels::program::graph::camera::{Area, CHARACTER_WIDTH};
+use crate::panels::program::graph::camera::{Area, CHARACTER_WIDTH, TEXT_BAR_SCALE};
 
 /// Color of marks. The variants are in paint order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +223,7 @@ pub fn build(input: &Input) -> Scene {
         return scene;
     }
     let one = 1.;
+    let text_bars = scale >= TEXT_BAR_SCALE;
     for index in graph.visible_nodes(low, high) {
         let node = &graph.nodes[index];
         let origin = [node.origin[0] * scale, node.origin[1] * scale];
@@ -252,64 +253,71 @@ pub fn build(input: &Input) -> Scene {
         scene.fill(Layer::Block, frame, radius);
         let header = row(0., BLOCK_HEADER_HEIGHT);
         scene.fill(Layer::Header, header, radius);
-        // Heading text is 12 pixels and row text is 14, so the bar is scaled by 12/14.
-        scene.fill(
-            Layer::Title,
-            bar(header, 0., node.title.chars().count() as f32 * 12. / 14.),
-            radius,
-        );
-        if let Some(comment) = &node.function_comment {
-            let row = row(
-                BLOCK_HEADER_HEIGHT,
-                BLOCK_HEADER_HEIGHT + INSTRUCTION_HEIGHT,
-            );
+        if text_bars {
+            // Heading text is 12 pixels and row text is 14, so the bar is scaled by 12/14.
             scene.fill(
-                Layer::Comment,
-                bar(row, 0., comment.chars().count() as f32),
+                Layer::Title,
+                bar(header, 0., node.title.chars().count() as f32 * 12. / 14.),
                 radius,
             );
-        }
-        let text_column = graph.address_digits as f32 + 12. / CHARACTER_WIDTH;
-        // Rows within two world pixels of the area's edges count as visible to allow for
-        // rounding.
-        let lines = node.visible_lines(
-            (area[1] - origin[1] - 2.) / scale,
-            (area[3] - origin[1] + 2.) / scale,
-        );
-        for line in lines {
-            let instruction = &input.program.instructions[line.index];
-            if let Some(label) = &line.label {
-                let row = row(line.offset - INSTRUCTION_HEIGHT, line.offset);
+            if let Some(comment) = &node.function_comment {
+                let row = row(
+                    BLOCK_HEADER_HEIGHT,
+                    BLOCK_HEADER_HEIGHT + INSTRUCTION_HEIGHT,
+                );
                 scene.fill(
-                    Layer::Label,
-                    bar(row, 0., label.chars().count() as f32 + 1.),
+                    Layer::Comment,
+                    bar(row, 0., comment.chars().count() as f32),
                     radius,
                 );
             }
-            let row = row(line.offset, line.offset + INSTRUCTION_HEIGHT);
-            let selected = selected(
-                input.selection,
-                input.cursor,
-                instruction.address,
-                instruction.bytes.len(),
+        }
+        let text_column = graph.address_digits as f32 + 12. / CHARACTER_WIDTH;
+        if text_bars || selected_block == Some(node.start) {
+            // Rows within two world pixels of the area's edges count as visible to allow for
+            // rounding.
+            let lines = node.visible_lines(
+                (area[1] - origin[1] - 2.) / scale,
+                (area[3] - origin[1] + 2.) / scale,
             );
-            if selected {
-                scene.fill(Layer::Selection, row, radius);
-            }
-            let address = if selected {
-                Layer::AddressSelected
-            } else {
-                Layer::Address
-            };
-            scene.fill(address, bar(row, 0., graph.address_digits as f32), radius);
-            for (columns, kind) in words(&line.assembly) {
-                let layer = kind.map_or(Layer::Text, |kind| Layer::Kind(kind as usize));
-                let bar = bar(
-                    row,
-                    text_column + columns.start as f32,
-                    columns.len() as f32,
+            for line in lines {
+                let instruction = &input.program.instructions[line.index];
+                if text_bars && let Some(label) = &line.label {
+                    let row = row(line.offset - INSTRUCTION_HEIGHT, line.offset);
+                    scene.fill(
+                        Layer::Label,
+                        bar(row, 0., label.chars().count() as f32 + 1.),
+                        radius,
+                    );
+                }
+                let row = row(line.offset, line.offset + INSTRUCTION_HEIGHT);
+                let selected = selected(
+                    input.selection,
+                    input.cursor,
+                    instruction.address,
+                    instruction.bytes.len(),
                 );
-                scene.fill(layer, bar, radius);
+                if selected {
+                    scene.fill(Layer::Selection, row, radius);
+                }
+                if !text_bars {
+                    continue;
+                }
+                let address = if selected {
+                    Layer::AddressSelected
+                } else {
+                    Layer::Address
+                };
+                scene.fill(address, bar(row, 0., graph.address_digits as f32), radius);
+                for (columns, kind) in words(&line.assembly) {
+                    let layer = kind.map_or(Layer::Text, |kind| Layer::Kind(kind as usize));
+                    let bar = bar(
+                        row,
+                        text_column + columns.start as f32,
+                        columns.len() as f32,
+                    );
+                    scene.fill(layer, bar, radius);
+                }
             }
         }
         // The rule under the heading is one device pixel tall.
@@ -501,5 +509,17 @@ mod tests {
         assert!(detailed.layers[Layer::Block.index()].fills.is_empty());
         let edges: usize = (0..6).map(|l| detailed.layers[l].fills.len()).sum();
         assert!(edges >= graph.edges.len() || graph.edges.is_empty());
+        let far = build(&Input {
+            scale: TEXT_BAR_SCALE * 0.5,
+            ..input
+        });
+        assert_eq!(far.layers[Layer::Block.index()].fills.len(), graph.nodes.len());
+        assert!(far.layers[Layer::Title.index()].fills.is_empty());
+        assert!(far.layers[Layer::Address.index()].fills.is_empty());
+        assert!(far.layers[Layer::AddressSelected.index()].fills.is_empty());
+        assert!(far.layers[Layer::Text.index()].fills.is_empty());
+        assert!(
+            (0..KINDS.len()).all(|k| far.layers[Layer::Kind(k).index()].fills.is_empty())
+        );
     }
 }

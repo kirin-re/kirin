@@ -9,11 +9,13 @@ use kirin_app::navigation::Navigation;
 use kirin_app::program_view::graph::{Graph, overview};
 
 /// Smallest zoom that the graph allows.
-pub const MIN_SCALE: f32 = 0.05;
+pub const MIN_SCALE: f32 = 0.01;
 /// Largest zoom that the graph allows.
 pub const MAX_SCALE: f32 = 3.0;
 /// Minimum zoom for detailed blocks; below this, blocks render as rectangles with text bars.
 pub const DETAIL_SCALE: f32 = 0.3;
+/// Minimum zoom where block text bars are drawn; below this, blocks render without text bars.
+pub const TEXT_BAR_SCALE: f32 = 0.1;
 /// Minimum zoom where edge labels are shown.
 pub const LABEL_SCALE: f32 = 0.55;
 /// Width of one monospace character at 14 pixels, in layout units.
