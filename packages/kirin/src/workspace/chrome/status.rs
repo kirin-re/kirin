@@ -126,6 +126,7 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
                 view! { AddressSegment(workspace = workspace, address = shown.address, selected = shown.selected) }.into_view()
             })}}
             spacer()
+            ServerStatusSegment()
             NotificationCenterStatus(workspace = workspace)
         }
     }
@@ -244,5 +245,38 @@ mod tests {
     fn the_address_names_the_selection_size() {
         assert_eq!(address_text(0x401000, None), "0x401000");
         assert_eq!(address_text(0x10, Some(4)), "0x10, 4 bytes selected");
+    }
+}
+
+/// Compact right-side indicator when the local MCP/RPC server is running or failed.
+#[component]
+fn ServerStatusSegment() -> impl IntoView {
+    let app = App::get();
+    view! {
+        {{move || {
+            let label = match app.server.status.get() {
+                crate::server::ServerStatus::Stopped => return None,
+                crate::server::ServerStatus::Running(info) => {
+                    if info.read_only {
+                        tr!("status-server-read-only", port = info.port)
+                    } else {
+                        tr!("status-server-read-write", port = info.port)
+                    }
+                }
+                crate::server::ServerStatus::Failed(_) => tr!("status-server-error"),
+            };
+            Some(view! {
+                StatusSegment(side = StatusSide::Right, interactive = true) {
+                    Button(
+                        variant = ButtonVariant::Ghost,
+                        size = ButtonSize::Xs,
+                        class = "kirin-status-segment__button",
+                        on:click = move |_| crate::windows::preferences::open_server(),
+                    ) {
+                        text() {{label}}
+                    }
+                }
+            }.into_view())
+        }}}
     }
 }

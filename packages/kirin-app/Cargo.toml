@@ -32,6 +32,15 @@ tree-sitter = "0.26.13"
 tree-sitter-c = "0.24.2"
 tree-sitter-rust = "0.24.2"
 tree-sitter-go = "0.23.4"
+# Local MCP / JSON-RPC loopback server (see `src/server`).
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "net", "sync", "time"] }
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+http = "1"
+http-body-util = "0.1"
+bytes = "1"
+getrandom = "0.4"
+hex = "0.4"
+subtle = "2"
 
 [dev-dependencies]
 kirin-core = { workspace = true, features = ["sample"] }

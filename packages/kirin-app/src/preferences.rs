@@ -57,6 +57,34 @@ pub struct Preferences {
 
     /// Extension IDs disabled by the user (RFC 0010).
     pub disabled_extensions: std::collections::BTreeSet<String>,
+
+    /// Local MCP and scripting server settings.
+    pub server: ServerSettings,
+}
+
+/// Default TCP port for the local MCP and scripting server.
+pub const DEFAULT_SERVER_PORT: u16 = 27345;
+
+/// Settings for the local MCP and scripting server bound to loopback.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerSettings {
+    /// Whether the local server is enabled.
+    pub enabled: bool,
+    /// Preferred loopback port (`0` selects an ephemeral port automatically).
+    pub port: u16,
+    /// When true, write tools that modify project knowledge are refused.
+    pub read_only: bool,
+}
+
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: DEFAULT_SERVER_PORT,
+            read_only: true,
+        }
+    }
 }
 
 /// Permissions and WASI capabilities granted to an extension together with the component identity
@@ -192,6 +220,7 @@ impl Default for Preferences {
             extension_grants: Default::default(),
             extension_preferences: Default::default(),
             disabled_extensions: Default::default(),
+            server: ServerSettings::default(),
         }
     }
 }

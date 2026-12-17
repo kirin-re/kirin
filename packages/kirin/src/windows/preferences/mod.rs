@@ -10,6 +10,7 @@ mod appearance;
 pub mod fonts;
 mod parts;
 mod program_view;
+mod server;
 mod shortcuts;
 
 use std::cell::{Cell, RefCell};
@@ -22,6 +23,7 @@ use crate::forms::frame::*;
 use crate::widgets::controls::ErrorLineProps;
 
 const KEY: &str = "preferences";
+const SERVER: &str = "server";
 const SHORTCUTS: &str = "shortcuts";
 
 thread_local! {
@@ -33,6 +35,15 @@ thread_local! {
     /// The signal is disposed when the window that created it closes, so the page name is also kept
     /// in [`PAGE`].
     static SHOWN: Cell<Option<RwSignal<String, LocalStorage>>> = const { Cell::new(None) };
+}
+
+/// Opens Preferences on the MCP Server page, or raises it and shows that page.
+pub fn open_server() {
+    PAGE.with_borrow_mut(|page| SERVER.clone_into(page));
+    if let Some(shown) = SHOWN.get() {
+        shown.set(SERVER.to_owned());
+    }
+    open();
 }
 
 /// Opens Preferences on the Keyboard shortcuts page, or raises it and shows that page.
@@ -94,6 +105,7 @@ fn PreferencesWindow() -> impl IntoView {
                     SettingsPage(value = "appearance") {{tr!("preferences-appearance")}}
                     SettingsPage(value = "program-view") {{tr!("panel-program-view")}}
                     SettingsPage(value = "analysis") {{tr!("preferences-analysis")}}
+                    SettingsPage(value = SERVER) {{tr!("preferences-server")}}
                     SettingsPage(value = SHORTCUTS) {{kirin_app::commands::SHORTCUTS.label()}}
                 }
                 SettingsPane(value = "appearance") {
@@ -104,6 +116,9 @@ fn PreferencesWindow() -> impl IntoView {
                 }
                 SettingsPane(value = "analysis") {
                     analysis::AnalysisPane()
+                }
+                SettingsPane(value = SERVER) {
+                    server::ServerPane()
                 }
                 SettingsPane(value = SHORTCUTS) {
                     shortcuts::ShortcutsPane()

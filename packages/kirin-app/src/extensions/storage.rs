@@ -36,6 +36,18 @@ pub struct StagedStorage {
 }
 
 impl StagedStorage {
+    /// Creates an empty in-memory storage stage with no disk backing.
+    pub(crate) fn empty(extension_id: &str) -> Self {
+        Self {
+            extension_id: extension_id.to_owned(),
+            user_path: PathBuf::new(),
+            user_values: BTreeMap::new(),
+            user_dirty: false,
+            project_values: BTreeMap::new(),
+            project_dirty: false,
+        }
+    }
+
     pub(crate) fn take_staged_copy(&mut self) -> Self {
         let copy = self.clone();
         self.user_dirty = false;

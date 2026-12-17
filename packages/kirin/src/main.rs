@@ -28,6 +28,7 @@ mod headless;
 mod i18n;
 mod panels;
 pub mod project;
+mod server;
 mod state;
 mod theme;
 mod widgets;
@@ -87,6 +88,8 @@ fn main() -> Result<(), zgui::Error> {
             app.dialogs.attach(windows);
         }
         register();
+        app.server.attach_workspaces(workspace::dock::workspaces::Workspaces::get());
+        app.server.sync(&app.prefs.values.get_untracked().server);
         if workspace::commands::native_menu::NATIVE {
             let workspaces = workspace::dock::workspaces::Workspaces::get();
             std::mem::forget(zgui::desktop::on_menu(move |id| {

@@ -9,6 +9,7 @@ use crate::analysis::classification::Classification;
 use crate::analysis::decode::Decode;
 use crate::analysis::runs::Analysis;
 use crate::project::cleanup::Cleanup;
+use crate::server::Server;
 use crate::state::button_layout::ButtonLayout;
 use crate::state::commands::Commands;
 use crate::state::dialog_windows::DialogWindows;
@@ -43,6 +44,7 @@ pub struct App {
     pub classification: Classification,
     pub analysis: Analysis,
     pub cleanup: Cleanup,
+    pub server: Server,
     /// Title bar buttons on each side, as the desktop lays them out.
     pub button_layout: RwSignal<ButtonLayout, LocalStorage>,
     /// Problems found during startup (e.g. an unreadable key bindings file). The first
@@ -74,6 +76,7 @@ impl App {
             classification: Classification::new(),
             analysis: Analysis::new(),
             cleanup: Cleanup::new(),
+            server: Server::new(),
             button_layout: RwSignal::new_local(ButtonLayout::default()),
             startup_problems: StoredValue::new_local(keymap_problem.into_iter().collect()),
         };

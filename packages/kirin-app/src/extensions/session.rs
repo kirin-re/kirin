@@ -105,6 +105,43 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Creates a direct in-process session (e.g. for the local MCP/RPC server) without disk
+    /// extension storage.
+    pub fn new_direct(
+        program: &'a Program,
+        references: &'a Index,
+        knowledge: &'a Knowledge,
+        client_id: &str,
+        allow_edits: bool,
+    ) -> Self {
+        let effective_permissions = if allow_edits {
+            vec![Permission::EditProject]
+        } else {
+            Vec::new()
+        };
+        Self {
+            program,
+            references,
+            knowledge,
+            source: None,
+            effective_permissions,
+            preferences: BTreeMap::new(),
+            storage: StagedStorage::empty(client_id),
+            batch: Batch::new(Origin::Extension(client_id.to_owned())),
+            extension_id: client_id.to_owned(),
+            extension_name: client_id.to_owned(),
+            cancel: Cancellation::default(),
+            dialogs: None,
+            active_transaction: None,
+            transaction_committer: None,
+            workspace: None,
+            decompile_cache: BTreeMap::new(),
+            decompile_count: 0,
+            #[cfg(test)]
+            test_decompiler: None,
+        }
+    }
+
     /// Attaches the binary source path used by on-demand decompilation.
     pub fn with_source(mut self, source: Option<&'a Path>) -> Self {
         self.source = source;
@@ -161,6 +198,11 @@ impl<'a> Session<'a> {
     /// Returns the staged knowledge edits and staged storage of the run.
     pub fn into_staged(self) -> (Batch, StagedStorage) {
         (self.batch, self.storage)
+    }
+
+    /// Returns only the staged knowledge edits of the run.
+    pub fn into_batch(self) -> Batch {
+        self.batch
     }
 
     /// Answers `call` by dispatching to the corresponding section service.

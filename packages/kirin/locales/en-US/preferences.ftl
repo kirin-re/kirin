@@ -74,3 +74,23 @@ preferences-font-bundled = { $family } (bundled)
 preferences-font-system = System default ({ $family })
 # A chosen font that is not installed. $fallback is the name of the font shown instead.
 preferences-font-unavailable = { $family } (unavailable, using { $fallback })
+
+preferences-server = MCP Server
+preferences-server-description = Expose open programs to local AI agents (MCP) and scripts over loopback (127.0.0.1).
+preferences-server-connection = Connection
+preferences-server-enable = Enable local server
+preferences-server-enable-description = Listen on 127.0.0.1 with a per-session Bearer token. Off by default.
+preferences-server-read-only = Read-only mode
+preferences-server-read-only-description = Block write tools that rename symbols, add comments, define types, or edit functions. Takes effect immediately.
+preferences-server-port = Port
+preferences-server-port-description = Preferred loopback port (default { $default }). Use 0 to pick an available port automatically.
+preferences-server-client = Client setup
+preferences-server-status = Status
+preferences-server-status-stopped = Server is stopped.
+preferences-server-status-running = Listening on { $url } (RPC: { $rpc })
+preferences-server-status-failed = Could not start server: { $reason }
+preferences-server-copy-config = Copy MCP config
+preferences-server-copied = Copied
+status-server-read-only = MCP :{ $port } (RO)
+status-server-read-write = MCP :{ $port } (RW)
+status-server-error = MCP error
