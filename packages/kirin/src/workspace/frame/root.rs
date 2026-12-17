@@ -1,6 +1,6 @@
 //! Root view of a main window.
 //!
-//! The view of a main window stacks the title bar, banners, dock or welcome screen, and status bar.
+//! The view of a main window stacks the title bar, banners, dock, and status bar.
 //! Overlays float above them.
 
 use zgui::prelude::*;
@@ -17,7 +17,6 @@ use crate::workspace::dock::panel_movement::MovePanelDialogProps;
 use crate::workspace::dock::workspaces::Workspaces;
 use crate::workspace::palette::PaletteProps;
 use crate::workspace::session::file_drop::DropOverlayProps;
-use crate::workspace::welcome::WelcomeProps;
 
 #[component]
 pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
@@ -54,7 +53,6 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     let keys = crate::workspace::commands::keys::handler(frame, root);
     let focus_kept = crate::workspace::commands::keys::keep_focus(root);
     on_cleanup_local(move || drop(focus_kept));
-    let showing_dock = move || workspace.has_views();
     // In full screen on macOS, the menus are in the system menubar and there are no window buttons,
     // so the title bar would show only the wordmark.
     let should_show_titlebar = move || !(NATIVE_FRAME && window.fullscreen().get().is_some());
@@ -62,7 +60,7 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
     view! {
         NotificationToaster(
             window = frame.window_id(),
-            has_statusbar = Signal::derive_local(showing_dock)
+            has_statusbar = Signal::derive_local(|| true)
         )
         ModalHost()
         PopoverHost()
@@ -86,17 +84,9 @@ pub fn WorkspaceRoot(workspace: Workspace) -> impl IntoView {
                 }
                 Banners(workspace = workspace)
                 box(class = "kirin-content") {
-                    if move || showing_dock() {
-                        DockView(frame = frame)
-                    } else {
-                        Welcome(workspace = workspace)
-                    }
+                    DockView(frame = frame)
                 }
-                // Everything that the status bar shows belongs to a program view, so the
-                // welcome screen has no status bar.
-                if move || showing_dock() {
-                    StatusBar(workspace = workspace)
-                }
+                StatusBar(workspace = workspace)
                 Palette(frame = frame)
                 MovePanelDialog(workspace = workspace)
                 DropOverlay(frame = frame)

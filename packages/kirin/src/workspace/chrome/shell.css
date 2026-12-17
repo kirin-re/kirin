@@ -626,8 +626,8 @@
 
 /* MCP Server status bar pill and popover */
 
-.kirin-status-mcp {
-    gap: 5px;
+.kirin-statusbar .kirin-status-mcp.kirin-status-mcp {
+    gap: 8px;
 }
 
 .kirin-status-mcp__dot {
@@ -737,8 +737,8 @@
 .kirin-mcp-popover__clients {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    max-height: 180px;
+    gap: 8px;
+    max-height: 220px;
     overflow-y: auto;
 }
 
@@ -746,41 +746,64 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 8px;
-    border-radius: var(--zui-radius-sm);
-    background-color: var(--zui-color-muted);
+    gap: var(--zui-space-md);
+    padding: var(--zui-space-md);
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid var(--zui-color-border);
+    border-radius: var(--zui-radius-lg);
+    background-color: var(--zui-color-popover);
+    color: var(--zui-color-popover-foreground);
+    font-family: var(--zui-type-family-sans);
+    font-size: 13px;
 }
 
-.kirin-mcp-popover__client-main {
+.kirin-mcp-popover__client-icon {
     display: flex;
-    flex-direction: row;
     align-items: center;
-    gap: 6px;
-    min-width: 0;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex: none;
 }
 
-.kirin-mcp-popover__client-meta {
+.kirin-mcp-popover__client-spinner {
+    width: 14px;
+    height: 14px;
+}
+
+.kirin-mcp-popover__client-body {
     display: flex;
     flex-direction: column;
+    flex: 1 1 0;
     min-width: 0;
+    gap: 3px;
 }
 
 .kirin-mcp-popover__client-name {
-    font-size: var(--zui-type-size-sm);
-    color: var(--zui-color-foreground);
+    font-weight: var(--zui-type-weight-medium);
+    line-height: 1.4;
+    color: inherit;
 }
 
 .kirin-mcp-popover__client-detail {
     font-size: var(--zui-type-size-xs);
     color: var(--zui-color-muted-foreground);
+    line-height: 1.3;
+}
+
+.kirin-mcp-popover__client-dismiss {
+    flex: none;
 }
 
 .kirin-mcp-popover__empty {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
     font-size: var(--zui-type-size-xs);
     color: var(--zui-color-muted-foreground);
-    padding: 4px 2px;
+    padding: 4px 0;
 }
 
 .kirin-mcp-popover__actions {

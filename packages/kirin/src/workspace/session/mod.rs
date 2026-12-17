@@ -46,6 +46,9 @@ pub struct WindowState {
     /// Detached windows of the main window.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub detached: Vec<DetachedState>,
+    /// Program layout stashed while no program view is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program_layout: Option<Layout>,
 }
 
 /// Detached window of the session.
@@ -205,6 +208,15 @@ impl SessionFile {
         for id in ids {
             kirin_app::identity::reserve(id);
         }
+        for window in &self.windows {
+            if let Some(layout) = &window.program_layout {
+                for record in &layout.panels {
+                    if record.id != 0 {
+                        kirin_app::identity::reserve(record.id);
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -332,6 +344,7 @@ mod tests {
                     panels,
                 },
                 detached: Vec::new(),
+                program_layout: None,
             }],
         }
     }

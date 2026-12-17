@@ -336,37 +336,30 @@ fn ServerStatusSegment() -> impl IntoView {
                             {move || {
                                 let status = app.server.status.get();
                                 let sessions = app.server.sessions.get();
+                                let count = sessions.len();
                                 let busy = sessions.iter().any(|s| s.active_tool.is_some());
-                                match status {
+                                let label = tr!("status-server-label", count = count);
+                                let indicator = match status {
                                     crate::server::ServerStatus::Stopped => AnyView::new(view! {
                                         row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--stopped")
-                                        text(class = "kirin-status-mcp__label--stopped") {{tr!("status-server-stopped")}}
                                     }),
                                     crate::server::ServerStatus::Failed(_) => AnyView::new(view! {
                                         row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--error")
-                                        text() {{tr!("status-server-error")}}
                                     }),
-                                    crate::server::ServerStatus::Running(info) => {
-                                        let connected = !sessions.is_empty();
-                                        let label = if connected {
-                                            tr!("status-server-connected", count = sessions.len())
-                                        } else if info.read_only {
-                                            tr!("status-server-read-only", port = info.port)
-                                        } else {
-                                            tr!("status-server-read-write", port = info.port)
-                                        };
-                                        AnyView::new(view! {
-                                            {if busy {
-                                                AnyView::new(view! { Spinner(class = "kirin-status-spinner") })
-                                            } else if connected {
-                                                AnyView::new(view! { row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--connected") })
-                                            } else {
-                                                AnyView::new(view! { row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--listening") })
-                                            }}
-                                            text() {{label}}
-                                        })
-                                    }
-                                }
+                                    crate::server::ServerStatus::Running(_) if busy => AnyView::new(view! {
+                                        Spinner(class = "kirin-status-spinner")
+                                    }),
+                                    crate::server::ServerStatus::Running(_) if count > 0 => AnyView::new(view! {
+                                        row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--connected")
+                                    }),
+                                    crate::server::ServerStatus::Running(_) => AnyView::new(view! {
+                                        row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--listening")
+                                    }),
+                                };
+                                AnyView::new(view! {
+                                    {indicator}
+                                    text() {{label}}
+                                })
                             }}
                         }
                     }
@@ -433,58 +426,64 @@ fn ServerStatusSegment() -> impl IntoView {
                                     let endpoint = info.mcp_url.clone();
                                     Some(AnyView::new(view! {
                                         text(class = "kirin-mcp-popover__endpoint kirin-mono kirin-ellipsis") {{endpoint}}
-                                        text(class = "kirin-mcp-popover__section") {{tr!("status-server-popover-clients")}}
-                                        column(class = "kirin-mcp-popover__clients") {
-                                            {if sessions.is_empty() {
-                                                AnyView::new(view! {
-                                                    text(class = "kirin-mcp-popover__empty") {{tr!("status-server-popover-waiting")}}
-                                                })
-                                            } else {
-                                                let rows: Vec<AnyView> = sessions
-                                                    .into_iter()
-                                                    .map(|s| {
-                                                        let sid = s.id.clone();
-                                                        let title = match &s.client_version {
-                                                            Some(v) if !v.is_empty() => format!("{} ({v})", s.client_name),
-                                                            _ => s.client_name.clone(),
-                                                        };
-                                                        let detail = match &s.active_tool {
-                                                            Some(tool) => format!("Running {tool}…"),
-                                                            None => format!(
-                                                                "{} · {} calls · {}",
-                                                                s.transport.to_uppercase(),
-                                                                s.request_count,
-                                                                format_idle(s.idle_secs)
-                                                            ),
-                                                        };
-                                                        let is_busy = s.active_tool.is_some();
-                                                        AnyView::new(view! {
-                                                            row(class = "kirin-mcp-popover__client") {
-                                                                row(class = "kirin-mcp-popover__client-main") {
-                                                                    {if is_busy {
-                                                                        AnyView::new(view! { Spinner(class = "kirin-status-spinner") })
-                                                                    } else {
-                                                                        AnyView::new(view! { row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--connected") })
-                                                                    }}
-                                                                    column(class = "kirin-mcp-popover__client-meta") {
-                                                                        text(class = "kirin-mcp-popover__client-name kirin-ellipsis") {{title}}
-                                                                        text(class = "kirin-mcp-popover__client-detail kirin-ellipsis") {{detail}}
-                                                                    }
-                                                                }
-                                                                Button(
-                                                                    variant = ButtonVariant::Ghost,
-                                                                    size = ButtonSize::IconXs,
-                                                                    on:click = move |_| app.server.disconnect_session(&sid)
-                                                                ) {
-                                                                    Icon(icon = icons::X)
-                                                                }
+                                        {if sessions.is_empty() {
+                                            AnyView::new(view! {
+                                                row(class = "kirin-mcp-popover__empty") {
+                                                    Spinner(class = "kirin-status-spinner")
+                                                    text() {{tr!("status-server-popover-waiting")}}
+                                                }
+                                            })
+                                        } else {
+                                            let rows: Vec<AnyView> = sessions
+                                                .into_iter()
+                                                .map(|s| {
+                                                    let sid = s.id.clone();
+                                                    let title = match &s.client_version {
+                                                        Some(v) if !v.is_empty() => format!("{} ({v})", s.client_name),
+                                                        _ => s.client_name.clone(),
+                                                    };
+                                                    let detail = match &s.active_tool {
+                                                        Some(tool) => format!("Running {tool}…"),
+                                                        None => format!(
+                                                            "{} · {} calls · {}",
+                                                            s.transport.to_uppercase(),
+                                                            s.request_count,
+                                                            format_idle(s.idle_secs)
+                                                        ),
+                                                    };
+                                                    let is_busy = s.active_tool.is_some();
+                                                    AnyView::new(view! {
+                                                        row(class = "kirin-mcp-popover__client") {
+                                                            box(class = "kirin-mcp-popover__client-icon") {
+                                                                {if is_busy {
+                                                                    AnyView::new(view! { Spinner(class = "kirin-mcp-popover__client-spinner") })
+                                                                } else {
+                                                                    AnyView::new(view! { row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--connected") })
+                                                                }}
                                                             }
-                                                        })
+                                                            column(class = "kirin-mcp-popover__client-body") {
+                                                                text(class = "kirin-mcp-popover__client-name kirin-ellipsis") {{title}}
+                                                                text(class = "kirin-mcp-popover__client-detail kirin-ellipsis") {{detail}}
+                                                            }
+                                                            Button(
+                                                                variant = ButtonVariant::Ghost,
+                                                                size = ButtonSize::IconXs,
+                                                                class = "kirin-mcp-popover__client-dismiss",
+                                                                on:click = move |_| app.server.disconnect_session(&sid)
+                                                            ) {
+                                                                Icon(icon = icons::X)
+                                                            }
+                                                        }
                                                     })
-                                                    .collect();
-                                                AnyView::new(rows)
-                                            }}
-                                        }
+                                                })
+                                                .collect();
+                                            AnyView::new(view! {
+                                                text(class = "kirin-mcp-popover__section") {{tr!("status-server-popover-clients")}}
+                                                column(class = "kirin-mcp-popover__clients") {
+                                                    {rows}
+                                                }
+                                            })
+                                        }}
                                         row(class = "kirin-mcp-popover__actions") {
                                             Button(
                                                 variant = ButtonVariant::Outline,

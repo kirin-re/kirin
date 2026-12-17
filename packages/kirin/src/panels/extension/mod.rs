@@ -554,6 +554,7 @@ pub fn register_panels(mgr: ExtensionManager, host: Host, extension: Arc<Extensi
                         }
                     })),
                     placement,
+                    requires_open_project: false,
                 };
 
                 app.panels.register_kind_owned(owner.clone(), kind, spec);

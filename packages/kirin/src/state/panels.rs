@@ -42,6 +42,8 @@ pub struct KindSpec {
     pub placed: Option<Rc<dyn Fn(PanelId, crate::state::hub::WindowKey)>>,
     /// Place where `crate::workspace::dock::shell::show_or_open` opens a new panel of this kind.
     pub placement: Placement,
+    /// Whether panels of this kind require an open project (stashed while on the welcome screen).
+    pub requires_open_project: bool,
 }
 
 /// Place where a new panel opens.
@@ -117,13 +119,13 @@ impl Panels {
     }
 
     /// Returns the specification of panels of `kind`, tracking kind registrations.
-    pub fn spec(self, kind: PanelKind) -> Option<KindSpec> {
+    pub fn spec(self, kind: &str) -> Option<KindSpec> {
         let _ = self.kinds_version.get();
         self.spec_untracked(kind)
     }
 
     /// Returns the specification of panels of `kind` without subscribing to `kinds_version`.
-    pub fn spec_untracked(self, kind: PanelKind) -> Option<KindSpec> {
+    pub fn spec_untracked(self, kind: &str) -> Option<KindSpec> {
         self.kinds
             .with_value(|k| k.get(kind).map(|(_, spec)| spec.clone()))
     }

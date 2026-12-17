@@ -43,7 +43,7 @@ pub fn register() {
         KindSpec {
             title: Rc::new(|_| tr!("panel-welcome")),
             tooltip: Rc::new(|_| None),
-            view: Rc::new(|_| crate::workspace::welcome::panel_view()),
+            view: Rc::new(crate::workspace::welcome::panel_view),
             menu: None,
             save: Rc::new(|id| Some(serde_json::json!({ "version": 1, "id": id }))),
             restore: Rc::new(move |id, _| {
@@ -51,6 +51,7 @@ pub fn register() {
                 Ok(())
             }),
             placement: crate::state::panels::Placement::Docked,
+            requires_open_project: false,
             placed: None,
         },
     );
@@ -97,6 +98,7 @@ pub fn register() {
                 Ok(())
             }),
             placement: crate::state::panels::Placement::Docked,
+            requires_open_project: false,
             placed: None,
         },
     );

@@ -63,6 +63,7 @@ pub(crate) fn register() {
             save: Rc::new(move |id| app.panels.get::<Unavailable>(id).map(|m| m.state)),
             restore: Rc::new(|_, _| Err("A placeholder is restored under its own kind".into())),
             placement: crate::state::panels::Placement::Docked,
+            requires_open_project: false,
             placed: None,
         },
     );

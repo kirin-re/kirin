@@ -15,6 +15,8 @@
     --zdock-chrome-border: var(--kirin-chrome-border);
     --zdock-drop-target: var(--kirin-drop-target);
 }
+/* Keep the tab close button flush right when a short title (e.g. `~`) hits zdock's min-width. */
+.zd-tab > .zd-tab__end { margin-left: auto; }
 .kirin-mono {
     font-family: var(--kirin-font-mono);
     font-variant-ligatures: none;

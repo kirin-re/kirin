@@ -32,7 +32,7 @@ pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<Pat
     // the welcome panel.
     crate::workspace::dock::shell::add_panel(workspace.key, id);
     if first {
-        crate::workspace::dock::layout::remove_welcome(workspace);
+        crate::workspace::dock::layout::restore_or_ensure_program_layout(workspace, id);
     }
     id
 }

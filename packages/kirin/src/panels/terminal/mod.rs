@@ -117,6 +117,7 @@ pub fn register() {
                 Ok(())
             }),
             placement: Placement::Docked,
+            requires_open_project: false,
             placed: None,
         },
     );
@@ -314,7 +315,7 @@ fn terminal_config_from_prefs(prefs: &Preferences) -> TerminalConfig {
         font_family,
         font_size: t.font_size.clamp(6.0, 72.0),
         line_height: t.line_height.clamp(0.8, 2.5),
-        padding: 8.0,
+        padding: 4.0,
         cursor: CursorConfig {
             shape,
             blinking: t.blinking_cursor,

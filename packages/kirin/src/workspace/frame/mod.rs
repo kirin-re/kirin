@@ -199,6 +199,8 @@ pub struct Workspace {
     pub opening: Opening,
     /// Layout before the last Reset layout. Restore previous layout applies it.
     pub previous: RwSignal<Option<Layout>, LocalStorage>,
+    /// Program layout stashed while no program view is open, restored when the next program opens.
+    pub program_layout: RwSignal<Option<Layout>, LocalStorage>,
     /// If true, the Move panel dialog is open.
     pub moving: RwSignal<bool, LocalStorage>,
 }
@@ -211,6 +213,7 @@ impl Workspace {
             banners: RwSignal::new_local(Vec::new()),
             opening: Opening::new(),
             previous: RwSignal::new_local(None),
+            program_layout: RwSignal::new_local(None),
             moving: RwSignal::new_local(false),
         }
     }

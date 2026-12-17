@@ -241,13 +241,17 @@ async fn dispatch_json_body(
                     client_version,
                 );
                 issued_session_id = Some(id.clone());
-                id
+                Some(id)
             } else if let Some(id) = session_id {
-                id
+                Some(id)
+            } else if is_sessionless_probe(&value) {
+                None
             } else {
-                "mcp-default".to_owned()
+                Some("mcp-default".to_owned())
             };
-            state.begin_session_request(&id, "mcp", "MCP client", active_tool);
+            if let Some(ref id) = id {
+                state.begin_session_request(id, "mcp", "MCP client", active_tool);
+            }
             id
         }
         EndpointKind::Rpc { user_agent } => {
@@ -263,7 +267,7 @@ async fn dispatch_json_body(
                 .and_then(|v| v.as_str())
                 .map(str::to_owned);
             state.begin_session_request(&id, "rpc", &label, active_tool);
-            id
+            Some(id)
         }
     };
 
@@ -271,10 +275,10 @@ async fn dispatch_json_body(
     // blocking pool rather than stalling the HTTP accept/IO thread.
     let worker_state = Arc::clone(&state);
     let result = tokio::task::spawn_blocking(move || {
-        let _guard = SessionGuard {
+        let _guard = tracked_id.map(|session_id| SessionGuard {
             state: Arc::clone(&worker_state),
-            session_id: tracked_id,
-        };
+            session_id,
+        });
         handler(value, &worker_state)
     })
     .await;
@@ -294,6 +298,16 @@ async fn dispatch_json_body(
             .insert(header::HeaderName::from_static("mcp-session-id"), val);
     }
     resp
+}
+
+fn is_sessionless_probe(value: &serde_json::Value) -> bool {
+    let is_probe_msg = |msg: &serde_json::Value| {
+        msg.get("id").is_none() || msg.get("method").and_then(|m| m.as_str()) == Some("ping")
+    };
+    match value {
+        serde_json::Value::Array(items) => !items.is_empty() && items.iter().all(is_probe_msg),
+        other => is_probe_msg(other),
+    }
 }
 
 fn is_authorized(headers: &HeaderMap, expected_token: &str) -> bool {
