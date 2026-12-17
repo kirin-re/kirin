@@ -374,25 +374,25 @@ fn ServerStatusSegment() -> impl IntoView {
                                 {move || {
                                     let status = app.server.status.get();
                                     let count = app.server.sessions.with(|s| s.len());
-                                    let (badge_class, badge_text) = match status {
+                                    let (variant, badge_text) = match status {
                                         crate::server::ServerStatus::Stopped => (
-                                            "kirin-mcp-popover__badge",
+                                            BadgeVariant::Secondary,
                                             tr!("status-server-popover-stopped"),
                                         ),
                                         crate::server::ServerStatus::Failed(_) => (
-                                            "kirin-mcp-popover__badge kirin-mcp-popover__badge--error",
+                                            BadgeVariant::Destructive,
                                             tr!("status-server-popover-error"),
                                         ),
                                         crate::server::ServerStatus::Running(_) if count > 0 => (
-                                            "kirin-mcp-popover__badge kirin-mcp-popover__badge--connected",
+                                            BadgeVariant::Success,
                                             tr!("status-server-popover-connected", count = count),
                                         ),
                                         crate::server::ServerStatus::Running(_) => (
-                                            "kirin-mcp-popover__badge",
+                                            BadgeVariant::Outline,
                                             tr!("status-server-popover-listening"),
                                         ),
                                     };
-                                    view! { text(class = badge_class) {{badge_text}} }
+                                    view! { Badge(variant = variant) {{badge_text}} }
                                 }}
                             }
                             Button(

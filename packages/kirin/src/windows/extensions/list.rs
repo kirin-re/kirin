@@ -11,15 +11,15 @@ use crate::state::App;
 use super::CatalogEntry;
 use super::detail::confirm_remove_extension;
 
-fn extension_status(ext: &Extension, disabled: bool) -> (String, &'static str) {
+fn extension_status(ext: &Extension, disabled: bool) -> (String, BadgeVariant) {
     if disabled {
-        (tr!("extensions-status-disabled"), "muted")
+        (tr!("extensions-status-disabled"), BadgeVariant::Secondary)
     } else if desktop_ext::needs_approval(ext) {
-        (tr!("extensions-status-approval"), "warning")
+        (tr!("extensions-status-approval"), BadgeVariant::Warning)
     } else if desktop_ext::is_service_running(&ext.manifest.id) {
-        (tr!("extensions-status-running"), "active")
+        (tr!("extensions-status-running"), BadgeVariant::Default)
     } else {
-        (tr!("extensions-status-loaded"), "loaded")
+        (tr!("extensions-status-loaded"), BadgeVariant::Outline)
     }
 }
 
@@ -53,7 +53,7 @@ pub(super) fn ExtensionRow(
                         name,
                         broken.path.display().to_string(),
                         tr!("extensions-status-failed"),
-                        "error",
+                        BadgeVariant::Destructive,
                     )
                 }
             })
@@ -64,7 +64,7 @@ pub(super) fn ExtensionRow(
         {move || row_data().map(|(name, sub, badge, tone)| view! {
             row(class = "kirin-master-list__two-line-top") {
                 text(class = "kirin-master-list__two-line-name kirin-ellipsis") {{name}}
-                text(class = "kirin-ext-win__badge", attr:data-tone = tone) {{badge}}
+                Badge(variant = tone) {{badge}}
             }
             text(class = "kirin-master-list__two-line-sub kirin-mono kirin-ellipsis") {{sub}}
         }.into_view())}

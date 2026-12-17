@@ -679,23 +679,6 @@
     gap: 6px;
 }
 
-.kirin-mcp-popover__badge {
-    font-size: var(--zui-type-size-xs);
-    padding: 1px 6px;
-    border-radius: var(--zui-radius-sm);
-    background-color: var(--zui-color-muted);
-    color: var(--zui-color-muted-foreground);
-}
-
-.kirin-mcp-popover__badge--connected {
-    background-color: color-mix(in srgb, var(--zui-color-success, #22c55e) 18%, transparent);
-    color: var(--zui-color-success, #22c55e);
-}
-
-.kirin-mcp-popover__badge--error {
-    background-color: color-mix(in srgb, var(--zui-color-destructive, #ef4444) 18%, transparent);
-    color: var(--zui-color-destructive, #ef4444);
-}
 
 .kirin-mcp-popover__body {
     display: flex;

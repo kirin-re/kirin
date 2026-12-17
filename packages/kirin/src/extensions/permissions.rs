@@ -6,6 +6,7 @@ use kirin_app::extensions::{
     Extension, FsAccess, Permission, RequestedCapabilities, SocketProtocol,
 };
 use zgui::prelude::*;
+use zgui_ui::prelude::{BadgeProps, BadgeVariant};
 
 use crate::Boxed;
 use crate::widgets::alert_strip::{AlertStripProps, Density, Tone as AlertTone};
@@ -232,9 +233,13 @@ fn render_item(item: &CapabilityItem) -> AnyView {
                 row(class = "kirin-perm-prompt__title-row") {
                     text(class = "kirin-perm-prompt__title") {{title}}
                     {badge.map(|(label, warn)| {
-                        let tone = warn.then(|| "warning".to_owned());
+                        let variant = if warn {
+                            BadgeVariant::Warning
+                        } else {
+                            BadgeVariant::Secondary
+                        };
                         view! {
-                            text(class = "kirin-perm-prompt__badge", attr:data-tone = tone) {{label}}
+                            Badge(variant = variant) {{label}}
                         }.boxed()
                     })}
                 }

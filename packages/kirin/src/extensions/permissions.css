@@ -71,20 +71,6 @@
     line-height: var(--zui-type-leading-sm);
 }
 
-.kirin-perm-prompt__badge {
-    flex: none;
-    padding: 1px 6px;
-    border-radius: var(--zui-radius-sm);
-    font-size: var(--zui-type-size-xs);
-    font-weight: var(--zui-type-weight-medium);
-    color: var(--zui-color-muted-foreground);
-    background-color: var(--zui-color-muted);
-}
-
-.kirin-perm-prompt__badge[data-tone="warning"] {
-    color: var(--zui-color-warning);
-    background-color: color-mix(in oklab, var(--zui-color-warning) 16%, transparent);
-}
 
 .kirin-perm-prompt__detail {
     font-size: var(--zui-type-size-xs);

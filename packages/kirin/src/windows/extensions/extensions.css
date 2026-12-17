@@ -1,4 +1,4 @@
-/* Standalone Extensions window: focus keeper, preference controls, and status badges. */
+/* Standalone Extensions window: focus keeper and preference controls. */
 
 .kirin-ext-win__focus {
     flex: 1 1 0;
@@ -28,31 +28,3 @@
     gap: var(--zui-space-sm);
 }
 
-.kirin-ext-win__badge {
-    flex: none;
-    padding: 1px 6px;
-    border-radius: var(--zui-radius-sm);
-    font-size: var(--zui-type-size-xs);
-    font-weight: var(--zui-type-weight-medium);
-    color: var(--zui-color-muted-foreground);
-    background-color: var(--kirin-chrome);
-}
-
-.kirin-ext-win__badge[data-tone="loaded"] {
-    color: var(--zui-color-foreground);
-}
-
-.kirin-ext-win__badge[data-tone="active"] {
-    color: var(--zui-color-primary);
-    background-color: color-mix(in oklab, var(--zui-color-primary) 14%, transparent);
-}
-
-.kirin-ext-win__badge[data-tone="warning"] {
-    color: var(--zui-color-warning);
-    background-color: color-mix(in oklab, var(--zui-color-warning) 14%, transparent);
-}
-
-.kirin-ext-win__badge[data-tone="error"] {
-    color: var(--zui-color-destructive);
-    background-color: color-mix(in oklab, var(--zui-color-destructive) 14%, transparent);
-}
