@@ -337,6 +337,8 @@ pub static CALL_GRAPH: Command =
 /// Command that adds a References panel.
 pub static REFERENCES_PANEL: Command =
     builtin("kirin.references-panel", &[Requirement::Views]).for_main_window();
+/// Command that opens or focuses the embedded Terminal panel.
+pub static TERMINAL: Command = builtin("kirin.terminal", &[]).for_main_window();
 /// Command that adds another view of the active program with its own selection and viewport.
 pub static PROGRAM_VIEW: Command =
     builtin("kirin.program-view", &[Requirement::Program]).for_main_window();
@@ -443,6 +445,7 @@ pub static BUILTINS: &[&Command] = &[
     &STACK_FRAME,
     &CALL_GRAPH,
     &REFERENCES_PANEL,
+    &TERMINAL,
     &PROGRAM_VIEW,
     &QUIT,
     &EDIT_NAME,
@@ -561,6 +564,7 @@ pub static MENUS: &[Menu] = &[
             Entry::Command(&MEMORY_BLOCKS),
             Entry::Command(&TYPES),
             Entry::Command(&STRINGS),
+            Entry::Command(&TERMINAL),
             Entry::Separator,
             Entry::Command(&TOGGLE_GRAPH),
             Entry::Command(&TOGGLE_FULLSCREEN),

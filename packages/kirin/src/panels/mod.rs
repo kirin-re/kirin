@@ -11,5 +11,6 @@ pub mod program;
 pub mod references;
 pub mod stack_frame;
 pub mod strings;
+pub mod terminal;
 pub mod types;
 pub mod unavailable;

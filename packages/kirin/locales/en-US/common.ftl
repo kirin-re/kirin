@@ -124,6 +124,7 @@ permission-read = Read
 
 panel-inventory = Inventory
 panel-context = Context
+panel-terminal = Terminal
 panel-stack-frame = Stack frame
 panel-call-graph = Call graph
 panel-references = References

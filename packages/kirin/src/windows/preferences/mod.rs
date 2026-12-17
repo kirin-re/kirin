@@ -12,6 +12,7 @@ mod parts;
 mod program_view;
 mod server;
 mod shortcuts;
+mod terminal;
 
 use std::cell::{Cell, RefCell};
 
@@ -25,6 +26,7 @@ use crate::widgets::controls::ErrorLineProps;
 const KEY: &str = "preferences";
 const SERVER: &str = "server";
 const SHORTCUTS: &str = "shortcuts";
+const TERMINAL: &str = "terminal";
 
 thread_local! {
     /// Page that was shown last. It is kept while the window is closed so that the window reopens
@@ -106,6 +108,7 @@ fn PreferencesWindow() -> impl IntoView {
                     SettingsPage(value = "program-view") {{tr!("panel-program-view")}}
                     SettingsPage(value = "analysis") {{tr!("preferences-analysis")}}
                     SettingsPage(value = SERVER) {{tr!("preferences-server")}}
+                    SettingsPage(value = TERMINAL) {{tr!("preferences-terminal")}}
                     SettingsPage(value = SHORTCUTS) {{kirin_app::commands::SHORTCUTS.label()}}
                 }
                 SettingsPane(value = "appearance") {
@@ -119,6 +122,9 @@ fn PreferencesWindow() -> impl IntoView {
                 }
                 SettingsPane(value = SERVER) {
                     server::ServerPane()
+                }
+                SettingsPane(value = TERMINAL) {
+                    terminal::TerminalPane()
                 }
                 SettingsPane(value = SHORTCUTS) {
                     shortcuts::ShortcutsPane()

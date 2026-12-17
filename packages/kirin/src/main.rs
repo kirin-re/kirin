@@ -130,6 +130,7 @@ fn register() {
     panels::strings::register();
     panels::memory_regions::register();
     panels::types::register();
+    panels::terminal::register();
     forms::register();
     workspace::dock::workspaces::Workspaces::provide();
     workspace::dock::shell::install();
