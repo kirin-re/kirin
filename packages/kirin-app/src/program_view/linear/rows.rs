@@ -35,6 +35,15 @@ pub enum Row {
         /// Address that the instruction refers to, or `None` if there is none.
         target: Option<u64>,
     },
+    /// One P-code operation belonging to an instruction.
+    Pcode {
+        /// First byte address of the instruction.
+        address: u64,
+        /// Number of bytes in the instruction.
+        length: u64,
+        /// Index of this P-code operation within the instruction.
+        op_index: usize,
+    },
     /// Data item shown on one line (e.g. a scalar or a pointer).
     Data {
         /// First byte address of the item.
@@ -219,6 +228,7 @@ impl Row {
     pub fn byte_len(&self) -> u64 {
         match self {
             Self::Instruction { length, .. }
+            | Self::Pcode { length, .. }
             | Self::Data { length, .. }
             | Self::Item { length, .. }
             | Self::Elements { length, .. }
@@ -263,6 +273,7 @@ impl Row {
             Self::Function { address, .. }
             | Self::Label { address }
             | Self::Instruction { address, .. }
+            | Self::Pcode { address, .. }
             | Self::Data { address, .. }
             | Self::Item { address, .. }
             | Self::Elements { address, .. }
@@ -287,11 +298,51 @@ impl Row {
 pub(super) struct InstructionRun {
     pub(super) code: Instructions,
     pub(super) range: Range<usize>,
+    /// Prefix sums of row counts per instruction (`len == range.len() + 1`) when P-code is active.
+    pub(super) pcode_offsets: Option<Vec<u64>>,
+    /// Per-instruction flag indicating whether lifted P-code exists for that instruction.
+    pub(super) pcode_lifted: Option<Vec<bool>>,
 }
 
 impl InstructionRun {
     pub(super) fn instructions(&self) -> &[Instruction] {
         &self.code[self.range.clone()]
+    }
+
+    pub(super) fn rows(&self) -> u64 {
+        self.pcode_offsets
+            .as_ref()
+            .and_then(|o| o.last().copied())
+            .unwrap_or(self.range.len() as u64)
+    }
+
+    pub(super) fn row_of_index(&self, index: usize) -> u64 {
+        self.pcode_offsets
+            .as_ref()
+            .map_or(index as u64, |o| o[index])
+    }
+
+    pub(super) fn row(&self, offset: u64) -> Row {
+        if let Some(offsets) = &self.pcode_offsets {
+            let instr = offsets
+                .partition_point(|&start| start <= offset)
+                .saturating_sub(1);
+            let instruction = &self.instructions()[instr];
+            if self
+                .pcode_lifted
+                .as_ref()
+                .is_none_or(|lifted| lifted[instr])
+            {
+                let op_index = (offset - offsets[instr]) as usize;
+                return Row::Pcode {
+                    address: instruction.address,
+                    length: instruction.bytes.len() as u64,
+                    op_index,
+                };
+            }
+            return instruction_row(instruction);
+        }
+        instruction_row(&self.instructions()[offset as usize])
     }
 }
 
@@ -670,7 +721,7 @@ impl Span {
     pub(super) fn rows(&self) -> u64 {
         match self {
             Self::Single(_) => 1,
-            Self::Instructions(run) => run.range.len() as u64,
+            Self::Instructions(run) => run.rows(),
             Self::Padding {
                 start,
                 end,
@@ -696,10 +747,18 @@ impl Span {
         }
     }
 
+    /// Number of rows this span occupies without P-code expansion (one row per instruction).
+    pub(super) fn base_rows(&self) -> u64 {
+        match self {
+            Self::Instructions(run) => run.range.len() as u64,
+            _ => self.rows(),
+        }
+    }
+
     pub(super) fn row(&self, offset: u64) -> Row {
         match self {
             Self::Single(row) => row.clone(),
-            Self::Instructions(run) => instruction_row(&run.instructions()[offset as usize]),
+            Self::Instructions(run) => run.row(offset),
             Self::Padding {
                 start,
                 end,

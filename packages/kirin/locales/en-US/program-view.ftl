@@ -81,6 +81,12 @@ listing-presentation = Presentation
 listing-linear = Linear
 listing-graph = Graph
 listing-show-linear = Show the linear listing
+listing-rep-assembly = Assembly
+listing-rep-pcode = P-Code
+listing-representation-tooltip = Switch instruction representation between Assembly and P-Code
+# $error is the reason why lifting P-Code failed.
+listing-pcode-failed = Could not lift P-Code: { $error }
+listing-pcode-no-source = The source file is not available to lift P-Code.
 # $error is a reason from the analysis.
 listing-analysis-failed = Analysis failed: { $error }
 listing-skip-analysis = Skip analysis for this program and label it by hand

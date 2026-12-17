@@ -96,6 +96,10 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
         )
     });
     let knowledge = crate::project::knowledge::snapshot(&program.image);
+    let pcode = (model.representation.get_untracked()
+        == kirin_app::pcode::Representation::Pcode)
+        .then(|| app.hub.pcode_for_untracked(&program.image, program.revision))
+        .flatten();
     let put = |text: String| {
         if let Some(clipboard) = clipboard {
             clipboard.set_text(ClipboardKind::Standard, text);
@@ -114,6 +118,7 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
                 &row,
                 knowledge.as_deref(),
                 comments,
+                pcode.as_deref(),
             )[(order % 3) as usize]
                 .clone()
         })
@@ -132,6 +137,7 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
         &listing,
         &selection,
         knowledge.as_deref(),
+        pcode.as_deref(),
     );
     match text {
         Some(text) => put(text),

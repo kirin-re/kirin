@@ -85,6 +85,23 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window) -> Lifted {
     let mut instructions = Vec::new();
     let mut ops = Vec::new();
     let mut inputs = Vec::new();
+    let mut seen_registers = std::collections::BTreeSet::new();
+    let mut registers = Vec::new();
+    let reg_space = prog.arch().manage().get_space_by_name("register");
+    let translate = prog.arch().translate();
+    let mut record_register = |v: &RawPcodeVarnode| {
+        if v.space != "register" || !seen_registers.insert((v.offset, u64::from(v.size))) {
+            return;
+        }
+        if let Some(space) = reg_space
+            && let Ok(size) = i32::try_from(v.size)
+        {
+            let name = translate.get_register_name(space, v.offset, size);
+            if !name.is_empty() {
+                registers.push((v.offset, u64::from(v.size), name));
+            }
+        }
+    };
     let walked = window.walk(
         prog,
         // Nothing is skipped, so the window ends at the first code unit that does not decode.
@@ -92,6 +109,12 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window) -> Lifted {
         |instruction| {
             let context_commits = prog.arch().translate().last_context_commits().len() as u32;
             for op in &instruction.ops {
+                if let Some(out) = &op.output {
+                    record_register(out);
+                }
+                for input in &op.inputs {
+                    record_register(input);
+                }
                 ops.push(Op {
                     opcode: opcode(op.opcode),
                     output: op.output.as_ref().map(|v| spaces.varnode(v)),
@@ -116,6 +139,7 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window) -> Lifted {
         instructions,
         ops,
         inputs,
+        registers,
         error: walked.error.map(|message| DecodeError {
             address: window.address(walked.end),
             message,

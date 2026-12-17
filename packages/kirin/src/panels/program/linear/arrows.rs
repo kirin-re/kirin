@@ -69,9 +69,14 @@ pub fn pieces<R: Borrow<RowData>>(index: &Index, rows: &[R], cursor: u64) -> Vec
         );
         let start = out.len();
         for arrow in &arrows {
-            let end = row.address + row.byte_count;
-            let Some(segment) = branch_arrows::segment(&arrow.branch, row.address, end, heading)
-            else {
+            let segment = if row.hide_address {
+                let (low, high) = (arrow.branch.low(), arrow.branch.high());
+                (low <= row.address && row.address < high).then_some(Segment::Through)
+            } else {
+                let end = row.address + row.byte_count;
+                branch_arrows::segment(&arrow.branch, row.address, end, heading)
+            };
+            let Some(segment) = segment else {
                 continue;
             };
             let active = arrow.branch.from == cursor || arrow.branch.to == cursor;

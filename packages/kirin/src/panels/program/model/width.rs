@@ -6,6 +6,7 @@ use crate::state::App;
 use std::sync::Arc;
 
 use crate::state::reactive::Shared;
+use kirin_app::pcode::Representation;
 use kirin_app::program_view::linear::text::{WidthHint, WidthRequest};
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
@@ -62,11 +63,16 @@ pub(super) fn start(model: ProgramModel) {
         let program = model.program.get();
         let knowledge = app.hub.knowledge(&program.image).map(|k| k.revision());
         let comments = app.prefs.values.with(|p| p.linear_comments);
+        let pcode = (model.representation.get() == Representation::Pcode)
+            .then(|| app.hub.pcode_for(&program.image, program.revision))
+            .flatten()
+            .map(Shared::new);
         (
             program,
             Shared::new(Arc::clone(&model.listing.get().0)),
             knowledge,
             comments,
+            pcode,
         )
     });
     let running = StoredValue::new_local(None::<WidthRequest>);
@@ -76,14 +82,22 @@ pub(super) fn start(model: ProgramModel) {
             request.cancel();
         }
         model.width.update(|w| w.ready = false);
-        let (program, listing, _, comments) = requested.clone();
+        let (program, listing, _, comments, pcode) = requested.clone();
         let knowledge = crate::project::knowledge::snapshot(&program.image);
+        let pcode = pcode.map(|p| p.0);
         let request = WidthRequest::default();
         running.set_value(Some(request.clone()));
         zgui::reactive::spawn_detached(async move {
-            let hint =
-                blocking(move || request.run(&program, &listing, knowledge.as_deref(), comments))
-                    .await;
+            let hint = blocking(move || {
+                request.run(
+                    &program,
+                    &listing,
+                    knowledge.as_deref(),
+                    comments,
+                    pcode.as_deref(),
+                )
+            })
+            .await;
             if key.try_get_untracked().as_ref() == Some(&requested)
                 && let Some(hint) = hint
             {

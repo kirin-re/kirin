@@ -56,8 +56,16 @@ impl WidthRequest {
         listing: &Listing,
         knowledge: Option<&Knowledge>,
         comments: bool,
+        pcode: Option<&crate::pcode::Pcode>,
     ) -> Option<WidthHint> {
-        let hint = estimate_width(program, listing, knowledge, comments, &self.cancellation);
+        let hint = estimate_width(
+            program,
+            listing,
+            knowledge,
+            comments,
+            pcode,
+            &self.cancellation,
+        );
         (!self.cancellation.is_cancelled()).then_some(hint)
     }
 }
@@ -68,9 +76,10 @@ pub fn width_hint(
     listing: &Listing,
     knowledge: Option<&Knowledge>,
     comments: bool,
+    pcode: Option<&crate::pcode::Pcode>,
 ) -> WidthHint {
     WidthRequest::default()
-        .run(program, listing, knowledge, comments)
+        .run(program, listing, knowledge, comments, pcode)
         .unwrap()
 }
 
@@ -79,6 +88,7 @@ fn estimate_width(
     listing: &Listing,
     knowledge: Option<&Knowledge>,
     comments: bool,
+    pcode: Option<&crate::pcode::Pcode>,
     cancellation: &kirin_analysis::Cancellation,
 ) -> WidthHint {
     let mut symbol = program
@@ -119,6 +129,21 @@ fn estimate_width(
         .iter()
         .take_while(|_| !cancellation.is_cancelled())
         .map(|i| {
+            if let Some(pcode) = pcode
+                && let Some(ops) = pcode.ops(i.address)
+            {
+                return ops
+                    .iter()
+                    .map(|op| {
+                        columns(
+                            &crate::pcode::format_op(op, program, knowledge, pcode.registers(), Some(i))
+                                .line
+                                .text,
+                        )
+                    })
+                    .max()
+                    .unwrap_or(5);
+            }
             let operand = columns(&i.operands);
             i.mnemonic.chars().count().max(10)
                 + 1
@@ -221,6 +246,13 @@ pub fn row_comment<'a>(
     row: &'a crate::program_view::linear::Row,
     knowledge: Option<&'a Knowledge>,
 ) -> Option<&'a str> {
+    // Continuation P-code rows belong to the same instruction as op 0, which carries the comment.
+    if matches!(
+        row,
+        crate::program_view::linear::Row::Pcode { op_index, .. } if *op_index > 0
+    ) {
+        return None;
+    }
     // A field's comment comes from its type, so it is not looked up by address.
     if let crate::program_view::linear::Row::Field { comment, .. } = row {
         return (!comment.is_empty()).then_some(comment.as_str());
@@ -414,6 +446,7 @@ pub fn selection_parts(
     row: &crate::program_view::linear::Row,
     knowledge: Option<&Knowledge>,
     comments: bool,
+    pcode: Option<&crate::pcode::Pcode>,
 ) -> [Option<String>; 3] {
     use crate::program_view::linear::Row;
     let address = row.address();
@@ -439,6 +472,14 @@ pub fn selection_parts(
         | Row::Item {
             label: original, ..
         } => crate::assembly::label(name.unwrap_or(original)).text,
+        Row::Pcode {
+            address,
+            op_index,
+            ..
+        } => pcode
+            .and_then(|map| map.format_op(program, knowledge, *address, *op_index))
+            .map(|line| line.line.text)
+            .unwrap_or_default(),
         Row::Instruction {
             mnemonic,
             operands,
@@ -503,9 +544,9 @@ mod tests {
     fn cancelled_width_requests_publish_no_partial_estimate() {
         let program = kirin_core::program::sample();
         let listing = Listing::new(&program).unwrap();
-        let expected = width_hint(&program, &listing, None, true);
+        let expected = width_hint(&program, &listing, None, true, None);
         let request = super::WidthRequest::default();
-        let actual = request.run(&program, &listing, None, true).unwrap();
+        let actual = request.run(&program, &listing, None, true, None).unwrap();
         assert_eq!(actual.text_columns, expected.text_columns);
         assert_eq!(actual.raw_rows, expected.raw_rows);
         assert!(!actual.wide_addresses);
@@ -513,12 +554,12 @@ mod tests {
         high.regions[0].start = u32::MAX as u64;
         assert!(
             request
-                .run(&high, &listing, None, true)
+                .run(&high, &listing, None, true, None)
                 .unwrap()
                 .wide_addresses
         );
         request.clone().cancel();
-        assert!(request.run(&program, &listing, None, true).is_none());
+        assert!(request.run(&program, &listing, None, true, None).is_none());
     }
 
     #[test]
@@ -577,15 +618,15 @@ mod tests {
             Some("Save the frame")
         );
         assert!(
-            selection_parts(&program, &heading, Some(&knowledge), true)[2]
+            selection_parts(&program, &heading, Some(&knowledge), true, None)[2]
                 .as_ref()
                 .unwrap()
                 .contains("Describe the whole function")
         );
-        assert!(selection_parts(&program, &heading, Some(&knowledge), false)[2].is_none());
+        assert!(selection_parts(&program, &heading, Some(&knowledge), false, None)[2].is_none());
         assert!(
-            width_hint(&program, &listing, Some(&knowledge), true).text_columns
-                > width_hint(&program, &listing, Some(&knowledge), false).text_columns
+            width_hint(&program, &listing, Some(&knowledge), true, None).text_columns
+                > width_hint(&program, &listing, Some(&knowledge), false, None).text_columns
         );
 
         let copied = crate::program_view::linear::copy::selected_rows(
@@ -596,6 +637,7 @@ mod tests {
                 length: 1,
             },
             Some(&knowledge),
+            None,
         )
         .unwrap();
         let lines: Vec<_> = copied.lines().collect();
@@ -644,10 +686,84 @@ mod tests {
         program.functions[1].name = "関数".repeat(200);
         program.regions.last_mut().unwrap().length = 1 << 40;
         let listing = Listing::new(&program).unwrap();
-        let hint = width_hint(&program, &listing, None, true);
+        let hint = width_hint(&program, &listing, None, true, None);
         assert!(listing.len() > 1_000_000_000);
         assert!(hint.raw_rows);
         assert!(hint.text_columns >= columns(&program.functions[1].name));
         assert!(hint.text_columns < 2000);
+    }
+
+    #[test]
+    fn pcode_width_and_selection_parts_reflect_lifted_lines() {
+        use kirin_core::pcode::{Opcode, PcodeOp, Space, Varnode};
+        use std::sync::Arc;
+
+        let program = kirin_core::program::sample();
+        let addr = program.instructions[0].address;
+        let len = program.instructions[0].bytes.len() as u64;
+        let mut pcode = crate::pcode::Pcode::default();
+        pcode.insert_register(0x10, 8, "RSP".to_owned());
+        pcode.insert_ops(addr, Arc::from(vec![
+            PcodeOp {
+                opcode: Opcode::IntSub,
+                output: Some(Varnode {
+                    space: Space::Register,
+                    offset: 0x10,
+                    size: 8,
+                }),
+                inputs: vec![
+                    Varnode {
+                        space: Space::Register,
+                        offset: 0x10,
+                        size: 8,
+                    },
+                    Varnode {
+                        space: Space::Const,
+                        offset: 0x1234_5678_9abc_def0,
+                        size: 8,
+                    },
+                ]
+                .into_boxed_slice(),
+            },
+            PcodeOp {
+                opcode: Opcode::Copy,
+                output: Some(Varnode {
+                    space: Space::Unique,
+                    offset: 0x100,
+                    size: 8,
+                }),
+                inputs: vec![Varnode {
+                    space: Space::Const,
+                    offset: 0x20,
+                    size: 8,
+                }]
+                .into_boxed_slice(),
+            },
+        ]));
+
+        let mut listing = Listing::new(&program).expect("listing");
+        assert!(listing.set_pcode(Some(&pcode)));
+
+        let hint = width_hint(&program, &listing, None, true, Some(&pcode));
+        assert!(hint.text_columns >= "RSP = INT_SUB RSP, 0x123456789abcdef0:8".len());
+
+        let row0 = super::super::Row::Pcode {
+            address: addr,
+            length: len,
+            op_index: 0,
+        };
+        let row1 = super::super::Row::Pcode {
+            address: addr,
+            length: len,
+            op_index: 1,
+        };
+        let parts0 = super::selection_parts(&program, &row0, None, true, Some(&pcode));
+        assert_eq!(
+            parts0[1].as_deref(),
+            Some("RSP = INT_SUB RSP, 0x123456789abcdef0:8")
+        );
+
+        let parts1 = super::selection_parts(&program, &row1, None, true, Some(&pcode));
+        assert_eq!(parts1[1].as_deref(), Some("u_100:8 = COPY 0x20:8"));
     }
 }

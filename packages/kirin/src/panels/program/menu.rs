@@ -124,8 +124,26 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
         (None, _) if length > 65536 => Some((tr!("listing-copy-bytes-too-large"), None)),
         _ => None,
     };
+    let pcode = (model.representation.get_untracked()
+        == kirin_app::pcode::Representation::Pcode)
+        .then(|| {
+            crate::App::get()
+                .hub
+                .pcode_for_untracked(&program.image, program.revision)
+        })
+        .flatten();
     let text = instruction
         .map(|i| {
+            if let Some(lines) = pcode
+                .as_deref()
+                .and_then(|map| map.format_instruction(program, knowledge.as_deref(), i.address))
+            {
+                return lines
+                    .iter()
+                    .map(|l| l.line.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+            }
             format!(
                 "{} {}",
                 i.mnemonic,
@@ -147,6 +165,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
             &listing,
             &context.selection,
             knowledge.as_deref(),
+            pcode.as_deref(),
         );
         Some(match rows {
             Some(rows) => (tr!("listing-copy-selected-rows"), Some(rows)),

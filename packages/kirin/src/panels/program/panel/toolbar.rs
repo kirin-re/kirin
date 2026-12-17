@@ -12,6 +12,7 @@ use crate::widgets::icons;
 use kirin_app::analysis::messages::note_text;
 use kirin_app::commands;
 use kirin_app::navigation::Presentation;
+use kirin_app::pcode::Representation;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
@@ -19,6 +20,7 @@ use zgui_ui::prelude::*;
 use crate::panels::program::model::ProgramModel;
 use crate::widgets::controls::{SwitchPillProps, ToolButtonProps};
 use crate::widgets::warnings::WarningsButtonProps;
+use crate::widgets::IconProps;
 
 /// Returns "label (key)", or the label alone when the command has no key.
 fn with_key(label: String, key: Option<String>) -> String {
@@ -87,7 +89,9 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
     };
     let decoding = move || {
         let image = model.program.with(|p| p.image.clone());
+        let pcode = model.representation.get() == Representation::Pcode;
         app.hub.decoding.with(|d| d.contains(&image))
+            || (pcode && app.hub.pcode_decoding.with(|d| d.contains(&image)))
     };
     // The graph needs decoded control flow at the cursor.
     let graph_available = Memo::new(move |_| {
@@ -168,6 +172,43 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
                     model.notes.with(|n| n.list().get(index).map(note_text).unwrap_or_default())
                 })
             )
+            Tooltip {
+                TooltipTrigger {
+                    DropdownMenu {
+                        DropdownMenuTrigger(
+                            variant = ButtonVariant::Ghost,
+                            size = ButtonSize::Sm
+                        ) {
+                            text {{move || match model.representation.get() {
+                                Representation::Assembly => tr!("listing-rep-assembly"),
+                                Representation::Pcode => tr!("listing-rep-pcode"),
+                            }}}
+                            Icon(icon = icons::CHEVRON_DOWN)
+                        }
+                        DropdownMenuContent {
+                            MenuCheckboxItem(
+                                checked = Binding::controlled(
+                                    Signal::derive_local(move || model.representation.get() == Representation::Assembly),
+                                    move |_| {
+                                        model.representation.set(Representation::Assembly);
+                                        model.focus();
+                                    }
+                                )
+                            ) {{tr!("listing-rep-assembly")}}
+                            MenuCheckboxItem(
+                                checked = Binding::controlled(
+                                    Signal::derive_local(move || model.representation.get() == Representation::Pcode),
+                                    move |_| {
+                                        model.representation.set(Representation::Pcode);
+                                        model.focus();
+                                    }
+                                )
+                            ) {{tr!("listing-rep-pcode")}}
+                        }
+                    }
+                }
+                TooltipContent {{tr!("listing-representation-tooltip")}}
+            }
             Tabs(value = presentation, label = tr!("listing-presentation"), class = "kl-presentation") {
                 TabsList(class = "kirin-view-switch") {
                     SwitchPill(index = Signal::derive_local(move || usize::from(model.presentation.get() == Presentation::Graph)))

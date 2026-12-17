@@ -243,7 +243,7 @@ pub fn ListingRow(
         view! { box(class = "kl-comment") {{text}} }.boxed()
     });
     let chevron = fold_cell(&data);
-    let address = if data.shape == Shape::Blank {
+    let address = if data.shape == Shape::Blank || data.hide_address {
         String::new()
     } else {
         format!("{:08x}", data.address)

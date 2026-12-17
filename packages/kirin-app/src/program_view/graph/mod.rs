@@ -75,6 +75,9 @@ pub struct InstructionLine {
 
     /// Byte ranges of `assembly.text` that contain an address, each with its address.
     pub links: Vec<(std::ops::Range<usize>, u64)>,
+
+    /// If true, the address column is shown on this row. Continuation P-code lines hide it.
+    pub show_address: bool,
 }
 
 /// Part of a block under a point.
@@ -195,6 +198,17 @@ impl Graph {
         function: &Function,
         knowledge: Option<&crate::knowledge::Knowledge>,
     ) -> Self {
+        Self::layout_with_pcode(program, function, knowledge, None)
+    }
+
+    /// Lays out `function`'s graph in `program`, rendering lifted instructions as P-code when
+    /// `pcode` is provided.
+    pub fn layout_with_pcode(
+        program: &Program,
+        function: &Function,
+        knowledge: Option<&crate::knowledge::Knowledge>,
+        pcode: Option<&crate::pcode::Pcode>,
+    ) -> Self {
         let address_digits = if program
             .regions
             .iter()
@@ -243,60 +257,95 @@ impl Graph {
                         0.
                     };
 
-                let lines: Vec<_> = (begin..end)
-                    .map(|index| {
-                        let instruction = &program.instructions[index];
-                        let label = (instruction.address != block.start)
-                            .then(|| crate::symbols::name(program, knowledge, instruction.address))
-                            .flatten()
-                            .map(str::to_owned);
-                        if label.is_some() {
-                            height += INSTRUCTION_HEIGHT;
-                        }
-                        let offset = height;
+                let mut lines = Vec::with_capacity(end.saturating_sub(begin));
+                for index in begin..end {
+                    let instruction = &program.instructions[index];
+                    let label = (instruction.address != block.start)
+                        .then(|| crate::symbols::name(program, knowledge, instruction.address))
+                        .flatten()
+                        .map(str::to_owned);
+                    if label.is_some() {
                         height += INSTRUCTION_HEIGHT;
-                        let mut assembly = crate::assembly::instruction(
-                            &program.architecture,
-                            &instruction.mnemonic,
-                            &crate::symbols::operands(
-                                program,
-                                knowledge,
-                                instruction.address,
-                                &instruction.operands,
-                                instruction.target,
-                            ),
-                            false,
-                        );
-                        if let Some(comment) = knowledge.and_then(|k| {
+                    }
+                    if let Some(pcode_lines) =
+                        pcode.and_then(|map| map.format_instruction(program, knowledge, instruction.address))
+                    {
+                        let comment = knowledge.and_then(|k| {
                             k.value(
                                 &program.location(instruction.address),
                                 crate::knowledge::Property::Comment,
                             )
-                        }) {
-                            let start = assembly.text.len();
-                            assembly.text.push_str(&format!(
-                                "  ; {}",
-                                crate::knowledge::annotation_preview(comment)
-                            ));
-                            assembly
-                                .tokens
-                                .push((start..assembly.text.len(), crate::assembly::Kind::Comment));
+                        });
+                        for (op_index, pcode_line) in pcode_lines.iter().enumerate() {
+                            let offset = height;
+                            height += INSTRUCTION_HEIGHT;
+                            let mut line = pcode_line.line.clone();
+                            if op_index == 0
+                                && let Some(comment) = comment
+                            {
+                                let start = line.text.len();
+                                line.text.push_str(&format!(
+                                    "  ; {}",
+                                    crate::knowledge::annotation_preview(comment)
+                                ));
+                                line.tokens
+                                    .push((start..line.text.len(), crate::assembly::Kind::Comment));
+                            }
+                            lines.push(InstructionLine {
+                                index,
+                                offset,
+                                label: if op_index == 0 { label.clone() } else { None },
+                                assembly: line,
+                                links: pcode_line.links.clone(),
+                                show_address: op_index == 0,
+                            });
                         }
-                        let links = crate::symbols::reference_ranges(
+                        continue;
+                    }
+                    let offset = height;
+                    height += INSTRUCTION_HEIGHT;
+                    let mut assembly = crate::assembly::instruction(
+                        &program.architecture,
+                        &instruction.mnemonic,
+                        &crate::symbols::operands(
                             program,
                             knowledge,
-                            instruction,
-                            &assembly,
-                        );
-                        InstructionLine {
-                            index,
-                            offset,
-                            label,
-                            assembly,
-                            links,
-                        }
-                    })
-                    .collect();
+                            instruction.address,
+                            &instruction.operands,
+                            instruction.target,
+                        ),
+                        false,
+                    );
+                    if let Some(comment) = knowledge.and_then(|k| {
+                        k.value(
+                            &program.location(instruction.address),
+                            crate::knowledge::Property::Comment,
+                        )
+                    }) {
+                        let start = assembly.text.len();
+                        assembly.text.push_str(&format!(
+                            "  ; {}",
+                            crate::knowledge::annotation_preview(comment)
+                        ));
+                        assembly
+                            .tokens
+                            .push((start..assembly.text.len(), crate::assembly::Kind::Comment));
+                    }
+                    let links = crate::symbols::reference_ranges(
+                        program,
+                        knowledge,
+                        instruction,
+                        &assembly,
+                    );
+                    lines.push(InstructionLine {
+                        index,
+                        offset,
+                        label,
+                        assembly,
+                        links,
+                        show_address: true,
+                    });
+                }
 
                 let name = crate::symbols::name(program, knowledge, block.start);
                 let width = lines
@@ -633,6 +682,7 @@ mod tests {
                         tokens: vec![],
                     },
                     links: vec![],
+                    show_address: true,
                 })
                 .collect(),
             function_comment: None,
@@ -714,6 +764,7 @@ mod tests {
                         tokens: vec![],
                     },
                     links: vec![],
+                    show_address: true,
                 })
                 .collect(),
             function_comment: None,

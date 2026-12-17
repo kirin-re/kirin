@@ -624,6 +624,9 @@ pub struct Lifted {
     /// Each operation's inputs immediately follow the previous operation's.
     pub inputs: Vec<crate::Varnode>,
 
+    /// Architectural names of registers used in this window, as `(offset, size, name)`.
+    pub registers: Vec<(u64, u64, String)>,
+
     /// Decode failure that ended the window. `None` if the window ended for another reason.
     pub error: Option<DecodeError>,
     /// Why the window ended.

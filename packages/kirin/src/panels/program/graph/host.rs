@@ -6,7 +6,7 @@
 use crate::state::App;
 use std::rc::Rc;
 
-use crate::panels::program::graph::{Camera, GraphViewProps, Request};
+use crate::panels::program::graph::{Camera, GraphSource, GraphViewProps, Request};
 use crate::state::reactive::Shared;
 use crate::widgets::popover::{Anchor, Rect};
 use kirin_app::navigation::Navigation;
@@ -65,6 +65,13 @@ pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
         app.hub.knowledge(&image).map(Shared::new)
     });
     let selection = Signal::derive_local(move || model.selection.get());
+    let pcode = Signal::derive_local(move || {
+        if model.representation.get() != kirin_app::pcode::Representation::Pcode {
+            return None;
+        }
+        let program = model.program.get();
+        app.hub.pcode_for(&program.image, program.revision)
+    });
     let requests = Rc::new(move |request: Request| match request {
         Request::Select(address) => model.select_address(address),
         Request::Extend(address) => model.extend_selection(address),
@@ -91,12 +98,16 @@ pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
     let row_menu = Rc::new(move |address: u64| {
         view! { ListingMenu(model = model, address = Some(address)) }.boxed()
     });
+    let source = GraphSource {
+        program,
+        knowledge,
+        selection,
+        pcode,
+    };
     view! {
         GraphView(
             state = model.graph,
-            program = program,
-            knowledge = knowledge,
-            selection = selection,
+            source = source,
             requests = requests,
             row_menu = row_menu,
             on_camera_changed = Some(Rc::new(move |camera| {

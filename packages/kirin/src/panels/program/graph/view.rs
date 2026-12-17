@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::state::reactive::Shared;
 use kirin_app::knowledge::Knowledge;
+use kirin_app::pcode::Pcode;
 use kirin_app::program_view::graph::{Graph, Hit, overview::Rect};
 use kirin_core::Selection;
 use kirin_core::program::Program;
@@ -74,6 +75,15 @@ fn row_address(laid: &Laid, node: usize, hit: Hit) -> Option<u64> {
 // MARK: Graph view
 //
 
+/// Reactive snapshot inputs for [`GraphView`].
+#[derive(Clone, Copy)]
+pub struct GraphSource {
+    pub program: Signal<Shared<Program>, LocalStorage>,
+    pub knowledge: Signal<Option<Shared<Knowledge>>, LocalStorage>,
+    pub selection: Signal<Selection, LocalStorage>,
+    pub pcode: Signal<Option<Arc<Pcode>>, LocalStorage>,
+}
+
 /// Shows the graph for the function containing the cursor, laying it out on a worker.
 ///
 /// - `state` is the program view's [`GraphState`], which outlives this view.
@@ -87,13 +97,17 @@ fn row_address(laid: &Laid, node: usize, hit: Hit) -> Option<u64> {
 #[component]
 pub fn GraphView(
     state: GraphState,
-    #[prop(into)] program: Signal<Shared<Program>, LocalStorage>,
-    #[prop(into)] knowledge: Signal<Option<Shared<Knowledge>>, LocalStorage>,
-    #[prop(into)] selection: Signal<Selection, LocalStorage>,
+    source: GraphSource,
     requests: Requests,
     row_menu: Rc<dyn Fn(u64) -> AnyView>,
     #[prop(default = None)] on_camera_changed: Option<Rc<dyn Fn(Camera)>>,
 ) -> impl IntoView {
+    let GraphSource {
+        program,
+        knowledge,
+        selection,
+        pcode,
+    } = source;
     crate::widgets::graph::install_stylesheet();
     install_stylesheet("kirin-graph", CSS);
     crate::panels::program::graph::assembly_style::install();
@@ -115,11 +129,13 @@ pub fn GraphView(
     let key = Memo::new(move |_| {
         let program = program.get();
         let knowledge = knowledge.get();
+        let pcode = pcode.get();
         let start = program.function_at(cursor.get())?.start;
         Some(GraphKey::new(
             start,
             &program.0,
             knowledge.as_ref().map(|k| &k.0),
+            pcode.as_ref(),
         ))
     });
 
@@ -136,6 +152,7 @@ pub fn GraphView(
         }
         let program = program.get_untracked().0.clone();
         let knowledge = knowledge.get_untracked().map(|k| k.0.clone());
+        let pcode = pcode.get_untracked();
         state.busy.set(true);
         zgui::reactive::spawn_detached(async move {
             let source = program.clone();
@@ -143,10 +160,11 @@ pub fn GraphView(
             let graph = blocking(move || {
                 // The job owns its snapshot, so the function stays alive while the layout runs.
                 let function = source.function_at(start).expect("requested function");
-                Arc::new(Graph::layout_with_knowledge(
+                Arc::new(Graph::layout_with_pcode(
                     &source,
                     function,
                     knowledge.as_deref(),
+                    pcode.as_deref(),
                 ))
             })
             .await;

@@ -5,7 +5,7 @@ use zgui::prelude::*;
 
 use super::keys;
 use super::toolbar::ToolbarProps;
-use crate::panels::program::analysis_notice::AnalysisNoticeProps;
+use crate::panels::program::analysis_notice::{AnalysisNoticeProps, PcodeNoticeProps};
 use crate::panels::program::graph::host::GraphPresentationProps;
 use crate::panels::program::linear::LinearListingProps;
 use crate::panels::program::linear::hover::{self, PreviewCardProps};
@@ -59,6 +59,7 @@ pub fn ProgramPanel(model: ProgramModel) -> impl IntoView {
                 program = Signal::derive_local(move || model.program.get().0),
                 source = Signal::derive_local(move || model.source.get())
             )
+            PcodeNotice(model = model)
             box(
                 node_ref = area,
                 class = "kl-presentation-area",

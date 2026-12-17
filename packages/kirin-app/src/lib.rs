@@ -54,6 +54,7 @@ pub mod knowledge;
 pub mod linkage;
 pub mod memory;
 pub mod navigation;
+pub mod pcode;
 pub mod preferences;
 pub mod program_view;
 pub mod project;

@@ -2,7 +2,7 @@
 //!
 //! Each window's listing is converted into instructions.
 
-use super::{Linear, convert::convert_instructions, pcode::Listing};
+use super::{Lifted, convert::convert_instructions, pcode::Listing};
 use crate::{Cancellation, Engine, Error, Result, engine::server};
 use kirin_core::{note::Note, program::Program};
 use kirin_engine_protocol::{Answer, Input, Purpose, Request};
@@ -43,7 +43,7 @@ impl Engine {
         ranges: &[Range<u64>],
         cancel: &Cancellation,
         verified: bool,
-    ) -> Result<Vec<(Linear, Vec<Note>)>> {
+    ) -> Result<Vec<Lifted>> {
         let mut decoded = Vec::with_capacity(ranges.len());
         for (listing, range) in lift(decoder, ranges, cancel, verified)?
             .into_iter()
@@ -63,16 +63,16 @@ impl Engine {
                 });
             }
             let instructions = convert_instructions(listing.instructions, program, range.clone())?;
-            decoded.push((
-                self.unbundle(decoder, program, instructions, cancel)?,
+            decoded.push(Lifted {
+                linear: self.unbundle(decoder, program, instructions, cancel)?,
                 notes,
-            ));
+            });
         }
         Ok(decoded)
     }
 
     /// Lifts each of `windows` on `decoder` in a single engine request and returns their
-    /// instructions in order.
+    /// instructions, registers, and notes in order.
     ///
     /// Each window ends at the first code unit that does not decode. Walked decoding reads
     /// gaps that may contain data, so the engine does not report such a stop as a note.
@@ -83,16 +83,17 @@ impl Engine {
         windows: &[Range<u64>],
         cancel: &Cancellation,
         verified: bool,
-        notes: &mut Vec<Note>,
-    ) -> Result<Linear> {
-        let mut decoded = Vec::new();
+    ) -> Result<Lifted> {
+        let mut decoded = Lifted::default();
         for (listing, range) in lift(decoder, windows, cancel, verified)?
             .into_iter()
             .zip(windows)
         {
-            notes.extend(listing.notes);
+            decoded.notes.extend(listing.notes);
             let window = convert_instructions(listing.instructions, program, range.clone())?;
-            decoded.extend(self.unbundle(decoder, program, window, cancel)?);
+            decoded
+                .linear
+                .extend(self.unbundle(decoder, program, window, cancel)?);
         }
         Ok(decoded)
     }

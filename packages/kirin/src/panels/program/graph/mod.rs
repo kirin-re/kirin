@@ -62,4 +62,4 @@ pub use crate::widgets::graph::Camera;
 pub use context::Request;
 pub use state::GraphState;
 pub use text_selection::{Links, TextSelection};
-pub use view::GraphViewProps;
+pub use view::{GraphSource, GraphViewProps};

@@ -121,7 +121,8 @@ fn Row(laid: Laid, node: usize, line: usize, cx: Ctx, requests: Requests) -> imp
         }
     });
     let follow = requests.clone();
-    let order = entry.index as u64;
+    let order = ((entry.index as u64) << 16) | (line as u64 & 0xffff);
+    let show_address = entry.show_address;
     let assembly = entry.assembly.clone();
     view! {
         {label}
@@ -136,9 +137,12 @@ fn Row(laid: Laid, node: usize, line: usize, cx: Ctx, requests: Requests) -> imp
         ) {
             text(
                 class = "kirin-graph-address",
+                style:visibility = (!show_address).then(|| "hidden".to_owned()),
                 on:double_click = move |ev| {
-                    ev.stop_propagation();
-                    follow(Request::Follow(address));
+                    if show_address {
+                        ev.stop_propagation();
+                        follow(Request::Follow(address));
+                    }
                 }
             ) {{format!("{address:0digits$x}")}}
             SelectableText(

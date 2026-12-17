@@ -5,10 +5,13 @@
 pub mod projects;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use kirin_app::context::ProgramContext;
 use kirin_app::navigation::{PanelId, Sources};
+use kirin_app::pcode::Pcode;
 use kirin_app::program_view::ProgramView;
 use kirin_core::note::Note;
 use zgui::prelude::*;
@@ -48,6 +51,18 @@ pub struct ViewsClosed {
     pub window: WindowKey,
 }
 
+/// Per-image raw P-code cache entries keyed by `(program_revision, pcode)`.
+pub type PcodeCache = BTreeMap<String, (u64, Arc<Pcode>)>;
+
+/// Request from a program view for P-code lifting on `image`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PcodeDemand {
+    pub image: String,
+    pub source: Option<PathBuf>,
+    /// Instruction byte ranges visible in the view, cursor target first.
+    pub ranges: Vec<Range<u64>>,
+}
+
 /// Shared program and project state.
 ///
 /// Its getters are tracked, so a component that calls one updates when the value changes.
@@ -64,6 +79,16 @@ pub struct Hub {
     pub baselines: RwSignal<BTreeMap<String, Baseline>, LocalStorage>,
     /// Images whose background decoding is running.
     pub decoding: RwSignal<BTreeSet<String>, LocalStorage>,
+    /// Lifted raw P-code per image as `(program_revision, pcode)`.
+    pub pcode: RwSignal<PcodeCache, LocalStorage>,
+    /// Views currently requesting P-code lifting, keyed by program view ID.
+    pub pcode_wanted: RwSignal<BTreeMap<PanelId, PcodeDemand>, LocalStorage>,
+    /// Images whose background P-code lifting is running.
+    pub pcode_decoding: RwSignal<BTreeSet<String>, LocalStorage>,
+    /// Latest P-code lifting error per image, cleared on success or when P-code is turned off.
+    pub pcode_error: RwSignal<BTreeMap<String, String>, LocalStorage>,
+    /// Monotonic retry counter per image so user-triggered retries clear failed ranges.
+    pub pcode_retry: RwSignal<BTreeMap<String, u64>, LocalStorage>,
     /// Prototypes of the functions decompiled in this session, keyed by image and start address.
     ///
     /// Function headings in the listing show them. The prototypes are not saved.
@@ -89,6 +114,11 @@ impl Hub {
             projects: RwSignal::new_local(Projects::default()),
             baselines: RwSignal::new_local(BTreeMap::new()),
             decoding: RwSignal::new_local(BTreeSet::new()),
+            pcode: RwSignal::new_local(BTreeMap::new()),
+            pcode_wanted: RwSignal::new_local(BTreeMap::new()),
+            pcode_decoding: RwSignal::new_local(BTreeSet::new()),
+            pcode_error: RwSignal::new_local(BTreeMap::new()),
+            pcode_retry: RwSignal::new_local(BTreeMap::new()),
             signatures: RwSignal::new_local(BTreeMap::new()),
             decompiler_busy: RwSignal::new_local(BTreeSet::new()),
             notifications,
@@ -138,6 +168,33 @@ impl Hub {
     pub fn knowledge(self, image: &str) -> Option<Arc<kirin_app::knowledge::Knowledge>> {
         self.projects
             .with(|p| p.get(image).and_then(|s| s.document.clone()))
+    }
+
+    /// Returns the cached raw P-code for `image` if its program revision matches.
+    pub fn pcode_for(self, image: &str, program_rev: u64) -> Option<Arc<Pcode>> {
+        self.pcode.with(|map| {
+            let (rev, pcode) = map.get(image)?;
+            (*rev == program_rev).then(|| Arc::clone(pcode))
+        })
+    }
+
+    /// Returns the cached raw P-code for `image` without subscribing to reactive updates.
+    pub fn pcode_for_untracked(self, image: &str, program_rev: u64) -> Option<Arc<Pcode>> {
+        self.pcode.with_untracked(|map| {
+            let (rev, pcode) = map.get(image)?;
+            (*rev == program_rev).then(|| Arc::clone(pcode))
+        })
+    }
+
+    /// Clears any recorded P-code error for `image` and schedules a fresh lifting attempt.
+    pub fn retry_pcode(self, image: &str) {
+        let _ = self.pcode_error.try_update(|map| {
+            map.remove(image);
+        });
+        let _ = self.pcode_retry.try_update(|map| {
+            let count = map.entry(image.to_owned()).or_insert(0);
+            *count = count.wrapping_add(1);
+        });
     }
 
     /// Returns the program view that `window` used last.

@@ -7,6 +7,7 @@
 mod expansion;
 mod navigation;
 pub mod notes;
+mod pcode;
 mod publish;
 mod signatures;
 pub mod width;
@@ -19,6 +20,7 @@ use crate::widgets::graph::motion::Coast;
 use crate::state::hub::WindowKey;
 use crate::state::reactive::Shared;
 use kirin_app::navigation::{PanelId, Presentation};
+use kirin_app::pcode::Representation;
 use kirin_app::program_view::ProgramView;
 use kirin_app::program_view::linear::Listing;
 use kirin_app::references::Index as References;
@@ -147,6 +149,8 @@ pub struct ProgramModel {
     pub timers: StoredValue<Option<Timers>, LocalStorage>,
     /// Saved prototypes for function headings, keyed by start address.
     pub saved_signatures: RwSignal<Arc<std::collections::BTreeMap<u64, String>>, LocalStorage>,
+    /// Instruction representation shown in both Linear and Graph views.
+    pub representation: RwSignal<Representation, LocalStorage>,
 }
 
 impl ProgramModel {
@@ -200,6 +204,7 @@ impl ProgramModel {
             layout_zoom,
             cursor,
             saved_signatures: RwSignal::new_local(Arc::default()),
+            representation: RwSignal::new_local(Representation::Assembly),
             scroll_motion: crate::widgets::graph::motion::Tween::new(),
             scroll_target: StoredValue::new_local(None),
             inertia: crate::widgets::graph::motion::Inertia::new(),
@@ -217,6 +222,7 @@ impl ProgramModel {
         ));
         model.restore_scroll();
         publish::start(model);
+        pcode::start(model);
         signatures::start(model);
         width::start(model);
         model

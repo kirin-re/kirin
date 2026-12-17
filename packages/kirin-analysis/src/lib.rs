@@ -30,7 +30,7 @@ mod load;
 mod peripherals;
 
 pub use analyze::Analysis;
-pub use decode::{DecodeSession, Decoded, free_seeds, isa};
+pub use decode::{DecodeSession, Decoded, free_seeds, isa, pcode};
 pub use engine::{
     Engine,
     gate::{EngineCount, background_parallelism, engine_ceiling, set_engine_count},

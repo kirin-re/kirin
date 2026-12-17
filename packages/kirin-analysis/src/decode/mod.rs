@@ -18,7 +18,7 @@ pub(crate) mod flow;
 
 mod convert;
 mod filler;
-mod pcode;
+pub mod pcode;
 mod session;
 mod walked;
 mod window;
@@ -85,7 +85,7 @@ impl Engine {
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let isa = crate::decode::isa::at(program, start);
         let decoder = self.decoder(program, &engine, isa.as_deref());
-        let (linear, _) = self
+        let Lifted { linear, .. } = self
             .linear(
                 &decoder,
                 program,
@@ -230,8 +230,9 @@ impl Engine {
         let mut decoded = Vec::with_capacity(ranges.len());
         for (isa, ranges) in sets {
             let decoder = self.decoder(program, &engine, isa.as_deref());
-            let linear = self.linear(&decoder, program, &ranges, cancel, verified)?;
-            for ((linear, notes), requested) in linear.into_iter().zip(ranges) {
+            let lifted = self.linear(&decoder, program, &ranges, cancel, verified)?;
+            for (lifted, requested) in lifted.into_iter().zip(ranges) {
+                let Lifted { linear, notes } = lifted;
                 let flows = linear.iter().map(|(i, f)| (i.address, f.clone())).collect();
                 let instructions: Vec<_> = linear.into_iter().map(|(i, _)| i).collect();
                 let replaced = instructions.first().map_or(requested.start, |i| i.address)
@@ -258,6 +259,48 @@ impl Engine {
         Ok(decoded)
     }
 
+    /// Lifts raw SLEIGH p-code for each address range in `ranges` without mutating `program`.
+    ///
+    /// Groups ranges by ISA mode and issues one lift request per ISA mode on the decode server.
+    pub fn lift_pcode(
+        &self,
+        input: &Path,
+        program: &Program,
+        ranges: &[Range<u64>],
+        cancel: &Cancellation,
+    ) -> Result<pcode::LiftedPcode> {
+        let mut by_isa: BTreeMap<Option<String>, Vec<Range<u64>>> = BTreeMap::new();
+        for range in ranges {
+            if range.end > range.start {
+                admit(program, range)?;
+                by_isa
+                    .entry(isa::at(program, range.start))
+                    .or_default()
+                    .push(range.clone());
+            }
+        }
+        if by_isa.is_empty() {
+            return Ok(pcode::LiftedPcode::default());
+        }
+        let engine = crate::engine::input::decode_input(input, program, cancel)?;
+        let mut out = pcode::LiftedPcode::default();
+        for (isa, windows) in by_isa {
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            let decoder = self.decoder(program, &engine, isa.as_deref());
+            for listing in window::lift(&decoder, &windows, cancel, true)? {
+                out.registers.extend(listing.registers);
+                for instr in listing.instructions {
+                    let ops: Vec<_> = instr.ops.into_iter().map(pcode::Op::into_core).collect();
+                    out.instructions
+                        .insert(instr.address, std::sync::Arc::from(ops));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     // Decodes `requested` from `program` and leaves `program` unchanged. Only the code that the
     // reference walk decoded is kept.
     fn decode_walked(
@@ -274,7 +317,7 @@ impl Engine {
             verify(input, program, cancel)?;
         }
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
-        let mut notes = Vec::new();
+    let mut notes = Vec::new();
 
         // For a raw image, only the code decoded by the walk is kept along with its trailing padding,
         // so the window ends at the alignment gap after that code instead of running over data.
@@ -289,9 +332,11 @@ impl Engine {
         } else {
             requested.clone()
         };
-        let (linear, lifted) =
-            self.lift_walked(program, &engine, window, code, cancel, verified)?;
-        notes.extend(lifted);
+        let Lifted {
+            linear,
+            notes: lifted_notes,
+        } = self.lift_walked(program, &engine, window, code, cancel, verified)?;
+        notes.extend(lifted_notes);
         let reach = walked::select(program, requested.clone(), &linear, code);
         notes.extend(reach.notes);
         let decoded = finish(
@@ -385,7 +430,7 @@ impl Engine {
         code: &crate::references::WalkedCode,
         cancel: &Cancellation,
         verified: bool,
-    ) -> Result<(Linear, Vec<Note>)> {
+    ) -> Result<Lifted> {
         let mut by_isa: BTreeMap<Option<String>, Vec<Range<u64>>> = BTreeMap::new();
         for window in walked::windows(program, range, code) {
             by_isa
@@ -393,14 +438,15 @@ impl Engine {
                 .or_default()
                 .push(window);
         }
-        let mut linear = Vec::new();
-        let mut notes = Vec::new();
+        let mut lifted = Lifted::default();
         for (isa, windows) in by_isa {
             let decoder = self.decoder(program, engine, isa.as_deref());
-            linear.extend(self.windows(&decoder, program, &windows, cancel, verified, &mut notes)?);
+            let batch = self.windows(&decoder, program, &windows, cancel, verified)?;
+            lifted.linear.extend(batch.linear);
+            lifted.notes.extend(batch.notes);
         }
-        linear.sort_by_key(|(instruction, _)| instruction.address);
-        Ok((linear, notes))
+        lifted.linear.sort_by_key(|(instruction, _)| instruction.address);
+        Ok(lifted)
     }
 }
 
@@ -410,6 +456,13 @@ impl Engine {
 
 /// Lifted instructions and their flows in address order.
 type Linear = Vec<(kirin_core::program::Instruction, flow::Flow)>;
+
+/// Lifted instructions and diagnostic notes from one decode batch.
+#[derive(Default)]
+pub(super) struct Lifted {
+    pub(super) linear: Linear,
+    pub(super) notes: Vec<Note>,
+}
 
 /// Code decoded from a range of a program, ready to be applied to that program.
 pub struct Decoded {

@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::state::reactive::Shared;
 use kirin_app::knowledge::Knowledge;
+use kirin_app::pcode::Representation;
 use zgui::prelude::*;
 
 use super::arrows::{self, Piece};
@@ -81,6 +82,15 @@ impl Listing {
             app.hub.knowledge(&image).map(Shared::new)
         });
         let comments = Memo::new(move |_| app.prefs.values.with(|p| p.linear_comments));
+        let pcode = Memo::new(move |_| {
+            if model.representation.get() != Representation::Pcode {
+                return None;
+            }
+            let program = model.program.get();
+            app.hub
+                .pcode_for(&program.image, program.revision)
+                .map(Shared::new)
+        });
         let source = Memo::new(move |_| {
             Shared::new(Arc::new(Source {
                 program: model.program.get().0,
@@ -88,6 +98,7 @@ impl Listing {
                 references: model.references.get().0,
                 knowledge: knowledge.get().map(|k: Shared<Knowledge>| k.0),
                 comments: comments.get(),
+                pcode: pcode.get().map(|p| p.0),
             }))
         });
         let viewport = Memo::new(move |_| model.viewport());

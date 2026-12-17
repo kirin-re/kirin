@@ -97,17 +97,29 @@ pub fn Minimap(model: ProgramModel, viewport: Memo<Viewport>) -> impl IntoView {
     };
     let geometry = move || {
         let viewport = viewport.get();
-        let top = viewport.top.row() as f32;
+        let (base_top, base_visible) = model.listing.with(|l| {
+            let top = viewport.top.row();
+            let base_top = l.base_row(top);
+            let base_visible = if l.has_pcode() {
+                let bottom = top.saturating_add(viewport.fit().ceil() as u64);
+                l.base_row(bottom).saturating_sub(base_top).max(1) as f32
+            } else {
+                viewport.fit() as f32
+            };
+            (base_top as f32, base_visible)
+        });
         thumb(
             height(),
             overview.with(|o| o.rows),
-            viewport.fit() as f32,
-            top,
+            base_visible,
+            base_top,
         )
     };
     let selected = Memo::new(move |_| {
         let address = model.selection.with(|s| s.location().virtual_address);
-        model.listing.with(|l| l.row_for_address(address))
+        model
+            .listing
+            .with(|l| l.row_for_address(address).map(|row| l.base_row(row)))
     });
     let marker = move || {
         let row = selected.get()?;
@@ -135,17 +147,27 @@ pub fn Minimap(model: ProgramModel, viewport: Memo<Viewport>) -> impl IntoView {
         let scale = node.scale().max(0.1);
         let track = bounds.size.height.0 / scale;
         let viewport = viewport.get_untracked();
-        let visible = viewport.fit() as f32;
-        let rows = model.view.with_untracked(|v| v.listing.len());
-        let (_, size) = thumb(track, rows, visible, 0.0);
-        let row = scroll_row(
+        let (base_rows, base_visible) = model.view.with_untracked(|v| {
+            let l = &v.listing;
+            let top = viewport.top.row();
+            let base_visible = if l.has_pcode() {
+                let bottom = top.saturating_add(viewport.fit().ceil() as u64);
+                l.base_row(bottom).saturating_sub(l.base_row(top)).max(1) as f32
+            } else {
+                viewport.fit() as f32
+            };
+            (l.base_len(), base_visible)
+        });
+        let (_, size) = thumb(track, base_rows, base_visible, 0.0);
+        let base_row = scroll_row(
             y - bounds.origin.y.0 / scale,
             grab.get_value().unwrap_or(size / 2.0),
             track,
             size,
-            rows,
-            visible,
+            base_rows,
+            base_visible,
         );
+        let row = model.view.with_untracked(|v| v.listing.row_from_base(base_row));
         model.scroll_to(viewport.clamp(Position::at(row)));
     };
     let scroll_to_selection = move || {

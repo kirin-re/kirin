@@ -29,7 +29,7 @@ pub use types::{EngineBits, EngineField, EngineRecord, EngineTypes};
 /// Raise this version whenever the encoded form of a message changes. That includes a change
 /// to a `kirin-core` type that a message carries. A change that leaves every encoded form the
 /// same does not need a new version.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// Tag of the Kuna fork that the engine pins, read from `kirin-engine/Cargo.toml` at build time.
 ///

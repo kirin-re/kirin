@@ -44,12 +44,12 @@ pub struct Overview {
 impl Overview {
     /// Builds the minimap overview of `listing` with labels for `regions`.
     pub fn new(listing: &Listing, regions: &[kirin_core::program::Region]) -> Self {
-        let rows = listing.len();
+        let rows = listing.base_len();
         let count = rows.min(2048) as usize;
         let mut bins = vec![Bin::default(); count];
 
         if rows > 0 {
-            for (start, length, kind) in listing.runs() {
+            for (start, length, kind) in listing.base_runs() {
                 let first = (start as u128 * count as u128 / rows as u128) as usize;
                 let last = ((start + length - 1) as u128 * count as u128 / rows as u128) as usize;
 
@@ -69,12 +69,14 @@ impl Overview {
             .iter()
             .filter_map(|region| {
                 listing.row_for_address(region.start).map(|row| {
+                    let base = listing.base_row(row);
                     let last = region
                         .end()
                         .and_then(|end| end.checked_sub(1))
                         .and_then(|last| listing.row_for_address(last))
-                        .unwrap_or(row);
-                    (row, region.name.clone(), last.saturating_sub(row) + 1)
+                        .map(|r| listing.base_row(r))
+                        .unwrap_or(base);
+                    (base, region.name.clone(), last.saturating_sub(base) + 1)
                 })
             })
             .collect();
@@ -234,5 +236,47 @@ mod tests {
         assert_eq!(thumb(400., 100, 25., 75.), (300., 100.));
         assert_eq!(thumb(400., 100, 25., 99.), (300., 100.));
         assert_eq!(thumb(400., 10, 25., 0.), (0., 400.));
+    }
+
+    #[test]
+    fn overview_and_base_row_mapping_stay_stable_when_pcode_expands() {
+        use kirin_core::pcode::{Opcode, PcodeOp, Space, Varnode};
+        use std::sync::Arc;
+
+        let program = kirin_core::program::sample();
+        let op = PcodeOp {
+            opcode: Opcode::Copy,
+            output: Some(Varnode {
+                space: Space::Unique,
+                offset: 0x10,
+                size: 8,
+            }),
+            inputs: vec![Varnode {
+                space: Space::Const,
+                offset: 1,
+                size: 8,
+            }]
+            .into_boxed_slice(),
+        };
+        let mut pcode = crate::pcode::Pcode::default();
+        for instr in program.instructions.iter().take(4) {
+            pcode.insert_ops(instr.address, Arc::from(vec![op.clone(), op.clone(), op.clone()]));
+        }
+
+        let mut listing = Listing::new(&program).expect("listing");
+        let before = Overview::new(&listing, &program.regions);
+
+        assert!(listing.set_pcode(Some(&pcode)));
+        assert!(listing.len() > listing.base_len());
+
+        let after = Overview::new(&listing, &program.regions);
+        assert_eq!(before.rows, after.rows);
+        assert_eq!(before.regions, after.regions);
+        assert_eq!(before.bins.len(), after.bins.len());
+
+        for base in 0..listing.base_len() {
+            let display = listing.row_from_base(base);
+            assert_eq!(listing.base_row(display), base);
+        }
     }
 }

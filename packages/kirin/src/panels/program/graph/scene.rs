@@ -290,12 +290,14 @@ pub fn build(input: &Input) -> Scene {
                 if !text_bars {
                     continue;
                 }
-                let address = if selected {
-                    Layer::AddressSelected
-                } else {
-                    Layer::Address
-                };
-                scene.fill(address, bar(row, 0., graph.address_digits as f32), radius);
+                if line.show_address {
+                    let address = if selected {
+                        Layer::AddressSelected
+                    } else {
+                        Layer::Address
+                    };
+                    scene.fill(address, bar(row, 0., graph.address_digits as f32), radius);
+                }
                 for (columns, kind) in words(&line.assembly) {
                     let layer = kind.map_or(Layer::Text, |kind| Layer::Kind(kind as usize));
                     let bar = bar(

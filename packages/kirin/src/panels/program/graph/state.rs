@@ -6,6 +6,7 @@
 use std::sync::{Arc, Weak};
 
 use kirin_app::knowledge::Knowledge;
+use kirin_app::pcode::Pcode;
 use kirin_app::program_view::graph::Graph;
 use kirin_core::program::Program;
 use zgui::prelude::*;
@@ -22,27 +23,38 @@ pub struct GraphKey {
     pub start: u64,
     program: Weak<Program>,
     knowledge: Option<Weak<Knowledge>>,
+    pcode: Option<Weak<Pcode>>,
 }
 
 impl GraphKey {
-    pub fn new(start: u64, program: &Arc<Program>, knowledge: Option<&Arc<Knowledge>>) -> Self {
+    pub fn new(
+        start: u64,
+        program: &Arc<Program>,
+        knowledge: Option<&Arc<Knowledge>>,
+        pcode: Option<&Arc<Pcode>>,
+    ) -> Self {
         Self {
             start,
             program: Arc::downgrade(program),
             knowledge: knowledge.map(Arc::downgrade),
+            pcode: pcode.map(Arc::downgrade),
         }
     }
 }
 
 impl PartialEq for GraphKey {
     fn eq(&self, other: &Self) -> bool {
-        self.start == other.start
-            && self.program.ptr_eq(&other.program)
-            && match (&self.knowledge, &other.knowledge) {
+        fn opt_eq<T>(a: &Option<Weak<T>>, b: &Option<Weak<T>>) -> bool {
+            match (a, b) {
                 (None, None) => true,
                 (Some(a), Some(b)) => a.ptr_eq(b),
                 _ => false,
             }
+        }
+        self.start == other.start
+            && self.program.ptr_eq(&other.program)
+            && opt_eq(&self.knowledge, &other.knowledge)
+            && opt_eq(&self.pcode, &other.pcode)
     }
 }
 
@@ -220,10 +232,12 @@ mod tests {
         let first = Arc::new(kirin_core::program::sample());
         let second = Arc::new(first.as_ref().clone());
         assert_eq!(first.revision, second.revision);
-        let key = GraphKey::new(0x1000, &first, None);
-        assert!(key == GraphKey::new(0x1000, &first.clone(), None));
-        assert!(key != GraphKey::new(0x1000, &second, None));
-        assert!(key != GraphKey::new(0x1040, &first, None));
+        let key = GraphKey::new(0x1000, &first, None, None);
+        assert!(key == GraphKey::new(0x1000, &first.clone(), None, None));
+        assert!(key != GraphKey::new(0x1000, &second, None, None));
+        assert!(key != GraphKey::new(0x1040, &first, None, None));
+        let pcode = Arc::new(Pcode::default());
+        assert!(key != GraphKey::new(0x1000, &first, None, Some(&pcode)));
         let anchor = key.program.clone();
         drop(first);
         assert!(anchor.upgrade().is_none());

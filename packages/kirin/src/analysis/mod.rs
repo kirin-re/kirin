@@ -6,6 +6,7 @@
 
 pub mod classification;
 pub mod decode;
+pub mod pcode;
 pub mod runs;
 
 use zgui::prelude::*;
@@ -16,6 +17,7 @@ use crate::state::App;
 pub fn register() {
     let driver = zgui::reactive::RenderEffect::new(move |_| drive());
     StoredValue::new_local(driver);
+    pcode::start();
 }
 
 /// Recomposes the classification and drives the background decoding of every image that a view

@@ -39,6 +39,10 @@ use std::ops::Range;
 pub struct Listing {
     spans: Vec<(u64, Span)>,
     rows: u64,
+    // Populated only while P-code expansion is active so the minimap keeps a stable
+    // one-row-per-instruction coordinate space.
+    base_starts: Vec<u64>,
+    base_rows: u64,
     // Padding starts collapsed and items start expanded, so the sets contain only the folds that
     // differ from that. `keep_folds` carries them over to a rebuilt listing.
     expanded_padding: BTreeSet<u64>,
@@ -65,6 +69,8 @@ impl Listing {
         Self {
             spans: Vec::new(),
             rows: 0,
+            base_starts: Vec::new(),
+            base_rows: 0,
             expanded_padding: BTreeSet::new(),
             collapsed_items: BTreeSet::new(),
         }
@@ -83,7 +89,9 @@ impl Listing {
                 Span::Array { .. } | Span::Composite { .. } => ListingKind::Data,
                 Span::Single(row) => match row {
                     Row::Function { .. } => ListingKind::Function,
-                    Row::Label { .. } | Row::Instruction { .. } => ListingKind::Instruction,
+                    Row::Label { .. } | Row::Instruction { .. } | Row::Pcode { .. } => {
+                        ListingKind::Instruction
+                    }
                     Row::Data { .. }
                     | Row::Item { .. }
                     | Row::Elements { .. }
@@ -100,9 +108,112 @@ impl Listing {
         })
     }
 
+    /// Iterates over the runs of the listing in unexpanded base-row coordinates (one row per
+    /// instruction, independent of P-code lifting).
+    pub fn base_runs(&self) -> impl Iterator<Item = (u64, u64, ListingKind)> + '_ {
+        let mut base = 0u64;
+        self.spans.iter().map(move |(_, span)| {
+            let start = base;
+            let count = span.base_rows();
+            base += count;
+            let kind = match span {
+                Span::Instructions(_) | Span::Padding { code: Some(_), .. } => {
+                    ListingKind::Instruction
+                }
+                Span::Undefined { .. } | Span::Padding { .. } => ListingKind::Undefined,
+                Span::Array { .. } | Span::Composite { .. } => ListingKind::Data,
+                Span::Single(row) => match row {
+                    Row::Function { .. } => ListingKind::Function,
+                    Row::Label { .. } | Row::Instruction { .. } | Row::Pcode { .. } => {
+                        ListingKind::Instruction
+                    }
+                    Row::Data { .. }
+                    | Row::Item { .. }
+                    | Row::Elements { .. }
+                    | Row::Field { .. } => ListingKind::Data,
+                    Row::Undefined { .. } | Row::Gap { .. } | Row::Padding { .. } => {
+                        ListingKind::Undefined
+                    }
+                    Row::Unmapped { .. } | Row::Region { .. } => ListingKind::Unmapped,
+                },
+            };
+            (start, count, kind)
+        })
+    }
+
     /// Returns the number of rows in the listing.
     pub fn len(&self) -> u64 {
         self.rows
+    }
+
+    /// Returns the number of rows in unexpanded base-row coordinates.
+    pub fn base_len(&self) -> u64 {
+        if self.base_starts.is_empty() {
+            self.rows
+        } else {
+            self.base_rows
+        }
+    }
+
+    /// Returns `true` if any instruction run in the listing is currently expanded to P-code rows.
+    pub fn has_pcode(&self) -> bool {
+        !self.base_starts.is_empty()
+    }
+
+    /// Maps a display row index to its stable unexpanded base-row index.
+    pub fn base_row(&self, row: u64) -> u64 {
+        if self.base_starts.is_empty() {
+            return row.min(self.rows);
+        }
+        if row >= self.rows {
+            return self.base_rows;
+        }
+        let span_index = self
+            .spans
+            .partition_point(|(start, _)| *start <= row)
+            .saturating_sub(1);
+        let (span_start, span) = &self.spans[span_index];
+        let offset = row - *span_start;
+        let base_offset = match span {
+            Span::Instructions(run) => match &run.pcode_offsets {
+                Some(offsets) => offsets
+                    .partition_point(|&o| o <= offset)
+                    .saturating_sub(1) as u64,
+                None => offset,
+            },
+            _ => offset,
+        };
+        self.base_starts[span_index] + base_offset
+    }
+
+    /// Maps an unexpanded base-row index back to its first display row index.
+    pub fn row_from_base(&self, base: u64) -> u64 {
+        if self.base_starts.is_empty() {
+            return base.min(self.rows.saturating_sub(1));
+        }
+        if self.rows == 0 {
+            return 0;
+        }
+        if base >= self.base_rows {
+            return self.rows - 1;
+        }
+        let span_index = self
+            .base_starts
+            .partition_point(|&start| start <= base)
+            .saturating_sub(1);
+        let (span_start, span) = &self.spans[span_index];
+        let base_offset = base - self.base_starts[span_index];
+        let display_offset = match span {
+            Span::Instructions(run) => match &run.pcode_offsets {
+                Some(offsets) => {
+                    let idx = (base_offset as usize).min(run.range.len().saturating_sub(1));
+                    offsets[idx]
+                }
+                None => base_offset,
+            },
+            _ => base_offset,
+        };
+        *span_start + display_offset
     }
 
     /// Returns `true` if the listing has no rows.
@@ -180,11 +291,23 @@ impl Listing {
             .instructions()
             .binary_search_by_key(&address, |i| i.address)
             .ok()?;
-        let row = *start + offset as u64;
+        let row = *start + run.row_of_index(offset);
         let split = run.range.start + offset;
+        let rest_offsets = run.pcode_offsets.as_mut().map(|offsets| {
+            let base = offsets[offset];
+            let tail: Vec<u64> = offsets[offset..].iter().map(|&v| v - base).collect();
+            offsets.truncate(offset + 1);
+            tail
+        });
+        let rest_lifted = run
+            .pcode_lifted
+            .as_mut()
+            .map(|lifted| lifted.split_off(offset));
         let rest = InstructionRun {
             code: run.code.clone(),
             range: split..run.range.end,
+            pcode_offsets: rest_offsets,
+            pcode_lifted: rest_lifted,
         };
         run.range.end = split;
         self.spans.insert(index, (row, Span::Instructions(rest)));
@@ -304,7 +427,7 @@ impl Listing {
                     .checked_sub(1)?;
                 let instruction = &code[offset];
                 (address - instruction.address < instruction.bytes.len() as u64)
-                    .then_some(index + offset as u64)
+                    .then_some(index + run.row_of_index(offset))
             }
             Span::Undefined { start, length } if address - start < *length => {
                 Some(index + address / 16 - start / 16)
@@ -578,6 +701,9 @@ impl Listing {
             rows += span.rows();
         }
         self.rows = rows;
+        if !self.base_starts.is_empty() {
+            self.rebuild_base_index();
+        }
 
         changed
     }
@@ -599,6 +725,9 @@ impl Listing {
                     *row = *row + after - before;
                 }
                 self.rows = self.rows + after - before;
+                if !self.base_starts.is_empty() {
+                    self.rebuild_base_index();
+                }
                 return true;
             }
             index += 1;
@@ -610,6 +739,87 @@ impl Listing {
     //
     // MARK: Building
     //
+    /// Updates instruction-run row counts from `pcode`, or restores 1-row assembly counts when
+    /// `pcode` is `None`.
+    ///
+    /// Instructions not yet lifted remain assembly rows. Returns `true` if any span changed.
+    pub fn set_pcode(&mut self, pcode: Option<&crate::pcode::Pcode>) -> bool {
+        let mut changed = false;
+        for (_, span) in &mut self.spans {
+            let Span::Instructions(run) = span else {
+                continue;
+            };
+            let instructions = &run.code[run.range.clone()];
+            let Some(pcode) = pcode.filter(|p| !p.is_empty()) else {
+                if run.pcode_offsets.is_some() || run.pcode_lifted.is_some() {
+                    run.pcode_offsets = None;
+                    run.pcode_lifted = None;
+                    changed = true;
+                }
+                continue;
+            };
+            if !instructions.iter().any(|i| pcode.contains(i.address)) {
+                if run.pcode_offsets.is_some() || run.pcode_lifted.is_some() {
+                    run.pcode_offsets = None;
+                    run.pcode_lifted = None;
+                    changed = true;
+                }
+                continue;
+            }
+            let mut offsets = Vec::with_capacity(instructions.len() + 1);
+            let mut lifted = Vec::with_capacity(instructions.len());
+            let mut total = 0u64;
+            offsets.push(0);
+            for instr in instructions {
+                if let Some(rows) = pcode.row_count(instr.address) {
+                    lifted.push(true);
+                    total += rows;
+                } else {
+                    lifted.push(false);
+                    total += 1;
+                }
+                offsets.push(total);
+            }
+            if run.pcode_offsets.as_ref() != Some(&offsets)
+                || run.pcode_lifted.as_ref() != Some(&lifted)
+            {
+                run.pcode_offsets = Some(offsets);
+                run.pcode_lifted = Some(lifted);
+                changed = true;
+            }
+        }
+        if !changed {
+            return false;
+        }
+        let mut row = 0u64;
+        for (start, span) in &mut self.spans {
+            *start = row;
+            row += span.rows();
+        }
+        self.rows = row;
+        self.rebuild_base_index();
+        true
+    }
+
+    fn rebuild_base_index(&mut self) {
+        let has_pcode = self.spans.iter().any(|(_, span)| {
+            matches!(span, Span::Instructions(run) if run.pcode_offsets.is_some())
+        });
+        if !has_pcode {
+            self.base_starts.clear();
+            self.base_rows = 0;
+            return;
+        }
+        self.base_starts.clear();
+        self.base_starts.reserve(self.spans.len());
+        let mut base = 0u64;
+        for (_, span) in &self.spans {
+            self.base_starts.push(base);
+            base += span.base_rows();
+        }
+        self.base_rows = base;
+    }
+
     fn push(&mut self, span: Span) {
         let count = span.rows();
         self.spans.push((self.rows, span));
@@ -629,6 +839,8 @@ impl Listing {
                 Span::Instructions(InstructionRun {
                     code: code.clone(),
                     range: index..index + 1,
+                    pcode_offsets: None,
+                    pcode_lifted: None,
                 }),
             ));
         }

@@ -7,7 +7,11 @@
 //! instruction has its own operations with the kind of each space. An instruction can then be read
 //! outside its window.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use kirin_core::note::Note;
+use kirin_core::pcode as core_pcode;
 use kirin_engine_protocol::{Lifted, Opcode};
 use smallvec::SmallVec;
 
@@ -32,7 +36,7 @@ pub(crate) struct Instruction {
 
 /// P-code operation.
 #[derive(Clone, Debug)]
-pub(crate) struct Op {
+pub struct Op {
     pub opcode: Opcode,
     pub output: Option<Varnode>,
 
@@ -43,7 +47,7 @@ pub(crate) struct Op {
 
 /// Input or output of a p-code operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Varnode {
+pub struct Varnode {
     pub space: Space,
     pub offset: u64,
     pub size: u64,
@@ -51,7 +55,7 @@ pub(crate) struct Varnode {
 
 /// Kind of address space that decoding distinguishes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Space {
+pub enum Space {
     Const,
 
     /// Temporaries of a single instruction.
@@ -78,10 +82,55 @@ impl Space {
     }
 }
 
+/// Raw SLEIGH p-code lifted for one or more address ranges, together with architectural register
+/// names keyed by `(offset, size)`.
+#[derive(Clone, Debug, Default)]
+pub struct LiftedPcode {
+    pub instructions: BTreeMap<u64, Arc<[core_pcode::PcodeOp]>>,
+    pub registers: BTreeMap<(u64, u64), String>,
+}
+
+impl LiftedPcode {
+    /// Returns `true` if no instructions or register names were lifted.
+    pub fn is_empty(&self) -> bool {
+        self.instructions.is_empty() && self.registers.is_empty()
+    }
+}
+
+impl Op {
+    /// Converts this internal decode operation into a compact [`core_pcode::PcodeOp`].
+    pub(crate) fn into_core(self) -> core_pcode::PcodeOp {
+        let convert_varnode = |v: Varnode| core_pcode::Varnode {
+            space: match v.space {
+                Space::Const => core_pcode::Space::Const,
+                Space::Unique => core_pcode::Space::Unique,
+                Space::Register => core_pcode::Space::Register,
+                Space::Ram => core_pcode::Space::Ram,
+                Space::Other => core_pcode::Space::Other,
+            },
+            offset: v.offset,
+            size: u32::try_from(v.size).unwrap_or(u32::MAX),
+        };
+        core_pcode::PcodeOp {
+            opcode: self.opcode,
+            output: self.output.map(convert_varnode),
+            inputs: self
+                .inputs
+                .into_iter()
+                .map(convert_varnode)
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        }
+    }
+}
+
 /// Window of instructions that the engine lifted, converted for decoding.
 pub(crate) struct Listing {
     /// Instructions of the window.
     pub instructions: Vec<Instruction>,
+
+    /// Architectural register names for `(offset, size)`.
+    pub registers: std::collections::BTreeMap<(u64, u64), String>,
 
     /// Address and message of the decode failure that stopped the window early. It is `None` if no
     /// failure stopped the window.
@@ -155,8 +204,14 @@ impl Listing {
         if ops.next().is_some() || inputs.next().is_some() {
             return Err(malformed("The engine listed too many operations or inputs"));
         }
+        let registers = lifted
+            .registers
+            .into_iter()
+            .map(|(offset, size, name)| ((offset, size), name))
+            .collect();
         Ok(Listing {
             instructions,
+            registers,
             error: lifted.error.map(|error| (error.address, error.message)),
             truncated: lifted.truncated,
             notes: lifted.notes.into_iter().map(Note::Engine).collect(),
@@ -542,6 +597,7 @@ mod tests {
             instructions: vec![instruction(0x1000, 1), instruction(0x1002, 2)],
             ops: vec![op(1), op(0), op(2)],
             inputs: vec![varnode(space, 0x2000), varnode(1, 0), varnode(0, 0x3000)],
+            registers: vec![],
             error: None,
             stop: protocol::Stop::RangeEnd,
             truncated: false,

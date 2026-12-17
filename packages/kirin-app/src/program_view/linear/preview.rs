@@ -65,9 +65,14 @@ fn push_kind(out: &mut assembly::Line, text: &str, kind: Kind) {
 }
 
 // Returns `row`'s tokenized listing text without the address column.
-fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> assembly::Line {
+fn row_text(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    row: &Row,
+    pcode: Option<&crate::pcode::Pcode>,
+) -> assembly::Line {
     let [label, _, comment] =
-        crate::program_view::linear::text::selection_parts(program, row, knowledge, true);
+        crate::program_view::linear::text::selection_parts(program, row, knowledge, true, pcode);
     let name = crate::symbols::name(program, knowledge, row.address());
     let mut out = assembly::Line {
         text: String::new(),
@@ -80,6 +85,17 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
     }
 
     let body = match row {
+        Row::Pcode {
+            address,
+            op_index,
+            ..
+        } => pcode
+            .and_then(|map| map.format_op(program, knowledge, *address, *op_index))
+            .map(|line| line.line)
+            .unwrap_or_else(|| crate::assembly::Line {
+                text: format!("{address:08x}"),
+                tokens: Vec::new(),
+            }),
         Row::Instruction {
             address,
             mnemonic,
@@ -111,7 +127,7 @@ fn row_text(program: &Program, knowledge: Option<&Knowledge>, row: &Row) -> asse
         },
         other => {
             let [_, body, _] = crate::program_view::linear::text::selection_parts(
-                program, other, knowledge, false,
+                program, other, knowledge, false, pcode,
             );
             assembly::Line {
                 text: body.unwrap_or_default(),
@@ -148,6 +164,7 @@ pub fn target(
     program: &Program,
     knowledge: Option<&Knowledge>,
     listing: &Listing,
+    pcode: Option<&crate::pcode::Pcode>,
     address: u64,
     limit: usize,
 ) -> Preview {
@@ -207,7 +224,7 @@ pub fn target(
             &format!("{:08x}  ", row.address()),
             Kind::Comment,
         );
-        push(&mut text, row_text(program, knowledge, &row));
+        push(&mut text, row_text(program, knowledge, &row, pcode));
         lines.push(Line {
             address: Some(row.address()),
             text,
@@ -225,6 +242,7 @@ pub fn references(
     program: &Program,
     knowledge: Option<&Knowledge>,
     listing: &Listing,
+    pcode: Option<&crate::pcode::Pcode>,
     references: &Index,
     address: u64,
     limit: usize,
@@ -246,10 +264,15 @@ pub fn references(
             let row = listing
                 .row_for_address(reference.source)
                 .and_then(|index| listing.row(index))
-                .filter(|row| matches!(row, Row::Instruction { .. } | Row::Data { .. }));
+                .filter(|row| {
+                    matches!(
+                        row,
+                        Row::Instruction { .. } | Row::Pcode { .. } | Row::Data { .. }
+                    )
+                });
             if let Some(row) = row {
                 text.text.push_str("  ");
-                let mut source = row_text(program, knowledge, &row);
+                let mut source = row_text(program, knowledge, &row, pcode);
 
                 // The row's comment would crowd out the reference kind.
                 if let Some(at) = source
@@ -303,7 +326,7 @@ mod tests {
             .iter()
             .find(|f| f.name == "helper")
             .unwrap();
-        let preview = target(&program, None, &listing, helper.start, 50);
+        let preview = target(&program, None, &listing, None, helper.start, 50);
         assert_eq!(preview.title, "helper");
         assert!(!preview.lines.is_empty());
         assert!(
@@ -325,16 +348,16 @@ mod tests {
                 .any(|(_, kind)| *kind == Kind::Mnemonic)
         );
         assert!(
-            target(&program, None, &listing, helper.start, 1)
+            target(&program, None, &listing, None, helper.start, 1)
                 .lines
                 .len()
                 == 1
         );
 
-        let data = target(&program, None, &listing, 0x2000, 5);
+        let data = target(&program, None, &listing, None, 0x2000, 5);
         assert_eq!(data.title, "greeting");
         assert!(data.lines[0].as_str().contains("greeting"));
-        let unmapped = target(&program, None, &listing, 0x1800, 5).lines;
+        let unmapped = target(&program, None, &listing, None, 0x1800, 5).lines;
         assert_eq!(unmapped.len(), 1);
         assert_eq!(unmapped[0].as_str(), "0x1800 is not mapped");
     }
@@ -349,7 +372,7 @@ mod tests {
             .iter()
             .find(|f| f.name == "helper")
             .unwrap();
-        let preview = references(&program, None, &listing, &index, helper.start, 5);
+        let preview = references(&program, None, &listing, None, &index, helper.start, 5);
         let count = index.incoming(helper.start).len();
         assert!(count > 0);
         assert!(preview.title.starts_with(&count.to_string()));
@@ -362,7 +385,7 @@ mod tests {
             Some(index.incoming(helper.start)[0].source)
         );
 
-        let short = references(&program, None, &listing, &index, helper.start, 0);
+        let short = references(&program, None, &listing, None, &index, helper.start, 0);
         assert_eq!(short.lines.len(), 1);
         assert_eq!(short.lines[0].as_str(), format!("+{count} more"));
         assert_eq!(short.lines[0].address, None);

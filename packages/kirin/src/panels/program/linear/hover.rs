@@ -181,11 +181,20 @@ pub fn PreviewCard(model: ProgramModel, node: NodeRef) -> impl IntoView {
         let (listing, references) = model
             .view
             .with_untracked(|v| (v.listing.clone(), v.references.clone()));
+        let pcode = (model.representation.get_untracked()
+            == kirin_app::pcode::Representation::Pcode)
+            .then(|| {
+                crate::App::get()
+                    .hub
+                    .pcode_for_untracked(&program.image, program.revision)
+            })
+            .flatten();
         let preview = if hover.references {
             preview::references(
                 &program,
                 knowledge.as_deref(),
                 &listing,
+                pcode.as_deref(),
                 &references,
                 hover.address,
                 LINES,
@@ -195,6 +204,7 @@ pub fn PreviewCard(model: ProgramModel, node: NodeRef) -> impl IntoView {
                 &program,
                 knowledge.as_deref(),
                 &listing,
+                pcode.as_deref(),
                 hover.address,
                 LINES,
             )

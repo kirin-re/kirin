@@ -13,6 +13,9 @@ use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
 use crate::analysis::runs::{self, RunState, Target};
+use crate::panels::program::model::ProgramModel;
+use crate::state::App;
+use kirin_app::pcode::Representation;
 
 /// Shows the analysis notice for `program`.
 ///
@@ -105,5 +108,57 @@ pub fn AnalysisNotice(
             None => return None,
         };
         Some(view)
+    }
+}
+
+
+/// Shows a compact error strip when P-code lifting cannot run or fails for `model`.
+#[component]
+pub fn PcodeNotice(model: ProgramModel) -> impl IntoView {
+    let hub = App::get().hub;
+    move || {
+        if model.representation.get() != Representation::Pcode {
+            return None;
+        }
+        let image = model.program.with(|p| p.image.clone());
+        let switch_to_assembly = move || {
+            model.representation.set(Representation::Assembly);
+            model.focus();
+        };
+        if model.source.with(Option::is_none) {
+            return Some(AnyView::new(view! {
+                AlertStrip(
+                    tone = Tone::Error,
+                    message = tr!("listing-pcode-no-source"),
+                    density = Density::Compact
+                ) {
+                    Button(
+                        variant = ButtonVariant::Ghost,
+                        size = ButtonSize::Xs,
+                        on:click = move |_| switch_to_assembly()
+                    ) { {{tr!("listing-rep-assembly")}} }
+                }
+            }));
+        }
+        let error = hub.pcode_error.with(|map| map.get(&image).cloned())?;
+        let message = tr!("listing-pcode-failed", error = error.as_str());
+        let retry_image = image.clone();
+        Some(AnyView::new(view! {
+            AlertStrip(tone = Tone::Error, message = message, density = Density::Compact) {
+                Button(
+                    variant = ButtonVariant::Default,
+                    size = ButtonSize::Xs,
+                    on:click = move |_| {
+                        hub.retry_pcode(&retry_image);
+                        model.focus();
+                    }
+                ) { {{tr!("try-again")}} }
+                Button(
+                    variant = ButtonVariant::Ghost,
+                    size = ButtonSize::Xs,
+                    on:click = move |_| switch_to_assembly()
+                ) { {{tr!("listing-rep-assembly")}} }
+            }
+        }))
     }
 }

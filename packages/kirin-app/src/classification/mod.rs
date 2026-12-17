@@ -1300,6 +1300,7 @@ mod tests {
             &listing.row(first).unwrap(),
             None,
             false,
+            None,
         );
 
         assert!(

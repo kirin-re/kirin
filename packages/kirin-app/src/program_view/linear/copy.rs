@@ -54,6 +54,7 @@ pub fn selected_rows(
     listing: &Listing,
     selection: &Selection,
     knowledge: Option<&Knowledge>,
+    pcode: Option<&crate::pcode::Pcode>,
 ) -> Option<String> {
     let start = selection.location();
     if start.image != program.image || start.address_space != program.address_space {
@@ -95,6 +96,12 @@ pub fn selected_rows(
                 Row::Function { name: original, .. } => {
                     format!("FUNCTION {}", name.unwrap_or(&original))
                 }
+                Row::Pcode {
+                    address, op_index, ..
+                } => pcode
+                    .and_then(|map| map.format_op(program, knowledge, address, op_index))
+                    .map(|line| line.line.text)
+                    .unwrap_or_else(|| format!("{address:08x}")),
                 Row::Instruction {
                     mnemonic,
                     operands,
@@ -219,7 +226,7 @@ mod tests {
             vec![0x1001..0x1004, 0x1045..0x1046],
         )
         .unwrap();
-        let text = selected_rows(&program, &listing, &selection, None).unwrap();
+        let text = selected_rows(&program, &listing, &selection, None, None).unwrap();
         assert!(text.starts_with("1001  "), "{text}");
         assert!(text.ends_with("1045  ret\n"), "{text}");
         assert_eq!(text.lines().count(), 2, "{text}");
@@ -233,7 +240,7 @@ mod tests {
             start: program.location(0x1040),
             length: 6,
         };
-        let text = selected_rows(&program, &listing, &selection, None).unwrap();
+        let text = selected_rows(&program, &listing, &selection, None, None).unwrap();
 
         assert!(
             text.starts_with("1040  FUNCTION helper\n1040  mov"),
@@ -245,7 +252,7 @@ mod tests {
             start: program.location(0x1040),
             length: 1,
         };
-        let text = selected_rows(&program, &listing, &single, None).unwrap();
+        let text = selected_rows(&program, &listing, &single, None, None).unwrap();
         assert!(text.contains("mov"));
         assert!(!text.contains("ret"));
     }
@@ -260,7 +267,7 @@ mod tests {
         };
 
         assert_eq!(
-            selected_rows(&program, &listing, &selection, None).unwrap(),
+            selected_rows(&program, &listing, &selection, None, None).unwrap(),
             "2011  ?? ?? ??  |???|\n"
         );
 
@@ -274,7 +281,8 @@ mod tests {
                     start: foreign,
                     length: 6
                 },
-                None
+                None,
+                None,
             )
             .is_none()
         );
@@ -290,7 +298,84 @@ mod tests {
             length: 1 << 40,
         };
         assert!(
-            selected_rows(&program, &Listing::new(&program).unwrap(), &selection, None).is_none()
+            selected_rows(&program, &Listing::new(&program).unwrap(), &selection, None, None).is_none()
         );
+    }
+
+    #[test]
+    fn pcode_rows_copy_formatted_ops_with_comment_only_on_first_op() {
+        use kirin_core::pcode::{Opcode, PcodeOp, Space, Varnode};
+        use std::sync::Arc;
+
+        let program = kirin_core::program::sample();
+        let addr = program.instructions[0].address;
+        let mut pcode = crate::pcode::Pcode::default();
+        pcode.insert_register(0x10, 8, "RSP".to_owned());
+        pcode.insert_ops(addr, Arc::from(vec![
+            PcodeOp {
+                opcode: Opcode::IntSub,
+                output: Some(Varnode {
+                    space: Space::Register,
+                    offset: 0x10,
+                    size: 8,
+                }),
+                inputs: vec![
+                    Varnode {
+                        space: Space::Register,
+                        offset: 0x10,
+                        size: 8,
+                    },
+                    Varnode {
+                        space: Space::Const,
+                        offset: 8,
+                        size: 8,
+                    },
+                ]
+                .into_boxed_slice(),
+            },
+            PcodeOp {
+                opcode: Opcode::Store,
+                output: None,
+                inputs: vec![Varnode {
+                    space: Space::Register,
+                    offset: 0x10,
+                    size: 8,
+                }]
+                .into_boxed_slice(),
+            },
+        ]));
+
+        let mut listing = Listing::new(&program).expect("listing");
+        assert!(listing.set_pcode(Some(&pcode)));
+
+        let path = std::env::temp_dir().join(format!(
+            "kirin-pcode-copy-{}.kirin",
+            crate::scratch::unique()
+        ));
+        let knowledge = crate::knowledge::Knowledge::load_at(&program, None, path.clone())
+            .expect("knowledge")
+            .edit(
+                0,
+                &program,
+                program.location(addr),
+                crate::knowledge::Property::Comment,
+                "save frame".to_owned(),
+            )
+            .expect("comment");
+
+        let selection = Selection::Range {
+            start: program.location(addr),
+            length: 1,
+        };
+        let text = selected_rows(&program, &listing, &selection, Some(&knowledge), Some(&pcode))
+            .expect("copied");
+        std::fs::remove_file(path).expect("cleanup");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 3, "{text}");
+        assert!(lines[0].contains("FUNCTION "));
+        assert!(lines[1].contains("RSP = INT_SUB RSP, 0x8:8"));
+        assert!(lines[1].contains("; save frame"));
+        assert!(lines[2].contains("STORE RSP"));
+        assert!(!lines[2].contains("; save frame"));
     }
 }

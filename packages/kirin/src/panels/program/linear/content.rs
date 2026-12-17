@@ -10,7 +10,9 @@ use kirin_app::knowledge::Knowledge;
 use kirin_app::program_view::linear::text;
 use kirin_app::program_view::linear::{Fold, Listing, Row};
 use kirin_app::references::Index as References;
+use kirin_app::pcode::Pcode;
 use kirin_core::program::Program;
+
 
 //
 // MARK: Row data
@@ -31,6 +33,8 @@ pub struct Source {
     pub knowledge: Option<Arc<Knowledge>>,
     /// If true, rows show their comments.
     pub comments: bool,
+    /// Lifted raw P-code for the image when `Representation::Pcode` is active.
+    pub pcode: Option<Arc<Pcode>>,
 }
 
 /// Run of row text with one syntax kind and at most one link.
@@ -106,6 +110,8 @@ pub struct RowData {
     pub label: Option<Line>,
     /// Syntax-coloured text of the row.
     pub body: Option<Line>,
+    /// If true, the address column is left blank (used for continuation P-code rows).
+    pub hide_address: bool,
     /// Linked ranges in the body, each paired with its target address.
     pub links: Vec<(Range<usize>, u64)>,
     /// Body ranges for an import stub or slot.
@@ -334,6 +340,20 @@ fn body(source: &Source, row: &Row) -> Option<Body> {
     let name = kirin_app::symbols::name(program, knowledge, address);
     let unlinked = |line: Line| Some((line, Vec::new(), Vec::new()));
     let (line, data_target) = match row {
+        Row::Pcode {
+            address,
+            op_index,
+            ..
+        } => {
+            if let Some(pcode_line) = source
+                .pcode
+                .as_deref()
+                .and_then(|map| map.format_op(program, knowledge, *address, *op_index))
+            {
+                return Some((pcode_line.line, pcode_line.links, Vec::new()));
+            }
+            return unlinked(plain("(p-code)".to_owned()));
+        }
         Row::Instruction {
             mnemonic,
             operands,
@@ -420,6 +440,7 @@ pub fn build(source: &Source, index: u64) -> RowData {
             bytes: String::new(),
             label: None,
             body: None,
+            hide_address: false,
             links: Vec::new(),
             imported: Vec::new(),
             facts: None,
@@ -443,7 +464,13 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
     let knowledge = source.knowledge.as_deref();
     let address = row.address();
     let byte_count = row.byte_len();
-    let parts = text::selection_parts(program, row, knowledge, source.comments);
+    let parts = text::selection_parts(
+        program,
+        row,
+        knowledge,
+        source.comments,
+        source.pcode.as_deref(),
+    );
     let shape = match row {
         Row::Function { .. } => Shape::Function,
         Row::Item { collapsed, .. } => Shape::Item {
@@ -452,7 +479,7 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
         Row::Label { address } => Shape::Label {
             automatic: text::label_name(program, knowledge, *address).1,
         },
-        Row::Instruction { .. } => Shape::Instruction,
+        Row::Instruction { .. } | Row::Pcode { .. } => Shape::Instruction,
         Row::Data { .. } => Shape::Data,
         Row::Field { path, .. } => Shape::Field {
             path: (!path.is_empty()).then(|| path.clone()),
@@ -488,6 +515,7 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
         } => text::region_text(name, permissions, *start, *end),
         Row::Padding { start, end, fill } => text::padding_text(*start, *end, fill),
         Row::Undefined { .. } | Row::Unmapped { .. } | Row::Label { .. } => String::new(),
+        Row::Pcode { op_index, .. } if *op_index > 0 => String::new(),
         _ => {
             let preview = kirin_app::program_view::linear::bytes::row(
                 program,
@@ -501,8 +529,10 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
             text
         }
     };
-    let label =
-        inline_label(source, row, index, parts[0].is_some()).map(|label| assembly::label(&label));
+    let continuation = matches!(row, Row::Pcode { op_index, .. } if *op_index > 0);
+    let label = (!continuation)
+        .then(|| inline_label(source, row, index, parts[0].is_some()).map(|label| assembly::label(&label)))
+        .flatten();
     let (body, links, imported) = match body(source, row) {
         Some((line, links, imported)) => (Some(line), links, imported),
         None => {
@@ -547,7 +577,7 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
                 )
         });
     let xrefs = match row {
-        _ if region || headed => 0,
+        _ if region || headed || continuation => 0,
         Row::Data { .. } | Row::Item { .. } => references.incoming_item(program, address).len(),
         _ => references.incoming(address).len(),
     };
@@ -589,6 +619,7 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
         bytes,
         label,
         body,
+        hide_address: continuation,
         links,
         imported,
         facts,
@@ -616,6 +647,7 @@ mod tests {
             references: view.references.clone(),
             knowledge: None,
             comments: true,
+            pcode: None,
         }
     }
 
