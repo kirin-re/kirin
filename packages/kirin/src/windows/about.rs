@@ -30,7 +30,7 @@ fn About() -> impl IntoView {
             column(class = "kirin-about") {
                 row(class = "kirin-about__name") {
                     text(class = "kirin-about__wordmark") {"KIRIN"}
-                    text(class = "kirin-hint") {{tr!("about-version", version = env!("CARGO_PKG_VERSION"))}}
+                    Badge(variant = BadgeVariant::Secondary) {{tr!("about-version", version = env!("CARGO_PKG_VERSION"))}}
                 }
                 text {{tr!("about-description")}}
                 Separator()

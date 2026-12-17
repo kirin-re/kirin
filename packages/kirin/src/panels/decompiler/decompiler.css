@@ -116,14 +116,6 @@
     font-weight: var(--zui-type-weight-medium);
 }
 .kirin-decompiler__draft-state { color: var(--zui-color-muted-foreground); }
-.kirin-decompiler__draft-error {
-    gap: var(--zui-space-sm);
-    align-items: flex-start;
-    font-size: var(--zui-type-size-sm);
-    line-height: 16px;
-    color: var(--zui-color-foreground);
-}
-.kirin-decompiler__draft-error-icon { color: var(--zui-color-warning); margin-top: 2px; }
 .kirin-decompiler__draft-error-text {
     flex: 1;
     min-width: 0;

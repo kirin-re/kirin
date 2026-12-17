@@ -6,7 +6,10 @@ use kirin_app::extensions::{
     Extension, FsAccess, Permission, RequestedCapabilities, SocketProtocol,
 };
 use zgui::prelude::*;
-use zgui_ui::prelude::{BadgeProps, BadgeVariant};
+use zgui_ui::prelude::{
+    BadgeProps, BadgeVariant, ItemContentProps, ItemDescriptionProps, ItemMediaProps,
+    ItemMediaVariant, ItemProps, ItemSize, ItemTitleProps,
+};
 
 use crate::Boxed;
 use crate::widgets::alert_strip::{AlertStripProps, Density, Tone as AlertTone};
@@ -225,13 +228,17 @@ fn render_item(item: &CapabilityItem) -> AnyView {
         "kirin-perm-prompt__detail"
     };
     view! {
-        row(class = "kirin-perm-prompt__row") {
-            box(class = "kirin-perm-prompt__icon", attr:data-tone = icon_tone) {
+        Item(size = ItemSize::Sm, class = "kirin-perm-prompt__row") {
+            ItemMedia(
+                variant = ItemMediaVariant::Icon,
+                class = "kirin-perm-prompt__icon",
+                attr:data-tone = icon_tone
+            ) {
                 Icon(icon = icon)
             }
-            column(class = "kirin-perm-prompt__text") {
-                row(class = "kirin-perm-prompt__title-row") {
-                    text(class = "kirin-perm-prompt__title") {{title}}
+            ItemContent {
+                ItemTitle {
+                    text {{title}}
                     {badge.map(|(label, warn)| {
                         let variant = if warn {
                             BadgeVariant::Warning
@@ -243,7 +250,7 @@ fn render_item(item: &CapabilityItem) -> AnyView {
                         }.boxed()
                     })}
                 }
-                text(class = detail_class) {{detail}}
+                ItemDescription(class = detail_class) {{detail}}
             }
         }
     }

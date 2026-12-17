@@ -95,16 +95,16 @@ pub fn NotificationCenterStatus(workspace: Workspace) -> impl IntoView {
                                         }}
                                         text(class = "kirin-status-task__text kirin-ellipsis") {{latest.message.clone()}}
                                         {(extra > 0).then(|| view! {
-                                            text(class = "kirin-status-task__count") {{format!("+{extra}")}}
+                                            Badge(variant = BadgeVariant::Secondary, class = "kirin-status-badge") {{format!("+{extra}")}}
                                         }.into_view())}
                                         {(notice_count > 0).then(|| view! {
-                                            text(class = "kirin-status-task__unread") {{notice_count.to_string()}}
+                                            Badge(variant = BadgeVariant::Default, class = "kirin-status-badge") {{notice_count.to_string()}}
                                         }.into_view())}
                                     })
                                 } else if notice_count > 0 {
                                     AnyView::new(view! {
                                         Icon(icon = icons::INBOX, class = "kirin-status-notif-icon")
-                                        text(class = "kirin-status-task__unread") {{notice_count.to_string()}}
+                                        Badge(variant = BadgeVariant::Default, class = "kirin-status-badge") {{notice_count.to_string()}}
                                     })
                                 } else {
                                     AnyView::new(view! {
@@ -134,7 +134,11 @@ pub fn NotificationCenterStatus(workspace: Workspace) -> impl IntoView {
                         column(class = "kirin-progress-popover__list") {
                             {move || {
                                 (active_keys.get().is_empty() && notice_keys.get().is_empty()).then(|| view! {
-                                    text(class = "kirin-progress-popover__empty") {{"No notifications"}}
+                                    Empty(class = "kirin-progress-popover__empty") {
+                                        EmptyHeader {
+                                            EmptyDescription {{"No notifications"}}
+                                        }
+                                    }
                                 }.into_view())
                             }}
                             {move || {

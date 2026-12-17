@@ -419,12 +419,16 @@ fn ServerStatusSegment() -> impl IntoView {
                             }
                             {move || match app.server.status.get() {
                                 crate::server::ServerStatus::Failed(reason) => Some(AnyView::new(view! {
-                                    text(class = "kirin-mcp-popover__error") {{reason}}
+                                    Separator()
+                                    Alert(variant = AlertVariant::Destructive) {
+                                        AlertDescription {{reason}}
+                                    }
                                 })),
                                 crate::server::ServerStatus::Running(info) => {
                                     let sessions = app.server.sessions.get();
                                     let endpoint = info.mcp_url.clone();
                                     Some(AnyView::new(view! {
+                                        Separator()
                                         text(class = "kirin-mcp-popover__endpoint kirin-mono kirin-ellipsis") {{endpoint}}
                                         {if sessions.is_empty() {
                                             AnyView::new(view! {
@@ -453,25 +457,26 @@ fn ServerStatusSegment() -> impl IntoView {
                                                     };
                                                     let is_busy = s.active_tool.is_some();
                                                     AnyView::new(view! {
-                                                        row(class = "kirin-mcp-popover__client") {
-                                                            box(class = "kirin-mcp-popover__client-icon") {
+                                                        Item(variant = ItemVariant::Outline, size = ItemSize::Sm) {
+                                                            ItemMedia {
                                                                 {if is_busy {
                                                                     AnyView::new(view! { Spinner(class = "kirin-mcp-popover__client-spinner") })
                                                                 } else {
                                                                     AnyView::new(view! { row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--connected") })
                                                                 }}
                                                             }
-                                                            column(class = "kirin-mcp-popover__client-body") {
-                                                                text(class = "kirin-mcp-popover__client-name kirin-ellipsis") {{title}}
-                                                                text(class = "kirin-mcp-popover__client-detail kirin-ellipsis") {{detail}}
+                                                            ItemContent {
+                                                                ItemTitle(class = "kirin-ellipsis") {{title}}
+                                                                ItemDescription(class = "kirin-ellipsis") {{detail}}
                                                             }
-                                                            Button(
-                                                                variant = ButtonVariant::Ghost,
-                                                                size = ButtonSize::IconXs,
-                                                                class = "kirin-mcp-popover__client-dismiss",
-                                                                on:click = move |_| app.server.disconnect_session(&sid)
-                                                            ) {
-                                                                Icon(icon = icons::X)
+                                                            ItemActions {
+                                                                Button(
+                                                                    variant = ButtonVariant::Ghost,
+                                                                    size = ButtonSize::IconXs,
+                                                                    on:click = move |_| app.server.disconnect_session(&sid)
+                                                                ) {
+                                                                    Icon(icon = icons::X)
+                                                                }
                                                             }
                                                         }
                                                     })
@@ -484,7 +489,8 @@ fn ServerStatusSegment() -> impl IntoView {
                                                 }
                                             })
                                         }}
-                                        row(class = "kirin-mcp-popover__actions") {
+                                        Separator()
+                                        ButtonGroup(class = "kirin-mcp-popover__actions") {
                                             Button(
                                                 variant = ButtonVariant::Outline,
                                                 size = ButtonSize::Xs,
