@@ -22,8 +22,11 @@ use crate::Boxed;
 use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
+use std::path::{Path, PathBuf};
+
 use crate::workspace::commands::availability;
 use crate::workspace::commands::menu_trigger::PressTriggerProps;
+use crate::workspace::dock::workspaces::Workspaces;
 use crate::workspace::frame::Workspace;
 
 /// Entry of a menu after the commands that do not apply are left out.
@@ -33,6 +36,8 @@ pub enum Entry {
     /// Heading of a submenu where submenus are drawn inline.
     Heading(&'static Menu),
     Submenu(&'static Menu),
+    /// Submenu listing recently opened projects.
+    Recent,
     /// Command. In a submenu, it shows [`Command::submenu_label`].
     Command {
         command: &'static Command,
@@ -61,6 +66,7 @@ pub fn entries(menu: &'static Menu, workspace: Workspace, nested: bool) -> Vec<E
                 out.extend(sub.commands().into_iter().filter_map(|c| command(c, true)));
                 out.push(Entry::Separator);
             }
+            commands::Entry::Recent => out.push(Entry::Recent),
             commands::Entry::Command(c) => out.extend(command(c, false)),
         }
     }
@@ -141,6 +147,7 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 }
                 .boxed()
             }
+            Entry::Recent => recent_submenu(workspace, bar),
             Entry::Command {
                 command,
                 in_submenu,
@@ -308,6 +315,7 @@ fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 }
                 .boxed()
             }
+            Entry::Recent => recent_submenu(workspace, None),
             Entry::Command {
                 command,
                 in_submenu,
@@ -486,6 +494,107 @@ fn command_item_closing(
     .boxed()
 }
 
+/// Returns recent project paths with display labels, disambiguating duplicate names with their
+/// parent folder.
+pub(crate) fn recent_entries() -> Vec<(PathBuf, String)> {
+    Workspaces::get().recent.files.with(|recent| {
+        let base: Vec<(PathBuf, String)> = recent
+            .files()
+            .iter()
+            .map(|path| {
+                let title = recent
+                    .label(path)
+                    .map(|(title, _)| title.clone())
+                    .filter(|title| !title.is_empty())
+                    .unwrap_or_else(|| fallback_title(path));
+                (path.clone(), title)
+            })
+            .collect();
+        disambiguate_recent(base)
+    })
+}
+
+fn fallback_title(path: &Path) -> String {
+    path.file_stem()
+        .or_else(|| path.file_name())
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn disambiguate_recent(entries: Vec<(PathBuf, String)>) -> Vec<(PathBuf, String)> {
+    let mut counts = std::collections::HashMap::<String, usize>::new();
+    for (_, title) in &entries {
+        *counts.entry(title.clone()).or_default() += 1;
+    }
+    entries
+        .into_iter()
+        .map(|(path, title)| {
+            let label = if counts.get(&title).copied().unwrap_or(0) > 1 {
+                match path.parent().and_then(Path::file_name) {
+                    Some(parent) => format!("{title} ({})", parent.to_string_lossy()),
+                    None => title,
+                }
+            } else {
+                title
+            };
+            (path, label)
+        })
+        .collect()
+}
+
+fn recent_submenu(workspace: Workspace, bar: Option<MenubarContext>) -> AnyView {
+    let disabled =
+        Signal::derive_local(move || Workspaces::get().recent.files.with(|r| r.files().is_empty()));
+    view! {
+        MenuSub {
+            MenuSubTrigger(disabled = disabled) {{tr!("workspace-menu-open-recent")}}
+            MenuSubContent(class = "kirin-menu") {
+                {move || recent_items(workspace, bar)}
+            }
+        }
+    }
+    .boxed()
+}
+
+fn recent_items(workspace: Workspace, bar: Option<MenubarContext>) -> Vec<AnyView> {
+    let entries = recent_entries();
+    if entries.is_empty() {
+        return Vec::new();
+    }
+    let mut items: Vec<AnyView> = entries
+        .into_iter()
+        .map(|(path, label)| {
+            view! {
+                MenuItem(
+                    on_select = UnsyncCallback::new(move |()| {
+                        if let Some(bar) = bar {
+                            bar.close();
+                        }
+                        crate::workspace::session::projects::open_project(workspace, path.clone());
+                    })
+                ) {{label}}
+            }
+            .boxed()
+        })
+        .collect();
+    items.push(view! { MenuSeparator() }.boxed());
+    items.push(
+        view! {
+            MenuItem(
+                on_select = UnsyncCallback::new(move |()| {
+                    if let Some(bar) = bar {
+                        bar.close();
+                    }
+                    Workspaces::get().recent.update(|r| r.clear());
+                })
+            ) {{tr!("workspace-clear-recent")}}
+        }
+        .boxed(),
+    );
+    items
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,5 +641,16 @@ mod tests {
                     .sum::<usize>();
             assert!(entries <= 22, "{} has {entries} entries", menu.title);
         }
+    }
+
+    #[test]
+    fn duplicate_recent_titles_show_parent_folder() {
+        let entries = disambiguate_recent(vec![
+            (PathBuf::from("/work/v1/firmware.kirin"), "firmware".into()),
+            (PathBuf::from("/work/v2/firmware.kirin"), "firmware".into()),
+            (PathBuf::from("/work/app.kirin"), "app".into()),
+        ]);
+        let labels: Vec<&str> = entries.iter().map(|(_, label)| label.as_str()).collect();
+        assert_eq!(labels, ["firmware (v1)", "firmware (v2)", "app"]);
     }
 }

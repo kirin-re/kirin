@@ -17,6 +17,10 @@ workspace-menus = Menus
 workspace-quit-kirin = Quit Kirin
 # Name of the Window menu on macOS.
 workspace-menu-window = Window
+# Submenu of the File menu listing recently opened projects.
+workspace-menu-open-recent = Open recent
+# Item at the end of the Open recent submenu.
+workspace-clear-recent = Clear recent projects
 workspace-detach-panel = Detach panel
 workspace-reattach-panel = Reattach panel
 workspace-detach-no-panel = Select a panel to detach first

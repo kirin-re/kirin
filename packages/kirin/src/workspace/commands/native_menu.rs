@@ -18,7 +18,10 @@ use zgui::prelude::*;
 use crate::state::App;
 use crate::state::menus::PlaceEntry;
 use crate::workspace::commands::availability;
-use crate::workspace::commands::menus::{Entry, entries};
+use crate::workspace::commands::menus::{Entry, entries, recent_entries};
+
+const RECENT_ITEM_PREFIX: &str = "kirin.recent.open:";
+const RECENT_CLEAR_ID: &str = "kirin.recent.clear";
 use crate::workspace::dock::workspaces::Workspaces;
 use crate::workspace::frame::Workspace;
 
@@ -50,6 +53,28 @@ fn submenu(workspace: Workspace, menu: &'static Menu) -> Submenu {
                     inner = inner.with(action(workspace, &command.id, command.submenu_label()));
                 }
                 out.with(inner)
+            }
+            Entry::Recent => {
+                let recent = recent_entries();
+                if recent.is_empty() {
+                    out.with(
+                        MenuAction::new("kirin.recent.empty", tr!("workspace-menu-open-recent"))
+                            .with_enabled(false),
+                    )
+                } else {
+                    let mut inner = Submenu::new(tr!("workspace-menu-open-recent"));
+                    for (index, (_, label)) in recent.into_iter().enumerate() {
+                        inner = inner.with(MenuAction::new(
+                            format!("{RECENT_ITEM_PREFIX}{index}"),
+                            label,
+                        ));
+                    }
+                    inner = inner.separator().with(MenuAction::new(
+                        RECENT_CLEAR_ID,
+                        tr!("workspace-clear-recent"),
+                    ));
+                    out.with(inner)
+                }
             }
             Entry::Command { command, .. } if APPLICATION_MENU.contains(&command) => out,
             Entry::Command { command, .. } => out.with(action(
@@ -132,7 +157,25 @@ pub fn menus() -> AppMenu {
 
 /// Runs an item picked from the system menubar in the main window that was focused last.
 pub fn picked(workspaces: Workspaces, id: &zgui::desktop::MenuId) {
+    if id.as_str() == RECENT_CLEAR_ID {
+        workspaces.recent.update(|r| r.clear());
+        return;
+    }
     if let Some(workspace) = workspaces.frontmost() {
+        if let Some(index) = id
+            .as_str()
+            .strip_prefix(RECENT_ITEM_PREFIX)
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            if let Some(path) = workspaces
+                .recent
+                .files
+                .with_untracked(|r| r.files().get(index).cloned())
+            {
+                crate::workspace::session::projects::open_project(workspace, path);
+            }
+            return;
+        }
         crate::workspace::commands::dispatch::run(workspace.frame, id.as_str());
     }
 }

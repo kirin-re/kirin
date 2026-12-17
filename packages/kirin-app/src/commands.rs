@@ -483,6 +483,9 @@ pub enum Entry {
     /// Submenu. Its items show [`Command::submenu_label`]. The palette and the shortcut editor show
     /// the full label.
     Submenu(&'static Menu),
+
+    /// Submenu listing recently opened projects.
+    Recent,
 }
 
 impl Menu {
@@ -497,7 +500,7 @@ impl Menu {
             .iter()
             .flat_map(|entry| match entry {
                 Entry::Command(command) => vec![*command],
-                Entry::Separator => vec![],
+                Entry::Separator | Entry::Recent => vec![],
                 Entry::Submenu(menu) => menu.commands(),
             })
             .collect()
@@ -517,6 +520,7 @@ pub static MENUS: &[Menu] = &[
         entries: &[
             Entry::Command(&NEW_WINDOW),
             Entry::Command(&OPEN_PROJECT),
+            Entry::Recent,
             Entry::Command(&IMPORT),
             Entry::Separator,
             Entry::Command(&SAVE),
