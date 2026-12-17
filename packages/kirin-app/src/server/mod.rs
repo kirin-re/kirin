@@ -483,6 +483,7 @@ impl ServerInfo {
 }
 
 const SESSION_IDLE_PRUNE_SECS: u64 = 15 * 60;
+pub(crate) const DEFAULT_MCP_SESSION_ID: &str = "mcp-default";
 
 /// Shared runtime state accessed by HTTP tasks.
 pub(crate) struct ServerState {
@@ -518,6 +519,9 @@ impl ServerState {
             .unwrap_or_else(generate_session_id);
         let now = Instant::now();
         let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        if id != DEFAULT_MCP_SESSION_ID {
+            map.remove(DEFAULT_MCP_SESSION_ID);
+        }
         map.entry(id.clone())
             .and_modify(|s| {
                 if !client_name.is_empty() {
@@ -543,6 +547,21 @@ impl ServerState {
             });
         self.session_rev.fetch_add(1, Ordering::Release);
         id
+    }
+
+    pub fn most_recent_mcp_session_id(&self) -> Option<String> {
+        let now = Instant::now();
+        let map = self.sessions.read().unwrap_or_else(|e| e.into_inner());
+        map.values()
+            .filter(|s| {
+                s.transport == "mcp"
+                    && s.id != DEFAULT_MCP_SESSION_ID
+                    && (s.active_tool.is_some()
+                        || now.saturating_duration_since(s.last_seen).as_secs()
+                            < SESSION_IDLE_PRUNE_SECS)
+            })
+            .max_by_key(|s| s.last_seen)
+            .map(|s| s.id.clone())
     }
 
     pub fn begin_session_request(
@@ -585,6 +604,25 @@ impl ServerState {
         }
     }
 
+    pub fn remove_client_group(&self, id: &str) {
+        let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        let Some(target) = map.get(id) else {
+            return;
+        };
+        let key = (
+            target.transport.clone(),
+            target.client_name.clone(),
+            target.client_version.clone(),
+        );
+        let before = map.len();
+        map.retain(|_, s| {
+            s.transport != key.0 || s.client_name != key.1 || s.client_version != key.2
+        });
+        if map.len() != before {
+            self.session_rev.fetch_add(1, Ordering::Release);
+        }
+    }
+
     pub fn session_revision(&self) -> u64 {
         self.session_rev.load(Ordering::Acquire)
     }
@@ -600,18 +638,50 @@ impl ServerState {
         if map.len() != before {
             self.session_rev.fetch_add(1, Ordering::Release);
         }
-        let mut out: Vec<ClientSessionInfo> = map
-            .values()
-            .map(|s| ClientSessionInfo {
-                id: s.id.clone(),
-                client_name: s.client_name.clone(),
-                client_version: s.client_version.clone(),
-                transport: s.transport.clone(),
-                request_count: s.request_count,
-                active_tool: s.active_tool.clone(),
-                idle_secs: now.saturating_duration_since(s.last_seen).as_secs(),
-            })
-            .collect();
+
+        // Coalesce multiple sessions belonging to the same client identity so the UI
+        // shows one row per client while preserving per-session IDs internally.
+        let mut grouped: HashMap<(&str, &str, Option<&str>), (Instant, ClientSessionInfo)> =
+            HashMap::new();
+        for s in map.values() {
+            let key = (
+                s.transport.as_str(),
+                s.client_name.as_str(),
+                s.client_version.as_deref(),
+            );
+            let idle_secs = now.saturating_duration_since(s.last_seen).as_secs();
+            grouped
+                .entry(key)
+                .and_modify(|(best_seen, info)| {
+                    info.request_count = info.request_count.saturating_add(s.request_count);
+                    if s.last_seen > *best_seen {
+                        *best_seen = s.last_seen;
+                        info.id = s.id.clone();
+                        info.idle_secs = idle_secs;
+                    }
+                    if let Some(ref tool) = s.active_tool
+                        && (info.active_tool.is_none() || s.last_seen >= *best_seen)
+                    {
+                        info.active_tool = Some(tool.clone());
+                    }
+                })
+                .or_insert_with(|| {
+                    (
+                        s.last_seen,
+                        ClientSessionInfo {
+                            id: s.id.clone(),
+                            client_name: s.client_name.clone(),
+                            client_version: s.client_version.clone(),
+                            transport: s.transport.clone(),
+                            request_count: s.request_count,
+                            active_tool: s.active_tool.clone(),
+                            idle_secs,
+                        },
+                    )
+                });
+        }
+
+        let mut out: Vec<ClientSessionInfo> = grouped.into_values().map(|(_, info)| info).collect();
         out.sort_by(|a, b| {
             b.active_tool
                 .is_some()
@@ -755,9 +825,9 @@ impl ServerHandle {
         self.state.session_revision()
     }
 
-    /// Removes a tracked client session from the active sessions list.
+    /// Removes a tracked client (and any coalesced sessions for it) from the active list.
     pub fn disconnect_session(&self, id: &str) {
-        self.state.remove_session(id);
+        self.state.remove_client_group(id);
     }
 
     pub fn regenerate_token(&self) -> io::Result<ServerInfo> {

@@ -707,3 +707,67 @@ fn persisted_token_rotation_and_stdio_bridge() {
     server.stop();
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn mcp_sessions_deduplicate_same_client_and_sessionless_requests() {
+    let bridge = Arc::new(MockHost::new());
+    let mut server = ServerHandle::start(
+        bridge,
+        ServerConfig {
+            port: 0,
+            read_only: true,
+            discovery_path: None,
+            token_path: None,
+        },
+    )
+    .unwrap();
+    let info = server.info();
+
+    let init_payload = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": { "name": "test-ide", "version": "1.2.3" }
+        }
+    });
+
+    // First initialize creates one tracked client.
+    let (status, _) = post_json(info.port, "/mcp", &info.token, &init_payload);
+    assert_eq!(status, 200);
+    let sessions = server.sessions();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].client_name, "test-ide");
+    assert_eq!(sessions[0].client_version.as_deref(), Some("1.2.3"));
+    assert_eq!(sessions[0].request_count, 1);
+
+    // A follow-up sessionless tools/list attaches to the existing client rather than
+    // spawning a duplicate "MCP client" placeholder.
+    let (status, _) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }),
+    );
+    assert_eq!(status, 200);
+    let sessions = server.sessions();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].client_name, "test-ide");
+    assert_eq!(sessions[0].request_count, 2);
+
+    // A second initialize from the same client identity coalesces into one row.
+    let (status, _) = post_json(info.port, "/mcp", &info.token, &init_payload);
+    assert_eq!(status, 200);
+    let sessions = server.sessions();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].client_name, "test-ide");
+    assert_eq!(sessions[0].request_count, 3);
+
+    // Disconnecting the coalesced client removes all of its underlying sessions.
+    server.disconnect_session(&sessions[0].id);
+    assert!(server.sessions().is_empty());
+
+    server.stop();
+}

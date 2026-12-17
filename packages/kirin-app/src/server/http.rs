@@ -247,7 +247,11 @@ async fn dispatch_json_body(
             } else if is_sessionless_probe(&value) {
                 None
             } else {
-                Some("mcp-default".to_owned())
+                Some(
+                    state
+                        .most_recent_mcp_session_id()
+                        .unwrap_or_else(|| super::DEFAULT_MCP_SESSION_ID.to_owned()),
+                )
             };
             if let Some(ref id) = id {
                 state.begin_session_request(id, "mcp", "MCP client", active_tool);
