@@ -47,8 +47,8 @@ pub struct Plan {
     /// Parameters that are locals have empty names, because their names are saved as local names.
     pub signature: Option<Signature>,
 
-    /// Local and its new type. It is `None` unless a local declaration changed the type.
-    pub retype: Option<(LocalField, TypeExpr)>,
+    /// Locals or parameters and their new types.
+    pub retypes: Vec<(LocalField, TypeExpr)>,
 
     /// Locals that the edit renames and their new names.
     pub renames: Vec<(LocalField, String)>,
@@ -335,9 +335,155 @@ pub fn plan(
             .clone()
             .ok_or_else(|| tr!("decompile-variable-not-retypable"))?;
         let (_, ty) = c::parse_declaration(text, table, layout)?;
-        plan.retype = Some((field, ty));
+        plan.retypes.push((field, ty));
     }
     Ok(plan)
+}
+
+struct PrototypeParts {
+    return_shape: String,
+    params: Vec<ParamPart>,
+}
+
+struct ParamPart {
+    type_shape: String,
+    text: String,
+    name: Option<Range<usize>>,
+}
+
+fn prototype_parts(text: &str, function: &str) -> Option<PrototypeParts> {
+    let source = format!("{};", super::syntax::project_c_names(text, [function]));
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(&tree_sitter_c::LANGUAGE.into()).ok()?;
+    let tree = parser.parse(&source, None)?;
+    let root = tree.root_node();
+    let declaration = root
+        .named_child(0)
+        .filter(|node| node.kind() == "declaration" && root.named_child_count() == 1)
+        .filter(|_| !root.has_error())?;
+    let mut cursor = declaration.walk();
+    let declarators: Vec<_> = declaration
+        .children_by_field_name("declarator", &mut cursor)
+        .collect();
+    let [declarator] = declarators[..] else {
+        return None;
+    };
+    if declarator.kind() == "init_declarator" {
+        return None;
+    }
+    let name = super::syntax::c_identifier(declarator)?.byte_range();
+    let func_decl = function_declarator(declarator)?;
+    let parameters = func_decl.child_by_field_name("parameters")?;
+    let params_range = parameters.byte_range();
+
+    // Replace parameter list and function name in reverse byte order so the remaining text
+    // captures the return type and any pointer/declarator wrappers around the function name.
+    let mut ret = text.to_owned();
+    if params_range.start >= name.end {
+        ret.replace_range(params_range.clone(), "()");
+        ret.replace_range(name, "__kirin_fn");
+    } else {
+        ret.replace_range(name, "__kirin_fn");
+        ret.replace_range(params_range.clone(), "()");
+    }
+
+    let mut params = Vec::new();
+    let mut pcursor = parameters.walk();
+    for child in parameters.named_children(&mut pcursor) {
+        if child.kind() != "parameter_declaration" {
+            return None;
+        }
+        let range = child.byte_range();
+        let param_text = text.get(range.clone())?.to_owned();
+        let param_name = child
+            .child_by_field_name("declarator")
+            .and_then(super::syntax::c_identifier)
+            .map(|n| n.byte_range());
+        let mut type_only = param_text.clone();
+        if let Some(ref nr) = param_name {
+            let local = nr.start - range.start..nr.end - range.start;
+            type_only.replace_range(local, "");
+        }
+        params.push(ParamPart {
+            type_shape: normalize(&type_only),
+            text: param_text,
+            name: param_name,
+        });
+    }
+
+    Some(PrototypeParts {
+        return_shape: normalize(&ret),
+        params,
+    })
+}
+
+/// Plans a prototype edit using per-parameter local retypes instead of a full function signature.
+///
+/// Returns `Ok(None)` if the return type or parameter count changed, or if a parameter whose type
+/// changed has no backing local variable (meaning a full signature edit is required).
+pub fn plan_parameter_retypes(
+    result: &DecompilerOutput,
+    region: &Region,
+    text: &str,
+    table: &TypeTable,
+    layout: DataLayout,
+) -> Result<Option<Plan>, String> {
+    if !region.prototype {
+        return Ok(None);
+    }
+    let original = result
+        .code
+        .get(region.range.clone())
+        .ok_or_else(|| tr!("decompile-declaration-gone"))?;
+    let Some(orig_parts) = prototype_parts(original, &result.name) else {
+        return Ok(None);
+    };
+    let Some(new_parts) = prototype_parts(text, &result.name) else {
+        return Ok(None);
+    };
+    if orig_parts.return_shape != new_parts.return_shape
+        || orig_parts.params.len() != new_parts.params.len()
+    {
+        return Ok(None);
+    }
+    let names = names_in(text, true, &result.name)?;
+    let mut plan = Plan::default();
+    for (index, (old, new)) in region.names.iter().zip(&names).enumerate() {
+        let (Some(old), Some(new)) = (old, new) else {
+            continue;
+        };
+        let (old, new) = (&result.code[old.clone()], text[new.clone()].to_owned());
+        if old == new {
+            continue;
+        }
+        if index == 0 {
+            plan.function_name = Some(new);
+        } else if let Some(Some(field)) = region.fields.get(index) {
+            plan.renames.push((field.clone(), new));
+        }
+    }
+
+    for (index, (orig_param, new_param)) in orig_parts
+        .params
+        .iter()
+        .zip(&new_parts.params)
+        .enumerate()
+    {
+        if orig_param.type_shape == new_param.type_shape {
+            continue;
+        }
+        let Some(Some(field)) = region.fields.get(index + 1) else {
+            return Ok(None);
+        };
+        let ty = if new_param.name.is_some() {
+            c::parse_declaration(&new_param.text, table, layout)?.1
+        } else {
+            c::parse_type(&new_param.text, table, layout)?
+        };
+        plan.retypes.push((field.clone(), ty));
+    }
+
+    Ok(Some(plan))
 }
 
 #[cfg(test)]
@@ -424,7 +570,7 @@ mod tests {
         assert!(plan.signature.is_none());
         let plan = edit(&result, &regions[1], "long count").unwrap();
         assert_eq!(plan.renames[0].1, "count");
-        assert!(plan.retype.is_none());
+        assert!(plan.retypes.is_empty());
         assert!(edit(&result, &regions[1], "long v1").unwrap().is_empty());
     }
 
@@ -434,7 +580,7 @@ mod tests {
         let regions = regions(&result);
         let plan = edit(&result, &regions[1], "u32 *count").unwrap();
         assert_eq!(plan.renames[0].1, "count");
-        let (_, ty) = plan.retype.unwrap();
+        let (_, ty) = plan.retypes.into_iter().next().unwrap();
         assert!(matches!(ty, TypeExpr::Pointer(_)));
         let plan = edit(
             &result,
@@ -453,5 +599,54 @@ mod tests {
         assert!(edit(&result, &regions[1], "u32 a, b").is_err());
         assert!(edit(&result, &regions[1], "nonsense type here").is_err());
         assert!(edit(&result, &regions[0], "long v1").is_err());
+    }
+
+    #[test]
+    fn prototype_parameter_retypes_skip_unchanged_recovered_types() {
+        let result = result();
+        let regions = regions(&result);
+
+        // `struct_2` is not in the empty table, but changing `int a1` -> `u32 count` and renaming
+        // works via per-parameter retypes without saving a full signature or adopting `struct_2`.
+        let plan = plan_parameter_retypes(
+            &result,
+            &regions[0],
+            "long walk_list(struct_2 *list, u32 count)",
+            &TypeTable::default(),
+            LP64,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(plan.function_name.as_deref(), Some("walk_list"));
+        assert!(plan.signature.is_none());
+        assert_eq!(plan.renames.len(), 2);
+        assert_eq!(plan.renames[0].1, "list");
+        assert_eq!(plan.renames[1].1, "count");
+        assert_eq!(plan.retypes.len(), 1);
+        assert_eq!(plan.retypes[0].0.selector, "a1");
+
+        // Changing return type or parameter count declines per-parameter fallback.
+        assert!(
+            plan_parameter_retypes(
+                &result,
+                &regions[0],
+                "int walk(struct_2 *a0, int a1)",
+                &TypeTable::default(),
+                LP64,
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            plan_parameter_retypes(
+                &result,
+                &regions[0],
+                "long walk(struct_2 *a0, int a1, u8 flags)",
+                &TypeTable::default(),
+                LP64,
+            )
+            .unwrap()
+            .is_none()
+        );
     }
 }

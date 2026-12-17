@@ -70,8 +70,8 @@ pub struct DeclarationParts<'a> {
     /// New signature of the function. It is `None` unless the edit changes the signature.
     pub signature: Option<&'a Signature>,
 
-    /// Variable, selector, and new type of a retyped local.
-    pub retype: Option<(&'a Variable, &'a str, &'a TypeExpr)>,
+    /// Variable, selector, and new type of each retyped local or parameter.
+    pub retypes: Vec<(&'a Variable, &'a str, &'a TypeExpr)>,
 
     /// Variable, selector, and new name of each renamed local.
     pub renames: Vec<(&'a Variable, &'a str, &'a str)>,
@@ -264,6 +264,7 @@ impl Knowledge {
     ) -> Result<Self, String> {
         let function = baseline.function.virtual_address;
         let mut changes = Vec::new();
+        let table = self.types(program);
         if let Some(name) = parts.function_name {
             changes.extend(self.annotation_change(
                 program,
@@ -276,8 +277,8 @@ impl Knowledge {
         if let Some(signature) = parts.signature {
             changes.extend(self.signature_change(program, function, Some(signature))?);
         }
-        if let Some((variable, selector, ty)) = parts.retype {
-            if let Some(missing) = missing_type(&self.types(program), ty) {
+        for (variable, selector, ty) in &parts.retypes {
+            if let Some(missing) = missing_type(&table, ty) {
                 return Err(missing);
             }
             changes.extend(self.local_type_change(baseline, variable, selector, Some(ty))?);
@@ -294,13 +295,9 @@ impl Knowledge {
                 signature: Some(_), ..
             } => Action::EditPrototype,
             DeclarationParts {
-                retype: Some(_),
-                renames,
-                ..
-            } if !renames.is_empty() => Action::EditLocalDeclaration,
-            DeclarationParts {
-                retype: Some(_), ..
-            } => Action::ChangeLocalType,
+                retypes, renames, ..
+            } if !retypes.is_empty() && !renames.is_empty() => Action::EditLocalDeclaration,
+            DeclarationParts { retypes, .. } if !retypes.is_empty() => Action::ChangeLocalType,
             _ => Action::RenameLocal,
         };
         self.commit_changes(expected_revision, action, changes)

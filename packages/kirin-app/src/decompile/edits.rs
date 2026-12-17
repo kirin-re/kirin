@@ -989,13 +989,34 @@ impl DecompileRequest {
         {
             return Err(tr!("decompiled-function-changed"));
         }
-        let plan = declarations::plan(
-            display,
-            region,
-            text,
-            &knowledge.types(program),
-            program.layout,
-        )?;
+        let table = knowledge.types(program);
+        let plan = match declarations::plan(display, region, text, &table, program.layout) {
+            Ok(plan) => plan,
+            Err(err) => {
+                let unadopted = crate::types::suggest::unadopted_in_text(display, &table, text);
+                if region.prototype
+                    && unadopted.is_some()
+                    && knowledge.signature(&baseline.function).is_none()
+                    && let Some(fallback) = declarations::plan_parameter_retypes(
+                        display,
+                        region,
+                        text,
+                        &table,
+                        program.layout,
+                    )?
+                {
+                    fallback
+                } else if let Some(name) = unadopted {
+                    return Err(if region.prototype {
+                        tr!("decompile-prototype-unadopted-type", name = name)
+                    } else {
+                        tr!("decompile-declaration-unadopted-type", name = name)
+                    });
+                } else {
+                    return Err(err);
+                }
+            }
+        };
         let function = baseline.function.virtual_address;
         if let Some(name) = &plan.function_name {
             labels::validate_label(name)?;
@@ -1010,19 +1031,18 @@ impl DecompileRequest {
             symbols::validate_local_reference_collisions(display, program, knowledge, name)?;
             renames.push((variable, selector, name.clone()));
         }
-        let retype = match &plan.retype {
-            Some((field, ty)) => {
-                let (variable, selector) = fields::original_local(baseline, display, field)?;
-                Some((variable, selector, ty.clone()))
-            }
-            None => None,
-        };
+        let mut retypes = Vec::new();
+        for (field, ty) in &plan.retypes {
+            let (variable, selector) = fields::original_local(baseline, display, field)?;
+            retypes.push((variable, selector, ty.clone()));
+        }
         let parts = crate::knowledge::signatures::DeclarationParts {
             function_name: plan.function_name.as_deref(),
             signature: plan.signature.as_ref(),
-            retype: retype
-                .as_ref()
-                .map(|(variable, selector, ty)| (variable, selector.as_str(), ty)),
+            retypes: retypes
+                .iter()
+                .map(|(variable, selector, ty)| (variable, selector.as_str(), ty))
+                .collect(),
             renames: renames
                 .iter()
                 .map(|(variable, selector, name)| (variable, selector.as_str(), name.as_str()))
