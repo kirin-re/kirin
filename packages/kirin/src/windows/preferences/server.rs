@@ -16,7 +16,6 @@ pub fn ServerPane() -> impl IntoView {
     let clipboard = try_use_clipboard();
     let copied_config = RwSignal::new_local(false);
     let copied_token = RwSignal::new_local(false);
-    let copied_stdio = RwSignal::new_local(false);
     let show_token = RwSignal::new_local(false);
 
     let enabled = Binding::controlled(
@@ -41,8 +40,6 @@ pub fn ServerPane() -> impl IntoView {
         copied_config.set(false);
         app.prefs.edit(|p| p.server.port = port);
     });
-
-    let cb_stdio = clipboard.clone();
 
     view! {
         PaneHeading(
@@ -117,7 +114,6 @@ pub fn ServerPane() -> impl IntoView {
                                     cb.set_text(ClipboardKind::Standard, info.mcp_client_config_json());
                                     copied_config.set(true);
                                     copied_token.set(false);
-                                    copied_stdio.set(false);
                                 }
                             },
                             {..use_settings_item_attrs()}
@@ -159,7 +155,6 @@ pub fn ServerPane() -> impl IntoView {
                                         cb.set_text(ClipboardKind::Standard, info.token);
                                         copied_token.set(true);
                                         copied_config.set(false);
-                                        copied_stdio.set(false);
                                     }
                                 },
                             ) {
@@ -185,30 +180,6 @@ pub fn ServerPane() -> impl IntoView {
                 }
                 .into_view()
             }}}
-            SettingsItem(
-                label = tr!("preferences-server-stdio"),
-                description = tr!("preferences-server-stdio-description"),
-            ) {
-                Button(
-                    variant = ButtonVariant::Outline,
-                    size = ButtonSize::Sm,
-                    on:click = move |_| {
-                        if let Some(cb) = cb_stdio.as_ref() {
-                            cb.set_text(ClipboardKind::Standard, "kirin mcp".to_owned());
-                            copied_stdio.set(true);
-                            copied_config.set(false);
-                            copied_token.set(false);
-                        }
-                    },
-                    {..use_settings_item_attrs()}
-                ) {
-                    {{move || if copied_stdio.get() {
-                        tr!("preferences-server-copied")
-                    } else {
-                        tr!("preferences-server-stdio-copy")
-                    }}}
-                }
-            }
         }
     }
 }

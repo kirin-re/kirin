@@ -9,7 +9,6 @@
 
 pub mod http;
 pub mod mcp;
-pub mod stdio;
 pub mod tools;
 
 use std::io;

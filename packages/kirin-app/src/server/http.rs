@@ -359,7 +359,7 @@ fn json_error(status: StatusCode, message: &str) -> Response<Full<Bytes>> {
 }
 
 /// Minimal `hyper::rt::{Read, Write}` adapter for `tokio::net::TcpStream`.
-pub(crate) struct TokioIo(pub(crate) TcpStream);
+struct TokioIo(TcpStream);
 
 impl hyper::rt::Read for TokioIo {
     fn poll_read(

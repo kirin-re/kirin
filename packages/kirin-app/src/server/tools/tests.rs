@@ -599,36 +599,16 @@ fn mcp_and_rpc_unified_session_tools_and_undo_flow() {
 }
 
 #[test]
-fn persisted_token_rotation_and_stdio_bridge() {
+fn persisted_token_and_live_rotation() {
     let base = std::env::temp_dir().join(format!(
-        "kirin-mcp-stdio-test-{}",
+        "kirin-mcp-token-test-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&base);
     let discovery = base.join("server.json");
     let token_path = base.join("server.token");
 
-    // 1. Bridge returns clean JSON-RPC error when Kirin is not running
-    let missing_input = concat!(
-        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#, "
-",
-        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, "
-",
-    );
-    let mut missing_out = Vec::new();
-    super::super::stdio::run_stdio_bridge_io(
-        std::io::Cursor::new(missing_input.as_bytes()),
-        &mut missing_out,
-        discovery.clone(),
-    )
-    .unwrap();
-    let missing_lines: Vec<&str> = std::str::from_utf8(&missing_out).unwrap().lines().collect();
-    assert_eq!(missing_lines.len(), 1);
-    let missing_resp: Value = serde_json::from_str(missing_lines[0]).unwrap();
-    assert_eq!(missing_resp["id"], 1);
-    assert_eq!(missing_resp["error"]["code"], -32000);
-
-    // 2. Persisted token survives restart
+    // 1. Persisted token survives restart
     let bridge = Arc::new(MockHost::new());
     let mut server = ServerHandle::start(
         bridge.clone(),
@@ -655,33 +635,7 @@ fn persisted_token_rotation_and_stdio_bridge() {
     .unwrap();
     assert_eq!(server.info().token, first_token);
 
-    // 3. Stdio bridge forwards initialize, skips notification, and calls tools
-    let stdio_input = concat!(
-        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#, "
-",
-        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, "
-",
-        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_programs","arguments":{}}}"#, "
-",
-    );
-    let mut out = Vec::new();
-    super::super::stdio::run_stdio_bridge_io(
-        std::io::Cursor::new(stdio_input.as_bytes()),
-        &mut out,
-        discovery.clone(),
-    )
-    .unwrap();
-    let lines: Vec<&str> = std::str::from_utf8(&out).unwrap().lines().collect();
-    assert_eq!(lines.len(), 2);
-    let init: Value = serde_json::from_str(lines[0]).unwrap();
-    assert_eq!(init["result"]["serverInfo"]["name"], "kirin");
-    let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["id"], 2);
-    assert_eq!(list["result"]["isError"], false);
-    // Stdio bridge sends DELETE /mcp on EOF, so the session disconnects cleanly.
-    assert!(server.sessions().is_empty());
-
-    // 4. Live token rotation rejects old token and updates server.token + server.json
+    // 2. Live token rotation rejects old token and updates server.token + server.json
     let old_info = server.info();
     let rotated = server.regenerate_token().unwrap();
     assert_ne!(rotated.token, old_info.token);
