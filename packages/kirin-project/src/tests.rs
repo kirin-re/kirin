@@ -373,3 +373,102 @@ fn saving_writes_a_complete_copy_atomically() {
         .unwrap();
     assert_eq!(Store::open(&saved.0).unwrap().revision().unwrap(), 1);
 }
+
+#[test]
+fn saving_over_existing_project_updates_in_place_without_replacing_file() {
+    let path = Database::new();
+    let bytes = vec![0x5au8; 256 * 1024];
+    let main = source(&bytes, "main");
+    let mut store = Store::create(&path.0, &[(main.clone(), &bytes)], &[image("a")]).unwrap();
+    let saved = Database::new();
+    store.save_to(&saved.0).unwrap();
+
+    #[cfg(unix)]
+    let inode_before = {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(&saved.0).unwrap().ino()
+    };
+
+    // Commit edits, undo, add an extension payload, and add a second source.
+    let r1 = store
+        .commit(
+            0,
+            transaction("Name", vec![change("a", 0x10, None, Some("entry"))]),
+        )
+        .unwrap();
+    let r2 = store
+        .commit(
+            r1,
+            transaction("Comment", vec![change("a", 0x20, None, Some("note"))]),
+        )
+        .unwrap();
+    let r3 = store.undo(r2).unwrap();
+    let r4 = store
+        .set_extension(
+            r3,
+            "example.ext",
+            &ExtensionData {
+                schema: 1,
+                value: serde_json::json!({ "ok": true }),
+            },
+        )
+        .unwrap();
+    let extra_bytes = b"extra region".to_vec();
+    let extra = source(&extra_bytes, "extra");
+    let r5 = store.add_source(r4, &extra, &extra_bytes).unwrap();
+
+    store.save_to(&saved.0).unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(std::fs::metadata(&saved.0).unwrap().ino(), inode_before);
+    }
+
+    let copy = Store::open(&saved.0).unwrap();
+    let snapshot = copy.snapshot().unwrap();
+    assert_eq!(snapshot.revision, r5);
+    assert_eq!(snapshot.undo_label(), Some("Name"));
+    assert_eq!(snapshot.redo_label(), Some("Comment"));
+    assert_eq!(snapshot.extensions["example.ext"].value["ok"], true);
+
+    let mut read_main = Vec::new();
+    copy.read_source(&main.id, &mut read_main).unwrap();
+    assert_eq!(read_main, bytes);
+
+    let mut read_extra = Vec::new();
+    copy.read_source(&extra.id, &mut read_extra).unwrap();
+    assert_eq!(read_extra, extra_bytes);
+}
+
+#[test]
+fn saving_over_unrelated_project_falls_back_to_compacted_copy() {
+    let first_path = Database::new();
+    let first_bytes = vec![0x11u8; 256 * 1024];
+    let first_source = source(&first_bytes, "first");
+    let first = Store::create(
+        &first_path.0,
+        &[(first_source.clone(), &first_bytes)],
+        &[image("first")],
+    )
+    .unwrap();
+    let saved = Database::new();
+    first.save_to(&saved.0).unwrap();
+
+    let second_path = Database::new();
+    let second_bytes = b"small".to_vec();
+    let second_source = source(&second_bytes, "second");
+    let second = Store::create(
+        &second_path.0,
+        &[(second_source.clone(), &second_bytes)],
+        &[image("second")],
+    )
+    .unwrap();
+    second.save_to(&saved.0).unwrap();
+
+    let copy = Store::open(&saved.0).unwrap();
+    assert_eq!(copy.sources().unwrap().len(), 1);
+    assert_eq!(copy.sources().unwrap()[0].id, second_source.id);
+    // Compacted copy drops the old 256 KiB BLOB instead of keeping it as free pages.
+    assert!(std::fs::metadata(&saved.0).unwrap().len() < 128 * 1024);
+}

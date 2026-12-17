@@ -478,12 +478,199 @@ impl Store {
         Ok(std::io::copy(&mut blob, out)?)
     }
 
-    /// Writes a compacted copy of the project to `path`.
+    /// Writes the project to `path`.
     ///
-    /// The copy is first written to a temporary file beside `path` and then renamed over it, so
-    /// `path` changes only once the copy is complete. The store's own file is not changed, and
-    /// later edits do not change the copy.
+    /// When `path` already holds a Kirin project whose embedded sources are all still in this
+    /// store, updates `path` in place inside one SQLite transaction so unchanged source bytes are
+    /// not rewritten. Otherwise writes a compacted copy to a temporary file beside `path` and
+    /// renames it over `path`. In either case, `path` changes atomically, the store's own file is
+    /// not changed, and later edits do not change `path`.
     pub fn save_to(&self, path: &Path) -> Result<()> {
+        if path.file_name().is_none() {
+            return Err(Error::MissingFileName);
+        }
+        if self.is_same_file(path) {
+            return Ok(());
+        }
+        if path.exists()
+            && let Ok(mut dest) = Self::open(path)
+            && self.save_in_place(&mut dest)?
+        {
+            return Ok(());
+        }
+        self.vacuum_to(path)
+    }
+
+    fn is_same_file(&self, path: &Path) -> bool {
+        let Some(own) = self.connection.path().filter(|p| !p.is_empty()) else {
+            return false;
+        };
+        let Ok(own) = std::fs::canonicalize(own) else {
+            return false;
+        };
+        let Ok(other) = std::fs::canonicalize(path) else {
+            return false;
+        };
+        own == other
+    }
+
+    fn save_in_place(&self, dest: &mut Self) -> Result<bool> {
+        let src_tx = self.connection.unchecked_transaction()?;
+        let dest_tx = dest
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        let src_sources = sources(&src_tx)?;
+        let dest_sources = sources(&dest_tx)?;
+        let src_by_id: std::collections::HashMap<&str, &SourceFile> =
+            src_sources.iter().map(|s| (s.id.as_str(), s)).collect();
+
+        // Fall back to VACUUM INTO if any embedded source would be removed or differs in size, so
+        // overwriting an unrelated project does not leave dead BLOB pages behind.
+        for existing in &dest_sources {
+            match src_by_id.get(existing.id.as_str()) {
+                Some(current) if current.size == existing.size => {}
+                _ => return Ok(false),
+            }
+        }
+
+        let dest_by_id: std::collections::HashMap<&str, &SourceFile> =
+            dest_sources.iter().map(|s| (s.id.as_str(), s)).collect();
+
+        for source in &src_sources {
+            match dest_by_id.get(source.id.as_str()) {
+                Some(existing) => {
+                    if existing.name != source.name
+                        || existing.original_path != source.original_path
+                    {
+                        dest_tx.execute(
+                            "UPDATE sources SET name=?1,original_path=?2 WHERE id=?3",
+                            params![source.name, source.original_path, source.id],
+                        )?;
+                    }
+                }
+                None => copy_source(&src_tx, &dest_tx, source)?,
+            }
+        }
+
+        dest_tx.execute_batch(
+            "DELETE FROM changes;             DELETE FROM transactions;             DELETE FROM assertions;             DELETE FROM images;             DELETE FROM extension_data;",
+        )?;
+
+        {
+            let mut read = src_tx.prepare(
+                "SELECT id,original_path,sha256,processor,processor_version,abi,primary_source                  FROM images ORDER BY rowid",
+            )?;
+            let mut write = dest_tx.prepare("INSERT INTO images VALUES(?1,?2,?3,?4,?5,?6,?7)")?;
+            let mut rows = read.query([])?;
+            while let Some(r) = rows.next()? {
+                write.execute(params![
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                ])?;
+            }
+        }
+
+        {
+            let mut read = src_tx.prepare(
+                "SELECT image,address_space,address,property,value,origin_kind,origin_source                  FROM assertions",
+            )?;
+            let mut write =
+                dest_tx.prepare("INSERT INTO assertions VALUES(?1,?2,?3,?4,?5,?6,?7)")?;
+            let mut rows = read.query([])?;
+            while let Some(r) = rows.next()? {
+                write.execute(params![
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Vec<u8>>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                ])?;
+            }
+        }
+
+        {
+            let mut read = src_tx.prepare("SELECT id,label FROM transactions ORDER BY id")?;
+            let mut write = dest_tx.prepare("INSERT INTO transactions(id,label) VALUES(?1,?2)")?;
+            let mut rows = read.query([])?;
+            while let Some(r) = rows.next()? {
+                write.execute(params![r.get::<_, i64>(0)?, r.get::<_, String>(1)?])?;
+            }
+        }
+
+        let seq: Option<i64> = src_tx
+            .query_row(
+                "SELECT seq FROM sqlite_sequence WHERE name='transactions'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        dest_tx.execute("DELETE FROM sqlite_sequence WHERE name='transactions'", [])?;
+        if let Some(seq) = seq {
+            dest_tx.execute(
+                "INSERT INTO sqlite_sequence(name,seq) VALUES('transactions',?1)",
+                [seq],
+            )?;
+        }
+
+        {
+            let mut read = src_tx.prepare(
+                "SELECT transaction_id,ordinal,image,address_space,address,property,                 before_value,before_kind,before_source,after_value,after_kind,after_source                  FROM changes",
+            )?;
+            let mut write = dest_tx
+                .prepare("INSERT INTO changes VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")?;
+            let mut rows = read.query([])?;
+            while let Some(r) = rows.next()? {
+                write.execute(params![
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Vec<u8>>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                    r.get::<_, Option<String>>(9)?,
+                    r.get::<_, Option<String>>(10)?,
+                    r.get::<_, Option<String>>(11)?,
+                ])?;
+            }
+        }
+
+        {
+            let mut read =
+                src_tx.prepare("SELECT namespace,schema_version,payload FROM extension_data")?;
+            let mut write = dest_tx.prepare("INSERT INTO extension_data VALUES(?1,?2,?3)")?;
+            let mut rows = read.query([])?;
+            while let Some(r) = rows.next()? {
+                write.execute(params![
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ])?;
+            }
+        }
+
+        let (revision, cursor) = meta(&src_tx)?;
+        dest_tx.execute(
+            "UPDATE project_meta SET revision=?1,cursor=?2 WHERE singleton=1",
+            params![revision as i64, cursor],
+        )?;
+
+        dest_tx.commit()?;
+        src_tx.commit()?;
+        Ok(true)
+    }
+
+    fn vacuum_to(&self, path: &Path) -> Result<()> {
         let directory = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -574,6 +761,24 @@ fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()
         std::io::Write::write_all(&mut blob, chunk)?;
     }
 
+    Ok(())
+}
+
+fn copy_source(src: &Connection, dest: &Connection, source: &SourceFile) -> Result<()> {
+    let size = i64::try_from(source.size).map_err(|_| Error::SourceTooLarge)?;
+    let src_row: i64 = src.query_row(
+        "SELECT rowid FROM sources WHERE id=?1",
+        [&source.id],
+        |r| r.get(0),
+    )?;
+    dest.execute(
+        "INSERT INTO sources VALUES(?1,?2,?3,?4,zeroblob(?4))",
+        params![source.id, source.name, source.original_path, size],
+    )?;
+    let dest_row = dest.last_insert_rowid();
+    let mut reader = src.blob_open(rusqlite::MAIN_DB, "sources", "bytes", src_row, true)?;
+    let mut writer = dest.blob_open(rusqlite::MAIN_DB, "sources", "bytes", dest_row, false)?;
+    std::io::copy(&mut reader, &mut writer)?;
     Ok(())
 }
 
