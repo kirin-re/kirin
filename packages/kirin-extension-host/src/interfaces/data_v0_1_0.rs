@@ -172,4 +172,31 @@ impl data::Host for State {
             other => Err(unexpected(other)),
         }
     }
+
+    fn items(&mut self, start: u64, limit: u32) -> wasmtime::Result<Vec<data::DefinedData>> {
+        match self.call(Call::Data(proto::Call::Items { start, limit }))? {
+            Return::Data(proto::Return::Items(items)) => Ok(items
+                .into_iter()
+                .map(|item| data::DefinedData {
+                    address: item.address,
+                    length: item.length,
+                    label: item.label,
+                    display: item.display,
+                })
+                .collect()),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    fn item_at(&mut self, address: u64) -> wasmtime::Result<Option<data::DefinedData>> {
+        match self.call(Call::Data(proto::Call::ItemAt(address)))? {
+            Return::Data(proto::Return::Item(item)) => Ok(item.map(|item| data::DefinedData {
+                address: item.address,
+                length: item.length,
+                label: item.label,
+                display: item.display,
+            })),
+            other => Err(unexpected(other)),
+        }
+    }
 }

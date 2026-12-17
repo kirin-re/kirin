@@ -274,7 +274,7 @@ pub fn close_project(workspace: Workspace, image: String) {
 }
 
 /// Forgets the project that contains `image` and closes its views without asking.
-fn remove_project(image: &str) {
+pub(crate) fn remove_project(image: &str) {
     let views = core_project::views_of(image);
     // The project is forgotten first so that closing its views does not prompt again.
     crate::project::knowledge::close(image);

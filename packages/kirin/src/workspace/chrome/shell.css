@@ -130,6 +130,14 @@
     border-top: 1px solid var(--kirin-chrome-border);
 }
 
+.kirin-statusbar__right,
+.kirin-statusbar__slot {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    flex-shrink: 0;
+}
+
 .kirin-status-segment {
     display: flex;
     align-items: center;
@@ -616,4 +624,169 @@
     .kirin-welcome__shortcuts { flex: none; width: 100%; }
 }
 
+/* MCP Server status bar pill and popover */
 
+.kirin-status-mcp {
+    gap: 5px;
+}
+
+.kirin-status-mcp__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    flex: none;
+}
+
+.kirin-status-mcp__dot--stopped {
+    background-color: transparent;
+    border: 1px solid var(--zui-color-muted-foreground);
+}
+
+.kirin-status-mcp__dot--listening {
+    background-color: var(--zui-color-muted-foreground);
+}
+
+.kirin-status-mcp__dot--connected {
+    background-color: var(--zui-color-success, #22c55e);
+}
+
+.kirin-status-mcp__dot--error {
+    background-color: var(--zui-color-destructive, #ef4444);
+}
+
+.kirin-status-mcp__label--stopped {
+    color: var(--zui-color-muted-foreground);
+}
+
+/* Doubled selector wins over zgui_ui's lazily-installed PopoverStyle (:scope { width: 288px }). */
+.kirin-mcp-popover.kirin-mcp-popover {
+    width: 340px;
+    max-width: 90vw;
+}
+
+.kirin-mcp-popover__header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--zui-space-sm);
+}
+
+.kirin-mcp-popover__title-group {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+}
+
+.kirin-mcp-popover__badge {
+    font-size: var(--zui-type-size-xs);
+    padding: 1px 6px;
+    border-radius: var(--zui-radius-sm);
+    background-color: var(--zui-color-muted);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-mcp-popover__badge--connected {
+    background-color: color-mix(in srgb, var(--zui-color-success, #22c55e) 18%, transparent);
+    color: var(--zui-color-success, #22c55e);
+}
+
+.kirin-mcp-popover__badge--error {
+    background-color: color-mix(in srgb, var(--zui-color-destructive, #ef4444) 18%, transparent);
+    color: var(--zui-color-destructive, #ef4444);
+}
+
+.kirin-mcp-popover__body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: var(--zui-space-sm);
+}
+
+.kirin-mcp-popover__toggle {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--zui-space-sm);
+}
+
+.kirin-mcp-popover__toggle-label {
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-foreground);
+}
+
+.kirin-mcp-popover__endpoint {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding-top: 2px;
+}
+
+.kirin-mcp-popover__error {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-destructive, #ef4444);
+}
+
+.kirin-mcp-popover__section {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding-top: 4px;
+}
+
+.kirin-mcp-popover__clients {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+.kirin-mcp-popover__client {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--zui-radius-sm);
+    background-color: var(--zui-color-muted);
+}
+
+.kirin-mcp-popover__client-main {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.kirin-mcp-popover__client-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.kirin-mcp-popover__client-name {
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-foreground);
+}
+
+.kirin-mcp-popover__client-detail {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+}
+
+.kirin-mcp-popover__empty {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding: 4px 2px;
+}
+
+.kirin-mcp-popover__actions {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 4px;
+}

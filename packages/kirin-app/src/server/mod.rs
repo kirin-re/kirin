@@ -9,13 +9,16 @@
 
 pub mod http;
 pub mod mcp;
+pub mod stdio;
 pub mod tools;
 
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
 use std::thread::{self, JoinHandle};
 
 use kirin_core::program::Program;
@@ -79,6 +82,172 @@ pub struct CommitResult {
     pub changes: usize,
 }
 
+/// Result of undoing or redoing one project transaction.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryResult {
+    pub image: String,
+    pub revision: u64,
+    pub label: Option<String>,
+}
+
+/// Request to open an existing `.kirin` project file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenProjectRequest {
+    pub path: PathBuf,
+    pub new_window: bool,
+}
+
+/// Result of opening a `.kirin` project file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenProjectResult {
+    pub path: String,
+    pub already_open: bool,
+    pub programs: Vec<ProgramSummary>,
+}
+
+/// One memory region specification for multi-region raw binary imports.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawRegionSpec {
+    pub name: String,
+    pub address: u64,
+    pub length: u64,
+    pub offset: u64,
+    pub initialized: Option<u64>,
+    pub readable: bool,
+    pub writable: bool,
+    pub executable: bool,
+    pub volatile: bool,
+    /// Optional path to a secondary binary file to embed and map for this region.
+    pub source_path: Option<PathBuf>,
+}
+
+/// Raw binary import parameters for files without an executable header.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawImportSpec {
+    /// Target ID (`processor:endian:size:variant:compiler`), e.g. `ARM:LE:32:Cortex:default`.
+    pub target: String,
+    /// Optional instruction set name for targets that support multiple ISAs (e.g. `Thumb`).
+    pub isa: Option<String>,
+    /// Load address for the file bytes (used when `regions` is omitted).
+    pub base_address: u64,
+    /// Optional initial entry point address for analysis.
+    pub entry: Option<u64>,
+    /// Optional explicit multi-region layout (Flash, SRAM, MMIO, overlays).
+    pub regions: Option<Vec<RawRegionSpec>>,
+}
+
+/// Structured analysis note or warning attached to a program baseline.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalysisNoteInfo {
+    pub kind: String,
+    pub message: String,
+}
+
+/// Atomic edit closure executed against the latest project knowledge and program baseline.
+pub type KnowledgeEditFn = Box<
+    dyn FnOnce(Arc<Knowledge>, Arc<Program>, Option<PathBuf>) -> Result<Knowledge, String> + Send,
+>;
+
+/// Patch for a program's [`kirin_core::analysis::AnalysisOptions`].
+///
+/// Omitted (`None`) fields preserve the program's current option (or defaults on initial import).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalysisOptionsPatch {
+    pub dwarf: Option<bool>,
+    pub pdb: Option<bool>,
+    /// `Some(None)` selects automatic lanes; `Some(Some(n))` selects `n` fixed lanes.
+    pub lanes: Option<Option<usize>>,
+    pub folder: Option<bool>,
+    pub signatures: Option<Vec<PathBuf>>,
+    /// `Some(None)` clears the raw entry point; `Some(Some(addr))` sets it.
+    pub entry: Option<Option<u64>>,
+    /// `Some(None)` removes the CMSIS-SVD file; `Some(Some(path))` loads and embeds it.
+    pub svd_path: Option<Option<PathBuf>>,
+}
+
+/// Request to import a binary (executable, static archive, or raw image) into a new or open project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportBinaryRequest {
+    pub path: PathBuf,
+    /// Optional image ID of an existing open project to add the binary into.
+    pub into_project: Option<String>,
+    /// Start background analysis immediately after loading.
+    pub analyze: bool,
+    /// Block until background analysis completes before returning.
+    pub wait_for_analysis: bool,
+    /// Optional `.kirin` file path to save the project immediately after import.
+    pub save_as: Option<PathBuf>,
+    /// Optional member names when importing a static archive (`.a` / `.lib`).
+    pub members: Option<Vec<String>>,
+    /// Optional raw-image specification when importing a headerless binary.
+    pub raw: Option<RawImportSpec>,
+    /// Optional analysis options override (DWARF, PDB, lanes, signatures, SVD, entry).
+    pub analysis_options: Option<AnalysisOptionsPatch>,
+}
+
+/// Request to apply updated analysis options or re-run analysis on an open program.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalyzeProgramRequest {
+    pub options: Option<AnalysisOptionsPatch>,
+    /// When `true`, forces full reanalysis even if only SVD/signatures/lanes changed.
+    pub reanalyze: bool,
+    pub wait: bool,
+}
+
+/// Readable summary of a program's currently configured analysis options.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalysisOptionsSummary {
+    pub dwarf: bool,
+    pub pdb: bool,
+    pub lanes: String,
+    pub folder: bool,
+    pub signatures: Vec<String>,
+    pub entry: Option<String>,
+    pub svd: Option<String>,
+}
+
+/// Result of importing one or more programs from a binary file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportBinaryResult {
+    pub programs: Vec<ProgramSummary>,
+    pub project_file: Option<String>,
+    pub analysis_started: bool,
+    pub analysis_completed: bool,
+    pub analysis_error: Option<String>,
+}
+
+/// Result of saving an open project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveProjectResult {
+    pub image: String,
+    pub path: String,
+    pub title: String,
+    pub revision: u64,
+}
+
+/// Result of closing an open project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloseProjectResult {
+    pub image: String,
+    pub title: String,
+    pub closed: bool,
+    pub discarded_changes: bool,
+}
+
+/// Current background analysis state for an open program.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalysisStatusResult {
+    pub image: String,
+    pub running: bool,
+    pub failed: Option<String>,
+    pub functions_count: usize,
+    pub peripherals_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<AnalysisOptionsSummary>,
+}
+
 /// Bridge between the headless local server and the host application (desktop UI or tests).
 pub trait HostBridge: Send + Sync + 'static {
     /// Lists all currently open programs across all windows.
@@ -95,6 +264,78 @@ pub trait HostBridge: Send + Sync + 'static {
 
     /// Commits `batch` atomically onto the latest knowledge of `image`.
     fn commit_batch(&self, image: &str, batch: Batch) -> Result<CommitResult, String>;
+
+    /// Undoes the most recent knowledge transaction for `image`.
+    fn undo(&self, _image: &str) -> Result<HistoryResult, String> {
+        Err("undo is not supported by this host".into())
+    }
+
+    /// Redoes the most recently undone knowledge transaction for `image`.
+    fn redo(&self, _image: &str) -> Result<HistoryResult, String> {
+        Err("redo is not supported by this host".into())
+    }
+
+    /// Opens an existing `.kirin` project file.
+    fn open_project(&self, _request: OpenProjectRequest) -> Result<OpenProjectResult, String> {
+        Err("open_project is not supported by this host".into())
+    }
+
+    /// Imports a binary into a new project or into an existing open project.
+    fn import_binary(&self, _request: ImportBinaryRequest) -> Result<ImportBinaryResult, String> {
+        Err("import_binary is not supported by this host".into())
+    }
+
+    /// Saves the project containing `image` to its current file or to `path` (Save As).
+    fn save_project(
+        &self,
+        _image: &str,
+        _path: Option<PathBuf>,
+    ) -> Result<SaveProjectResult, String> {
+        Err("save_project is not supported by this host".into())
+    }
+
+    /// Closes the project containing `image`.
+    fn close_project(&self, _image: &str, _force: bool) -> Result<CloseProjectResult, String> {
+        Err("close_project is not supported by this host".into())
+    }
+
+    /// Applies updated analysis options (e.g. SVD or signatures) or re-runs analysis on `image`.
+    fn analyze_program(
+        &self,
+        _image: &str,
+        _request: AnalyzeProgramRequest,
+    ) -> Result<AnalysisStatusResult, String> {
+        Err("analyze_program is not supported by this host".into())
+    }
+
+    /// Commits a custom [`Knowledge`] mutation atomically against the latest project state.
+    fn edit_knowledge(&self, _image: &str, _edit: KnowledgeEditFn) -> Result<u64, String> {
+        Err("edit_knowledge is not supported by this host".into())
+    }
+
+    /// Cancels any in-flight background analysis for `image`. Returns `true` if a run was cancelled.
+    fn cancel_analysis(&self, _image: &str) -> Result<bool, String> {
+        Err("cancel_analysis is not supported by this host".into())
+    }
+
+    /// Returns analysis notes, warnings, and refusals recorded for `image`.
+    fn analysis_notes(&self, _image: &str) -> Result<Vec<AnalysisNoteInfo>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Returns the background analysis status of `image`.
+    fn analysis_status(&self, image: &str) -> Result<AnalysisStatusResult, String> {
+        let snap = self.snapshot(Some(image))?;
+        Ok(AnalysisStatusResult {
+            image: snap.image,
+            running: false,
+            failed: None,
+            functions_count: snap.program.functions.len(),
+            peripherals_count: snap.program.peripheral_registers.len(),
+            mode: None,
+            options: snap.program.analysis.as_ref().map(summarize_analysis_options),
+        })
+    }
 
     /// Lifts raw SLEIGH P-code for the requested instruction addresses in `image` if available.
     fn lift_pcode(&self, image: &str, addresses: &[u64]) -> Result<Arc<Pcode>, String> {
@@ -138,6 +379,9 @@ pub struct ServerConfig {
     pub read_only: bool,
     /// Optional path to write the server discovery JSON file (e.g. `server.json`).
     pub discovery_path: Option<PathBuf>,
+    /// Optional path to persist the Bearer token across restarts (e.g. `server.token`).
+    /// When `None`, a fresh ephemeral token is generated for this server instance.
+    pub token_path: Option<PathBuf>,
 }
 
 impl Default for ServerConfig {
@@ -146,6 +390,7 @@ impl Default for ServerConfig {
             port: crate::preferences::DEFAULT_SERVER_PORT,
             read_only: true,
             discovery_path: Some(default_discovery_path()),
+            token_path: Some(default_token_path()),
         }
     }
 }
@@ -153,6 +398,37 @@ impl Default for ServerConfig {
 /// Default location of the server discovery file used by local tools and future scripting clients.
 pub fn default_discovery_path() -> PathBuf {
     kirin_analysis::paths::data().join("server.json")
+}
+
+/// Default location of the persisted Bearer token file (stored with mode `0600` on Unix).
+pub fn default_token_path() -> PathBuf {
+    kirin_analysis::paths::data().join("server.token")
+}
+
+/// Reads a running server's discovery file (`server.json`).
+pub fn read_discovery_file(path: &Path) -> io::Result<ServerInfo> {
+    let bytes = std::fs::read(path)?;
+    serde_json::from_slice(&bytes)
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, format!("parse discovery info: {err}")))
+}
+
+/// Loads the persisted Bearer token from `path`, creating and saving a new one if absent or empty.
+pub fn load_or_create_token(path: &Path) -> io::Result<String> {
+    if let Ok(contents) = std::fs::read_to_string(path) {
+        let trimmed = contents.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_owned());
+        }
+    }
+    regenerate_persisted_token(path)
+}
+
+/// Generates a fresh 256-bit Bearer token and persists it to `path` with owner-only permissions.
+pub fn regenerate_persisted_token(path: &Path) -> io::Result<String> {
+    let token = generate_token()?;
+    write_secret_file(path, format!("{token}
+").as_bytes())?;
+    Ok(token)
 }
 
 /// Public connection details for a running server instance.
@@ -164,6 +440,28 @@ pub struct ServerInfo {
     pub rpc_url: String,
     pub token: String,
     pub read_only: bool,
+}
+
+/// Snapshot of one connected MCP or RPC client session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientSessionInfo {
+    pub id: String,
+    pub client_name: String,
+    pub client_version: Option<String>,
+    pub transport: String,
+    pub request_count: u64,
+    pub active_tool: Option<String>,
+    pub idle_secs: u64,
+}
+
+struct TrackedSession {
+    id: String,
+    client_name: String,
+    client_version: Option<String>,
+    transport: String,
+    request_count: u64,
+    active_tool: Option<String>,
+    last_seen: Instant,
 }
 
 impl ServerInfo {
@@ -184,17 +482,144 @@ impl ServerInfo {
     }
 }
 
+const SESSION_IDLE_PRUNE_SECS: u64 = 15 * 60;
+
 /// Shared runtime state accessed by HTTP tasks.
 pub(crate) struct ServerState {
     pub bridge: Arc<dyn HostBridge>,
-    pub token: String,
+    pub token: RwLock<String>,
     pub port: u16,
     pub read_only: AtomicBool,
+    sessions: RwLock<HashMap<String, TrackedSession>>,
+    session_rev: AtomicU64,
 }
 
 impl ServerState {
     pub fn is_read_only(&self) -> bool {
         self.read_only.load(Ordering::Acquire)
+    }
+
+    pub fn token(&self) -> String {
+        self.token
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn register_mcp_session(
+        &self,
+        existing_id: Option<&str>,
+        client_name: String,
+        client_version: Option<String>,
+    ) -> String {
+        let id = existing_id
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(generate_session_id);
+        let now = Instant::now();
+        let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        map.entry(id.clone())
+            .and_modify(|s| {
+                if !client_name.is_empty() {
+                    s.client_name = client_name.clone();
+                }
+                if client_version.is_some() {
+                    s.client_version = client_version.clone();
+                }
+                s.last_seen = now;
+            })
+            .or_insert_with(|| TrackedSession {
+                id: id.clone(),
+                client_name: if client_name.is_empty() {
+                    "MCP client".to_owned()
+                } else {
+                    client_name
+                },
+                client_version,
+                transport: "mcp".to_owned(),
+                request_count: 0,
+                active_tool: None,
+                last_seen: now,
+            });
+        self.session_rev.fetch_add(1, Ordering::Release);
+        id
+    }
+
+    pub fn begin_session_request(
+        &self,
+        id: &str,
+        transport: &str,
+        fallback_name: &str,
+        tool: Option<String>,
+    ) {
+        let now = Instant::now();
+        let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        let entry = map.entry(id.to_owned()).or_insert_with(|| TrackedSession {
+            id: id.to_owned(),
+            client_name: fallback_name.to_owned(),
+            client_version: None,
+            transport: transport.to_owned(),
+            request_count: 0,
+            active_tool: None,
+            last_seen: now,
+        });
+        entry.request_count = entry.request_count.saturating_add(1);
+        entry.active_tool = tool;
+        entry.last_seen = now;
+        self.session_rev.fetch_add(1, Ordering::Release);
+    }
+
+    pub fn finish_session_request(&self, id: &str) {
+        let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = map.get_mut(id) {
+            entry.active_tool = None;
+            entry.last_seen = Instant::now();
+            self.session_rev.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    pub fn remove_session(&self, id: &str) {
+        let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        if map.remove(id).is_some() {
+            self.session_rev.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    pub fn session_revision(&self) -> u64 {
+        self.session_rev.load(Ordering::Acquire)
+    }
+
+    pub fn sessions_snapshot(&self) -> Vec<ClientSessionInfo> {
+        let now = Instant::now();
+        let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        let before = map.len();
+        map.retain(|_, s| {
+            s.active_tool.is_some()
+                || now.saturating_duration_since(s.last_seen).as_secs() < SESSION_IDLE_PRUNE_SECS
+        });
+        if map.len() != before {
+            self.session_rev.fetch_add(1, Ordering::Release);
+        }
+        let mut out: Vec<ClientSessionInfo> = map
+            .values()
+            .map(|s| ClientSessionInfo {
+                id: s.id.clone(),
+                client_name: s.client_name.clone(),
+                client_version: s.client_version.clone(),
+                transport: s.transport.clone(),
+                request_count: s.request_count,
+                active_tool: s.active_tool.clone(),
+                idle_secs: now.saturating_duration_since(s.last_seen).as_secs(),
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            b.active_tool
+                .is_some()
+                .cmp(&a.active_tool.is_some())
+                .then_with(|| a.idle_secs.cmp(&b.idle_secs))
+                .then_with(|| a.client_name.cmp(&b.client_name))
+        });
+        out
     }
 }
 
@@ -204,6 +629,7 @@ pub struct ServerHandle {
     shutdown_tx: watch::Sender<bool>,
     addr: SocketAddr,
     discovery_path: Option<PathBuf>,
+    token_path: Option<PathBuf>,
     runtime_thread: Option<JoinHandle<()>>,
 }
 
@@ -228,12 +654,17 @@ impl ServerHandle {
         std_listener.set_nonblocking(true)?;
         let addr = std_listener.local_addr()?;
 
-        let token = generate_token()?;
+        let token = match config.token_path.as_deref() {
+            Some(path) => load_or_create_token(path)?,
+            None => generate_token()?,
+        };
         let state = Arc::new(ServerState {
             bridge,
-            token,
+            token: RwLock::new(token),
             port: addr.port(),
             read_only: AtomicBool::new(config.read_only),
+            sessions: RwLock::new(HashMap::new()),
+            session_rev: AtomicU64::new(0),
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
@@ -242,6 +673,7 @@ impl ServerHandle {
             shutdown_tx,
             addr,
             discovery_path: config.discovery_path.clone(),
+            token_path: config.token_path.clone(),
             runtime_thread: None,
         };
 
@@ -300,7 +732,7 @@ impl ServerHandle {
             port,
             mcp_url: format!("http://127.0.0.1:{port}/mcp"),
             rpc_url: format!("http://127.0.0.1:{port}/rpc"),
-            token: self.state.token.clone(),
+            token: self.state.token(),
             read_only: self.state.is_read_only(),
         }
     }
@@ -308,6 +740,37 @@ impl ServerHandle {
     /// Updates the read-only gate live without restarting the listener or rotating the token.
     pub fn set_read_only(&self, read_only: bool) {
         self.state.read_only.store(read_only, Ordering::Release);
+        self.refresh_discovery_file();
+    }
+
+    /// Rotates the Bearer token live without restarting the listener, updating the persisted
+    /// token file and discovery file when configured.
+    /// Returns the currently tracked MCP and RPC client sessions.
+    pub fn sessions(&self) -> Vec<ClientSessionInfo> {
+        self.state.sessions_snapshot()
+    }
+
+    /// Monotonic counter incremented whenever client session state changes.
+    pub fn session_revision(&self) -> u64 {
+        self.state.session_revision()
+    }
+
+    /// Removes a tracked client session from the active sessions list.
+    pub fn disconnect_session(&self, id: &str) {
+        self.state.remove_session(id);
+    }
+
+    pub fn regenerate_token(&self) -> io::Result<ServerInfo> {
+        let token = match self.token_path.as_deref() {
+            Some(path) => regenerate_persisted_token(path)?,
+            None => generate_token()?,
+        };
+        *self.state.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+        self.refresh_discovery_file();
+        Ok(self.info())
+    }
+
+    fn refresh_discovery_file(&self) {
         if let Some(path) = &self.discovery_path
             && let Err(err) = write_discovery_file(path, &self.info())
         {
@@ -338,12 +801,18 @@ impl Drop for ServerHandle {
 }
 
 fn write_discovery_file(path: &Path, info: &ServerInfo) -> io::Result<()> {
+    let bytes = serde_json::to_vec_pretty(info)
+        .map_err(|err| io::Error::other(format!("serialize discovery info: {err}")))?;
+    write_secret_file(path, &bytes)
+}
+
+fn write_secret_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let bytes = serde_json::to_vec_pretty(info)
-        .map_err(|err| io::Error::other(format!("serialize discovery info: {err}")))?;
-    let tmp = path.with_extension("json.tmp");
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
     {
         use std::io::Write;
         let mut opts = std::fs::OpenOptions::new();
@@ -354,7 +823,7 @@ fn write_discovery_file(path: &Path, info: &ServerInfo) -> io::Result<()> {
             opts.mode(0o600);
         }
         let mut file = opts.open(&tmp)?;
-        file.write_all(&bytes)?;
+        file.write_all(bytes)?;
         file.sync_all()?;
     }
     std::fs::rename(tmp, path)?;
@@ -367,4 +836,46 @@ fn generate_token() -> io::Result<String> {
     getrandom::fill(&mut bytes)
         .map_err(|err| io::Error::other(format!("OS randomness unavailable: {err}")))?;
     Ok(hex::encode(bytes))
+}
+
+fn generate_session_id() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::fill(&mut bytes).is_ok() {
+        hex::encode(bytes)
+    } else {
+        format!(
+            "sess-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        )
+    }
+}
+
+/// Builds a JSON-friendly summary of [`kirin_core::analysis::AnalysisOptions`].
+pub fn summarize_analysis_options(
+    opts: &kirin_core::analysis::AnalysisOptions,
+) -> AnalysisOptionsSummary {
+    let lanes = match opts.lanes {
+        kirin_core::analysis::Lanes::Automatic => "automatic".to_owned(),
+        kirin_core::analysis::Lanes::Fixed(n) => n.to_string(),
+    };
+    let svd = opts.svd.as_deref().map(|id| {
+        crate::project::registered_name(id).unwrap_or_else(|| id.to_owned())
+    });
+    AnalysisOptionsSummary {
+        dwarf: opts.dwarf,
+        pdb: opts.pdb,
+        lanes,
+        folder: opts.folder,
+        signatures: opts
+            .signatures
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect(),
+        entry: opts.entry.map(|a| format!("0x{a:x}")),
+        svd,
+    }
 }

@@ -11,8 +11,8 @@ use kirin_core::{
 use kirin_extension_protocol::{
     CallError, Permission,
     data::{
-        ArrayType, Call, Classification, ClassifiedRange, DataType, Return, Scalar, StringEncoding,
-        TypedData,
+        ArrayType, Call, Classification, ClassifiedRange, DataType, DefinedData, Return, Scalar,
+        StringEncoding, TypedData,
     },
 };
 
@@ -99,6 +99,29 @@ impl Session<'_> {
                     Ok(()) => Return::Defined(Ok(range)),
                     Err(msg) => Return::Defined(Err(CallError::Invalid(msg))),
                 }
+            }
+            Call::Items { start, limit } => {
+                let pos = self.program.data.partition_point(|d| d.address < start);
+                let items = self.program.data[pos..]
+                    .iter()
+                    .take(limit.min(PAGE) as usize)
+                    .map(|d| DefinedData {
+                        address: d.address,
+                        length: d.bytes.len() as u64,
+                        label: self.name(d.address).unwrap_or_else(|| d.label.clone()),
+                        display: d.display.clone(),
+                    })
+                    .collect();
+                Return::Items(items)
+            }
+            Call::ItemAt(address) => {
+                let item = self.program.data_at(address).map(|d| DefinedData {
+                    address: d.address,
+                    length: d.bytes.len() as u64,
+                    label: self.name(d.address).unwrap_or_else(|| d.label.clone()),
+                    display: d.display.clone(),
+                });
+                Return::Item(item)
             }
         }
     }

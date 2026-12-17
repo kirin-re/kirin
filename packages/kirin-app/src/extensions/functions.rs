@@ -71,6 +71,31 @@ impl Session<'_> {
                 let nr = self.effective_functions().get(&entry).map(|f| f.noreturn);
                 Return::IsNoreturn(nr)
             }
+            Call::Callers(entry) => {
+                let mut callers = std::collections::BTreeSet::new();
+                for reference in self.references.incoming(entry) {
+                    if reference.kind != kirin_core::program::ReferenceKind::Call {
+                        continue;
+                    }
+                    if let Some(caller) = self.program.function_at(reference.source) {
+                        callers.insert(caller.start);
+                    }
+                }
+                Return::Addresses(callers.into_iter().collect())
+            }
+            Call::Callees(entry) => {
+                let mut callees = std::collections::BTreeSet::new();
+                if let Some(func) = self.program.functions.starting_at(entry) {
+                    for block in &func.blocks {
+                        for reference in self.references.outgoing_in(block.start..block.end) {
+                            if reference.kind == kirin_core::program::ReferenceKind::Call {
+                                callees.insert(reference.target);
+                            }
+                        }
+                    }
+                }
+                Return::Addresses(callees.into_iter().collect())
+            }
             Call::CreateFunction { entry, end, name } => {
                 if !self.has_permission(Permission::EditProject) {
                     return Return::Edited(Err(CallError::Denied(Permission::EditProject)));

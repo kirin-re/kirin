@@ -100,7 +100,7 @@ fn handle_mcp_single(msg: Value, state: &ServerState) -> Option<Value> {
                     "name": "kirin",
                     "version": env!("CARGO_PKG_VERSION"),
                 },
-                "instructions": "Kirin reverse-engineering workbench. All program-scoped tools accept an optional `image` parameter and default to the currently focused program. Addresses accept hex strings (e.g. \"0x401000\") or integers."
+                "instructions": "Kirin reverse-engineering workbench. All program-scoped tools accept an optional `image` parameter and default to the currently focused program. Addresses accept hex strings (e.g. \"0x401000\"), integers, or symbol/function names (e.g. \"main\")."
             }),
         )),
         "ping" => Some(jsonrpc_ok(id, json!({}))),
@@ -124,7 +124,7 @@ fn handle_mcp_single(msg: Value, state: &ServerState) -> Option<Value> {
                 .unwrap_or_else(|| json!({}));
             match tools::dispatch(name, &arguments, state) {
                 Ok(value) => {
-                    let text = serde_json::to_string_pretty(&value)
+                    let text = serde_json::to_string(&value)
                         .unwrap_or_else(|_| value.to_string());
                     Some(jsonrpc_ok(
                         id,

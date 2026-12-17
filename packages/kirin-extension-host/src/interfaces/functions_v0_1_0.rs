@@ -63,6 +63,20 @@ impl functions::Host for State {
         }
     }
 
+    fn callers(&mut self, entry: u64) -> wasmtime::Result<Vec<u64>> {
+        match self.call(Call::Functions(proto::Call::Callers(entry)))? {
+            Return::Functions(proto::Return::Addresses(addrs)) => Ok(addrs),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    fn callees(&mut self, entry: u64) -> wasmtime::Result<Vec<u64>> {
+        match self.call(Call::Functions(proto::Call::Callees(entry)))? {
+            Return::Functions(proto::Return::Addresses(addrs)) => Ok(addrs),
+            other => Err(unexpected(other)),
+        }
+    }
+
     fn create_function(
         &mut self,
         entry: u64,

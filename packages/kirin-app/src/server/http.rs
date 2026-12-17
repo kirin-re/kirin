@@ -85,7 +85,7 @@ async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Resp
     }
 
     // 3. Per-session constant-time Bearer token check.
-    if !is_authorized(req.headers(), &state.token) {
+    if !is_authorized(req.headers(), &state.token()) {
         let mut resp = json_error(StatusCode::UNAUTHORIZED, "Missing or invalid Bearer token");
         resp.headers_mut().insert(
             header::WWW_AUTHENTICATE,
@@ -96,6 +96,16 @@ async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Resp
 
     let method = req.method().clone();
     let path = req.uri().path().to_owned();
+    let session_header = req
+        .headers()
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let user_agent = req
+        .headers()
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
 
     match (method, path.as_str()) {
         (Method::GET, "/health") => json_response(
@@ -105,12 +115,26 @@ async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Resp
                 "server": "kirin",
                 "version": env!("CARGO_PKG_VERSION"),
                 "read_only": state.is_read_only(),
+                "sessions": state.sessions_snapshot().len(),
             }),
         ),
         (Method::POST, "/mcp") => {
-            dispatch_json_body(req.into_body(), state, mcp::handle_mcp_payload).await
+            dispatch_json_body(
+                req.into_body(),
+                state,
+                EndpointKind::Mcp {
+                    session_id: session_header,
+                },
+                mcp::handle_mcp_payload,
+            )
+            .await
         }
-        (Method::DELETE, "/mcp") => empty_response(StatusCode::NO_CONTENT),
+        (Method::DELETE, "/mcp") => {
+            if let Some(id) = session_header.as_deref() {
+                state.remove_session(id);
+            }
+            empty_response(StatusCode::NO_CONTENT)
+        }
         (Method::GET, "/mcp") => {
             let mut resp = json_error(
                 StatusCode::METHOD_NOT_ALLOWED,
@@ -123,7 +147,13 @@ async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Resp
             resp
         }
         (Method::POST, "/rpc") => {
-            dispatch_json_body(req.into_body(), state, mcp::handle_rpc_payload).await
+            dispatch_json_body(
+                req.into_body(),
+                state,
+                EndpointKind::Rpc { user_agent },
+                mcp::handle_rpc_payload,
+            )
+            .await
         }
         (_, "/mcp" | "/rpc" | "/health") => {
             json_error(StatusCode::METHOD_NOT_ALLOWED, "Unsupported HTTP method")
@@ -132,9 +162,26 @@ async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Resp
     }
 }
 
+enum EndpointKind {
+    Mcp { session_id: Option<String> },
+    Rpc { user_agent: Option<String> },
+}
+
+struct SessionGuard {
+    state: Arc<ServerState>,
+    session_id: String,
+}
+
+impl Drop for SessionGuard {
+    fn drop(&mut self) {
+        self.state.finish_session_request(&self.session_id);
+    }
+}
+
 async fn dispatch_json_body(
     body: Incoming,
     state: Arc<ServerState>,
+    endpoint: EndpointKind,
     handler: fn(serde_json::Value, &ServerState) -> Option<serde_json::Value>,
 ) -> Response<Full<Bytes>> {
     let limited = Limited::new(body, MAX_BODY_BYTES);
@@ -162,17 +209,91 @@ async fn dispatch_json_body(
         }
     };
 
+    let mut issued_session_id: Option<String> = None;
+    let tracked_id = match endpoint {
+        EndpointKind::Mcp { session_id } => {
+            let rpc_method = value.get("method").and_then(|v| v.as_str());
+            let active_tool = match rpc_method {
+                Some("tools/call") => value
+                    .get("params")
+                    .and_then(|p| p.get("name"))
+                    .and_then(|n| n.as_str())
+                    .map(str::to_owned),
+                _ => None,
+            };
+            let id = if rpc_method == Some("initialize") {
+                let client_name = value
+                    .get("params")
+                    .and_then(|p| p.get("clientInfo"))
+                    .and_then(|c| c.get("name"))
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("MCP client")
+                    .to_owned();
+                let client_version = value
+                    .get("params")
+                    .and_then(|p| p.get("clientInfo"))
+                    .and_then(|c| c.get("version"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned);
+                let id = state.register_mcp_session(
+                    session_id.as_deref(),
+                    client_name,
+                    client_version,
+                );
+                issued_session_id = Some(id.clone());
+                id
+            } else if let Some(id) = session_id {
+                id
+            } else {
+                "mcp-default".to_owned()
+            };
+            state.begin_session_request(&id, "mcp", "MCP client", active_tool);
+            id
+        }
+        EndpointKind::Rpc { user_agent } => {
+            let label = user_agent
+                .as_deref()
+                .and_then(|ua| ua.split_whitespace().next())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("RPC client")
+                .to_owned();
+            let id = format!("rpc:{label}");
+            let active_tool = value
+                .get("method")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned);
+            state.begin_session_request(&id, "rpc", &label, active_tool);
+            id
+        }
+    };
+
     // Tool calls may block on UI bridge roundtrips or decompilation, so run them on Tokio's
     // blocking pool rather than stalling the HTTP accept/IO thread.
-    let result = tokio::task::spawn_blocking(move || handler(value, &state)).await;
-    match result {
+    let worker_state = Arc::clone(&state);
+    let result = tokio::task::spawn_blocking(move || {
+        let _guard = SessionGuard {
+            state: Arc::clone(&worker_state),
+            session_id: tracked_id,
+        };
+        handler(value, &worker_state)
+    })
+    .await;
+
+    let mut resp = match result {
         Ok(Some(reply)) => json_response(StatusCode::OK, &reply),
         Ok(None) => empty_response(StatusCode::ACCEPTED),
         Err(err) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("Worker task failed: {err}"),
         ),
+    };
+    if let Some(id) = issued_session_id
+        && let Ok(val) = header::HeaderValue::from_str(&id)
+    {
+        resp.headers_mut()
+            .insert(header::HeaderName::from_static("mcp-session-id"), val);
     }
+    resp
 }
 
 fn is_authorized(headers: &HeaderMap, expected_token: &str) -> bool {
@@ -220,7 +341,7 @@ fn json_error(status: StatusCode, message: &str) -> Response<Full<Bytes>> {
 }
 
 /// Minimal `hyper::rt::{Read, Write}` adapter for `tokio::net::TcpStream`.
-struct TokioIo(TcpStream);
+pub(crate) struct TokioIo(pub(crate) TcpStream);
 
 impl hyper::rt::Read for TokioIo {
     fn poll_read(
