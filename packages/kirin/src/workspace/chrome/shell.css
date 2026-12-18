@@ -404,6 +404,7 @@
 .kirin-welcome {
     position: relative;
     flex: 1 1 0;
+    min-width: 0;
     min-height: 0;
     display: flex;
     background-color: var(--zui-color-background);
@@ -599,15 +600,13 @@
     white-space: nowrap;
 }
 
-/* A narrow window stacks the cards and the columns. */
-@media (max-width: 719px) {
-    .kirin-welcome__content { padding: 56px 24px; }
-    .kirin-welcome__actions,
-    .kirin-welcome__columns { flex-direction: column; }
-    .kirin-welcome__card { flex: none; }
-    .kirin-welcome__recent,
-    .kirin-welcome__shortcuts { flex: none; width: 100%; }
-}
+/* A narrow panel stacks the cards and the columns. */
+.kirin-welcome.narrow .kirin-welcome__content { padding: 56px 24px; }
+.kirin-welcome.narrow .kirin-welcome__actions,
+.kirin-welcome.narrow .kirin-welcome__columns { flex-direction: column; }
+.kirin-welcome.narrow .kirin-welcome__card { flex: none; }
+.kirin-welcome.narrow .kirin-welcome__recent,
+.kirin-welcome.narrow .kirin-welcome__shortcuts { flex: none; width: 100%; }
 
 /* MCP Server status bar pill and popover */
 

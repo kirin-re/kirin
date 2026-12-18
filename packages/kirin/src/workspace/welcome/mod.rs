@@ -39,10 +39,20 @@ const TIPS: &[&Command] = &[
     &commands::COMMANDS,
 ];
 
+/// Panel width in CSS pixels below which the welcome screen stacks its cards and columns.
+const NARROW_WIDTH: f32 = 720.0;
+
+fn is_narrow(width: Option<f32>) -> bool {
+    matches!(width, Some(width) if width > 0.0 && width < NARROW_WIDTH)
+}
+
 /// Shows the welcome screen for `workspace`'s window.
 #[component]
 pub fn Welcome(workspace: Workspace) -> impl IntoView {
     let (sky, handle) = sky::sky();
+    let panel = NodeRef::new();
+    let panel_size = panel.observe_border_size();
+    let narrow = Memo::new(move |_| is_narrow(panel_size.get().map(|size| size.width.0)));
     let content = NodeRef::new();
     let height = content.observe_border_size();
     let (moved, left, pressed) = (handle.clone(), handle.clone(), handle.clone());
@@ -55,6 +65,8 @@ pub fn Welcome(workspace: Workspace) -> impl IntoView {
     view! {
         box(
             class = "kirin-welcome",
+            class:narrow = move || narrow.get(),
+            node_ref = panel,
             on:pointer_move = move |ev| moved.moved(ev.position),
             on:pointer_leave = move |_| left.left(),
             on:pointer_down = move |ev| pressed.pressed(ev.position)
@@ -335,5 +347,19 @@ fn Shortcuts(workspace: Workspace) -> impl IntoView {
             }
             {rows}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NARROW_WIDTH, is_narrow};
+
+    #[test]
+    fn narrow_layout_tracks_measured_panel_width() {
+        assert!(!is_narrow(None));
+        assert!(!is_narrow(Some(0.0)));
+        assert!(is_narrow(Some(NARROW_WIDTH - 1.0)));
+        assert!(!is_narrow(Some(NARROW_WIDTH)));
+        assert!(!is_narrow(Some(940.0)));
     }
 }
