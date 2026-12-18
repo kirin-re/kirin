@@ -411,11 +411,9 @@ fn MemoryEditor(manager: Manager, bound: Bound) -> impl IntoView {
                         ) {{tr!("memory-restore-loader-layout")}}
                     }
                     box(class = "kirin-spacer") {}
-                    text(class = "kirin-hint") {{move || if manager.busy.get() {
-                        tr!("saving")
-                    } else {
-                        tr!("memory-saved-hint")
-                    }}}
+                    if move || manager.busy.get() {
+                        text(class = "kirin-hint") {{tr!("saving")}}
+                    }
                 }
             }
     }

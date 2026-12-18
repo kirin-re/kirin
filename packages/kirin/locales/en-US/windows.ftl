@@ -10,5 +10,4 @@ memory-program-file = { $name } (program)
 memory-reopen-program = Reopen the program to edit its memory regions
 memory-restore-loader-layout = Restore loader layout
 memory-restore-loader-layout-tip = Discard all region edits for this program
-memory-saved-hint = Edits are saved to the project. The file is never changed.
 

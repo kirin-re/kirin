@@ -125,8 +125,8 @@ types-truncate-title = Truncate { $name } to { $size } bytes?
 # $fields lists the names of the fields.
 types-truncate-description =
     { $count ->
-        [one] 1 field no longer fits in { $size } bytes and will be removed: { $fields }. You can undo this.
-       *[other] { $count } fields no longer fit in { $size } bytes and will be removed: { $fields }. You can undo this.
+        [one] 1 field no longer fits in { $size } bytes and will be removed: { $fields }.
+       *[other] { $count } fields no longer fit in { $size } bytes and will be removed: { $fields }.
     }
 types-truncate-remove =
     { $count ->

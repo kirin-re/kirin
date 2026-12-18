@@ -282,7 +282,6 @@ fn TypeForm(
                     )
                     Hint(text = Signal::derive_local(hint))
                 }
-                Hint(text = tr!("form-type-undo-hint"))
                 ErrorLine(error = submission.error)
             }
             FormFooter(start = move || {

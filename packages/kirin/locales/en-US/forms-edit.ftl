@@ -11,8 +11,8 @@ form-annotation-comment-title = Comment on { $item }
 form-annotation-function-comment-title = Function comment on { $item }
 # $program is the name of the program, and $address is a hexadecimal address.
 form-annotation-subject = { $program } at { $address }
-form-annotation-name-hint = Only your project changes. Clear the field to remove the name.
-form-annotation-comment-hint = Only your project changes. Clear the field to remove the comment.
+form-annotation-name-hint = Clear the field to remove the name.
+form-annotation-comment-hint = Clear the field to remove the comment.
 
 # Renaming and commenting a field of a structure or union. $owner is the name of the type, and
 # $field is the name of the field.

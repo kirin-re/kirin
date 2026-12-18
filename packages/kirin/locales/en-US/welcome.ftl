@@ -5,7 +5,7 @@ welcome-lede = Import a binary or open a project to get started.
 welcome-import-description = Import executables, object files, and raw binaries for analysis.
 welcome-open-description = Continue your work on a previously saved Kirin project.
 welcome-recent-projects = Recent projects
-welcome-clear-recent-tooltip = Clear this list. The project files are not deleted.
+welcome-clear-recent-tooltip = Clear recent projects
 welcome-no-recent-projects = No recent projects
 welcome-no-recent-projects-hint = Projects you save or open appear here.
 # Accessible name of a recent project. $path is the path of the project file.

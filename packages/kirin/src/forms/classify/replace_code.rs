@@ -27,7 +27,7 @@ mod tests {
     fn the_question_counts_instructions() {
         assert_eq!(
             tr!("form-replace-code-description", count = 1),
-            "The selection covers 1 instruction. Defining data removes it. You can undo this."
+            "The selection covers 1 instruction. Defining data removes it."
         );
         assert!(
             tr!("form-replace-code-description", count = 3)
