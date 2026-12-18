@@ -27,19 +27,33 @@ const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const SSE_KEEP_ALIVE_SECS: u64 = 15;
 const SSE_OUTBOUND_BUFFER: usize = 64;
 
-/// Runs the HTTP/1.1 accept loop until `shutdown` signals `true`.
+const GRACEFUL_SHUTDOWN_SECS: u64 = 2;
+
+async fn wait_watch_true(rx: &mut watch::Receiver<bool>) {
+    loop {
+        if *rx.borrow_and_update() {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Runs the HTTP/1.1 accept loop until `shutdown` signals `true`, then closes all sessions and
+/// gracefully drains active connections.
 pub(crate) async fn serve(
     listener: TcpListener,
     state: Arc<ServerState>,
     mut shutdown: watch::Receiver<bool>,
 ) {
+    let mut connections = tokio::task::JoinSet::new();
     loop {
         tokio::select! {
-            changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() {
-                    break;
-                }
+            _ = wait_watch_true(&mut shutdown) => {
+                break;
             }
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
             accepted = listener.accept() => {
                 let (stream, _peer) = match accepted {
                     Ok(conn) => conn,
@@ -49,24 +63,43 @@ pub(crate) async fn serve(
                     }
                 };
                 let conn_state = Arc::clone(&state);
-                let conn_shutdown = shutdown.clone();
-                tokio::spawn(async move {
+                let mut conn_shutdown = shutdown.clone();
+                let req_shutdown = shutdown.clone();
+                connections.spawn(async move {
                     let io = TokioIo(stream);
                     let service = service_fn(move |req| {
                         let st = Arc::clone(&conn_state);
-                        let sd = conn_shutdown.clone();
+                        let sd = req_shutdown.clone();
                         async move { Ok::<_, Infallible>(handle_request(req, st, sd).await) }
                     });
-                    if let Err(err) = http1::Builder::new()
-                        .serve_connection(io, service)
-                        .await
-                    {
-                        log::debug!(target: "kirin::server", "Connection closed: {err}");
+                    let conn = http1::Builder::new().serve_connection(io, service);
+                    tokio::pin!(conn);
+                    tokio::select! {
+                        res = &mut conn => {
+                            if let Err(err) = res {
+                                log::debug!(target: "kirin::server", "Connection closed: {err}");
+                            }
+                        }
+                        _ = wait_watch_true(&mut conn_shutdown) => {
+                            conn.as_mut().graceful_shutdown();
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(GRACEFUL_SHUTDOWN_SECS),
+                                conn,
+                            )
+                            .await;
+                        }
                     }
                 });
             }
         }
     }
+
+    state.close_all_sessions();
+    let _ = tokio::time::timeout(Duration::from_secs(GRACEFUL_SHUTDOWN_SECS), async {
+        while connections.join_next().await.is_some() {}
+    })
+    .await;
+    connections.abort_all();
 }
 
 enum HttpBody {
@@ -135,16 +168,39 @@ fn format_sse_event(ev: &SseEvent) -> Bytes {
     Bytes::from(format!("id: {}\nevent: message\ndata: {json}\n\n", ev.id))
 }
 
+struct SseGuard {
+    state: Arc<ServerState>,
+    session_id: String,
+}
+
+impl Drop for SseGuard {
+    fn drop(&mut self) {
+        self.state.detach_sse(&self.session_id);
+    }
+}
+
 fn open_sse_stream(
     session_id: String,
     state: Arc<ServerState>,
     mut shutdown: watch::Receiver<bool>,
+    session_close: Option<(String, watch::Receiver<bool>)>,
 ) -> Response<HttpBody> {
     let (tx, rx) = mpsc::channel::<Bytes>(SSE_OUTBOUND_BUFFER);
     let mut events_rx = state.events.subscribe_stream();
     let sid_filter = session_id.clone();
 
     tokio::spawn(async move {
+        let (_guard, mut close_rx) = match session_close {
+            Some((tracked_id, close_rx)) => (
+                Some(SseGuard {
+                    state: Arc::clone(&state),
+                    session_id: tracked_id,
+                }),
+                Some(close_rx),
+            ),
+            None => (None, None),
+        };
+
         // Send an initial comment immediately so HTTP response headers flush without waiting.
         if tx
             .send(Bytes::from_static(b": connected\n\n"))
@@ -159,10 +215,20 @@ fn open_sse_stream(
 
         loop {
             tokio::select! {
-                changed = shutdown.changed() => {
-                    if changed.is_err() || *shutdown.borrow() {
-                        break;
+                _ = wait_watch_true(&mut shutdown) => {
+                    break;
+                }
+                _ = async {
+                    if let Some(rx) = close_rx.as_mut() {
+                        wait_watch_true(rx).await;
+                    } else {
+                        std::future::pending::<()>().await;
                     }
+                } => {
+                    break;
+                }
+                _ = tx.closed() => {
+                    break;
                 }
                 _ = keep_alive.tick() => {
                     if tx.send(Bytes::from_static(b": keep-alive\n\n")).await.is_err() {
@@ -282,10 +348,17 @@ async fn handle_request(
             .await
         }
         (Method::DELETE, "/mcp") => {
-            if let Some(id) = session_header.as_deref() {
-                state.remove_session(id);
+            let Some(id) = session_header.as_deref().filter(|s| !s.is_empty()) else {
+                return json_error(
+                    StatusCode::BAD_REQUEST,
+                    "DELETE /mcp requires Mcp-Session-Id header",
+                );
+            };
+            if state.remove_session(id) {
+                empty_response(StatusCode::NO_CONTENT)
+            } else {
+                json_error(StatusCode::NOT_FOUND, "Unknown or terminated MCP session")
             }
-            empty_response(StatusCode::NO_CONTENT)
         }
         (Method::GET, "/mcp") => {
             let accepts_sse = accept_header
@@ -297,10 +370,23 @@ async fn handle_request(
                     "GET /mcp requires Accept: text/event-stream",
                 );
             }
-            let sid = session_header
-                .or_else(|| state.most_recent_mcp_session_id())
-                .unwrap_or_else(|| super::DEFAULT_MCP_SESSION_ID.to_owned());
-            open_sse_stream(sid, state, shutdown)
+            if let Some(sid) = session_header.filter(|s| !s.is_empty()) {
+                let Some(close_rx) = state.attach_sse(&sid) else {
+                    return json_error(StatusCode::NOT_FOUND, "Unknown or terminated MCP session");
+                };
+                open_sse_stream(sid.clone(), state, shutdown, Some((sid, close_rx)))
+            } else if let Some(sid) = state.most_recent_mcp_session_id()
+                && let Some(close_rx) = state.attach_sse(&sid)
+            {
+                open_sse_stream(sid.clone(), state, shutdown, Some((sid, close_rx)))
+            } else {
+                open_sse_stream(
+                    super::DEFAULT_MCP_SESSION_ID.to_owned(),
+                    state,
+                    shutdown,
+                    None,
+                )
+            }
         }
         (Method::POST, "/rpc") => {
             dispatch_json_body(
@@ -387,7 +473,7 @@ async fn dispatch_json_body(
                     .map(str::to_owned),
                 _ => None,
             };
-            let id = if rpc_method == Some("initialize") {
+            if rpc_method == Some("initialize") {
                 let client_name = value
                     .get("params")
                     .and_then(|p| p.get("clientInfo"))
@@ -403,23 +489,23 @@ async fn dispatch_json_body(
                     .map(str::to_owned);
                 let id =
                     state.register_mcp_session(session_id.as_deref(), client_name, client_version);
+                state.begin_session_request(&id, "mcp", "MCP client", active_tool);
                 issued_session_id = Some(id.clone());
                 Some(id)
-            } else if let Some(id) = session_id {
+            } else if let Some(id) = session_id.filter(|s| !s.is_empty()) {
+                if !state.try_begin_existing_session(&id, active_tool) {
+                    return json_error(StatusCode::NOT_FOUND, "Unknown or terminated MCP session");
+                }
                 Some(id)
             } else if is_sessionless_probe(&value) {
                 None
             } else {
-                Some(
-                    state
-                        .most_recent_mcp_session_id()
-                        .unwrap_or_else(|| super::DEFAULT_MCP_SESSION_ID.to_owned()),
-                )
-            };
-            if let Some(ref id) = id {
-                state.begin_session_request(id, "mcp", "MCP client", active_tool);
+                let id = state
+                    .most_recent_mcp_session_id()
+                    .unwrap_or_else(|| super::DEFAULT_MCP_SESSION_ID.to_owned());
+                state.begin_session_request(&id, "mcp", "MCP client", active_tool);
+                Some(id)
             }
-            id
         }
         EndpointKind::Rpc { user_agent } => {
             let label = user_agent

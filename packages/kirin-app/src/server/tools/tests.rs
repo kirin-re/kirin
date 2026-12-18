@@ -1006,7 +1006,29 @@ fn mcp_sse_stream_notifications_progress_logging_and_cancellation() {
     );
     assert_eq!(status, 406);
 
-    let sid = "sse-test-session";
+    // Initialize a session first so Mcp-Session-Id is registered.
+    let init_body = serde_json::to_string(&json!({
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "sse-test", "version": "1.0" }
+        }
+    }))
+    .unwrap();
+    let (init_st, _) = http_raw(
+        info.port,
+        &format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{init_body}",
+            info.port,
+            info.token,
+            init_body.len()
+        ),
+    );
+    assert_eq!(init_st, 200);
+    let sid = server.sessions()[0].id.clone();
 
     // Open a live GET /mcp SSE stream on a dedicated TCP connection.
     let mut sse_stream = TcpStream::connect(("127.0.0.1", info.port)).unwrap();
@@ -1225,4 +1247,220 @@ fn stdio_bridge_forwards_mcp_and_cleans_up_session() {
 
     server.stop();
     let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn mcp_session_termination_closes_sse_and_rejects_stale_session_ids() {
+    use std::io::BufRead;
+    use std::time::Duration;
+    let host = Arc::new(MockHost::new());
+    let mut server = ServerHandle::start(
+        host,
+        ServerConfig {
+            port: 0,
+            read_only: true,
+            discovery_path: None,
+            token_path: None,
+        },
+    )
+    .unwrap();
+    let info = server.info();
+
+    // DELETE without Mcp-Session-Id is 400; unknown session on DELETE/POST/GET is 404.
+    let (st, _) = http_raw(
+        info.port,
+        &format!(
+            "DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+            info.port, info.token
+        ),
+    );
+    assert_eq!(st, 400);
+
+    let (st, _) = http_raw(
+        info.port,
+        &format!(
+            "DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nMcp-Session-Id: nonexistent\r\nConnection: close\r\n\r\n",
+            info.port, info.token
+        ),
+    );
+    assert_eq!(st, 404);
+
+    let (st, _) = http_raw(
+        info.port,
+        &format!(
+            "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nAccept: text/event-stream\r\nMcp-Session-Id: nonexistent\r\nConnection: close\r\n\r\n",
+            info.port, info.token
+        ),
+    );
+    assert_eq!(st, 404);
+
+    let ping_body = serde_json::to_string(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list",
+        "params": {}
+    }))
+    .unwrap();
+    let (st, _) = http_raw(
+        info.port,
+        &format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nMcp-Session-Id: nonexistent\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ping_body}",
+            info.port,
+            info.token,
+            ping_body.len()
+        ),
+    );
+    assert_eq!(st, 404);
+    assert!(
+        server.sessions().is_empty(),
+        "404 must not resurrect a session"
+    );
+
+    // Helper: initialize a session and open an attached SSE stream.
+    let init_and_open_sse = |client_name: &str| -> (String, std::io::BufReader<TcpStream>) {
+        let init_body = serde_json::to_string(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": { "name": client_name, "version": "1.0" }
+            }
+        }))
+        .unwrap();
+        let (st, _) = http_raw(
+            info.port,
+            &format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{init_body}",
+                info.port,
+                info.token,
+                init_body.len()
+            ),
+        );
+        assert_eq!(st, 200);
+        let sid = server
+            .sessions()
+            .into_iter()
+            .find(|s| s.client_name == client_name)
+            .expect("session registered")
+            .id;
+
+        let mut stream = TcpStream::connect(("127.0.0.1", info.port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let req = format!(
+            "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nAccept: text/event-stream\r\nMcp-Session-Id: {sid}\r\n\r\n",
+            info.port, info.token
+        );
+        stream.write_all(req.as_bytes()).unwrap();
+        stream.flush().unwrap();
+
+        let mut reader = std::io::BufReader::new(stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.contains("200"), "unexpected SSE status: {line}");
+        // Drain headers + initial `: connected` chunk.
+        loop {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            if line.contains(": connected") {
+                break;
+            }
+        }
+        (sid, reader)
+    };
+
+    // 1. DELETE /mcp immediately closes the attached SSE stream and invalidates the session ID.
+    let (sid1, mut sse1) = init_and_open_sse("client-delete");
+    let (st, _) = http_raw(
+        info.port,
+        &format!(
+            "DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nMcp-Session-Id: {sid1}\r\nConnection: close\r\n\r\n",
+            info.port, info.token
+        ),
+    );
+    assert_eq!(st, 204);
+
+    // Chunked SSE stream terminates with `0\r\n\r\n` immediately after DELETE.
+    let mut saw_chunked_eof = false;
+    for _ in 0..8 {
+        let mut line = String::new();
+        let n = sse1.read_line(&mut line).unwrap();
+        if n == 0 || line == "0\r\n" {
+            saw_chunked_eof = true;
+            break;
+        }
+    }
+    assert!(
+        saw_chunked_eof,
+        "DELETE /mcp must close the SSE stream immediately"
+    );
+
+    let (st, _) = http_raw(
+        info.port,
+        &format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nMcp-Session-Id: {sid1}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ping_body}",
+            info.port,
+            info.token,
+            ping_body.len()
+        ),
+    );
+    assert_eq!(st, 404);
+    assert!(server.sessions().is_empty());
+
+    // 2. UI disconnect_session() immediately closes the SSE stream and invalidates the session ID.
+    let (sid2, mut sse2) = init_and_open_sse("client-ui-disconnect");
+    server.disconnect_session(&sid2);
+
+    let mut saw_chunked_eof = false;
+    for _ in 0..8 {
+        let mut line = String::new();
+        let n = sse2.read_line(&mut line).unwrap();
+        if n == 0 || line == "0\r\n" {
+            saw_chunked_eof = true;
+            break;
+        }
+    }
+    assert!(
+        saw_chunked_eof,
+        "disconnect_session must close the SSE stream immediately"
+    );
+
+    let (st, _) = http_raw(
+        info.port,
+        &format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nMcp-Session-Id: {sid2}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ping_body}",
+            info.port,
+            info.token,
+            ping_body.len()
+        ),
+    );
+    assert_eq!(st, 404);
+    assert!(server.sessions().is_empty());
+
+    // 3. Server stop closes remaining open SSE streams cleanly without hanging.
+    let (_sid3, mut sse3) = init_and_open_sse("client-shutdown");
+    server.stop();
+    let mut saw_eof = false;
+    for _ in 0..8 {
+        let mut line = String::new();
+        match sse3.read_line(&mut line) {
+            Ok(0) => {
+                saw_eof = true;
+                break;
+            }
+            Ok(_) if line == "0\r\n" => {
+                saw_eof = true;
+                break;
+            }
+            Ok(_) => continue,
+            Err(_) => {
+                saw_eof = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_eof, "server.stop() must close open SSE streams");
 }

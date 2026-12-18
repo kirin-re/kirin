@@ -112,6 +112,7 @@ enum BridgeReply {
 
 enum ForwardError {
     Retryable(String),
+    SessionExpired(String),
     Fatal(String),
 }
 
@@ -133,6 +134,10 @@ async fn forward_with_retry(
             }
             Ok(reply)
         }
+        Err(ForwardError::SessionExpired(msg)) => {
+            *session_id = None;
+            Err(msg)
+        }
         Err(ForwardError::Fatal(msg)) => Err(msg),
         Err(ForwardError::Retryable(_)) => {
             *cached = None;
@@ -144,6 +149,10 @@ async fn forward_with_retry(
                         *session_id = Some(sid);
                     }
                     Ok(reply)
+                }
+                Err(ForwardError::SessionExpired(msg)) => {
+                    *session_id = None;
+                    Err(msg)
                 }
                 Err(ForwardError::Retryable(msg) | ForwardError::Fatal(msg)) => Err(msg),
             }
@@ -215,6 +224,11 @@ async fn post_mcp(
     if status == StatusCode::UNAUTHORIZED {
         return Err(ForwardError::Retryable(
             "Kirin server rejected Bearer token (401 Unauthorized)".into(),
+        ));
+    }
+    if status == StatusCode::NOT_FOUND && session_id.is_some() {
+        return Err(ForwardError::SessionExpired(
+            "Kirin MCP session was closed or expired; re-initialize to reconnect".into(),
         ));
     }
     if matches!(status, StatusCode::ACCEPTED | StatusCode::NO_CONTENT) || body.is_empty() {

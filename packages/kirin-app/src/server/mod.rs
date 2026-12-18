@@ -478,7 +478,9 @@ struct TrackedSession {
     transport: String,
     request_count: u64,
     active_tool: Option<String>,
+    active_sse: usize,
     last_seen: Instant,
+    close_tx: watch::Sender<bool>,
 }
 
 impl ServerInfo {
@@ -547,18 +549,23 @@ impl ServerState {
                 }
                 s.last_seen = now;
             })
-            .or_insert_with(|| TrackedSession {
-                id: id.clone(),
-                client_name: if client_name.is_empty() {
-                    "MCP client".to_owned()
-                } else {
-                    client_name
-                },
-                client_version,
-                transport: "mcp".to_owned(),
-                request_count: 0,
-                active_tool: None,
-                last_seen: now,
+            .or_insert_with(|| {
+                let (close_tx, _) = watch::channel(false);
+                TrackedSession {
+                    id: id.clone(),
+                    client_name: if client_name.is_empty() {
+                        "MCP client".to_owned()
+                    } else {
+                        client_name
+                    },
+                    client_version,
+                    transport: "mcp".to_owned(),
+                    request_count: 0,
+                    active_tool: None,
+                    active_sse: 0,
+                    last_seen: now,
+                    close_tx,
+                }
             });
         self.session_rev.fetch_add(1, Ordering::Release);
         id
@@ -572,11 +579,27 @@ impl ServerState {
                 s.transport == "mcp"
                     && s.id != DEFAULT_MCP_SESSION_ID
                     && (s.active_tool.is_some()
+                        || s.active_sse > 0
                         || now.saturating_duration_since(s.last_seen).as_secs()
                             < SESSION_IDLE_PRUNE_SECS)
             })
             .max_by_key(|s| s.last_seen)
             .map(|s| s.id.clone())
+    }
+
+    /// Marks an existing session as executing a request; returns `false` if the session is unknown
+    /// or has already been terminated.
+    pub fn try_begin_existing_session(&self, id: &str, tool: Option<String>) -> bool {
+        let now = Instant::now();
+        let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = map.get_mut(id) else {
+            return false;
+        };
+        entry.request_count = entry.request_count.saturating_add(1);
+        entry.active_tool = tool;
+        entry.last_seen = now;
+        self.session_rev.fetch_add(1, Ordering::Release);
+        true
     }
 
     pub fn begin_session_request(
@@ -588,14 +611,19 @@ impl ServerState {
     ) {
         let now = Instant::now();
         let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
-        let entry = map.entry(id.to_owned()).or_insert_with(|| TrackedSession {
-            id: id.to_owned(),
-            client_name: fallback_name.to_owned(),
-            client_version: None,
-            transport: transport.to_owned(),
-            request_count: 0,
-            active_tool: None,
-            last_seen: now,
+        let entry = map.entry(id.to_owned()).or_insert_with(|| {
+            let (close_tx, _) = watch::channel(false);
+            TrackedSession {
+                id: id.to_owned(),
+                client_name: fallback_name.to_owned(),
+                client_version: None,
+                transport: transport.to_owned(),
+                request_count: 0,
+                active_tool: None,
+                active_sse: 0,
+                last_seen: now,
+                close_tx,
+            }
         });
         entry.request_count = entry.request_count.saturating_add(1);
         entry.active_tool = tool;
@@ -612,41 +640,98 @@ impl ServerState {
         }
     }
 
-    pub fn remove_session(&self, id: &str) {
+    /// Attaches a live SSE stream to an existing session, returning a receiver that signals `true`
+    /// when the session is terminated. Returns `None` if `id` is unknown or already closed.
+    pub fn attach_sse(&self, id: &str) -> Option<watch::Receiver<bool>> {
         let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
-        if map.remove(id).is_some() {
-            self.session_rev.fetch_add(1, Ordering::Release);
-        }
-        drop(map);
-        self.events.remove_session(id);
+        let entry = map.get_mut(id)?;
+        entry.active_sse = entry.active_sse.saturating_add(1);
+        entry.last_seen = Instant::now();
+        let rx = entry.close_tx.subscribe();
+        self.session_rev.fetch_add(1, Ordering::Release);
+        Some(rx)
     }
 
-    pub fn remove_client_group(&self, id: &str) {
+    /// Detaches a closed SSE stream from `id`.
+    pub fn detach_sse(&self, id: &str) {
         let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
-        let Some(target) = map.get(id) else {
-            return;
-        };
-        let key = (
-            target.transport.clone(),
-            target.client_name.clone(),
-            target.client_version.clone(),
-        );
-        let removed_ids: Vec<String> = map
-            .iter()
-            .filter(|(_, s)| {
-                s.transport == key.0 && s.client_name == key.1 && s.client_version == key.2
-            })
-            .map(|(sid, _)| sid.clone())
-            .collect();
-        if !removed_ids.is_empty() {
-            for sid in &removed_ids {
-                map.remove(sid);
-            }
+        if let Some(entry) = map.get_mut(id) {
+            entry.active_sse = entry.active_sse.saturating_sub(1);
+            entry.last_seen = Instant::now();
             self.session_rev.fetch_add(1, Ordering::Release);
         }
-        drop(map);
-        for sid in removed_ids {
-            self.events.remove_session(&sid);
+    }
+
+    /// Terminates a single session, closing any attached SSE streams and clearing its event state.
+    /// Returns `true` if the session existed.
+    pub fn remove_session(&self, id: &str) -> bool {
+        let removed = {
+            let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+            let entry = map.remove(id);
+            if entry.is_some() {
+                self.session_rev.fetch_add(1, Ordering::Release);
+            }
+            entry
+        };
+        if let Some(session) = removed {
+            let _ = session.close_tx.send(true);
+            self.events.remove_session(id);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Terminates every session belonging to the same client identity as `id`, closing all
+    /// attached SSE streams immediately.
+    pub fn remove_client_group(&self, id: &str) {
+        let removed: Vec<TrackedSession> = {
+            let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+            let Some(target) = map.get(id) else {
+                return;
+            };
+            let key = (
+                target.transport.clone(),
+                target.client_name.clone(),
+                target.client_version.clone(),
+            );
+            let ids: Vec<String> = map
+                .iter()
+                .filter(|(_, s)| {
+                    s.transport == key.0 && s.client_name == key.1 && s.client_version == key.2
+                })
+                .map(|(sid, _)| sid.clone())
+                .collect();
+            let mut entries = Vec::with_capacity(ids.len());
+            for sid in ids {
+                if let Some(entry) = map.remove(&sid) {
+                    entries.push(entry);
+                }
+            }
+            if !entries.is_empty() {
+                self.session_rev.fetch_add(1, Ordering::Release);
+            }
+            entries
+        };
+        for session in removed {
+            let _ = session.close_tx.send(true);
+            self.events.remove_session(&session.id);
+        }
+    }
+
+    /// Terminates every tracked session and closes all attached SSE streams (used on server stop).
+    pub fn close_all_sessions(&self) {
+        let removed: Vec<TrackedSession> = {
+            let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+            if map.is_empty() {
+                return;
+            }
+            self.session_rev.fetch_add(1, Ordering::Release);
+            map.drain().map(|(_, s)| s).collect()
+        };
+        for session in removed {
+            let _ = session.close_tx.send(true);
+            self.events.remove_session(&session.id);
         }
     }
 
@@ -656,13 +741,24 @@ impl ServerState {
 
     pub fn sessions_snapshot(&self) -> Vec<ClientSessionInfo> {
         let now = Instant::now();
+        let mut expired = Vec::new();
         let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
-        let before = map.len();
-        map.retain(|_, s| {
-            s.active_tool.is_some()
-                || now.saturating_duration_since(s.last_seen).as_secs() < SESSION_IDLE_PRUNE_SECS
-        });
-        if map.len() != before {
+        let expired_ids: Vec<String> = map
+            .iter()
+            .filter(|(_, s)| {
+                s.active_tool.is_none()
+                    && s.active_sse == 0
+                    && now.saturating_duration_since(s.last_seen).as_secs()
+                        >= SESSION_IDLE_PRUNE_SECS
+            })
+            .map(|(sid, _)| sid.clone())
+            .collect();
+        for sid in expired_ids {
+            if let Some(entry) = map.remove(&sid) {
+                expired.push(entry);
+            }
+        }
+        if !expired.is_empty() {
             self.session_rev.fetch_add(1, Ordering::Release);
         }
 
@@ -709,6 +805,11 @@ impl ServerState {
         }
 
         let mut out: Vec<ClientSessionInfo> = grouped.into_values().map(|(_, info)| info).collect();
+        drop(map);
+        for session in expired {
+            let _ = session.close_tx.send(true);
+            self.events.remove_session(&session.id);
+        }
         out.sort_by(|a, b| {
             b.active_tool
                 .is_some()
@@ -812,6 +913,7 @@ impl ServerHandle {
                         }
                     }
                 });
+                runtime.shutdown_timeout(std::time::Duration::from_secs(2));
             })?;
         handle.runtime_thread = Some(thread);
         Ok(handle)
