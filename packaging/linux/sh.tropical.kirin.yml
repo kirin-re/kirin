@@ -19,8 +19,13 @@ finish-args:
   - --filesystem=host:ro
   # The host's /usr/lib/debug, which Kirin searches at /run/host/usr/lib/debug.
   - --filesystem=host-os:ro
+  # Share the host network namespace so host AI agents and scripts can reach the loopback MCP/RPC
+  # server on 127.0.0.1.
+  - --share=network
   # Show in Folder asks the file manager to select the file.
   - --talk-name=org.freedesktop.FileManager1
+  # The embedded terminal uses flatpak-spawn --host to launch the user's host shell.
+  - --talk-name=org.freedesktop.Flatpak
 modules:
   - name: kirin
     buildsystem: simple

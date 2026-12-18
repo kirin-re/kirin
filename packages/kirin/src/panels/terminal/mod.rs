@@ -345,38 +345,64 @@ fn terminal_config_from_prefs(prefs: &Preferences) -> TerminalConfig {
 /// Builds the shell `CommandBuilder` with working directory and Kirin MCP/RPC env vars.
 fn build_shell_command(prefs: &Preferences, app: &App) -> CommandBuilder {
     let shell = default_shell(&prefs.terminal.shell);
-    let mut cmd = CommandBuilder::new(&shell);
-    cmd.env("TERM", "xterm-256color");
-    cmd.env("COLORTERM", "truecolor");
-
-    if let Ok(exe) = std::env::current_exe() {
-        cmd.env("KIRIN_BIN", exe);
-    }
+    let mut env_vars = vec![
+        ("TERM".to_owned(), "xterm-256color".to_owned()),
+        ("COLORTERM".to_owned(), "truecolor".to_owned()),
+    ];
 
     if let ServerStatus::Running(info) = app.server.status.get_untracked() {
-        cmd.env("KIRIN_MCP_URL", &info.mcp_url);
-        cmd.env("KIRIN_RPC_URL", &info.rpc_url);
-        cmd.env("KIRIN_SERVER_PORT", info.port.to_string());
-        cmd.env("KIRIN_SERVER_TOKEN", &info.token);
-        cmd.env(
-            "KIRIN_SERVER_READ_ONLY",
-            if info.read_only { "1" } else { "0" },
-        );
+        env_vars.push(("KIRIN_MCP_URL".to_owned(), info.mcp_url));
+        env_vars.push(("KIRIN_RPC_URL".to_owned(), info.rpc_url));
+        env_vars.push(("KIRIN_SERVER_PORT".to_owned(), info.port.to_string()));
+        env_vars.push(("KIRIN_SERVER_TOKEN".to_owned(), info.token));
+        env_vars.push((
+            "KIRIN_SERVER_READ_ONLY".to_owned(),
+            if info.read_only { "1" } else { "0" }.to_owned(),
+        ));
     }
 
     let (active_image, project_dir, fallback_dir) = active_workspace_paths(app);
     if let Some(image) = active_image {
-        cmd.env("KIRIN_ACTIVE_IMAGE", image);
+        env_vars.push(("KIRIN_ACTIVE_IMAGE".to_owned(), image));
     }
     if let Some(dir) = &project_dir {
-        cmd.env("KIRIN_PROJECT_DIR", dir);
+        env_vars.push((
+            "KIRIN_PROJECT_DIR".to_owned(),
+            dir.to_string_lossy().into_owned(),
+        ));
     }
-    if let Some(cwd) = project_dir
+    let cwd = project_dir
         .or(fallback_dir)
         .or_else(dirs::home_dir)
-        .or_else(|| std::env::current_dir().ok())
-    {
-        cmd.cwd(cwd);
+        .or_else(|| std::env::current_dir().ok());
+
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("FLATPAK_ID").is_some() {
+        // Run the user's host shell instead of a shell inside the read-only Flatpak sandbox.
+        // KIRIN_BIN is omitted because /app/bin/kirin is not reachable from the host.
+        let mut cmd = CommandBuilder::new("flatpak-spawn");
+        cmd.arg("--host");
+        if let Some(dir) = cwd {
+            let mut flag = std::ffi::OsString::from("--directory=");
+            flag.push(dir);
+            cmd.arg(flag);
+        }
+        for (key, value) in env_vars {
+            cmd.arg(format!("--env={key}={value}"));
+        }
+        cmd.arg(&shell);
+        return cmd;
+    }
+
+    let mut cmd = CommandBuilder::new(&shell);
+    if let Ok(exe) = std::env::current_exe() {
+        cmd.env("KIRIN_BIN", exe);
+    }
+    for (key, value) in env_vars {
+        cmd.env(key, value);
+    }
+    if let Some(dir) = cwd {
+        cmd.cwd(dir);
     }
 
     cmd
