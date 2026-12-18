@@ -96,9 +96,11 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
         )
     });
     let knowledge = crate::project::knowledge::snapshot(&program.image);
-    let pcode = (model.representation.get_untracked()
-        == kirin_app::pcode::Representation::Pcode)
-        .then(|| app.hub.pcode_for_untracked(&program.image, program.revision))
+    let pcode = (model.representation.get_untracked() == kirin_app::pcode::Representation::Pcode)
+        .then(|| {
+            app.hub
+                .pcode_for_untracked(&program.image, program.revision)
+        })
         .flatten();
     let put = |text: String| {
         if let Some(clipboard) = clipboard {

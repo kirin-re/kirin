@@ -16,9 +16,9 @@ mod zoom;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::widgets::graph::motion::Coast;
 use crate::state::hub::WindowKey;
 use crate::state::reactive::Shared;
+use crate::widgets::graph::motion::Coast;
 use kirin_app::navigation::{PanelId, Presentation};
 use kirin_app::pcode::Representation;
 use kirin_app::program_view::ProgramView;
@@ -304,18 +304,15 @@ impl ProgramModel {
         let rows = viewport.rows;
         let distance = target.distance_from(from);
         self.scroll_target.set_value(Some(target));
-        self.scroll_motion.run(
-            &timers,
-            crate::widgets::graph::motion::DURATION,
-            move |p| {
+        self.scroll_motion
+            .run(&timers, crate::widgets::graph::motion::DURATION, move |p| {
                 let top = if p >= 1.0 {
                     target
                 } else {
                     from.advance(distance * p, rows)
                 };
                 self.set_top(top);
-            },
-        );
+            });
     }
 
     /// Continues moving the listing with `coast` after a touchpad gesture lifts.

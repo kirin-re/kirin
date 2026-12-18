@@ -183,15 +183,13 @@ pub fn start(model: ProgramModel) {
                 view.listing = next;
             });
             if let Some(addr) = top_address
-                && let Some(new_row) = model.view.with_untracked(|v| v.listing.row_for_address(addr))
+                && let Some(new_row) = model
+                    .view
+                    .with_untracked(|v| v.listing.row_for_address(addr))
             {
-                model.scroll_to(
-                    model
-                        .viewport_untracked()
-                        .clamp(kirin_app::program_view::linear::scroll::Position::at(
-                            new_row,
-                        )),
-                );
+                model.scroll_to(model.viewport_untracked().clamp(
+                    kirin_app::program_view::linear::scroll::Position::at(new_row),
+                ));
             }
         }
     });

@@ -260,7 +260,10 @@ mod tests {
         };
         let mut pcode = crate::pcode::Pcode::default();
         for instr in program.instructions.iter().take(4) {
-            pcode.insert_ops(instr.address, Arc::from(vec![op.clone(), op.clone(), op.clone()]));
+            pcode.insert_ops(
+                instr.address,
+                Arc::from(vec![op.clone(), op.clone(), op.clone()]),
+            );
         }
 
         let mut listing = Listing::new(&program).expect("listing");

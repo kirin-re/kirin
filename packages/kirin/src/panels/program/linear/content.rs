@@ -7,12 +7,11 @@ use std::sync::Arc;
 
 use kirin_app::assembly::{self, Kind, Line};
 use kirin_app::knowledge::Knowledge;
+use kirin_app::pcode::Pcode;
 use kirin_app::program_view::linear::text;
 use kirin_app::program_view::linear::{Fold, Listing, Row};
 use kirin_app::references::Index as References;
-use kirin_app::pcode::Pcode;
 use kirin_core::program::Program;
-
 
 //
 // MARK: Row data
@@ -341,9 +340,7 @@ fn body(source: &Source, row: &Row) -> Option<Body> {
     let unlinked = |line: Line| Some((line, Vec::new(), Vec::new()));
     let (line, data_target) = match row {
         Row::Pcode {
-            address,
-            op_index,
-            ..
+            address, op_index, ..
         } => {
             if let Some(pcode_line) = source
                 .pcode
@@ -531,7 +528,10 @@ pub fn build_row(source: &Source, index: u64, row: &Row) -> RowData {
     };
     let continuation = matches!(row, Row::Pcode { op_index, .. } if *op_index > 0);
     let label = (!continuation)
-        .then(|| inline_label(source, row, index, parts[0].is_some()).map(|label| assembly::label(&label)))
+        .then(|| {
+            inline_label(source, row, index, parts[0].is_some())
+                .map(|label| assembly::label(&label))
+        })
         .flatten();
     let (body, links, imported) = match body(source, row) {
         Some((line, links, imported)) => (Some(line), links, imported),

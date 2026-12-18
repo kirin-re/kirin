@@ -86,9 +86,7 @@ fn row_text(
 
     let body = match row {
         Row::Pcode {
-            address,
-            op_index,
-            ..
+            address, op_index, ..
         } => pcode
             .and_then(|map| map.format_op(program, knowledge, *address, *op_index))
             .map(|line| line.line)

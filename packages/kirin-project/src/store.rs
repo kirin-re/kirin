@@ -766,11 +766,10 @@ fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()
 
 fn copy_source(src: &Connection, dest: &Connection, source: &SourceFile) -> Result<()> {
     let size = i64::try_from(source.size).map_err(|_| Error::SourceTooLarge)?;
-    let src_row: i64 = src.query_row(
-        "SELECT rowid FROM sources WHERE id=?1",
-        [&source.id],
-        |r| r.get(0),
-    )?;
+    let src_row: i64 =
+        src.query_row("SELECT rowid FROM sources WHERE id=?1", [&source.id], |r| {
+            r.get(0)
+        })?;
     dest.execute(
         "INSERT INTO sources VALUES(?1,?2,?3,?4,zeroblob(?4))",
         params![source.id, source.name, source.original_path, size],

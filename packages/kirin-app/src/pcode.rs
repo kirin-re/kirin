@@ -116,7 +116,13 @@ impl Pcode {
             .ok()
             .map(|idx| &program.instructions[idx]);
         if let Some(op) = ops.get(op_index) {
-            Some(format_op(op, program, knowledge, &self.registers, instruction))
+            Some(format_op(
+                op,
+                program,
+                knowledge,
+                &self.registers,
+                instruction,
+            ))
         } else {
             Some(nop_line())
         }
@@ -136,7 +142,13 @@ impl Pcode {
             .binary_search_by_key(&address, |i| i.address)
             .ok()
             .map(|idx| &program.instructions[idx]);
-        Some(format_ops(ops, program, knowledge, &self.registers, instruction))
+        Some(format_ops(
+            ops,
+            program,
+            knowledge,
+            &self.registers,
+            instruction,
+        ))
     }
 }
 
@@ -278,7 +290,9 @@ fn push_varnode(
                         .iter()
                         .any(|r| r.address == varnode.offset);
                 if target_match {
-                    if let Some(name) = crate::symbols::name(ctx.program, ctx.knowledge, varnode.offset) {
+                    if let Some(name) =
+                        crate::symbols::name(ctx.program, ctx.knowledge, varnode.offset)
+                    {
                         push_token(text, tokens, name, Kind::Symbol);
                         links.push((start..text.len(), varnode.offset));
                         return;

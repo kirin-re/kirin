@@ -9,8 +9,8 @@ use crate::state::App;
 use crate::widgets::{IconProps, icons};
 use kirin_app::commands;
 use kirin_app::navigation::PanelId;
-use zgui::prelude::*;
 use std::time::Duration;
+use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 use zgui_ui::prelude::*;
 use zgui_ui_primitives::{Align, Placement, Side};
@@ -302,14 +302,21 @@ fn ServerStatusSegment() -> impl IntoView {
         let status = app.server.status.get();
         let sessions = app.server.sessions.get();
         match status {
-            crate::server::ServerStatus::Stopped => "MCP Server: stopped (click to configure)".to_owned(),
+            crate::server::ServerStatus::Stopped => {
+                "MCP Server: stopped (click to configure)".to_owned()
+            }
             crate::server::ServerStatus::Failed(reason) => format!("MCP Server error: {reason}"),
             crate::server::ServerStatus::Running(info) => {
-                let mode = if info.read_only { "read-only" } else { "read-write" };
+                let mode = if info.read_only {
+                    "read-only"
+                } else {
+                    "read-write"
+                };
                 if sessions.is_empty() {
                     format!("MCP Server: listening on :{} ({mode})", info.port)
                 } else {
-                    let names: Vec<&str> = sessions.iter().map(|s| s.client_name.as_str()).collect();
+                    let names: Vec<&str> =
+                        sessions.iter().map(|s| s.client_name.as_str()).collect();
                     format!(
                         "MCP Server: {} connected ({}) · :{} ({mode})",
                         sessions.len(),
@@ -320,7 +327,6 @@ fn ServerStatusSegment() -> impl IntoView {
             }
         }
     });
-
 
     view! {
         StatusSegment(side = StatusSide::Right, interactive = true) {

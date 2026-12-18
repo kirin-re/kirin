@@ -544,8 +544,12 @@ fn disambiguate_recent(entries: Vec<(PathBuf, String)>) -> Vec<(PathBuf, String)
 }
 
 fn recent_submenu(workspace: Workspace, bar: Option<MenubarContext>) -> AnyView {
-    let disabled =
-        Signal::derive_local(move || Workspaces::get().recent.files.with(|r| r.files().is_empty()));
+    let disabled = Signal::derive_local(move || {
+        Workspaces::get()
+            .recent
+            .files
+            .with(|r| r.files().is_empty())
+    });
     view! {
         MenuSub {
             MenuSubTrigger(disabled = disabled) {{tr!("workspace-menu-open-recent")}}

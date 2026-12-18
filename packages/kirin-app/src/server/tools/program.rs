@@ -460,9 +460,7 @@ pub(super) fn try_dispatch(
         "program_info" => snapshot(args, state).and_then(|s| handle_program_info(&s)),
         "list_imports" => snapshot(args, state).and_then(|s| handle_list_imports(args, &s)),
         "list_exports" => snapshot(args, state).and_then(|s| handle_list_exports(args, &s)),
-        "list_peripherals" => {
-            snapshot(args, state).and_then(|s| handle_list_peripherals(args, &s))
-        }
+        "list_peripherals" => snapshot(args, state).and_then(|s| handle_list_peripherals(args, &s)),
         "list_functions" => snapshot(args, state).and_then(|s| handle_list_functions(args, &s)),
         "get_function" => snapshot(args, state).and_then(|s| handle_get_function(args, &s)),
         "function_overview" => {
@@ -476,21 +474,11 @@ pub(super) fn try_dispatch(
         "search_instructions" => {
             snapshot(args, state).and_then(|s| handle_search_instructions(args, &s))
         }
-        "list_annotations" => {
-            snapshot(args, state).and_then(|s| handle_list_annotations(args, &s))
-        }
+        "list_annotations" => snapshot(args, state).and_then(|s| handle_list_annotations(args, &s)),
         "edit_function" => handle_edit_function(args, state),
-        "rename"
-        | "set_comment"
-        | "set_signature"
-        | "set_call_signature"
-        | "set_noreturn"
-        | "set_local_type"
-        | "define_types"
-        | "remove_type"
-        | "classify_data"
-        | "create_function"
-        | "delete_function" => {
+        "rename" | "set_comment" | "set_signature" | "set_call_signature" | "set_noreturn"
+        | "set_local_type" | "define_types" | "remove_type" | "classify_data"
+        | "create_function" | "delete_function" => {
             if state.is_read_only() {
                 return Some(Err(ToolError::ReadOnly));
             }
@@ -515,21 +503,18 @@ pub(super) fn try_dispatch(
                 let mut results = Vec::with_capacity(ops.len());
                 for (index, item) in ops.iter().enumerate() {
                     let op = item.get("op").and_then(Value::as_str).ok_or_else(|| {
-                        ToolError::InvalidParams(format!(
-                            "operations[{index}] missing string `op`"
-                        ))
+                        ToolError::InvalidParams(format!("operations[{index}] missing string `op`"))
                     })?;
-                    let res = apply_write_op(op, item, &snap, &mut session).map_err(|err| {
-                        match err {
+                    let res =
+                        apply_write_op(op, item, &snap, &mut session).map_err(|err| match err {
                             ToolError::InvalidParams(msg) => ToolError::InvalidParams(format!(
                                 "operations[{index}] ({op}): {msg}"
                             )),
-                            ToolError::Failed(msg) => ToolError::Failed(format!(
-                                "operations[{index}] ({op}): {msg}"
-                            )),
+                            ToolError::Failed(msg) => {
+                                ToolError::Failed(format!("operations[{index}] ({op}): {msg}"))
+                            }
                             other => other,
-                        }
-                    })?;
+                        })?;
                     results.push(res);
                 }
                 commit_session(&snap.image, session, json!({ "results": results }), state)
@@ -542,7 +527,8 @@ pub(super) fn try_dispatch(
 
 fn handle_program_info(snap: &ProgramSnapshot) -> Result<Value, ToolError> {
     let mut session = make_session(snap, false);
-    let Return::Program(ProgramReturn::Info(info)) = session.answer(Call::Program(ProgramCall::Info))
+    let Return::Program(ProgramReturn::Info(info)) =
+        session.answer(Call::Program(ProgramCall::Info))
     else {
         return Err(ToolError::Failed("unexpected program info response".into()));
     };
@@ -587,8 +573,14 @@ fn handle_program_info(snap: &ProgramSnapshot) -> Result<Value, ToolError> {
 }
 
 fn handle_list_imports(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolError> {
-    let filter = args.get("filter").and_then(Value::as_str).map(|s| s.to_lowercase());
-    let library = args.get("library").and_then(Value::as_str).map(|s| s.to_lowercase());
+    let filter = args
+        .get("filter")
+        .and_then(Value::as_str)
+        .map(|s| s.to_lowercase());
+    let library = args
+        .get("library")
+        .and_then(Value::as_str)
+        .map(|s| s.to_lowercase());
     let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
     let limit = clamp_limit(args.get("limit"), DEFAULT_LIST_LIMIT) as usize;
 
@@ -646,7 +638,10 @@ fn handle_list_imports(args: &Value, snap: &ProgramSnapshot) -> Result<Value, To
 }
 
 fn handle_list_exports(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolError> {
-    let filter = args.get("filter").and_then(Value::as_str).map(|s| s.to_lowercase());
+    let filter = args
+        .get("filter")
+        .and_then(Value::as_str)
+        .map(|s| s.to_lowercase());
     let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
     let limit = clamp_limit(args.get("limit"), DEFAULT_LIST_LIMIT) as usize;
 
@@ -695,7 +690,10 @@ fn handle_list_exports(args: &Value, snap: &ProgramSnapshot) -> Result<Value, To
 }
 
 fn handle_list_peripherals(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolError> {
-    let filter = args.get("filter").and_then(Value::as_str).map(|s| s.to_lowercase());
+    let filter = args
+        .get("filter")
+        .and_then(Value::as_str)
+        .map(|s| s.to_lowercase());
     let limit = clamp_limit(args.get("limit"), DEFAULT_LIST_LIMIT) as usize;
 
     let mut session = make_session(snap, false);
@@ -731,7 +729,10 @@ fn handle_list_peripherals(args: &Value, snap: &ProgramSnapshot) -> Result<Value
 fn handle_list_functions(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolError> {
     let start = resolve_optional_address(args, "start", snap)?.unwrap_or(0);
     let limit = clamp_limit(args.get("limit"), DEFAULT_LIST_LIMIT);
-    let filter = args.get("filter").and_then(Value::as_str).map(|s| s.to_lowercase());
+    let filter = args
+        .get("filter")
+        .and_then(Value::as_str)
+        .map(|s| s.to_lowercase());
     let unnamed_only = args
         .get("unnamed_only")
         .and_then(Value::as_bool)
@@ -781,8 +782,7 @@ fn handle_list_functions(args: &Value, snap: &ProgramSnapshot) -> Result<Value, 
                 break;
             }
         }
-        if (!need_full_scan && collected.len() > limit as usize)
-            || (page_len as u32) < batch_limit
+        if (!need_full_scan && collected.len() > limit as usize) || (page_len as u32) < batch_limit
         {
             break;
         }
@@ -1261,12 +1261,7 @@ fn handle_disassemble(
             && let Some(lines) =
                 cache.format_instruction(&snap.program, Some(&snap.knowledge), insn.address)
         {
-            row["pcode"] = json!(
-                lines
-                    .into_iter()
-                    .map(|l| l.line.text)
-                    .collect::<Vec<_>>()
-            );
+            row["pcode"] = json!(lines.into_iter().map(|l| l.line.text).collect::<Vec<_>>());
         }
         rows.push(row);
     }
@@ -1580,7 +1575,9 @@ fn apply_write_op(
                     return Err(ToolError::Failed("unexpected rename_local response".into()));
                 };
                 res.map_err(call_error)?;
-                Ok(json!({ "op": "rename", "address": hex(address), "selector": selector, "name": name }))
+                Ok(
+                    json!({ "op": "rename", "address": hex(address), "selector": selector, "name": name }),
+                )
             } else {
                 let Return::Annotations(AnnotationReturn::Edited(res)) =
                     session.answer(Call::Annotations(AnnotationCall::SetAnnotation {
@@ -1601,7 +1598,10 @@ fn apply_write_op(
                 .get("comment")
                 .and_then(Value::as_str)
                 .ok_or_else(|| ToolError::InvalidParams("`comment` must be a string".into()))?;
-            let kind = args.get("kind").and_then(Value::as_str).unwrap_or("address");
+            let kind = args
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("address");
             match kind {
                 "address" => {
                     let Return::Annotations(AnnotationReturn::Edited(res)) =
@@ -1630,14 +1630,14 @@ fn apply_write_op(
                     Ok(json!({ "op": "set_comment", "address": hex(address), "kind": "function" }))
                 }
                 "local" => {
-                    let selector = args
-                        .get("selector")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| {
-                            ToolError::InvalidParams(
-                                "`selector` is required when kind is \"local\"".into(),
-                            )
-                        })?;
+                    let selector =
+                        args.get("selector")
+                            .and_then(Value::as_str)
+                            .ok_or_else(|| {
+                                ToolError::InvalidParams(
+                                    "`selector` is required when kind is \"local\"".into(),
+                                )
+                            })?;
                     let Return::Decompiler(DecompilerReturn::Edited(res)) =
                         session.answer(Call::Decompiler(DecompilerCall::SetLocalComment {
                             entry: address,
@@ -1645,7 +1645,9 @@ fn apply_write_op(
                             comment: comment.to_owned(),
                         }))
                     else {
-                        return Err(ToolError::Failed("unexpected set_local_comment response".into()));
+                        return Err(ToolError::Failed(
+                            "unexpected set_local_comment response".into(),
+                        ));
                     };
                     res.map_err(call_error)?;
                     Ok(json!({
@@ -1672,7 +1674,9 @@ fn apply_write_op(
                     prototype: prototype.to_owned(),
                 }))
             else {
-                return Err(ToolError::Failed("unexpected set_signature response".into()));
+                return Err(ToolError::Failed(
+                    "unexpected set_signature response".into(),
+                ));
             };
             res.map_err(call_error)?;
             Ok(json!({ "op": "set_signature", "address": hex(address), "prototype": prototype }))
@@ -1696,7 +1700,9 @@ fn apply_write_op(
                     prototype: prototype.clone(),
                 }))
             else {
-                return Err(ToolError::Failed("unexpected set_call_signature response".into()));
+                return Err(ToolError::Failed(
+                    "unexpected set_call_signature response".into(),
+                ));
             };
             res.map_err(call_error)?;
             Ok(json!({
@@ -1745,7 +1751,9 @@ fn apply_write_op(
                     c_type: c_type.clone(),
                 }))
             else {
-                return Err(ToolError::Failed("unexpected set_local_type response".into()));
+                return Err(ToolError::Failed(
+                    "unexpected set_local_type response".into(),
+                ));
             };
             res.map_err(call_error)?;
             Ok(json!({
@@ -1792,10 +1800,14 @@ fn apply_write_op(
                 .and_then(Value::as_u64)
                 .map(|c| c.clamp(1, u32::MAX as u64) as u32);
             if matches!(kind, "code" | "undefined") {
-                let length = args.get("length").and_then(Value::as_u64).unwrap_or(1).max(1);
-                let end = address
-                    .checked_add(length)
-                    .ok_or_else(|| ToolError::InvalidParams("address + length overflows u64".into()))?;
+                let length = args
+                    .get("length")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1)
+                    .max(1);
+                let end = address.checked_add(length).ok_or_else(|| {
+                    ToolError::InvalidParams("address + length overflows u64".into())
+                })?;
                 let classification = if kind == "code" {
                     Classification::Code
                 } else {
@@ -1845,7 +1857,9 @@ fn apply_write_op(
                     name: name.clone(),
                 }))
             else {
-                return Err(ToolError::Failed("unexpected create_function response".into()));
+                return Err(ToolError::Failed(
+                    "unexpected create_function response".into(),
+                ));
             };
             res.map_err(call_error)?;
             Ok(json!({ "op": "create_function", "address": hex(entry), "name": name }))
@@ -1855,7 +1869,9 @@ fn apply_write_op(
             let Return::Functions(FunctionReturn::Edited(res)) =
                 session.answer(Call::Functions(FunctionCall::DeleteFunction(entry)))
             else {
-                return Err(ToolError::Failed("unexpected delete_function response".into()));
+                return Err(ToolError::Failed(
+                    "unexpected delete_function response".into(),
+                ));
             };
             res.map_err(call_error)?;
             Ok(json!({ "op": "delete_function", "address": hex(entry) }))

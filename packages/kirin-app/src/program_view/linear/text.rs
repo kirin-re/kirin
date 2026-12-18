@@ -136,9 +136,15 @@ fn estimate_width(
                     .iter()
                     .map(|op| {
                         columns(
-                            &crate::pcode::format_op(op, program, knowledge, pcode.registers(), Some(i))
-                                .line
-                                .text,
+                            &crate::pcode::format_op(
+                                op,
+                                program,
+                                knowledge,
+                                pcode.registers(),
+                                Some(i),
+                            )
+                            .line
+                            .text,
                         )
                     })
                     .max()
@@ -473,9 +479,7 @@ pub fn selection_parts(
             label: original, ..
         } => crate::assembly::label(name.unwrap_or(original)).text,
         Row::Pcode {
-            address,
-            op_index,
-            ..
+            address, op_index, ..
         } => pcode
             .and_then(|map| map.format_op(program, knowledge, *address, *op_index))
             .map(|line| line.line.text)
@@ -703,43 +707,46 @@ mod tests {
         let len = program.instructions[0].bytes.len() as u64;
         let mut pcode = crate::pcode::Pcode::default();
         pcode.insert_register(0x10, 8, "RSP".to_owned());
-        pcode.insert_ops(addr, Arc::from(vec![
-            PcodeOp {
-                opcode: Opcode::IntSub,
-                output: Some(Varnode {
-                    space: Space::Register,
-                    offset: 0x10,
-                    size: 8,
-                }),
-                inputs: vec![
-                    Varnode {
+        pcode.insert_ops(
+            addr,
+            Arc::from(vec![
+                PcodeOp {
+                    opcode: Opcode::IntSub,
+                    output: Some(Varnode {
                         space: Space::Register,
                         offset: 0x10,
                         size: 8,
-                    },
-                    Varnode {
-                        space: Space::Const,
-                        offset: 0x1234_5678_9abc_def0,
+                    }),
+                    inputs: vec![
+                        Varnode {
+                            space: Space::Register,
+                            offset: 0x10,
+                            size: 8,
+                        },
+                        Varnode {
+                            space: Space::Const,
+                            offset: 0x1234_5678_9abc_def0,
+                            size: 8,
+                        },
+                    ]
+                    .into_boxed_slice(),
+                },
+                PcodeOp {
+                    opcode: Opcode::Copy,
+                    output: Some(Varnode {
+                        space: Space::Unique,
+                        offset: 0x100,
                         size: 8,
-                    },
-                ]
-                .into_boxed_slice(),
-            },
-            PcodeOp {
-                opcode: Opcode::Copy,
-                output: Some(Varnode {
-                    space: Space::Unique,
-                    offset: 0x100,
-                    size: 8,
-                }),
-                inputs: vec![Varnode {
-                    space: Space::Const,
-                    offset: 0x20,
-                    size: 8,
-                }]
-                .into_boxed_slice(),
-            },
-        ]));
+                    }),
+                    inputs: vec![Varnode {
+                        space: Space::Const,
+                        offset: 0x20,
+                        size: 8,
+                    }]
+                    .into_boxed_slice(),
+                },
+            ]),
+        );
 
         let mut listing = Listing::new(&program).expect("listing");
         assert!(listing.set_pcode(Some(&pcode)));

@@ -69,7 +69,8 @@ pub fn Overview(
     let (blocks, handle) = zgui::custom::custom(Blocks { rects });
     let _keep = handle;
     let drag = StoredValue::new_local(None::<Drag>);
-    let corner = move || overview_position(viewport.overview.with(|o| o.position), viewport.size.get());
+    let corner =
+        move || overview_position(viewport.overview.with(|o| o.position), viewport.size.get());
     let navigate = move |position: zgui::geom::Point<CssPx, zgui::geom::Css>, map: [f32; 2]| {
         let local = [position.x.0 - map[0] - 8., position.y.0 - map[1] - 8.];
         viewport.camera.update(|camera| {

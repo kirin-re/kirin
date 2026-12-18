@@ -571,5 +571,4 @@ mod tests {
             TypeExpr::Pointer(Box::new(TypeExpr::Named(id)))
         );
     }
-
 }

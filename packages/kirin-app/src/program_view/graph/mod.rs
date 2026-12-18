@@ -267,9 +267,9 @@ impl Graph {
                     if label.is_some() {
                         height += INSTRUCTION_HEIGHT;
                     }
-                    if let Some(pcode_lines) =
-                        pcode.and_then(|map| map.format_instruction(program, knowledge, instruction.address))
-                    {
+                    if let Some(pcode_lines) = pcode.and_then(|map| {
+                        map.format_instruction(program, knowledge, instruction.address)
+                    }) {
                         let comment = knowledge.and_then(|k| {
                             k.value(
                                 &program.location(instruction.address),

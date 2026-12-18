@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use crate::analysis::open::OpenRequest;
 
 use super::super::{
-    AnalyzeProgramRequest, ImportBinaryRequest, OpenProjectRequest, ProgramSnapshot,
-    RawImportSpec, RawRegionSpec, ServerState,
+    AnalyzeProgramRequest, ImportBinaryRequest, OpenProjectRequest, ProgramSnapshot, RawImportSpec,
+    RawRegionSpec, ServerState,
 };
 use super::{
     DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, ToolError, clamp_limit, hex, make_session,
@@ -326,7 +326,10 @@ fn dispatch_project(name: &str, args: &Value, state: &ServerState) -> Result<Val
                 return Err(ToolError::ReadOnly);
             }
             let path = required_str(args, "path")?;
-            let new_window = args.get("new_window").and_then(Value::as_bool).unwrap_or(false);
+            let new_window = args
+                .get("new_window")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let res = state
                 .bridge
                 .open_project(OpenProjectRequest {
@@ -385,18 +388,36 @@ fn dispatch_project(name: &str, args: &Value, state: &ServerState) -> Result<Val
                             let mut out = Vec::with_capacity(arr.len());
                             for (i, item) in arr.iter().enumerate() {
                                 let name = required_str(item, "name")?.to_owned();
-                                let address = parse_numeric_optional(item, "address")?.ok_or_else(|| {
-                                    ToolError::InvalidParams(format!("raw.regions[{i}] missing `address`"))
-                                })?;
-                                let length = parse_numeric_optional(item, "length")?.ok_or_else(|| {
-                                    ToolError::InvalidParams(format!("raw.regions[{i}] missing `length`"))
-                                })?;
+                                let address =
+                                    parse_numeric_optional(item, "address")?.ok_or_else(|| {
+                                        ToolError::InvalidParams(format!(
+                                            "raw.regions[{i}] missing `address`"
+                                        ))
+                                    })?;
+                                let length =
+                                    parse_numeric_optional(item, "length")?.ok_or_else(|| {
+                                        ToolError::InvalidParams(format!(
+                                            "raw.regions[{i}] missing `length`"
+                                        ))
+                                    })?;
                                 let offset = parse_numeric_optional(item, "offset")?.unwrap_or(0);
                                 let initialized = parse_numeric_optional(item, "initialized")?;
-                                let readable = item.get("readable").and_then(Value::as_bool).unwrap_or(true);
-                                let writable = item.get("writable").and_then(Value::as_bool).unwrap_or(false);
-                                let executable = item.get("executable").and_then(Value::as_bool).unwrap_or(false);
-                                let volatile = item.get("volatile").and_then(Value::as_bool).unwrap_or(false);
+                                let readable = item
+                                    .get("readable")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(true);
+                                let writable = item
+                                    .get("writable")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false);
+                                let executable = item
+                                    .get("executable")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false);
+                                let volatile = item
+                                    .get("volatile")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false);
                                 let source_path = item
                                     .get("source_path")
                                     .and_then(Value::as_str)
@@ -486,7 +507,10 @@ fn dispatch_project(name: &str, args: &Value, state: &ServerState) -> Result<Val
                 Some(patch) => Some(patch),
                 None => parse_optional_analysis_options(args, "analysis_options")?,
             };
-            let reanalyze = args.get("reanalyze").and_then(Value::as_bool).unwrap_or(false);
+            let reanalyze = args
+                .get("reanalyze")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let wait = args.get("wait").and_then(Value::as_bool).unwrap_or(true);
             let res = state
                 .bridge
@@ -599,11 +623,7 @@ fn handle_add_seed(args: &Value, state: &ServerState) -> Result<Value, ToolError
         None | Some(Value::Null) => None,
         Some(Value::String(s)) => {
             let lower = s.trim().to_ascii_lowercase();
-            if lower.is_empty() {
-                None
-            } else {
-                Some(lower)
-            }
+            if lower.is_empty() { None } else { Some(lower) }
         }
         Some(_) => {
             return Err(ToolError::InvalidParams(

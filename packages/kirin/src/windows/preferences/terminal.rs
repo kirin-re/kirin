@@ -16,7 +16,11 @@ pub fn TerminalPane() -> impl IntoView {
     let app = App::get();
 
     // Shell path
-    let shell_text = RwSignal::new_local(app.prefs.values.with_untracked(|p| p.terminal.shell.clone()));
+    let shell_text = RwSignal::new_local(
+        app.prefs
+            .values
+            .with_untracked(|p| p.terminal.shell.clone()),
+    );
     let on_shell = UnsyncCallback::new(move |typed: String| {
         app.prefs.edit(|p| p.terminal.shell = typed);
     });
@@ -27,10 +31,7 @@ pub fn TerminalPane() -> impl IntoView {
             INHERIT_CODE_FONT.to_owned(),
             tr!("preferences-terminal-font-inherit"),
         )];
-        let current = app
-            .prefs
-            .values
-            .with(|p| p.terminal.font_family.clone());
+        let current = app.prefs.values.with(|p| p.terminal.font_family.clone());
         app.themes.fonts.with_value(|f| {
             for family in &f.families {
                 choices.push((family.clone(), family.clone()));
@@ -62,12 +63,15 @@ pub fn TerminalPane() -> impl IntoView {
     // Font size & line height
     let initial_font_size = f64::from(app.prefs.values.with_untracked(|p| p.terminal.font_size));
     let on_font_size = UnsyncCallback::new(move |value: f64| {
-        app.prefs.edit(|p| p.terminal.font_size = (value as f32).clamp(6.0, 72.0));
+        app.prefs
+            .edit(|p| p.terminal.font_size = (value as f32).clamp(6.0, 72.0));
     });
 
-    let initial_line_height = f64::from(app.prefs.values.with_untracked(|p| p.terminal.line_height));
+    let initial_line_height =
+        f64::from(app.prefs.values.with_untracked(|p| p.terminal.line_height));
     let on_line_height = UnsyncCallback::new(move |value: f64| {
-        app.prefs.edit(|p| p.terminal.line_height = (value as f32).clamp(0.8, 2.5));
+        app.prefs
+            .edit(|p| p.terminal.line_height = (value as f32).clamp(0.8, 2.5));
     });
 
     let ligatures = Binding::controlled(
@@ -116,7 +120,10 @@ pub fn TerminalPane() -> impl IntoView {
                 .values
                 .with(|p| p.terminal.hollow_cursor_when_unfocused)
         }),
-        move |on: bool| app.prefs.edit(|p| p.terminal.hollow_cursor_when_unfocused = on),
+        move |on: bool| {
+            app.prefs
+                .edit(|p| p.terminal.hollow_cursor_when_unfocused = on)
+        },
     );
 
     // Behavior settings
@@ -143,7 +150,10 @@ pub fn TerminalPane() -> impl IntoView {
                 .values
                 .with(|p| p.terminal.scroll_to_bottom_on_input)
         }),
-        move |on: bool| app.prefs.edit(|p| p.terminal.scroll_to_bottom_on_input = on),
+        move |on: bool| {
+            app.prefs
+                .edit(|p| p.terminal.scroll_to_bottom_on_input = on)
+        },
     );
     let scroll_on_output = Binding::controlled(
         Signal::derive_local(move || {
@@ -151,7 +161,10 @@ pub fn TerminalPane() -> impl IntoView {
                 .values
                 .with(|p| p.terminal.scroll_to_bottom_on_output)
         }),
-        move |on: bool| app.prefs.edit(|p| p.terminal.scroll_to_bottom_on_output = on),
+        move |on: bool| {
+            app.prefs
+                .edit(|p| p.terminal.scroll_to_bottom_on_output = on)
+        },
     );
 
     view! {

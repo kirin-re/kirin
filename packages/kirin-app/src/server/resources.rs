@@ -125,8 +125,7 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
         [_, "summary"] => {
             let info = tools::dispatch("program_info", &json!({ "image": image }), state)
                 .map_err(|e| e.to_string())?;
-            let status = tools::dispatch("analysis_status", &json!({ "image": image }), state)
-                .ok();
+            let status = tools::dispatch("analysis_status", &json!({ "image": image }), state).ok();
             let body = json!({
                 "program": info,
                 "analysis": status,
@@ -134,8 +133,12 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
             Ok(text_content(uri, "application/json", pretty_json(&body)))
         }
         [_, "types"] => {
-            let val = tools::dispatch("list_types", &json!({ "image": image, "limit": 500 }), state)
-                .map_err(|e| e.to_string())?;
+            let val = tools::dispatch(
+                "list_types",
+                &json!({ "image": image, "limit": 500 }),
+                state,
+            )
+            .map_err(|e| e.to_string())?;
             let mut out = String::new();
             if let Some(items) = val.get("types").and_then(Value::as_array) {
                 for item in items {
@@ -156,13 +159,21 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
             Ok(text_content(uri, "text/x-c", out))
         }
         [_, "imports"] => {
-            let val = tools::dispatch("list_imports", &json!({ "image": image, "limit": 500 }), state)
-                .map_err(|e| e.to_string())?;
+            let val = tools::dispatch(
+                "list_imports",
+                &json!({ "image": image, "limit": 500 }),
+                state,
+            )
+            .map_err(|e| e.to_string())?;
             Ok(text_content(uri, "application/json", pretty_json(&val)))
         }
         [_, "exports"] => {
-            let val = tools::dispatch("list_exports", &json!({ "image": image, "limit": 500 }), state)
-                .map_err(|e| e.to_string())?;
+            let val = tools::dispatch(
+                "list_exports",
+                &json!({ "image": image, "limit": 500 }),
+                state,
+            )
+            .map_err(|e| e.to_string())?;
             Ok(text_content(uri, "application/json", pretty_json(&val)))
         }
         [_, "strings"] => {

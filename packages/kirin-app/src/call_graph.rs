@@ -173,10 +173,8 @@ impl CallGraph {
         }
 
         let (edges, size) = place(root_index, &raw_edges, &mut nodes);
-        let overview = overview::build_rects(
-            nodes.iter().map(|node| (node.origin, node.size)),
-            size,
-        );
+        let overview =
+            overview::build_rects(nodes.iter().map(|node| (node.origin, node.size)), size);
 
         Some(Self {
             root: root_fn.start,
@@ -342,7 +340,10 @@ fn stacked(
                 source,
                 target,
                 points: vec![
-                    [src.origin[0] + src.size[0] / 2., src.origin[1] + src.size[1]],
+                    [
+                        src.origin[0] + src.size[0] / 2.,
+                        src.origin[1] + src.size[1],
+                    ],
                     [dst.origin[0] + dst.size[0] / 2., dst.origin[1]],
                 ],
             }

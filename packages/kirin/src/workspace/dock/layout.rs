@@ -385,14 +385,10 @@ pub fn reconcile_startup(workspace: Workspace) {
 /// Existing workspace-global panels (such as Terminal) are preserved in the middle column. If any
 /// project companion panel is already present, the current layout is left intact.
 pub fn ensure_program_layout(workspace: Workspace) {
-    let has_companion = workspace
-        .dock()
-        .panels()
-        .into_iter()
-        .any(|panel| {
-            let kind = App::get().panels.kind(panel);
-            kind != Some(PROGRAM) && requires_open_project(panel)
-        });
+    let has_companion = workspace.dock().panels().into_iter().any(|panel| {
+        let kind = App::get().panels.kind(panel);
+        kind != Some(PROGRAM) && requires_open_project(panel)
+    });
     if !has_companion {
         lay_out_home(workspace);
     }

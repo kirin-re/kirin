@@ -221,7 +221,10 @@ fn http_security_rejects_bad_host_origin_and_token() {
 
     let (status, _) = http_raw(
         info.port,
-        &format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", info.port),
+        &format!(
+            "GET /health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+            info.port
+        ),
     );
     assert_eq!(status, 401);
 
@@ -358,7 +361,10 @@ fn mcp_and_rpc_unified_session_tools_and_undo_flow() {
             }),
         );
         assert_eq!(status, 200);
-        assert_eq!(resp["result"]["isError"], true, "{tool_name} must be blocked in read-only mode");
+        assert_eq!(
+            resp["result"]["isError"], true,
+            "{tool_name} must be blocked in read-only mode"
+        );
     }
     let (status, st) = post_json(
         info.port,
@@ -600,10 +606,7 @@ fn mcp_and_rpc_unified_session_tools_and_undo_flow() {
 
 #[test]
 fn persisted_token_and_live_rotation() {
-    let base = std::env::temp_dir().join(format!(
-        "kirin-mcp-token-test-{}",
-        std::process::id()
-    ));
+    let base = std::env::temp_dir().join(format!("kirin-mcp-token-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let discovery = base.join("server.json");
     let token_path = base.join("server.token");
@@ -760,8 +763,14 @@ fn mcp_resources_prompts_completions_and_tool_hints() {
     );
     assert_eq!(status, 200);
     assert_eq!(init_old["result"]["protocolVersion"], "2025-03-26");
-    assert_eq!(init_old["result"]["capabilities"]["tools"]["listChanged"], true);
-    assert_eq!(init_old["result"]["capabilities"]["resources"]["subscribe"], true);
+    assert_eq!(
+        init_old["result"]["capabilities"]["tools"]["listChanged"],
+        true
+    );
+    assert_eq!(
+        init_old["result"]["capabilities"]["resources"]["subscribe"],
+        true
+    );
     assert!(init_old["result"]["capabilities"]["prompts"].is_object());
     assert!(init_old["result"]["capabilities"]["completions"].is_object());
     assert!(init_old["result"]["capabilities"]["logging"].is_object());
@@ -794,9 +803,21 @@ fn mcp_resources_prompts_completions_and_tool_hints() {
     assert_eq!(status, 200);
     let ro_list = ro_tools["result"]["tools"].as_array().unwrap();
     assert!(!ro_list.is_empty());
-    assert!(ro_list.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
-    assert!(ro_list.iter().all(|t| t["annotations"]["idempotentHint"] == true));
-    assert!(ro_list.iter().all(|t| t["title"].as_str().is_some_and(|s| !s.is_empty())));
+    assert!(
+        ro_list
+            .iter()
+            .all(|t| t["annotations"]["readOnlyHint"] == true)
+    );
+    assert!(
+        ro_list
+            .iter()
+            .all(|t| t["annotations"]["idempotentHint"] == true)
+    );
+    assert!(
+        ro_list
+            .iter()
+            .all(|t| t["title"].as_str().is_some_and(|s| !s.is_empty()))
+    );
     assert!(!ro_list.iter().any(|t| t["name"] == "rename"));
 
     // Enabling write mode exposes mutating tools with accurate idempotentHint.
@@ -827,7 +848,11 @@ fn mcp_resources_prompts_completions_and_tool_hints() {
     assert_eq!(status, 200);
     let resources = res_list["result"]["resources"].as_array().unwrap();
     assert!(resources.iter().any(|r| r["uri"] == "kirin://workspace"));
-    assert!(resources.iter().any(|r| r["uri"] == format!("kirin://program/{img}/summary")));
+    assert!(
+        resources
+            .iter()
+            .any(|r| r["uri"] == format!("kirin://program/{img}/summary"))
+    );
 
     let (status, tpl_list) = post_json(
         info.port,
@@ -870,8 +895,16 @@ fn mcp_resources_prompts_completions_and_tool_hints() {
         }),
     );
     assert_eq!(status, 200);
-    assert_eq!(disasm_read["result"]["contents"][0]["mimeType"], "text/plain");
-    assert!(!disasm_read["result"]["contents"][0]["text"].as_str().unwrap().is_empty());
+    assert_eq!(
+        disasm_read["result"]["contents"][0]["mimeType"],
+        "text/plain"
+    );
+    assert!(
+        !disasm_read["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .is_empty()
+    );
 
     // 4. Prompts.
     let (status, prompts_resp) = post_json(
@@ -937,7 +970,9 @@ fn mcp_resources_prompts_completions_and_tool_hints() {
         }),
     );
     assert_eq!(status, 200);
-    let vals = comp_addr["result"]["completion"]["values"].as_array().unwrap();
+    let vals = comp_addr["result"]["completion"]["values"]
+        .as_array()
+        .unwrap();
     assert!(vals.iter().any(|v| v == "main"));
 
     server.stop();
@@ -988,7 +1023,10 @@ fn mcp_sse_stream_notifications_progress_logging_and_cancellation() {
     let mut reader = std::io::BufReader::new(sse_stream);
     let mut status_line = String::new();
     reader.read_line(&mut status_line).unwrap();
-    assert!(status_line.contains("200"), "unexpected SSE status: {status_line}");
+    assert!(
+        status_line.contains("200"),
+        "unexpected SSE status: {status_line}"
+    );
     let mut saw_sse_ct = false;
     loop {
         let mut line = String::new();
@@ -1176,7 +1214,11 @@ fn stdio_bridge_forwards_mcp_and_cleans_up_session() {
     assert_eq!(lines[0]["id"], 1);
     assert_eq!(lines[0]["result"]["protocolVersion"], "2025-06-18");
     assert_eq!(lines[1]["id"], 2);
-    assert!(lines[1]["result"]["tools"].as_array().is_some_and(|t| !t.is_empty()));
+    assert!(
+        lines[1]["result"]["tools"]
+            .as_array()
+            .is_some_and(|t| !t.is_empty())
+    );
 
     // EOF triggers DELETE /mcp so no active session remains.
     assert_eq!(server.sessions().len(), 0);

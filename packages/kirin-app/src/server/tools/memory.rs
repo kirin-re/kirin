@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use kirin_core::data::{DataType as CoreDataType, Encoding as CoreStringEncoding, Scalar as CoreScalar};
+use kirin_core::data::{
+    DataType as CoreDataType, Encoding as CoreStringEncoding, Scalar as CoreScalar,
+};
 use kirin_extension_protocol::{
     Call, Return,
     data::{Call as DataCall, Return as DataReturn},
@@ -17,9 +19,8 @@ use crate::memory::layout::{Backing, Block, Layout};
 use super::super::{ProgramSnapshot, ServerState};
 use super::{
     DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, MAX_READ_BYTES, ToolError, call_error, clamp_limit, hex,
-    make_session,
-    parse_byte_pattern, parse_numeric_optional, required_str, resolve_optional_address,
-    resolve_required_address, snapshot, tool,
+    make_session, parse_byte_pattern, parse_numeric_optional, required_str,
+    resolve_optional_address, resolve_required_address, snapshot, tool,
 };
 
 pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value> {
@@ -265,7 +266,11 @@ pub(super) fn try_dispatch(
 }
 
 fn handle_list_raw_targets(args: &Value) -> Result<Value, ToolError> {
-    let query = args.get("query").and_then(Value::as_str).unwrap_or("").trim();
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let limit = clamp_limit(args.get("limit"), 50) as usize;
     let targets = crate::analysis::open::raw_targets().map_err(ToolError::Failed)?;
     let all = targets.all();
@@ -387,7 +392,10 @@ fn handle_set_memory_regions(args: &Value, state: &ServerState) -> Result<Value,
         return Err(ToolError::ReadOnly);
     }
     let snap = snapshot(args, state)?;
-    let restore = args.get("restore").and_then(Value::as_bool).unwrap_or(false);
+    let restore = args
+        .get("restore")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     let new_layout = if restore {
         None
@@ -408,15 +416,22 @@ fn handle_set_memory_regions(args: &Value, state: &ServerState) -> Result<Value,
                 .and_then(Value::as_str)
                 .unwrap_or(&snap.program.address_space)
                 .to_owned();
-            let start = parse_numeric_optional(item, "start")?.ok_or_else(|| {
-                ToolError::InvalidParams(format!("blocks[{i}] missing `start`"))
-            })?;
-            let length = parse_numeric_optional(item, "length")?.ok_or_else(|| {
-                ToolError::InvalidParams(format!("blocks[{i}] missing `length`"))
-            })?;
-            let readable = item.get("readable").and_then(Value::as_bool).unwrap_or(true);
-            let writable = item.get("writable").and_then(Value::as_bool).unwrap_or(false);
-            let executable = item.get("executable").and_then(Value::as_bool).unwrap_or(false);
+            let start = parse_numeric_optional(item, "start")?
+                .ok_or_else(|| ToolError::InvalidParams(format!("blocks[{i}] missing `start`")))?;
+            let length = parse_numeric_optional(item, "length")?
+                .ok_or_else(|| ToolError::InvalidParams(format!("blocks[{i}] missing `length`")))?;
+            let readable = item
+                .get("readable")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let writable = item
+                .get("writable")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let executable = item
+                .get("executable")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let backing_kind = item
                 .get("backing")
                 .and_then(Value::as_str)
@@ -428,7 +443,8 @@ fn handle_set_memory_regions(args: &Value, state: &ServerState) -> Result<Value,
                         .and_then(Value::as_str)
                         .map(str::to_owned);
                     let offset = parse_numeric_optional(item, "offset")?.unwrap_or(0);
-                    let initialized = parse_numeric_optional(item, "initialized")?.unwrap_or(length);
+                    let initialized =
+                        parse_numeric_optional(item, "initialized")?.unwrap_or(length);
                     Backing::File {
                         source,
                         offset,
@@ -545,7 +561,13 @@ fn handle_read_memory(args: &Value, snap: &ProgramSnapshot) -> Result<Value, Too
     let hex_str = hex::encode(&bytes);
     let ascii: String = bytes
         .iter()
-        .map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' })
+        .map(|&b| {
+            if b.is_ascii_graphic() || b == b' ' {
+                b as char
+            } else {
+                '.'
+            }
+        })
         .collect();
     Ok(json!({
         "image": snap.image,
@@ -706,16 +728,21 @@ fn handle_read_pointers(args: &Value, snap: &ProgramSnapshot) -> Result<Value, T
 fn handle_list_data(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolError> {
     let start = resolve_optional_address(args, "start", snap)?.unwrap_or(0);
     let limit = clamp_limit(args.get("limit"), DEFAULT_LIST_LIMIT);
-    let filter = args.get("filter").and_then(Value::as_str).map(|s| s.to_lowercase());
+    let filter = args
+        .get("filter")
+        .and_then(Value::as_str)
+        .map(|s| s.to_lowercase());
 
     let mut session = make_session(snap, false);
-    let fetch_limit = if filter.is_some() { 4096 } else { limit.saturating_add(1) };
-    let Return::Data(DataReturn::Items(items)) =
-        session.answer(Call::Data(DataCall::Items {
-            start,
-            limit: fetch_limit,
-        }))
-    else {
+    let fetch_limit = if filter.is_some() {
+        4096
+    } else {
+        limit.saturating_add(1)
+    };
+    let Return::Data(DataReturn::Items(items)) = session.answer(Call::Data(DataCall::Items {
+        start,
+        limit: fetch_limit,
+    })) else {
         return Err(ToolError::Failed("unexpected data items response".into()));
     };
 
@@ -922,17 +949,39 @@ fn parse_classification_kind(
     match kind.trim().to_ascii_lowercase().as_str() {
         "code" => Ok(Classification::Code),
         "undefined" => Ok(Classification::Undefined),
-        "u8" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Unsigned(1)))),
-        "u16" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Unsigned(2)))),
-        "u32" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Unsigned(4)))),
-        "u64" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Unsigned(8)))),
-        "i8" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Signed(1)))),
-        "i16" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Signed(2)))),
-        "i32" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Signed(4)))),
-        "i64" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Signed(8)))),
-        "f32" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Float(4)))),
-        "f64" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Float(8)))),
-        "ptr" | "pointer" => Ok(Classification::Data(CoreDataType::Scalar(CoreScalar::Pointer))),
+        "u8" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Unsigned(1),
+        ))),
+        "u16" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Unsigned(2),
+        ))),
+        "u32" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Unsigned(4),
+        ))),
+        "u64" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Unsigned(8),
+        ))),
+        "i8" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Signed(1),
+        ))),
+        "i16" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Signed(2),
+        ))),
+        "i32" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Signed(4),
+        ))),
+        "i64" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Signed(8),
+        ))),
+        "f32" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Float(4),
+        ))),
+        "f64" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Float(8),
+        ))),
+        "ptr" | "pointer" => Ok(Classification::Data(CoreDataType::Scalar(
+            CoreScalar::Pointer,
+        ))),
         "ascii" => Ok(Classification::Data(CoreDataType::String(
             CoreStringEncoding::Ascii,
         ))),

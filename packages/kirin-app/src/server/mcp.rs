@@ -92,11 +92,7 @@ fn handle_payload(
     }
 }
 
-fn handle_mcp_single(
-    msg: Value,
-    state: &ServerState,
-    session_id: Option<&str>,
-) -> Option<Value> {
+fn handle_mcp_single(msg: Value, state: &ServerState, session_id: Option<&str>) -> Option<Value> {
     let Some(obj) = msg.as_object() else {
         return Some(jsonrpc_error(
             Value::Null,
@@ -213,8 +209,7 @@ fn handle_mcp_single(
             match result {
                 Ok(value) => {
                     notify_after_tool_call(name, &value, state);
-                    let text =
-                        serde_json::to_string(&value).unwrap_or_else(|_| value.to_string());
+                    let text = serde_json::to_string(&value).unwrap_or_else(|_| value.to_string());
                     Some(jsonrpc_ok(
                         id,
                         json!({
@@ -224,9 +219,11 @@ fn handle_mcp_single(
                         }),
                     ))
                 }
-                Err(tools::ToolError::UnknownTool(unknown)) => {
-                    Some(jsonrpc_error(id, -32602, &format!("Unknown tool: {unknown}")))
-                }
+                Err(tools::ToolError::UnknownTool(unknown)) => Some(jsonrpc_error(
+                    id,
+                    -32602,
+                    &format!("Unknown tool: {unknown}"),
+                )),
                 Err(err) => Some(jsonrpc_ok(
                     id,
                     json!({
@@ -355,11 +352,7 @@ fn notify_after_tool_call(name: &str, result: &Value, state: &ServerState) {
     }
 }
 
-fn handle_rpc_single(
-    msg: Value,
-    state: &ServerState,
-    _session_id: Option<&str>,
-) -> Option<Value> {
+fn handle_rpc_single(msg: Value, state: &ServerState, _session_id: Option<&str>) -> Option<Value> {
     let Some(obj) = msg.as_object() else {
         return Some(jsonrpc_error(
             Value::Null,
@@ -381,9 +374,11 @@ fn handle_rpc_single(
         )),
         _ => match tools::dispatch(method, &params, state) {
             Ok(value) => Some(jsonrpc_ok(id, value)),
-            Err(tools::ToolError::UnknownTool(unknown)) => {
-                Some(jsonrpc_error(id, -32601, &format!("Unknown method: {unknown}")))
-            }
+            Err(tools::ToolError::UnknownTool(unknown)) => Some(jsonrpc_error(
+                id,
+                -32601,
+                &format!("Unknown method: {unknown}"),
+            )),
             Err(tools::ToolError::InvalidParams(msg)) => Some(jsonrpc_error(id, -32602, &msg)),
             Err(tools::ToolError::ReadOnly) => Some(jsonrpc_error(
                 id,

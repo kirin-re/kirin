@@ -27,8 +27,7 @@ pub(crate) mod fixtures;
 pub use annotations::engine_types;
 pub use edits::{
     CommentEdit, ConstantDisplayEdit, DeclarationEdit, LocalCommentEdit, LocalRename, LocalRetype,
-    LocalSplit,
-    MemberRename, RecoveredRename, SymbolRename, UnionFieldEdit,
+    LocalSplit, MemberRename, RecoveredRename, SymbolRename, UnionFieldEdit,
 };
 pub use selection::{function_for_address, manually_unclassified, selection_for_text};
 

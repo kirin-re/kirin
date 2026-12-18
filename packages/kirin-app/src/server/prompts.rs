@@ -5,8 +5,22 @@ use serde_json::{Value, json};
 use super::{ServerState, tools};
 
 const SINK_SUBSTRINGS: &[&str] = &[
-    "strcpy", "strcat", "sprintf", "vsprintf", "gets", "scanf", "sscanf", "memcpy", "memmove",
-    "system", "popen", "exec", "dlopen", "eval", "winexec", "shellexecute",
+    "strcpy",
+    "strcat",
+    "sprintf",
+    "vsprintf",
+    "gets",
+    "scanf",
+    "sscanf",
+    "memcpy",
+    "memmove",
+    "system",
+    "popen",
+    "exec",
+    "dlopen",
+    "eval",
+    "winexec",
+    "shellexecute",
 ];
 
 /// Returns the catalog of built-in reverse-engineering prompts.
@@ -150,7 +164,10 @@ fn prompt_triage_binary(image: Option<&str>, state: &ServerState) -> Result<Valu
     .ok();
     let strings = tools::dispatch(
         "search_strings",
-        &with_image(json_map(&[("query", json!("")), ("limit", json!(60))]), image),
+        &with_image(
+            json_map(&[("query", json!("")), ("limit", json!(60))]),
+            image,
+        ),
         state,
     )
     .ok();
@@ -163,14 +180,20 @@ fn prompt_triage_binary(image: Option<&str>, state: &ServerState) -> Result<Valu
          ## Exports (up to 50)\n```json\n{}\n```\n\n\
          ## Sample Strings (up to 60)\n```json\n{}\n```",
         pretty(&info),
-        imports.as_ref().map(pretty).unwrap_or_else(|| "null".into()),
-        exports.as_ref().map(pretty).unwrap_or_else(|| "null".into()),
-        strings.as_ref().map(pretty).unwrap_or_else(|| "null".into()),
+        imports
+            .as_ref()
+            .map(pretty)
+            .unwrap_or_else(|| "null".into()),
+        exports
+            .as_ref()
+            .map(pretty)
+            .unwrap_or_else(|| "null".into()),
+        strings
+            .as_ref()
+            .map(pretty)
+            .unwrap_or_else(|| "null".into()),
     );
-    Ok(user_prompt(
-        "Initial triage of an open binary.",
-        text,
-    ))
+    Ok(user_prompt("Initial triage of an open binary.", text))
 }
 
 fn prompt_analyze_function(
@@ -192,10 +215,7 @@ fn prompt_analyze_function(
         Err(_) => {
             let disasm = tools::dispatch(
                 "disassemble",
-                &with_image(
-                    json_map(&[("function", json!(addr))]),
-                    image,
-                ),
+                &with_image(json_map(&[("function", json!(addr))]), image),
                 state,
             )
             .ok();

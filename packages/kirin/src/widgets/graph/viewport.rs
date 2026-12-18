@@ -3,9 +3,7 @@
 use zgui::geom::CssPx;
 use zgui::prelude::*;
 
-use super::camera::{
-    Camera, DETAIL_SCALE, LABEL_SCALE, MAX_SCALE, MIN_SCALE, TEXT_BAR_SCALE, fit,
-};
+use super::camera::{Camera, DETAIL_SCALE, LABEL_SCALE, MAX_SCALE, MIN_SCALE, TEXT_BAR_SCALE, fit};
 use super::motion::{Coast, DURATION, Debounce, Inertia, Tween, keeps_layout, stepped};
 
 /// Formats `value` as CSS pixels when finite.

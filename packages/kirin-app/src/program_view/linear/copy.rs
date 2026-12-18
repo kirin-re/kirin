@@ -298,7 +298,14 @@ mod tests {
             length: 1 << 40,
         };
         assert!(
-            selected_rows(&program, &Listing::new(&program).unwrap(), &selection, None, None).is_none()
+            selected_rows(
+                &program,
+                &Listing::new(&program).unwrap(),
+                &selection,
+                None,
+                None
+            )
+            .is_none()
         );
     }
 
@@ -311,39 +318,42 @@ mod tests {
         let addr = program.instructions[0].address;
         let mut pcode = crate::pcode::Pcode::default();
         pcode.insert_register(0x10, 8, "RSP".to_owned());
-        pcode.insert_ops(addr, Arc::from(vec![
-            PcodeOp {
-                opcode: Opcode::IntSub,
-                output: Some(Varnode {
-                    space: Space::Register,
-                    offset: 0x10,
-                    size: 8,
-                }),
-                inputs: vec![
-                    Varnode {
+        pcode.insert_ops(
+            addr,
+            Arc::from(vec![
+                PcodeOp {
+                    opcode: Opcode::IntSub,
+                    output: Some(Varnode {
                         space: Space::Register,
                         offset: 0x10,
                         size: 8,
-                    },
-                    Varnode {
-                        space: Space::Const,
-                        offset: 8,
+                    }),
+                    inputs: vec![
+                        Varnode {
+                            space: Space::Register,
+                            offset: 0x10,
+                            size: 8,
+                        },
+                        Varnode {
+                            space: Space::Const,
+                            offset: 8,
+                            size: 8,
+                        },
+                    ]
+                    .into_boxed_slice(),
+                },
+                PcodeOp {
+                    opcode: Opcode::Store,
+                    output: None,
+                    inputs: vec![Varnode {
+                        space: Space::Register,
+                        offset: 0x10,
                         size: 8,
-                    },
-                ]
-                .into_boxed_slice(),
-            },
-            PcodeOp {
-                opcode: Opcode::Store,
-                output: None,
-                inputs: vec![Varnode {
-                    space: Space::Register,
-                    offset: 0x10,
-                    size: 8,
-                }]
-                .into_boxed_slice(),
-            },
-        ]));
+                    }]
+                    .into_boxed_slice(),
+                },
+            ]),
+        );
 
         let mut listing = Listing::new(&program).expect("listing");
         assert!(listing.set_pcode(Some(&pcode)));
@@ -367,8 +377,14 @@ mod tests {
             start: program.location(addr),
             length: 1,
         };
-        let text = selected_rows(&program, &listing, &selection, Some(&knowledge), Some(&pcode))
-            .expect("copied");
+        let text = selected_rows(
+            &program,
+            &listing,
+            &selection,
+            Some(&knowledge),
+            Some(&pcode),
+        )
+        .expect("copied");
         std::fs::remove_file(path).expect("cleanup");
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 3, "{text}");

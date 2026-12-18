@@ -130,9 +130,9 @@ impl Server {
 
     /// Rotates the persisted Bearer token, updating the active listener and discovery file live.
     pub fn regenerate_token(self) {
-        let rotated = self.handle.with_value(|slot| {
-            slot.as_ref().map(|handle| handle.regenerate_token())
-        });
+        let rotated = self
+            .handle
+            .with_value(|slot| slot.as_ref().map(|handle| handle.regenerate_token()));
         match rotated {
             Some(Ok(info)) => {
                 log::info!(target: "kirin::server", "Rotated local MCP server Bearer token");
@@ -532,7 +532,10 @@ fn ui_list_programs() -> Vec<ProgramSummary> {
                 let architecture = app
                     .hub
                     .baselines
-                    .with_untracked(|b| b.get(&prog.image).map(|x| x.view.program.architecture.clone()))
+                    .with_untracked(|b| {
+                        b.get(&prog.image)
+                            .map(|x| x.view.program.architecture.clone())
+                    })
                     .or_else(|| {
                         app.hub.contexts.with_untracked(|ctxs| {
                             ctxs.values()
@@ -600,19 +603,24 @@ fn ui_snapshot(requested_image: Option<&str>) -> Result<ProgramSnapshot, String>
         Ok::<_, String>((doc, project.source.clone()))
     })?;
 
-    let (program, references) = app.hub.contexts.with_untracked(|ctxs| {
-        ctxs.values()
-            .find(|c| c.program.image == image)
-            .map(|c| (Arc::clone(&c.program), Arc::clone(&c.references)))
-    }).or_else(|| {
-        app.hub.baselines.with_untracked(|baselines| {
-            baselines.get(&image).map(|b| {
-                let prog = Arc::clone(&b.view.program);
-                let refs = Arc::new(Index::new(&prog));
-                (prog, refs)
+    let (program, references) = app
+        .hub
+        .contexts
+        .with_untracked(|ctxs| {
+            ctxs.values()
+                .find(|c| c.program.image == image)
+                .map(|c| (Arc::clone(&c.program), Arc::clone(&c.references)))
+        })
+        .or_else(|| {
+            app.hub.baselines.with_untracked(|baselines| {
+                baselines.get(&image).map(|b| {
+                    let prog = Arc::clone(&b.view.program);
+                    let refs = Arc::new(Index::new(&prog));
+                    (prog, refs)
+                })
             })
         })
-    }).ok_or_else(|| format!("No loaded program snapshot available for `{image}`"))?;
+        .ok_or_else(|| format!("No loaded program snapshot available for `{image}`"))?;
 
     let pcode = app
         .hub
@@ -710,9 +718,7 @@ async fn ui_history(image: &str, is_undo: bool) -> Result<HistoryResult, String>
     })
 }
 
-async fn acquire_workspace(
-    new_window: bool,
-) -> Result<crate::workspace::frame::Workspace, String> {
+async fn acquire_workspace(new_window: bool) -> Result<crate::workspace::frame::Workspace, String> {
     let workspaces = App::current()
         .and_then(|app| app.server.workspaces.get_value())
         .ok_or_else(|| "Kirin workspaces are not initialized".to_owned())?;
@@ -757,7 +763,10 @@ fn summaries_for_images(images: &[String]) -> Vec<ProgramSummary> {
 
 async fn ui_open_project(request: OpenProjectRequest) -> Result<OpenProjectResult, String> {
     if !request.path.is_file() {
-        return Err(format!("Project file not found: {}", request.path.display()));
+        return Err(format!(
+            "Project file not found: {}",
+            request.path.display()
+        ));
     }
     let workspace = acquire_workspace(request.new_window).await?;
     let load = crate::project::files::Load::File(request.path.clone());
@@ -800,7 +809,9 @@ async fn ui_open_project(request: OpenProjectRequest) -> Result<OpenProjectResul
             }
             crate::extensions::on_program_opened(workspace);
             if let Some(workspaces) = App::current().and_then(|a| a.server.workspaces.get_value()) {
-                workspaces.recent.update(|recent| recent.opened(request.path.clone()));
+                workspaces
+                    .recent
+                    .update(|recent| recent.opened(request.path.clone()));
                 workspaces.touch();
             }
             Ok(OpenProjectResult {
@@ -963,7 +974,9 @@ async fn ui_import_binary(request: ImportBinaryRequest) -> Result<ImportBinaryRe
             })
         });
         let Some((Some(document), file)) = state else {
-            return Err(format!("Target project `{project_id}` is busy or unavailable"));
+            return Err(format!(
+                "Target project `{project_id}` is busy or unavailable"
+            ));
         };
         crate::project::knowledge::set_busy(project_id, true);
         let project_programs: Vec<kirin_app::project::ProjectProgram> = prepared
@@ -1079,16 +1092,17 @@ async fn ui_import_binary(request: ImportBinaryRequest) -> Result<ImportBinaryRe
     })
 }
 
-async fn ui_save_project(
-    image: &str,
-    path: Option<PathBuf>,
-) -> Result<SaveProjectResult, String> {
+async fn ui_save_project(image: &str, path: Option<PathBuf>) -> Result<SaveProjectResult, String> {
     let (saved, revision) = crate::project::files::save_to_path(image.to_owned(), path).await?;
     let _zone = zgui::reactive::enter_non_reactive_zone();
     if let Some(workspaces) = App::current().and_then(|a| a.server.workspaces.get_value()) {
         workspaces.recent.update(|recent| {
             recent.opened(saved.file.clone());
-            recent.set_label(saved.file.clone(), saved.title.clone(), saved.detail.clone());
+            recent.set_label(
+                saved.file.clone(),
+                saved.title.clone(),
+                saved.detail.clone(),
+            );
         });
         workspaces.touch();
     }
@@ -1166,9 +1180,8 @@ async fn resolve_analysis_options(
         };
     }
 
-    let needs_full = options.dwarf != base.dwarf
-        || options.pdb != base.pdb
-        || options.entry != base.entry;
+    let needs_full =
+        options.dwarf != base.dwarf || options.pdb != base.pdb || options.entry != base.entry;
     Ok((options, needs_full))
 }
 
@@ -1277,7 +1290,11 @@ fn ui_analysis_status(image: &str) -> Result<AnalysisStatusResult, String> {
         functions_count: snap.program.functions.len(),
         peripherals_count: snap.program.peripheral_registers.len(),
         mode: None,
-        options: snap.program.analysis.as_ref().map(summarize_analysis_options),
+        options: snap
+            .program
+            .analysis
+            .as_ref()
+            .map(summarize_analysis_options),
     })
 }
 

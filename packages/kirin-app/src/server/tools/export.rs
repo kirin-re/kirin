@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use kirin_core::decompiler::OutputLanguage;
 use serde_json::{Value, json};
 
-use kirin_core::analysis::SignatureKind;
 use crate::decompile::DecompileRequest;
+use kirin_core::analysis::SignatureKind;
 
 use super::super::{ProgramSnapshot, ServerState};
 use super::{
@@ -111,7 +111,9 @@ fn handle_list_library_functions(args: &Value, snap: &ProgramSnapshot) -> Result
         .filter(|(_, m)| {
             filter.as_deref().is_none_or(|f| {
                 m.name.to_ascii_lowercase().contains(f)
-                    || m.library.as_deref().is_some_and(|l| l.to_ascii_lowercase().contains(f))
+                    || m.library
+                        .as_deref()
+                        .is_some_and(|l| l.to_ascii_lowercase().contains(f))
             })
         })
         .take(limit)
@@ -161,8 +163,9 @@ fn handle_export_signatures(args: &Value, state: &ServerState) -> Result<Value, 
             "No named non-import functions available to export".into(),
         ));
     }
-    let exported = crate::analysis::signatures::export(&snap.program, &functions, source, kind, &path)
-        .map_err(ToolError::Failed)?;
+    let exported =
+        crate::analysis::signatures::export(&snap.program, &functions, source, kind, &path)
+            .map_err(ToolError::Failed)?;
 
     Ok(json!({
         "image": snap.image,
@@ -299,10 +302,7 @@ fn handle_export_symbols(args: &Value, state: &ServerState) -> Result<Value, Too
     }
     let snap = snapshot(args, state)?;
     let output_path = PathBuf::from(required_str(args, "output_path")?);
-    let format = args
-        .get("format")
-        .and_then(Value::as_str)
-        .unwrap_or("json");
+    let format = args.get("format").and_then(Value::as_str).unwrap_or("json");
 
     if let Some(parent) = output_path.parent()
         && !parent.as_os_str().is_empty()

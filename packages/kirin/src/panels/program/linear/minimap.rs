@@ -108,12 +108,7 @@ pub fn Minimap(model: ProgramModel, viewport: Memo<Viewport>) -> impl IntoView {
             };
             (base_top as f32, base_visible)
         });
-        thumb(
-            height(),
-            overview.with(|o| o.rows),
-            base_visible,
-            base_top,
-        )
+        thumb(height(), overview.with(|o| o.rows), base_visible, base_top)
     };
     let selected = Memo::new(move |_| {
         let address = model.selection.with(|s| s.location().virtual_address);
@@ -167,7 +162,9 @@ pub fn Minimap(model: ProgramModel, viewport: Memo<Viewport>) -> impl IntoView {
             base_rows,
             base_visible,
         );
-        let row = model.view.with_untracked(|v| v.listing.row_from_base(base_row));
+        let row = model
+            .view
+            .with_untracked(|v| v.listing.row_from_base(base_row));
         model.scroll_to(viewport.clamp(Position::at(row)));
     };
     let scroll_to_selection = move || {

@@ -279,10 +279,7 @@ pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option
 
 /// Saves the project containing `image` to `file` (or its current file when `None`) without
 /// opening a file picker dialog.
-pub async fn save_to_path(
-    image: String,
-    file: Option<PathBuf>,
-) -> Result<(Saved, u64), String> {
+pub async fn save_to_path(image: String, file: Option<PathBuf>) -> Result<(Saved, u64), String> {
     let core = App::get();
     let state = core.hub.projects.with_untracked(|p| {
         p.get(&image)
@@ -294,7 +291,8 @@ pub async fn save_to_path(
     let target = match file {
         Some(path) => project::with_extension(&path),
         None => existing_file.ok_or_else(|| {
-            "Project has not been saved yet; pass `path` (a .kirin file path) to save it.".to_owned()
+            "Project has not been saved yet; pass `path` (a .kirin file path) to save it."
+                .to_owned()
         })?,
     };
     let revision = document.revision();

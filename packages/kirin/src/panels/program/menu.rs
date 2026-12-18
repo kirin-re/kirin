@@ -124,8 +124,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
         (None, _) if length > 65536 => Some((tr!("listing-copy-bytes-too-large"), None)),
         _ => None,
     };
-    let pcode = (model.representation.get_untracked()
-        == kirin_app::pcode::Representation::Pcode)
+    let pcode = (model.representation.get_untracked() == kirin_app::pcode::Representation::Pcode)
         .then(|| {
             crate::App::get()
                 .hub

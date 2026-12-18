@@ -17,8 +17,8 @@ use kirin_core::program::Program;
 
 use crate::panels::program::graph::assembly_style::KINDS;
 use crate::widgets::graph::camera::{Area, CHARACTER_WIDTH, TEXT_BAR_SCALE};
-pub use crate::widgets::graph::scene::{Box4, Marks};
 use crate::widgets::graph::scene::edge_marks as shared_edge_marks;
+pub use crate::widgets::graph::scene::{Box4, Marks};
 
 /// Color of marks. The variants are in paint order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -460,13 +460,14 @@ mod tests {
             scale: TEXT_BAR_SCALE * 0.5,
             ..input
         });
-        assert_eq!(far.layers[Layer::Block.index()].fills.len(), graph.nodes.len());
+        assert_eq!(
+            far.layers[Layer::Block.index()].fills.len(),
+            graph.nodes.len()
+        );
         assert!(far.layers[Layer::Title.index()].fills.is_empty());
         assert!(far.layers[Layer::Address.index()].fills.is_empty());
         assert!(far.layers[Layer::AddressSelected.index()].fills.is_empty());
         assert!(far.layers[Layer::Text.index()].fills.is_empty());
-        assert!(
-            (0..KINDS.len()).all(|k| far.layers[Layer::Kind(k).index()].fills.is_empty())
-        );
+        assert!((0..KINDS.len()).all(|k| far.layers[Layer::Kind(k).index()].fills.is_empty()));
     }
 }

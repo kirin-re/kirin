@@ -18,14 +18,14 @@ pub mod tools;
 
 pub use events::LogLevel;
 
+use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Instant;
+use std::sync::{Arc, RwLock};
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
 use kirin_core::program::Program;
 use serde::{Deserialize, Serialize};
@@ -339,7 +339,11 @@ pub trait HostBridge: Send + Sync + 'static {
             functions_count: snap.program.functions.len(),
             peripherals_count: snap.program.peripheral_registers.len(),
             mode: None,
-            options: snap.program.analysis.as_ref().map(summarize_analysis_options),
+            options: snap
+                .program
+                .analysis
+                .as_ref()
+                .map(summarize_analysis_options),
         })
     }
 
@@ -366,10 +370,7 @@ pub trait HostBridge: Send + Sync + 'static {
         }
         let lifted = crate::pcode::lift_ranges(source, &snapshot.program, &ranges)
             .map_err(|err| err.to_string())?;
-        let mut merged = snapshot
-            .pcode
-            .map(|p| (*p).clone())
-            .unwrap_or_default();
+        let mut merged = snapshot.pcode.map(|p| (*p).clone()).unwrap_or_default();
         merged.merge(lifted);
         Ok(Arc::new(merged))
     }
@@ -414,8 +415,12 @@ pub fn default_token_path() -> PathBuf {
 /// Reads a running server's discovery file (`server.json`).
 pub fn read_discovery_file(path: &Path) -> io::Result<ServerInfo> {
     let bytes = std::fs::read(path)?;
-    serde_json::from_slice(&bytes)
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, format!("parse discovery info: {err}")))
+    serde_json::from_slice(&bytes).map_err(|err| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("parse discovery info: {err}"),
+        )
+    })
 }
 
 /// Loads the persisted Bearer token from `path`, creating and saving a new one if absent or empty.
@@ -432,8 +437,14 @@ pub fn load_or_create_token(path: &Path) -> io::Result<String> {
 /// Generates a fresh 256-bit Bearer token and persists it to `path` with owner-only permissions.
 pub fn regenerate_persisted_token(path: &Path) -> io::Result<String> {
     let token = generate_token()?;
-    write_secret_file(path, format!("{token}
-").as_bytes())?;
+    write_secret_file(
+        path,
+        format!(
+            "{token}
+"
+        )
+        .as_bytes(),
+    )?;
     Ok(token)
 }
 
@@ -508,10 +519,7 @@ impl ServerState {
     }
 
     pub fn token(&self) -> String {
-        self.token
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.token.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn register_mcp_session(
@@ -972,9 +980,10 @@ pub fn summarize_analysis_options(
         kirin_core::analysis::Lanes::Automatic => "automatic".to_owned(),
         kirin_core::analysis::Lanes::Fixed(n) => n.to_string(),
     };
-    let svd = opts.svd.as_deref().map(|id| {
-        crate::project::registered_name(id).unwrap_or_else(|| id.to_owned())
-    });
+    let svd = opts
+        .svd
+        .as_deref()
+        .map(|id| crate::project::registered_name(id).unwrap_or_else(|| id.to_owned()));
     AnalysisOptionsSummary {
         dwarf: opts.dwarf,
         pdb: opts.pdb,

@@ -303,7 +303,9 @@ fn parse_analysis_options_patch(obj: &Value) -> Result<AnalysisOptionsPatch, Too
         match obj.get(key) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::Bool(b)) => Ok(Some(*b)),
-            Some(_) => Err(ToolError::InvalidParams(format!("`{key}` must be a boolean"))),
+            Some(_) => Err(ToolError::InvalidParams(format!(
+                "`{key}` must be a boolean"
+            ))),
         }
     };
 
@@ -347,7 +349,9 @@ fn parse_analysis_options_patch(obj: &Value) -> Result<AnalysisOptionsPatch, Too
             let mut files = Vec::with_capacity(arr.len());
             for item in arr {
                 let s = item.as_str().ok_or_else(|| {
-                    ToolError::InvalidParams("`signatures` entries must be file path strings".into())
+                    ToolError::InvalidParams(
+                        "`signatures` entries must be file path strings".into(),
+                    )
                 })?;
                 files.push(std::path::PathBuf::from(s));
             }
@@ -480,18 +484,24 @@ pub(super) fn resolve_optional_address(
     )))
 }
 
-pub(super) fn resolve_function_start(args: &Value, snap: &ProgramSnapshot) -> Result<u64, ToolError> {
+pub(super) fn resolve_function_start(
+    args: &Value,
+    snap: &ProgramSnapshot,
+) -> Result<u64, ToolError> {
     let addr = resolve_required_address(args, "address", snap)?;
-    let func = snap.program.function_at(addr).ok_or_else(|| {
-        ToolError::Failed(format!("No function contains address {}", hex(addr)))
-    })?;
+    let func = snap
+        .program
+        .function_at(addr)
+        .ok_or_else(|| ToolError::Failed(format!("No function contains address {}", hex(addr))))?;
     Ok(func.start)
 }
 
 pub(super) fn parse_byte_pattern(pattern: &str) -> Result<Vec<Option<u8>>, ToolError> {
     let tokens: Vec<&str> = pattern.split_whitespace().collect();
     if tokens.is_empty() {
-        return Err(ToolError::InvalidParams("byte pattern cannot be empty".into()));
+        return Err(ToolError::InvalidParams(
+            "byte pattern cannot be empty".into(),
+        ));
     }
     let mut out = Vec::with_capacity(tokens.len());
     for tok in tokens {

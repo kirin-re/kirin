@@ -92,7 +92,8 @@ fn main() -> Result<(), zgui::Error> {
             app.dialogs.attach(windows);
         }
         register();
-        app.server.attach_workspaces(workspace::dock::workspaces::Workspaces::get());
+        app.server
+            .attach_workspaces(workspace::dock::workspaces::Workspaces::get());
         app.server.sync(&app.prefs.values.get_untracked().server);
         if workspace::commands::native_menu::NATIVE {
             let workspaces = workspace::dock::workspaces::Workspaces::get();
@@ -148,7 +149,6 @@ impl<V: IntoView> Boxed for V {
         zgui::view::AnyView::new(self)
     }
 }
-
 
 /// Runs `kirin mcp [--discovery <path>]` as a headless stdio-to-HTTP MCP bridge.
 fn run_mcp_bridge_cli() {

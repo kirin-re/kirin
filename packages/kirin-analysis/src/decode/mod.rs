@@ -317,7 +317,7 @@ impl Engine {
             verify(input, program, cancel)?;
         }
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
-    let mut notes = Vec::new();
+        let mut notes = Vec::new();
 
         // For a raw image, only the code decoded by the walk is kept along with its trailing padding,
         // so the window ends at the alignment gap after that code instead of running over data.
@@ -445,7 +445,9 @@ impl Engine {
             lifted.linear.extend(batch.linear);
             lifted.notes.extend(batch.notes);
         }
-        lifted.linear.sort_by_key(|(instruction, _)| instruction.address);
+        lifted
+            .linear
+            .sort_by_key(|(instruction, _)| instruction.address);
         Ok(lifted)
     }
 }

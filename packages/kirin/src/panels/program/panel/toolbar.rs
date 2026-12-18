@@ -18,9 +18,9 @@ use zgui::reactive::UnsyncCallback;
 use zgui_ui::prelude::*;
 
 use crate::panels::program::model::ProgramModel;
+use crate::widgets::IconProps;
 use crate::widgets::controls::{SwitchPillProps, ToolButtonProps};
 use crate::widgets::warnings::WarningsButtonProps;
-use crate::widgets::IconProps;
 
 /// Returns "label (key)", or the label alone when the command has no key.
 fn with_key(label: String, key: Option<String>) -> String {

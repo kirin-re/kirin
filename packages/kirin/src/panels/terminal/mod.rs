@@ -410,9 +410,11 @@ fn active_workspace_paths(app: &App) -> (Option<String>, Option<PathBuf>, Option
             .file
             .as_ref()
             .and_then(|f| f.parent().map(PathBuf::from));
-        let src_dir = state
-            .program(&image)
-            .and_then(|p| p.source.as_ref().and_then(|s| s.parent().map(PathBuf::from)));
+        let src_dir = state.program(&image).and_then(|p| {
+            p.source
+                .as_ref()
+                .and_then(|s| s.parent().map(PathBuf::from))
+        });
         (proj_dir, src_dir)
     });
     (Some(image), project_dir, source_dir)

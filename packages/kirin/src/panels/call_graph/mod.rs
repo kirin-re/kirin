@@ -126,7 +126,13 @@ impl CallGraphModel {
     }
 }
 
-fn build_scene(graph: &CallGraph, selected: Option<u64>, scale: f32, device: f32, area: Area) -> Vec<Marks> {
+fn build_scene(
+    graph: &CallGraph,
+    selected: Option<u64>,
+    scale: f32,
+    device: f32,
+    area: Area,
+) -> Vec<Marks> {
     // Layer order: edge (0), edge-active (1), block (2), border (3), border-selected (4).
     let mut layers: Vec<Marks> = (0..5).map(|_| Marks::default()).collect();
     let x = |v: f32| ((v - area[0]) * device).round();
@@ -138,8 +144,7 @@ fn build_scene(graph: &CallGraph, selected: Option<u64>, scale: f32, device: f32
 
     for index in graph.visible_edges(low, high) {
         let edge = &graph.edges[index];
-        let active =
-            selected_index == Some(edge.source) || selected_index == Some(edge.target);
+        let active = selected_index == Some(edge.source) || selected_index == Some(edge.target);
         let width = if active { 2. } else { 1. } * device;
         let points: Vec<[f32; 2]> = edge
             .points
@@ -215,12 +220,16 @@ fn CallGraphView(model: CallGraphModel, bound: Bound) -> impl IntoView {
         let start = wanted.start;
         model.busy.set(true);
         zgui::reactive::spawn_detached(async move {
-            let graph = blocking(move || {
-                CallGraph::layout(&program, &references, start).map(Arc::new)
-            })
-            .await;
+            let graph =
+                blocking(move || CallGraph::layout(&program, &references, start).map(Arc::new))
+                    .await;
             let _ = model.busy.try_set(false);
-            if model.wanted.try_get_untracked().as_ref().and_then(|w| w.as_ref()) != Some(&wanted)
+            if model
+                .wanted
+                .try_get_untracked()
+                .as_ref()
+                .and_then(|w| w.as_ref())
+                != Some(&wanted)
             {
                 return;
             }
@@ -276,7 +285,9 @@ fn CallGraphView(model: CallGraphModel, bound: Bound) -> impl IntoView {
         if fit_pending || function_changed {
             model.fit_pending.set(false);
             model.center_pending.set(false);
-            model.viewport.fit_now(laid.graph.size, Some(laid.key.start));
+            model
+                .viewport
+                .fit_now(laid.graph.size, Some(laid.key.start));
             return;
         }
         if center_pending {
@@ -322,7 +333,8 @@ fn CallGraphView(model: CallGraphModel, bound: Bound) -> impl IntoView {
         )
     });
 
-    let (layers, layer_views) = PaintLayers::new(["edge", "edge-active", "block", "border", "border-selected"]);
+    let (layers, layer_views) =
+        PaintLayers::new(["edge", "edge-active", "block", "border", "border-selected"]);
     let paint = RenderEffect::new(move |_| {
         let Some(laid) = current.get() else {
             layers.show((0..5).map(|_| Marks::default()).collect());
@@ -419,7 +431,11 @@ fn CallGraphView(model: CallGraphModel, bound: Bound) -> impl IntoView {
         current.with(|laid| {
             let graph = &laid.as_ref()?.graph;
             let (_, node) = graph.node_at(selected)?;
-            Some(Rect::box_at(node.origin, node.size, overview_scale(graph.size)))
+            Some(Rect::box_at(
+                node.origin,
+                node.size,
+                overview_scale(graph.size),
+            ))
         })
     });
     let overview_visible = Signal::derive_local(move || model.viewport.visible_rect());

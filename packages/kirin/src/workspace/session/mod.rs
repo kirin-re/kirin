@@ -47,7 +47,11 @@ pub struct WindowState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub detached: Vec<DetachedState>,
     /// Project layout saved while no project is open.
-    #[serde(default, alias = "program_layout", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "program_layout",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub project_layout: Option<Layout>,
     /// Welcome layout saved while a project is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]

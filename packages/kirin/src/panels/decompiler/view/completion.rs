@@ -21,11 +21,8 @@ pub(crate) fn CompletionPopup(model: Decompiler) -> impl IntoView {
             .completion
             .with(|c| c.as_ref().map_or_else(Vec::new, |c| c.items.clone()))
     });
-    let chosen = Signal::derive_local(move || {
-        model
-            .completion
-            .with(|c| c.as_ref().map(|c| c.selected))
-    });
+    let chosen =
+        Signal::derive_local(move || model.completion.with(|c| c.as_ref().map(|c| c.selected)));
     let on_pick = UnsyncCallback::new(move |index: usize| {
         model.completion.update(|c| {
             if let Some(c) = c {

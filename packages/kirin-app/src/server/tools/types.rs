@@ -351,7 +351,9 @@ fn handle_synthesize_struct(args: &Value, state: &ServerState) -> Result<Value, 
                     let stem = requested_name.unwrap_or_else(|| format!("{}_t", variable.name));
                     let name = table.unused_name(&stem);
                     let def = uses::structure(&name, id, &found, &table, program.layout)
-                        .ok_or_else(|| "Could not synthesize struct fields from accesses".to_owned())?;
+                        .ok_or_else(|| {
+                            "Could not synthesize struct fields from accesses".to_owned()
+                        })?;
                     let count = match &def.kind {
                         TypeKind::Struct { fields, .. } => fields.len(),
                         _ => 0,
@@ -375,8 +377,7 @@ fn handle_synthesize_struct(args: &Value, state: &ServerState) -> Result<Value, 
                 };
 
                 let expected = knowledge.revision();
-                let next =
-                    knowledge.adopt_type(expected, &program, &baseline, id, def, &locals)?;
+                let next = knowledge.adopt_type(expected, &program, &baseline, id, def, &locals)?;
                 *info_slot.lock().unwrap() = Some(json!({
                     "name": struct_name,
                     "added_fields": added_fields,
@@ -561,7 +562,11 @@ fn handle_adopt_debug_type(args: &Value, state: &ServerState) -> Result<Value, T
         .get(id)
         .cloned()
         .ok_or_else(|| ToolError::Failed(format!("Debug type `{name}` not found")))?;
-    let c_source = snap.program.debug.types.to_c(id, snap.program.layout, false);
+    let c_source = snap
+        .program
+        .debug
+        .types
+        .to_c(id, snap.program.layout, false);
 
     let revision = state
         .bridge

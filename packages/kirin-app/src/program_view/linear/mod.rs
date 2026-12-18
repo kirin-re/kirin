@@ -176,9 +176,7 @@ impl Listing {
         let offset = row - *span_start;
         let base_offset = match span {
             Span::Instructions(run) => match &run.pcode_offsets {
-                Some(offsets) => offsets
-                    .partition_point(|&o| o <= offset)
-                    .saturating_sub(1) as u64,
+                Some(offsets) => offsets.partition_point(|&o| o <= offset).saturating_sub(1) as u64,
                 None => offset,
             },
             _ => offset,
@@ -802,9 +800,9 @@ impl Listing {
     }
 
     fn rebuild_base_index(&mut self) {
-        let has_pcode = self.spans.iter().any(|(_, span)| {
-            matches!(span, Span::Instructions(run) if run.pcode_offsets.is_some())
-        });
+        let has_pcode = self.spans.iter().any(
+            |(_, span)| matches!(span, Span::Instructions(run) if run.pcode_offsets.is_some()),
+        );
         if !has_pcode {
             self.base_starts.clear();
             self.base_rows = 0;

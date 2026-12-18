@@ -2,9 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use kirin_core::decompiler::{
-    Constant, DisplayAs, OutputLanguage as CoreOutputLanguage, Split,
-};
+use kirin_core::decompiler::{Constant, DisplayAs, OutputLanguage as CoreOutputLanguage, Split};
 use kirin_core::types::TypeKind;
 use kirin_extension_protocol::{
     Call, Return,
@@ -579,7 +577,9 @@ fn handle_split_local(args: &Value, state: &ServerState) -> Result<Value, ToolEr
                     "binary source path is unavailable for variable splitting".to_owned()
                 })?;
                 let request = DecompileRequest::default();
-                let baseline = request.run_with_knowledge(source, &program, func_start, Some(&knowledge))?.baseline;
+                let baseline = request
+                    .run_with_knowledge(source, &program, func_start, Some(&knowledge))?
+                    .baseline;
                 let (next, _) = request.split_local(
                     source,
                     &program,
@@ -709,17 +709,13 @@ fn handle_force_union_field(args: &Value, state: &ServerState) -> Result<Value, 
                         Some(edge.force(idx))
                     }
                     Some(Value::String(name)) => {
-                        let idx = edge
-                            .fields
-                            .iter()
-                            .position(|f| f == &name)
-                            .ok_or_else(|| {
-                                format!(
-                                    "union `{}` has no field `{name}` (available: {})",
-                                    edge.union,
-                                    edge.fields.join(", ")
-                                )
-                            })?;
+                        let idx = edge.fields.iter().position(|f| f == &name).ok_or_else(|| {
+                            format!(
+                                "union `{}` has no field `{name}` (available: {})",
+                                edge.union,
+                                edge.fields.join(", ")
+                            )
+                        })?;
                         Some(edge.force(idx))
                     }
                     Some(_) => {

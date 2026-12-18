@@ -463,11 +463,8 @@ pub fn plan_parameter_retypes(
         }
     }
 
-    for (index, (orig_param, new_param)) in orig_parts
-        .params
-        .iter()
-        .zip(&new_parts.params)
-        .enumerate()
+    for (index, (orig_param, new_param)) in
+        orig_parts.params.iter().zip(&new_parts.params).enumerate()
     {
         if orig_param.type_shape == new_param.type_shape {
             continue;

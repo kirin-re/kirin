@@ -10,8 +10,8 @@ use kirin_app::navigation::Presentation;
 use zgui::prelude::*;
 
 use super::ProgramModel;
-use crate::widgets::graph::motion::{self, keeps_layout};
 use crate::panels::program::linear::viewport::Position;
+use crate::widgets::graph::motion::{self, keeps_layout};
 
 /// Zoom multiplier for one Ctrl+= or Ctrl+− step.
 pub const STEP: f32 = 1.2;

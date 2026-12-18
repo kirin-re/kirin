@@ -146,7 +146,11 @@ fn open_sse_stream(
 
     tokio::spawn(async move {
         // Send an initial comment immediately so HTTP response headers flush without waiting.
-        if tx.send(Bytes::from_static(b": connected\n\n")).await.is_err() {
+        if tx
+            .send(Bytes::from_static(b": connected\n\n"))
+            .await
+            .is_err()
+        {
             return;
         }
         let mut keep_alive = tokio::time::interval(Duration::from_secs(SSE_KEEP_ALIVE_SECS));
@@ -397,11 +401,8 @@ async fn dispatch_json_body(
                     .and_then(|c| c.get("version"))
                     .and_then(|v| v.as_str())
                     .map(str::to_owned);
-                let id = state.register_mcp_session(
-                    session_id.as_deref(),
-                    client_name,
-                    client_version,
-                );
+                let id =
+                    state.register_mcp_session(session_id.as_deref(), client_name, client_version);
                 issued_session_id = Some(id.clone());
                 Some(id)
             } else if let Some(id) = session_id {
@@ -452,8 +453,8 @@ async fn dispatch_json_body(
 
     let mut resp = match reply {
         Ok(Some(response_json)) if sse_only_response => {
-            let text = serde_json::to_string(&response_json)
-                .unwrap_or_else(|_| response_json.to_string());
+            let text =
+                serde_json::to_string(&response_json).unwrap_or_else(|_| response_json.to_string());
             Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, "text/event-stream")
@@ -494,7 +495,10 @@ fn is_sessionless_probe(value: &serde_json::Value) -> bool {
 }
 
 fn is_authorized(headers: &HeaderMap, expected_token: &str) -> bool {
-    let Some(raw) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
+    let Some(raw) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    else {
         return false;
     };
     let Some(token) = raw.strip_prefix("Bearer ") else {
@@ -512,7 +516,9 @@ pub(crate) fn is_loopback_host(host: &str, port: u16) -> bool {
         "localhost".to_owned(),
         "[::1]".to_owned(),
     ];
-    expected.iter().any(|allowed| host.eq_ignore_ascii_case(allowed))
+    expected
+        .iter()
+        .any(|allowed| host.eq_ignore_ascii_case(allowed))
 }
 
 fn json_response(status: StatusCode, value: &serde_json::Value) -> Response<HttpBody> {

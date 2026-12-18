@@ -20,10 +20,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 pub use input::TypeInputProps;
-pub use rows::CompletionListProps;
 use kirin_app::types::complete::{self as engine};
 pub use kirin_app::types::complete::{Candidate, Completion, Vocabulary};
 use kirin_core::{data::DataLayout, types::TypeTable};
+pub use rows::CompletionListProps;
 use zgui::prelude::*;
 
 /// Function that supplies the types that a field offers.

@@ -111,7 +111,6 @@ pub fn AnalysisNotice(
     }
 }
 
-
 /// Shows a compact error strip when P-code lifting cannot run or fails for `model`.
 #[component]
 pub fn PcodeNotice(model: ProgramModel) -> impl IntoView {

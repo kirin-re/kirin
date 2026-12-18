@@ -234,7 +234,10 @@ impl EventHub {
 
     /// Removes `uri` from `session_id`'s resource subscriptions.
     pub fn unsubscribe_resource(&self, session_id: &str, uri: &str) {
-        let mut map = self.subscriptions.write().unwrap_or_else(|e| e.into_inner());
+        let mut map = self
+            .subscriptions
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(set) = map.get_mut(session_id) {
             set.remove(uri);
             if set.is_empty() {
