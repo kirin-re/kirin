@@ -171,30 +171,30 @@ const fn builtin(id: &'static str, requires: &'static [Requirement]) -> Command 
 
 // Shortcuts are defined only in `keybindings::DEFAULTS`.
 /// Command that shows the tab after the current one in the focused group.
-pub static NEXT_TAB: Command = builtin("kirin.next-tab", &[Requirement::Views]);
+pub static NEXT_TAB: Command = builtin("kirin.next-tab", &[Requirement::MovablePanel]);
 /// Command that shows the tab before the current one in the focused group.
-pub static PREVIOUS_TAB: Command = builtin("kirin.previous-tab", &[Requirement::Views]);
+pub static PREVIOUS_TAB: Command = builtin("kirin.previous-tab", &[Requirement::MovablePanel]);
 /// Command that closes the tab of the focused group. Prompts about unsaved changes on the last
 /// view of a project.
-pub static CLOSE_TAB: Command = builtin("kirin.close-tab", &[Requirement::Views]);
+pub static CLOSE_TAB: Command = builtin("kirin.close-tab", &[Requirement::MovablePanel]);
 /// Command that shows the first tab of the focused group.
-pub static TAB_1: Command = builtin("kirin.tab-1", &[Requirement::Views]);
+pub static TAB_1: Command = builtin("kirin.tab-1", &[Requirement::MovablePanel]);
 /// Command that shows the second tab of the focused group.
-pub static TAB_2: Command = builtin("kirin.tab-2", &[Requirement::Views]);
+pub static TAB_2: Command = builtin("kirin.tab-2", &[Requirement::MovablePanel]);
 /// Command that shows the third tab of the focused group.
-pub static TAB_3: Command = builtin("kirin.tab-3", &[Requirement::Views]);
+pub static TAB_3: Command = builtin("kirin.tab-3", &[Requirement::MovablePanel]);
 /// Command that shows the fourth tab of the focused group.
-pub static TAB_4: Command = builtin("kirin.tab-4", &[Requirement::Views]);
+pub static TAB_4: Command = builtin("kirin.tab-4", &[Requirement::MovablePanel]);
 /// Command that shows the fifth tab of the focused group.
-pub static TAB_5: Command = builtin("kirin.tab-5", &[Requirement::Views]);
+pub static TAB_5: Command = builtin("kirin.tab-5", &[Requirement::MovablePanel]);
 /// Command that shows the sixth tab of the focused group.
-pub static TAB_6: Command = builtin("kirin.tab-6", &[Requirement::Views]);
+pub static TAB_6: Command = builtin("kirin.tab-6", &[Requirement::MovablePanel]);
 /// Command that shows the seventh tab of the focused group.
-pub static TAB_7: Command = builtin("kirin.tab-7", &[Requirement::Views]);
+pub static TAB_7: Command = builtin("kirin.tab-7", &[Requirement::MovablePanel]);
 /// Command that shows the eighth tab of the focused group.
-pub static TAB_8: Command = builtin("kirin.tab-8", &[Requirement::Views]);
+pub static TAB_8: Command = builtin("kirin.tab-8", &[Requirement::MovablePanel]);
 /// Command that shows the last tab of the focused group.
-pub static TAB_9: Command = builtin("kirin.tab-9", &[Requirement::Views]);
+pub static TAB_9: Command = builtin("kirin.tab-9", &[Requirement::MovablePanel]);
 /// Command that opens the folder with Kirin's logs and crash reports.
 pub static SHOW_LOGS: Command = builtin("kirin.show-logs", &[]).for_application();
 /// Command that opens the About window.
@@ -302,7 +302,7 @@ pub static ANALYZE: Command = builtin("kirin.analyze", &[Requirement::Program]);
 pub static MOVE_PANEL: Command =
     builtin("kirin.move-panel", &[Requirement::MovablePanel]).for_main_window();
 /// Command that moves the focused panel into a window of its own, or back.
-pub static DETACH_PANEL: Command = builtin("kirin.detach-panel", &[Requirement::Views]);
+pub static DETACH_PANEL: Command = builtin("kirin.detach-panel", &[Requirement::MovablePanel]);
 /// Command that restores the default panels and keeps the previous layout.
 pub static RESET_LAYOUT: Command = builtin("kirin.reset-layout", &[Requirement::Views])
     .for_main_window()
@@ -337,6 +337,8 @@ pub static CALL_GRAPH: Command =
 /// Command that adds a References panel.
 pub static REFERENCES_PANEL: Command =
     builtin("kirin.references-panel", &[Requirement::Views]).for_main_window();
+/// Command that opens or focuses the embedded Terminal panel.
+pub static TERMINAL: Command = builtin("kirin.terminal", &[]).for_main_window();
 /// Command that adds another view of the active program with its own selection and viewport.
 pub static PROGRAM_VIEW: Command =
     builtin("kirin.program-view", &[Requirement::Program]).for_main_window();
@@ -443,6 +445,7 @@ pub static BUILTINS: &[&Command] = &[
     &STACK_FRAME,
     &CALL_GRAPH,
     &REFERENCES_PANEL,
+    &TERMINAL,
     &PROGRAM_VIEW,
     &QUIT,
     &EDIT_NAME,
@@ -561,6 +564,7 @@ pub static MENUS: &[Menu] = &[
             Entry::Command(&MEMORY_BLOCKS),
             Entry::Command(&TYPES),
             Entry::Command(&STRINGS),
+            Entry::Command(&TERMINAL),
             Entry::Separator,
             Entry::Command(&TOGGLE_GRAPH),
             Entry::Command(&TOGGLE_FULLSCREEN),

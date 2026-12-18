@@ -24,6 +24,8 @@ decompile-display-declined = The decompiler cannot show this constant that way
 decompile-declaration-gone = The declaration is no longer in the decompiled code
 decompile-function-needs-name = The function needs a name
 decompile-variable-not-retypable = The type of this variable cannot be changed
+decompile-prototype-unadopted-type = Adopt { $name } (or replace it with a known type such as void *) before changing the return type or parameter list
+decompile-declaration-unadopted-type = Adopt { $name } before using it in a declaration
 decompile-field-name-invalid = Field names are C identifiers, such as next or flags_2
 # $owner is the name of a structure or union.
 decompile-field-name-taken = { $owner } already has a field named { $name }

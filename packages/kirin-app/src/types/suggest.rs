@@ -459,6 +459,21 @@ fn contains(outer: &TypeDef, inner: &TypeDef, table: &TypeTable, layout: DataLay
     inner.len() >= 2 && inner_size <= outer_size && inner.iter().all(|field| outer.contains(field))
 }
 
+/// Returns the first unadopted engine-recovered record name (such as `struct_0`) that appears as a
+/// whole word in `text`, is absent from `table`, and is defined in `display`.
+pub fn unadopted_in_text(
+    display: &DecompilerOutput,
+    table: &TypeTable,
+    text: &str,
+) -> Option<String> {
+    display
+        .types
+        .iter()
+        .filter(|t| synthesized(&t.name) && table.by_name(&t.name).is_none())
+        .find(|t| names(text, &t.name))
+        .map(|t| t.name.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -556,4 +571,5 @@ mod tests {
             TypeExpr::Pointer(Box::new(TypeExpr::Named(id)))
         );
     }
+
 }

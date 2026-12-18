@@ -298,9 +298,9 @@ fn AnalysisMemoryGroup() -> impl IntoView {
 #[component]
 fn Warning(#[prop(into)] text: String) -> impl IntoView {
     view! {
-        row(class = "kirin-prefs__warning", a11y:role = Role::Alert) {
+        Alert(icon = false, class = "kirin-prefs__warning") {
             Icon(icon = icons::TRIANGLE_ALERT)
-            text {{text}}
+            AlertDescription {{text}}
         }
     }
 }

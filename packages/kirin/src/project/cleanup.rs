@@ -49,6 +49,7 @@ pub fn begin_quit() -> bool {
         return false;
     }
     cleanup.quitting.set(true);
+    App::get().server.stop();
     true
 }
 

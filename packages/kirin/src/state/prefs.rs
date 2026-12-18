@@ -45,6 +45,9 @@ impl Prefs {
         self.values.update(change);
         let values = self.values.get_untracked();
         preferences::apply(&values);
+        if let Some(app) = crate::state::App::current() {
+            app.server.sync(&values.server);
+        }
         let writer = self.writer.get_value();
         let generation = writer.request();
         let error = self.error;

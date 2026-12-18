@@ -40,6 +40,7 @@ zgui-ui-primitives = { git = "https://github.com/kirin-re/zgui", branch = "kirin
 # Reading computed colors: the decompiler hands the editor literal colors.
 zgui-css = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
 zgui-editor = { git = "https://github.com/zortax/zgui-editor" }
+zgui-terminal = { git = "https://github.com/zortax/zgui-terminal", features = ["pty"] }
 
 [profile.dev]
 debug = 0

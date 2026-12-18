@@ -57,6 +57,129 @@ pub struct Preferences {
 
     /// Extension IDs disabled by the user (RFC 0010).
     pub disabled_extensions: std::collections::BTreeSet<String>,
+
+    /// Local MCP and scripting server settings.
+    pub server: ServerSettings,
+
+    /// Embedded terminal panel settings.
+    pub terminal: TerminalSettings,
+}
+
+/// Default TCP port for the local MCP and scripting server.
+pub const DEFAULT_SERVER_PORT: u16 = 27345;
+
+/// Settings for the local MCP and scripting server bound to loopback.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerSettings {
+    /// Whether the local server is enabled.
+    pub enabled: bool,
+    /// Preferred loopback port (`0` selects an ephemeral port automatically).
+    pub port: u16,
+    /// When true, write tools that modify project knowledge are refused.
+    pub read_only: bool,
+}
+
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: DEFAULT_SERVER_PORT,
+            read_only: true,
+        }
+    }
+}
+
+/// Cursor shape used by the embedded terminal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalCursorShape {
+    /// Filled rectangle covering the cell.
+    #[default]
+    Block,
+    /// Horizontal bar at the bottom of the cell.
+    Underline,
+    /// Thin vertical bar at the start of the cell.
+    Bar,
+}
+
+impl TerminalCursorShape {
+    /// Stable identifier used in preferences controls and serialization.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Block => "block",
+            Self::Underline => "underline",
+            Self::Bar => "bar",
+        }
+    }
+
+    /// Parses a cursor shape identifier.
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "block" => Some(Self::Block),
+            "underline" => Some(Self::Underline),
+            "bar" => Some(Self::Bar),
+            _ => None,
+        }
+    }
+}
+
+/// Settings for the embedded terminal panel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalSettings {
+    /// Shell executable to spawn, or empty to use the system default shell.
+    pub shell: String,
+    /// Terminal font family, or `None` to inherit Kirin's code font.
+    pub font_family: Option<String>,
+    /// Font size in CSS pixels.
+    pub font_size: f32,
+    /// Line height multiplier.
+    pub line_height: f32,
+    /// Cursor shape.
+    pub cursor_shape: TerminalCursorShape,
+    /// Whether the cursor blinks by default.
+    pub blinking_cursor: bool,
+    /// Whether an unfocused terminal draws the cursor as an outline.
+    pub hollow_cursor_when_unfocused: bool,
+    /// Whether selecting text copies it immediately.
+    pub copy_on_select: bool,
+    /// Whether Alt / Option sends an escape prefix.
+    pub option_as_meta: bool,
+    /// Number of scrollback history lines kept.
+    pub scrollback: usize,
+    /// Scroll to the bottom when typing.
+    pub scroll_to_bottom_on_input: bool,
+    /// Scroll to the bottom when the program writes output.
+    pub scroll_to_bottom_on_output: bool,
+    /// Enable font ligatures in the terminal.
+    pub ligatures: bool,
+    /// Draw box-drawing and powerline glyphs with built-in vector paths.
+    pub builtin_glyphs: bool,
+    /// Enable the kitty keyboard protocol.
+    pub kitty_keyboard: bool,
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self {
+            shell: String::new(),
+            font_family: None,
+            font_size: 13.0,
+            line_height: 1.2,
+            cursor_shape: TerminalCursorShape::Block,
+            blinking_cursor: false,
+            hollow_cursor_when_unfocused: true,
+            copy_on_select: false,
+            option_as_meta: true,
+            scrollback: 10_000,
+            scroll_to_bottom_on_input: true,
+            scroll_to_bottom_on_output: false,
+            ligatures: false,
+            builtin_glyphs: true,
+            kitty_keyboard: true,
+        }
+    }
 }
 
 /// Permissions and WASI capabilities granted to an extension together with the component identity
@@ -192,6 +315,8 @@ impl Default for Preferences {
             extension_grants: Default::default(),
             extension_preferences: Default::default(),
             disabled_extensions: Default::default(),
+            server: ServerSettings::default(),
+            terminal: TerminalSettings::default(),
         }
     }
 }

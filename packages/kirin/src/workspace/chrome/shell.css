@@ -130,6 +130,14 @@
     border-top: 1px solid var(--kirin-chrome-border);
 }
 
+.kirin-statusbar__right,
+.kirin-statusbar__slot {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    flex-shrink: 0;
+}
+
 .kirin-status-segment {
     display: flex;
     align-items: center;
@@ -211,22 +219,9 @@
     flex: none;
 }
 
-.kirin-status-task__count {
+.kirin-status-badge.kirin-status-badge {
     flex: none;
     padding: 0 5px;
-    border-radius: var(--zui-radius-sm);
-    background-color: var(--zui-color-muted);
-    color: var(--zui-color-muted-foreground);
-    font-size: var(--zui-type-size-xs);
-}
-
-.kirin-status-task__unread {
-    flex: none;
-    padding: 0 5px;
-    border-radius: var(--zui-radius-sm);
-    background-color: var(--zui-color-primary);
-    color: var(--zui-color-primary-foreground);
-    font-size: var(--zui-type-size-xs);
 }
 
 .kirin-status-notif-icon {
@@ -269,10 +264,8 @@
     padding: 2px 2px 0;
 }
 
-.kirin-progress-popover__empty {
-    font-size: var(--zui-type-size-xs);
-    color: var(--zui-color-muted-foreground);
-    padding: 8px 4px;
+.kirin-progress-popover__empty.kirin-progress-popover__empty {
+    padding: 16px 8px;
 }
 
 /* Palette */
@@ -616,4 +609,117 @@
     .kirin-welcome__shortcuts { flex: none; width: 100%; }
 }
 
+/* MCP Server status bar pill and popover */
 
+.kirin-statusbar .kirin-status-mcp.kirin-status-mcp {
+    gap: 8px;
+}
+
+.kirin-status-mcp__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    flex: none;
+}
+
+.kirin-status-mcp__dot--stopped {
+    background-color: transparent;
+    border: 1px solid var(--zui-color-muted-foreground);
+}
+
+.kirin-status-mcp__dot--listening {
+    background-color: var(--zui-color-muted-foreground);
+}
+
+.kirin-status-mcp__dot--connected {
+    background-color: var(--zui-color-success, #22c55e);
+}
+
+.kirin-status-mcp__dot--error {
+    background-color: var(--zui-color-destructive, #ef4444);
+}
+
+.kirin-status-mcp__label--stopped {
+    color: var(--zui-color-muted-foreground);
+}
+
+/* Doubled selector wins over zgui_ui's lazily-installed PopoverStyle (:scope { width: 288px }). */
+.kirin-mcp-popover.kirin-mcp-popover {
+    width: 340px;
+    max-width: 90vw;
+}
+
+.kirin-mcp-popover__header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--zui-space-sm);
+}
+
+.kirin-mcp-popover__title-group {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+}
+
+
+.kirin-mcp-popover__body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: var(--zui-space-sm);
+}
+
+.kirin-mcp-popover__toggle {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--zui-space-sm);
+}
+
+.kirin-mcp-popover__toggle-label {
+    font-size: var(--zui-type-size-sm);
+    color: var(--zui-color-foreground);
+}
+
+.kirin-mcp-popover__endpoint {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding-top: 2px;
+}
+
+.kirin-mcp-popover__section {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding-top: 4px;
+}
+
+.kirin-mcp-popover__clients {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.kirin-mcp-popover__client-spinner {
+    width: 14px;
+    height: 14px;
+}
+
+.kirin-mcp-popover__empty {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding: 4px 0;
+}
+
+.kirin-mcp-popover__actions.kirin-mcp-popover__actions {
+    padding-top: 2px;
+}

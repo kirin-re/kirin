@@ -36,6 +36,7 @@ zgui-ui-icons.workspace = true
 zgui-ui-primitives.workspace = true
 zgui-css.workspace = true
 zgui-editor.workspace = true
+zgui-terminal.workspace = true
 kirin-core.workspace = true
 kirin-app.workspace = true
 zdock.workspace = true

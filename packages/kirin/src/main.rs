@@ -28,6 +28,7 @@ mod headless;
 mod i18n;
 mod panels;
 pub mod project;
+mod server;
 mod state;
 mod theme;
 mod widgets;
@@ -87,6 +88,8 @@ fn main() -> Result<(), zgui::Error> {
             app.dialogs.attach(windows);
         }
         register();
+        app.server.attach_workspaces(workspace::dock::workspaces::Workspaces::get());
+        app.server.sync(&app.prefs.values.get_untracked().server);
         if workspace::commands::native_menu::NATIVE {
             let workspaces = workspace::dock::workspaces::Workspaces::get();
             std::mem::forget(zgui::desktop::on_menu(move |id| {
@@ -123,6 +126,7 @@ fn register() {
     panels::strings::register();
     panels::memory_regions::register();
     panels::types::register();
+    panels::terminal::register();
     forms::register();
     workspace::dock::workspaces::Workspaces::provide();
     workspace::dock::shell::install();
@@ -140,3 +144,4 @@ impl<V: IntoView> Boxed for V {
         zgui::view::AnyView::new(self)
     }
 }
+

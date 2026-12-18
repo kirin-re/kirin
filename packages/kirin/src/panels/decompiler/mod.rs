@@ -61,6 +61,7 @@ pub fn register() {
                 Ok(())
             }),
             placement: crate::state::panels::Placement::Docked,
+            requires_open_project: true,
             placed: Some(Rc::new(move |id, window| {
                 if let Some(model) = app.panels.get::<Decompiler>(id) {
                     model.place(window);

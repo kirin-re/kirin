@@ -87,14 +87,18 @@ pub fn Welcome(workspace: Workspace) -> impl IntoView {
     }
 }
 
-/// Returns the welcome screen as the view of the `kirin.welcome` panel for the focused window.
-///
-/// Returns an empty view when no window is focused.
-pub fn panel_view() -> AnyView {
-    let workspace = Workspaces::get()
-        .focused
-        .get_untracked()
-        .and_then(|key| Workspaces::get().workspace_untracked(key));
+/// Returns the welcome screen as the view of the `kirin.welcome` panel `id`.
+pub fn panel_view(id: kirin_app::navigation::PanelId) -> AnyView {
+    let workspaces = Workspaces::get();
+    let workspace = workspaces
+        .frame_of(id)
+        .and_then(|frame| workspaces.workspace_untracked(frame.main))
+        .or_else(|| {
+            workspaces
+                .focused
+                .get_untracked()
+                .and_then(|key| workspaces.workspace_untracked(key))
+        });
     match workspace {
         Some(workspace) => view! { Welcome(workspace = workspace) }.boxed(),
         None => ().boxed(),

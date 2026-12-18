@@ -115,11 +115,7 @@ fn unmet(
         Requirement::Program if workspace.active_context().is_none() => {
             tr!("open-program-first")
         }
-        // The welcome screen replaces the dock, so there is no layout to change until a program is
-        // open.
-        Requirement::Views | Requirement::MovablePanel | Requirement::PreviousLayout
-            if !workspace.has_views() =>
-        {
+        Requirement::Views | Requirement::PreviousLayout if !workspace.has_views() => {
             tr!("open-program-first")
         }
         Requirement::MovablePanel if workspace.dock().panels().is_empty() => {

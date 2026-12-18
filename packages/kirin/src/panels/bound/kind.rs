@@ -179,6 +179,7 @@ pub fn register_owned<M: Copy + 'static>(owner: Owner, kind: Kind<M>) {
             }))
         },
         placement: kind.placement,
+        requires_open_project: true,
     };
     App::get().panels.register_kind_owned(owner, kind.id, spec);
 }

@@ -4,6 +4,7 @@ use crate::widgets::icons;
 use zgui::prelude::*;
 use zgui::reactive::UnsyncCallback;
 use zgui::vocab::{Key, NamedKey};
+use zgui_ui::prelude::*;
 
 use crate::panels::decompiler::model::Decompiler;
 use crate::panels::decompiler::search;
@@ -55,18 +56,20 @@ pub(crate) fn FindBar(model: Decompiler) -> impl IntoView {
                     (false, total, None) => tr!("decompiler-matches-found", total = total),
                 }
             }}}
-            ToolButton(
-                icon = icons::CHEVRON_UP,
-                label = tr!("decompiler-previous-match"),
-                tooltip = tr!("label-with-shortcut", label = tr!("decompiler-previous-match"), shortcut = "Shift+Enter"),
-                on_click = UnsyncCallback::new(move |_| model.find(false))
-            )
-            ToolButton(
-                icon = icons::CHEVRON_DOWN,
-                label = tr!("decompiler-next-match"),
-                tooltip = tr!("label-with-shortcut", label = tr!("decompiler-next-match"), shortcut = "Enter"),
-                on_click = UnsyncCallback::new(move |_| model.find(true))
-            )
+            ButtonGroup {
+                ToolButton(
+                    icon = icons::CHEVRON_UP,
+                    label = tr!("decompiler-previous-match"),
+                    tooltip = tr!("label-with-shortcut", label = tr!("decompiler-previous-match"), shortcut = "Shift+Enter"),
+                    on_click = UnsyncCallback::new(move |_| model.find(false))
+                )
+                ToolButton(
+                    icon = icons::CHEVRON_DOWN,
+                    label = tr!("decompiler-next-match"),
+                    tooltip = tr!("label-with-shortcut", label = tr!("decompiler-next-match"), shortcut = "Enter"),
+                    on_click = UnsyncCallback::new(move |_| model.find(true))
+                )
+            }
             ToolButton(
                 icon = icons::X,
                 label = tr!("decompiler-close-search"),

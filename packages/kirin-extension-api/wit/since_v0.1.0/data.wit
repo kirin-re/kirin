@@ -60,6 +60,14 @@ interface data {
         kind: classification,
     }
 
+    /// Defined data item in the program (from analysis, inference, or user classification).
+    record defined-data {
+        address: address,
+        length: u64,
+        label: string,
+        display: string,
+    }
+
     /// Lists user-classified ranges starting at or after `start`, in ascending address order.
     /// Capped at 4096 items per call.
     classifications: func(start: address, limit: u32) -> list<classified-range>;
@@ -81,4 +89,10 @@ interface data {
     /// Needs `permission.edit-project`. Fails with `invalid` for `string-data` (whose length
     /// is determined by the caller's range; use `classify` instead).
     define-data: func(address: address, kind: data-type) -> result<address-range, error>;
+
+    /// Lists defined data items starting at or after `start`, in ascending address order.
+    items: func(start: address, limit: u32) -> list<defined-data>;
+
+    /// Returns the defined data item covering `address`, if any.
+    item-at: func(address: address) -> option<defined-data>;
 }

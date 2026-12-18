@@ -104,6 +104,7 @@ pub fn snapshot() -> SessionFile {
                     .into_iter()
                     .map(|d| d.state())
                     .collect(),
+                program_layout: workspace.program_layout.get(),
             }
         })
         .collect();
@@ -126,10 +127,13 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
         Workspace::new(key, Dock::new(DockState::new()), size)
     });
     workspaces.main.update(|m| m.push(workspace));
-    let (layout, detached) = match state {
-        Some(state) => (Some(state.layout), state.detached),
-        None => (None, Vec::new()),
+    let (layout, detached, program_layout) = match state {
+        Some(state) => (Some(state.layout), state.detached, state.program_layout),
+        None => (None, Vec::new(), None),
     };
+    if let Some(stashed) = program_layout {
+        workspace.program_layout.set(Some(stashed));
+    }
     let restored = match layout {
         Some(layout) => match layout.restore_into(workspace.dock()) {
             Ok(()) => true,
@@ -149,6 +153,11 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
     if restored {
         for panel in workspace.dock().panels() {
             crate::workspace::dock::shell::placed(panel, key);
+        }
+        if workspace.dock().panels().is_empty() {
+            crate::workspace::dock::layout::default_layout(workspace);
+        } else if !workspace.has_views() {
+            crate::workspace::dock::layout::stash_and_strip_program_panels(workspace);
         }
     } else {
         crate::workspace::dock::layout::default_layout(workspace);

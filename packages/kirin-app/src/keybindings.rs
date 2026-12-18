@@ -51,6 +51,7 @@ pub static DEFAULTS: &[(&Command, &str, Scope)] = &[
     (&commands::PREFERENCES, "secondary-,", Scope::Global),
     (&commands::QUIT, "secondary-q", Scope::Global),
     (&commands::COMMANDS, "secondary-shift-p", Scope::Global),
+    (&commands::TERMINAL, "ctrl-`", Scope::Global),
     (&commands::TOGGLE_FULLSCREEN, "f11", Scope::Global),
     (&commands::FIND, "secondary-p", Scope::Global),
     (&commands::NEXT_TAB, "ctrl-tab", Scope::Global),

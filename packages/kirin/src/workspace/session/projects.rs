@@ -274,7 +274,7 @@ pub fn close_project(workspace: Workspace, image: String) {
 }
 
 /// Forgets the project that contains `image` and closes its views without asking.
-fn remove_project(image: &str) {
+pub(crate) fn remove_project(image: &str) {
     let views = core_project::views_of(image);
     // The project is forgotten first so that closing its views does not prompt again.
     crate::project::knowledge::close(image);
@@ -317,6 +317,9 @@ fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
 /// If it is the last view of a project with unsaved changes, the user is asked whether to save
 /// first.
 pub fn close_panel(id: PanelId) {
+    if App::get().panels.kind(id) == Some(crate::workspace::dock::panel_kinds::WELCOME) {
+        return;
+    }
     let workspaces = Workspaces::get();
     let Some(frame) = workspaces.frame_of(id) else {
         remove_panel(id);
@@ -380,18 +383,21 @@ pub fn remove_panel(id: PanelId) {
     let frame = workspaces.frame_of(id);
     let unsettled = last_view_of_modified(id);
     if let Some(frame) = frame {
-        if let Some(workspace) = workspaces.workspace_untracked(frame.main)
-            && last_view_in_main(workspace, id)
-        {
+        let last_in_main = workspaces
+            .workspace_untracked(frame.main)
+            .filter(|workspace| last_view_in_main(*workspace, id));
+        if let Some(workspace) = last_in_main {
             // The welcome panel is added before the view leaves so that it takes over the tab group
-            // of the view. It then fills the middle column until the next program view opens there,
-            // both in the same session and after a restart.
+            // of the view before the program layout is stashed.
             crate::workspace::dock::layout::add(
                 workspace,
                 crate::workspace::dock::layout::Role::Welcome,
             );
         }
         frame.dock.remove(id);
+        if let Some(workspace) = last_in_main {
+            crate::workspace::dock::layout::stash_and_strip_program_panels(workspace);
+        }
     }
     REMOVING.with_borrow_mut(|r| r.insert(id));
     match (unsettled, frame) {
@@ -475,11 +481,11 @@ fn reopen(id: PanelId, frame: Frame) {
             crate::workspace::dock::shell::place_for(target.dock, id),
         );
         crate::workspace::dock::shell::placed(id, target.main);
-        // The welcome panel that replaced the view while it was away is removed.
+        // Restore any stashed program layout and remove the welcome panel that held the view's slot.
         if let Some(workspace) = workspaces.workspace_untracked(target.main)
             && workspace.has_views()
         {
-            crate::workspace::dock::layout::remove_welcome(workspace);
+            crate::workspace::dock::layout::restore_or_ensure_program_layout(workspace, id);
         }
     }
 }

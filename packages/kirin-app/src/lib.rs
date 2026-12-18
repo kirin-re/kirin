@@ -63,6 +63,7 @@ pub mod reference_listing;
 pub mod references;
 pub mod scratch;
 pub mod search;
+pub mod server;
 pub mod session;
 pub mod strings;
 pub mod symbols;

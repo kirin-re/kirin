@@ -1,6 +1,6 @@
 package kirin:extension@0.1.0;
 
-/// Facts about the loaded program, its mapped regions and bytes, and displayed names.
+/// Facts about the loaded program, its mapped regions and bytes, linkage, strings, and names.
 interface program {
     use common.{address, address-range, error};
 
@@ -30,6 +30,51 @@ interface program {
         executable: bool,
     }
 
+    /// Category of an imported or exported symbol.
+    enum symbol-kind {
+        function,
+        data,
+        unknown,
+    }
+
+    /// Imported symbol from another module or library.
+    record import-symbol {
+        name: string,
+        demangled: option<string>,
+        library: option<string>,
+        kind: symbol-kind,
+        /// Primary reachable address (resolved stub, GOT/IAT slot, or synthetic external address).
+        address: option<address>,
+        slot: option<address>,
+        stub: option<address>,
+    }
+
+    /// Exported symbol provided by the image.
+    record export-symbol {
+        name: string,
+        demangled: option<string>,
+        address: address,
+        kind: symbol-kind,
+    }
+
+    /// Defined string in the program.
+    record string-item {
+        address: address,
+        length: u64,
+        encoding: string,
+        text: string,
+        label: string,
+        region: string,
+        references: u32,
+    }
+
+    /// Memory-mapped peripheral register.
+    record peripheral-register {
+        name: string,
+        address: address,
+        size: u64,
+    }
+
     /// Returns facts about the program.
     info: func() -> program-info;
 
@@ -46,4 +91,16 @@ interface program {
     ///
     /// The user's name is preferred, then a function, symbol, or data label.
     name: func(address: address) -> option<string>;
+
+    /// Returns all imported symbols of the program.
+    imports: func() -> list<import-symbol>;
+
+    /// Returns all exported symbols of the program.
+    exports: func() -> list<export-symbol>;
+
+    /// Returns defined strings starting at or after `start`, in address order.
+    strings: func(start: address, limit: u32) -> list<string-item>;
+
+    /// Returns memory-mapped peripheral registers defined for the program.
+    peripherals: func() -> list<peripheral-register>;
 }

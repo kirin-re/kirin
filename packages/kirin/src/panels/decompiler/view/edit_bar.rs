@@ -2,7 +2,6 @@
 //!
 //! The bar shows the title and state of the draft. It also has the Cancel and Save buttons.
 
-use crate::widgets::{IconProps, icons};
 use zgui::prelude::*;
 use zgui_ui::prelude::*;
 
@@ -74,9 +73,8 @@ pub(crate) fn EditBar(model: Decompiler) -> impl IntoView {
                 }
             }
             if move || model.edit_error.with(Option::is_some) {
-                row(class = "kirin-decompiler__draft-error", a11y:role = Role::Alert) {
-                    Icon(icon = icons::TRIANGLE_ALERT, class = "kirin-decompiler__draft-error-icon")
-                    text(class = "kirin-decompiler__draft-error-text") {
+                Alert(variant = AlertVariant::Destructive) {
+                    AlertDescription(class = "kirin-decompiler__draft-error-text") {
                         {move || model.edit_error.get().unwrap_or_default()}
                     }
                 }

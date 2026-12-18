@@ -15,6 +15,8 @@ pub enum Call {
     FunctionBlocks(u64),
     Signature(u64),
     IsNoreturn(u64),
+    Callers(u64),
+    Callees(u64),
     CreateFunction {
         entry: u64,
         end: Option<u64>,
@@ -39,6 +41,7 @@ pub enum Return {
     Blocks(Vec<Range<u64>>),
     Signature(Option<String>),
     IsNoreturn(Option<bool>),
+    Addresses(Vec<u64>),
     Edited(Result<(), CallError>),
 }
 

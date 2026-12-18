@@ -56,19 +56,40 @@ pub fn PermissionToggles(
     toggle: UnsyncCallback<usize>,
     #[prop(into, default = Signal::stored_local(false))] disabled: Signal<bool, LocalStorage>,
 ) -> impl IntoView {
+    let value = Binding::controlled(
+        Signal::derive_local(move || {
+            let current = flags.get();
+            KINDS
+                .into_iter()
+                .enumerate()
+                .filter(|&(i, _)| current[i])
+                .map(|(_, kind)| kind.to_owned())
+                .collect::<Vec<_>>()
+        }),
+        move |next: Vec<String>| {
+            let current = flags.get_untracked();
+            for (index, kind) in KINDS.into_iter().enumerate() {
+                let was_on = current[index];
+                let is_on = next.iter().any(|v| v == kind);
+                if was_on != is_on {
+                    toggle.run(index);
+                }
+            }
+        },
+    );
     view! {
-        row(class = "kirin-actions") {
+        ToggleGroup(
+            value = value,
+            selection = ToggleSelection::Multiple,
+            variant = ToggleVariant::Outline,
+            size = ToggleSize::Sm,
+            disabled = disabled,
+            label = tr!("field-permissions")
+        ) {
             for index in move || vec![0_usize, 1, 2], key = |index: &usize| *index {
-                Toggle(
-                    pressed = Binding::controlled(
-                        Signal::derive_local(move || flags.get()[index]),
-                        move |_: bool| toggle.run(index),
-                    ),
-                    variant = ToggleVariant::Outline,
-                    size = ToggleSize::Sm,
-                    disabled = disabled,
-                    label = permission(index)
-                ) {{permission(index)}}
+                ToggleGroupItem(value = KINDS[index], label = permission(index)) {
+                    {permission(index)}
+                }
             }
         }
     }

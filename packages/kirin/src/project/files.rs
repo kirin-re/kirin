@@ -277,6 +277,51 @@ pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option
     write(image, document, file, here).await
 }
 
+/// Saves the project containing `image` to `file` (or its current file when `None`) without
+/// opening a file picker dialog.
+pub async fn save_to_path(
+    image: String,
+    file: Option<PathBuf>,
+) -> Result<(Saved, u64), String> {
+    let core = App::get();
+    let state = core.hub.projects.with_untracked(|p| {
+        p.get(&image)
+            .map(|state| (state.document.clone(), state.file.clone()))
+    });
+    let Some((Some(document), existing_file)) = state else {
+        return Err("Project is not open or is still being prepared.".into());
+    };
+    let target = match file {
+        Some(path) => project::with_extension(&path),
+        None => existing_file.ok_or_else(|| {
+            "Project has not been saved yet; pass `path` (a .kirin file path) to save it.".to_owned()
+        })?,
+    };
+    let revision = document.revision();
+    let write_target = target.clone();
+    let doc = document.clone();
+    zgui::reactive::blocking(move || project::save(&doc, &write_target)).await?;
+    let mut source = None;
+    core.hub.projects.update(|p| {
+        if let Some(state) = p.get_mut(&image) {
+            state.file = Some(target.clone());
+            state.saved = revision;
+            source = Some(state.source.clone());
+        }
+    });
+    log::info!(target: "kirin::ui", "Saved project {}", target.display());
+    let (title, detail) = recent_label(&image, &target, source.flatten().as_deref());
+    Ok((
+        Saved {
+            image,
+            file: target,
+            title,
+            detail,
+        },
+        revision,
+    ))
+}
+
 /// Writes the project and records it as saved.
 ///
 /// The write runs as a separate task. It completes even if the caller stops waiting (e.g. when the

@@ -100,10 +100,7 @@
 .kirin-prefs__token[data-kind="muted"] { color: var(--zui-color-muted-foreground); }
 .kirin-prefs__token[data-kind="guide"] { color: var(--zui-color-border); }
 
-.kirin-prefs__warning {
-    align-items: center;
-    gap: var(--zui-space-sm);
-    font-size: var(--zui-type-size-sm);
+.kirin-prefs__warning.kirin-prefs__warning {
     color: var(--zui-color-warning);
 }
 

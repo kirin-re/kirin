@@ -202,3 +202,6 @@ command-manage-extensions = Manage extensions…
 command-reload-extensions = Reload extensions
     .description = Reload all installed extensions from disk without restarting Kirin
 menu-extensions = Extensions
+
+command-terminal = Terminal
+    .description = Open or focus an embedded terminal panel connected to Kirin's local MCP server

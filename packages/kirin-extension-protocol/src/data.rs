@@ -20,6 +20,11 @@ pub enum Call {
         address: u64,
         kind: DataType,
     },
+    Items {
+        start: u64,
+        limit: u32,
+    },
+    ItemAt(u64),
 }
 
 /// Answer to a `data` [`Call`].
@@ -29,6 +34,8 @@ pub enum Return {
     Classification(Option<ClassifiedRange>),
     Classified(Result<(), CallError>),
     Defined(Result<Range<u64>, CallError>),
+    Items(Vec<DefinedData>),
+    Item(Option<DefinedData>),
 }
 
 /// Fixed-size scalar value type.
@@ -92,4 +99,13 @@ pub enum Classification {
 pub struct ClassifiedRange {
     pub range: Range<u64>,
     pub kind: Classification,
+}
+
+/// Defined data item in the program (from analysis, inference, or user classification).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefinedData {
+    pub address: u64,
+    pub length: u64,
+    pub label: String,
+    pub display: String,
 }

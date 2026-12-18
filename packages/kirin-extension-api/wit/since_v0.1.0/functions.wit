@@ -1,6 +1,6 @@
 package kirin:extension@0.1.0;
 
-/// Reading and editing functions, their basic-block address ranges, and their C signatures.
+/// Reading and editing functions, their basic-block address ranges, call graph, and C signatures.
 interface functions {
     use common.{address, address-range, error};
 
@@ -34,6 +34,12 @@ interface functions {
     /// Returns whether the function at `entry` is marked noreturn, or `none` if no function
     /// starts at `entry`.
     is-noreturn: func(entry: address) -> option<bool>;
+
+    /// Returns entry addresses of functions that directly call `entry`.
+    callers: func(entry: address) -> list<address>;
+
+    /// Returns target addresses directly called by the function starting at `entry`.
+    callees: func(entry: address) -> list<address>;
 
     /// Creates a function starting at `entry` with an optional exclusive `end` address and
     /// optional `name`. Stages the `FunctionEdit` assertion; background decoding runs after
