@@ -190,13 +190,8 @@ pub fn show_panel(id: PanelId) {
     }
 }
 
-/// Shows the address of `event` in the window that contains its program view.
-///
-/// The window of the view is not raised so that a companion in a detached window keeps the focus
-/// and its list remains usable.
+/// Navigates the program view of `event` to its address without switching tabs or raising its
+/// window.
 fn reveal(event: &Reveal) {
-    if let Some(frame) = Workspaces::get().frame_of(event.source) {
-        frame.dock.activate(event.source);
-    }
     crate::panels::program::navigate(event.source, event.address);
 }
