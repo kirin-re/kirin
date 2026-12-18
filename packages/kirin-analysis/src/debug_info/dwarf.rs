@@ -426,10 +426,10 @@ impl Dies {
         }
     }
 
-    fn read_unit(
+    fn read_unit<'a>(
         &mut self,
-        dwarf: &gimli::Dwarf<Reader<'_>>,
-        unit: &gimli::Unit<Reader<'_>>,
+        dwarf: &gimli::Dwarf<Reader<'a>>,
+        unit: &gimli::Unit<Reader<'a>>,
     ) -> gimli::Result<()> {
         let mut tree = unit.entries_tree(None)?;
         let root = tree.root()?;
@@ -447,11 +447,11 @@ impl Dies {
         Ok(())
     }
 
-    fn read_node(
+    fn read_node<'a>(
         &mut self,
-        dwarf: &gimli::Dwarf<Reader<'_>>,
-        unit: &gimli::Unit<Reader<'_>>,
-        node: gimli::EntriesTreeNode<'_, '_, Reader<'_>>,
+        dwarf: &gimli::Dwarf<Reader<'a>>,
+        unit: &gimli::Unit<Reader<'a>>,
+        node: gimli::EntriesTreeNode<'_, '_, Reader<'a>>,
     ) -> gimli::Result<Option<usize>> {
         let entry = node.entry();
         let offset = self.global(unit, entry.offset());
@@ -587,10 +587,10 @@ impl Dies {
 
 // Reads a location that is a single fixed address (`DW_OP_addr` or `DW_OP_addrx`),
 // optionally plus a constant.
-fn fixed_address(
-    dwarf: &gimli::Dwarf<Reader<'_>>,
-    unit: &gimli::Unit<Reader<'_>>,
-    expression: gimli::Expression<Reader<'_>>,
+fn fixed_address<'a>(
+    dwarf: &gimli::Dwarf<Reader<'a>>,
+    unit: &gimli::Unit<Reader<'a>>,
+    expression: gimli::Expression<Reader<'a>>,
 ) -> Option<u64> {
     let mut operations = expression.operations(unit.encoding());
     let address = match operations.next().ok()?? {
