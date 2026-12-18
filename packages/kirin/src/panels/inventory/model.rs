@@ -40,22 +40,6 @@ struct Wanted {
     query: String,
 }
 
-/// Entry being renamed in place.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Renaming {
-    pub category: Category,
-    pub address: u64,
-    /// Name of the entry before the rename. Leaving the field with this name saves nothing.
-    pub original: String,
-    /// If true, the rename is being saved. The field is read-only until the save finishes.
-    pub busy: bool,
-    /// If true, leaving the field saves the typed name.
-    ///
-    /// The field must have had focus first, because a closing menu can move focus before the field
-    /// is shown.
-    pub focused: bool,
-}
-
 /// State model for an Inventory panel, shared by its view and rebuild worker.
 #[derive(Copy, Clone)]
 pub struct Inventory {
@@ -76,9 +60,6 @@ pub struct Inventory {
     pub available: RwSignal<f32, LocalStorage>,
     /// Scroll container for each top-level group, in [`GROUPS`] order.
     pub ports: [NodeRef; 4],
-    pub renaming: RwSignal<Option<Renaming>, LocalStorage>,
-    /// Name typed while renaming.
-    pub draft: RwSignal<String, LocalStorage>,
     key: StoredValue<Option<Key>, LocalStorage>,
     generation: StoredValue<u64, LocalStorage>,
     wanted: StoredValue<Option<Wanted>, LocalStorage>,
@@ -110,8 +91,6 @@ impl Inventory {
                 NodeRef::new(),
                 NodeRef::new(),
             ],
-            renaming: RwSignal::new_local(None),
-            draft: RwSignal::new_local(String::new()),
             key: StoredValue::new_local(None),
             generation: StoredValue::new_local(0),
             wanted: StoredValue::new_local(None),

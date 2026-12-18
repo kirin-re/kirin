@@ -53,7 +53,6 @@ inventory-delete-type =
 # Accessible name of an Inventory entry. $name is a symbol name. $address is a hexadecimal address.
 inventory-go-to = Go to { $name } at { $address }
 inventory-go-to-selected = Go to { $name } at { $address }, contains current selection
-inventory-name-not-saved-busy = The project is busy, so the name was not saved.
 
 ## Context
 

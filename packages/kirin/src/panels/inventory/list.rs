@@ -251,11 +251,6 @@ fn RowMenu(context: Context, target: MenuTarget) -> impl IntoView {
             function,
         } => {
             let program = context.bound.context()?;
-            let renamable = !context.bound.source_closed.get_untracked()
-                && matches!(category, Category::Code | Category::Data);
-            let rename = renamable.then(|| {
-                UnsyncCallback::new(move |()| super::rename::start(context, category, address))
-            });
             let edit_region = (category == Category::Regions).then(|| {
                 UnsyncCallback::new(move |()| super::open::memory(context, Some(address)))
             });
@@ -264,7 +259,6 @@ fn RowMenu(context: Context, target: MenuTarget) -> impl IntoView {
                     context = program,
                     address = address,
                     whole_function = function,
-                    rename = rename,
                     edit_region = edit_region
                 )
             }))

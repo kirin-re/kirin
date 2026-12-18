@@ -173,25 +173,3 @@
 }
 .kirin-inventory__row[data-closed] { color: var(--zui-color-muted-foreground); }
 .kirin-inventory__row .kirin-sidebar-row { font-size: var(--zui-type-size-xs); }
-/* Inline rename: the field sits exactly where the label was. */
-.kirin-inventory__rename {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-    flex: 1;
-    min-width: 0;
-    padding-left: 4px;
-    font-size: var(--zui-type-size-xs);
-}
-.kirin-inventory__rename .zui-input {
-    flex: 1;
-    min-width: 0;
-    height: 18px;
-    padding: 0;
-    border-width: 0;
-    background-color: transparent;
-    box-shadow: none;
-    font-size: var(--zui-type-size-xs);
-    font-family: var(--kirin-font-mono);
-}

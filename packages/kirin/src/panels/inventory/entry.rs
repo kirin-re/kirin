@@ -2,13 +2,14 @@
 //!
 //! Clicking the row goes to its address, and clicking a type opens the Types panel.
 
-use crate::widgets::sidebar_row::SidebarRowProps;
 use kirin_app::inventory::{Category, Symbol};
+use kirin_app::knowledge::Property;
+use kirin_core::Selection;
 use zgui::prelude::*;
 
-use super::rename::RenameFieldProps;
 use super::view::{Context, MenuTarget};
 use crate::widgets::icons;
+use crate::widgets::sidebar_row::SidebarRowProps;
 
 /// Returns the icon and color class for a symbol row.
 ///
@@ -25,54 +26,21 @@ fn symbol_icon(symbol: Symbol) -> (&'static str, &'static str) {
     }
 }
 
-/// Creates the entry for row `row` as its button or as the rename field.
+/// Creates the entry for row `row`.
+///
+/// Clicking navigates to the entry. Double-clicking opens the rename popover for a code or data
+/// symbol, or opens a region in the Memory regions panel.
 #[component]
 pub fn Entry(context: Context, row: usize) -> impl IntoView {
-    let found = context
-        .inventory
-        .rows
-        .with_untracked(|rows| rows.get(row).map(|r| (r.category, r.address, r.length)));
-    let Some((category, Some(address), length)) = found else {
-        return None;
-    };
-    let bound = context.bound;
-    let selected = move || data_contains(&(address, length), bound.address.get());
-    let flag = |on: bool| on.then(String::new);
-    Some(AnyView::new(view! {
-        if move || {
-            context
-                .inventory
-                .renaming
-                .with(|r| r.as_ref().is_some_and(|r| r.category == category && r.address == address))
-        } {
-            row(
-                class = "kirin-list-row kirin-inventory__row",
-                attr:data-selected = move || flag(selected())
-            ) {
-                RenameField(context = context, trailing = format!("{address:x}"))
-            }
-        } else {
-            EntryButton(context = context, row = row)
-        }
-    }))
-}
-
-/// Creates an entry's button.
-///
-/// Clicking navigates to the entry. Double-clicking renames a code or data symbol, or opens a
-/// region in the Memory regions panel.
-#[component]
-fn EntryButton(context: Context, row: usize) -> impl IntoView {
     let data = context
         .inventory
         .rows
-        .with_untracked(|rows| rows.get(row).cloned());
-    let data = data?;
-    let address = data.address.expect("listed entries have addresses");
+        .with_untracked(|rows| rows.get(row).cloned())?;
+    let address = data.address?;
     let category = data.category;
     let function = data.function;
     let bound = context.bound;
-    let range = data_range(&data);
+    let range = (address, data.length);
     let selected = move || data_contains(&range, bound.address.get());
     let closed = bound.source_closed;
     // Types show their kind and size, matching the Types panel. Other entries show their aside
@@ -103,8 +71,6 @@ fn EntryButton(context: Context, row: usize) -> impl IntoView {
             (category != Category::Types).then(|| detail.clone())
         }
     };
-    let renamable =
-        move || !closed.get_untracked() && matches!(category, Category::Code | Category::Data);
     let mono = category != Category::Annotations;
     let flag = |on: bool| on.then(String::new);
     let activate = move || {
@@ -123,17 +89,31 @@ fn EntryButton(context: Context, row: usize) -> impl IntoView {
             activate();
         }
     };
+    let node = NodeRef::new();
     let double_click = move |_: &mut EventCx<'_, events::DoubleClick>| {
         if closed.get_untracked() {
             return;
         }
-        if category == Category::Regions {
-            super::open::memory(context, Some(address));
-        } else if renamable() {
-            super::rename::start(context, category, address);
+        match category {
+            Category::Regions => super::open::memory(context, Some(address)),
+            Category::Code | Category::Data => {
+                let Some(mut program) = context.bound.context() else {
+                    return;
+                };
+                if !program.program.regions.iter().any(|r| r.contains(address)) {
+                    return;
+                }
+                program.selection = Selection::Object(program.program.location(address));
+                if let (Some(window), Some(at)) =
+                    (context.here(), crate::widgets::popover::Rect::of(node))
+                {
+                    crate::widgets::popover::anchor_at_pointer(window.id(), at.x, at.y);
+                }
+                crate::forms::annotation::edit(program, Property::Name);
+            }
+            _ => {}
         }
     };
-    let node = NodeRef::new();
     let press = move |ev: &mut EventCx<'_, events::PointerDown>| {
         context.tip.leave();
         if crate::widgets::press::primary_press(ev) {
@@ -159,34 +139,29 @@ fn EntryButton(context: Context, row: usize) -> impl IntoView {
     };
     Some(AnyView::new(view! {
         box(class = "kirin-inventory__tip") {
-                control(
-                    node_ref = node,
-                    class = "kirin-list-row kirin-inventory__row",
-                    tabindex = Focus::Sequential,
-                    a11y:role = Role::Button,
-                    a11y:label = accessible,
-                    a11y:disabled = move || closed.get(),
-                    attr:data-selected = move || flag(selected() && !closed.get()),
-                    attr:data-closed = move || flag(closed.get()),
-                    on:click = click,
-                    on:double_click = double_click,
-                    on:pointer_down = press,
-                    on:pointer_enter = move |_| {
-                        if let Some(text) = tooltip() {
-                            context.tip.enter(node, text);
-                        }
-                    },
-                    on:pointer_leave = move |_| context.tip.leave()
-                ) {
-                    {content}
-                }
+            control(
+                node_ref = node,
+                class = "kirin-list-row kirin-inventory__row",
+                tabindex = Focus::Sequential,
+                a11y:role = Role::Button,
+                a11y:label = accessible,
+                a11y:disabled = move || closed.get(),
+                attr:data-selected = move || flag(selected() && !closed.get()),
+                attr:data-closed = move || flag(closed.get()),
+                on:click = click,
+                on:double_click = double_click,
+                on:pointer_down = press,
+                on:pointer_enter = move |_| {
+                    if let Some(text) = tooltip() {
+                        context.tip.enter(node, text);
+                    }
+                },
+                on:pointer_leave = move |_| context.tip.leave()
+            ) {
+                {content}
+            }
         }
     }))
-}
-
-/// Returns the start address and length of an entry.
-fn data_range(row: &kirin_app::inventory::Row) -> (u64, u64) {
-    (row.address.unwrap_or_default(), row.length)
 }
 
 /// Returns `true` if `address` is inside the entry. `Row::contains` uses the same test.

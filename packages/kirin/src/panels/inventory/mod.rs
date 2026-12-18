@@ -9,7 +9,6 @@ mod layout;
 mod list;
 mod model;
 mod open;
-mod rename;
 mod sections;
 mod tip;
 mod view;

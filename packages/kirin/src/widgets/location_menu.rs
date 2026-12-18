@@ -20,7 +20,6 @@ use crate::state::App;
 ///
 /// - `context` is the program view that the row belongs to.
 /// - `whole_function` selects the whole extent of the function when showing it.
-/// - `rename` runs an inline rename in place of the Rename… form (as in the Inventory).
 /// - `edit_region` is set for a memory region row. The menu then offers Edit region… in place of
 ///   the naming, comment, and reference items. Those items apply to code and data.
 #[component]
@@ -28,7 +27,6 @@ pub fn LocationMenuItems(
     context: ProgramContext,
     address: u64,
     #[prop(default = false)] whole_function: bool,
-    #[prop(optional)] rename: Option<UnsyncCallback<()>>,
     #[prop(optional)] edit_region: Option<UnsyncCallback<()>>,
 ) -> impl IntoView {
     let core = App::get();
@@ -149,22 +147,14 @@ pub fn LocationMenuItems(
             MenuItem(disabled = unavailable, on_select = edit) {{tr!("widget-edit-region-ellipsis")}}
         }),
         None => {
-            let has_inline = rename.is_some();
-            let rename_item = rename.map(|rename| {
-                AnyView::new(view! {
-                    MenuItem(disabled = unavailable, on_select = rename) {{tr!("rename")}}
-                })
-            });
-            let rename_form = (!has_inline).then(|| {
-                AnyView::new(view! {
-                    MenuItem(
-                        disabled = unavailable,
-                        on_select = form(|context, _| {
-                            crate::forms::annotation::edit(context, Property::Name)
-                        })
-                    ) {{kirin_app::commands::EDIT_NAME.label()}}
-                })
-            });
+            let rename = view! {
+                MenuItem(
+                    disabled = unavailable,
+                    on_select = form(|context, _| {
+                        crate::forms::annotation::edit(context, Property::Name)
+                    })
+                ) {{kirin_app::commands::EDIT_NAME.label()}}
+            };
             let comment = view! {
                 MenuItem(
                     disabled = unavailable,
@@ -208,7 +198,7 @@ pub fn LocationMenuItems(
             } else {
                 None
             };
-            AnyView::new(view! { {rename_item} {rename_form} {comment} {own} })
+            AnyView::new(view! { {rename} {comment} {own} })
         }
     };
     let ext_items = crate::workspace::dock::workspaces::Workspaces::get()
