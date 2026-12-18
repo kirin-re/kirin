@@ -2,10 +2,27 @@
 
 use serde_json::{Value, json};
 
-use super::{ServerState, tools};
+use super::events::LogLevel;
+use super::{ServerState, completions, prompts, resources, tools};
 
-/// MCP protocol version advertised by Kirin's Streamable HTTP server.
-pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
+/// Latest MCP protocol version advertised by Kirin's Streamable HTTP server.
+pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// MCP protocol versions supported by this server, ordered newest-first.
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26"];
+
+/// Negotiates the protocol version for `initialize`: echoes the client's requested version
+/// when supported, otherwise returns [`MCP_PROTOCOL_VERSION`].
+pub fn negotiate_protocol_version(requested: Option<&str>) -> &'static str {
+    if let Some(req) = requested {
+        for &supported in SUPPORTED_PROTOCOL_VERSIONS {
+            if supported == req {
+                return supported;
+            }
+        }
+    }
+    MCP_PROTOCOL_VERSION
+}
 
 /// Builds a JSON-RPC 2.0 error object.
 pub fn jsonrpc_error(id: Value, code: i64, message: &str) -> Value {
@@ -30,22 +47,31 @@ fn jsonrpc_ok(id: Value, result: Value) -> Value {
 /// Handles a single JSON-RPC message or batch arriving at `POST /mcp`.
 ///
 /// Returns `None` when the payload contained only notifications (so the HTTP layer replies `202`).
-pub(crate) fn handle_mcp_payload(payload: Value, state: &ServerState) -> Option<Value> {
-    handle_payload(payload, state, handle_mcp_single)
+pub(crate) fn handle_mcp_payload(
+    payload: Value,
+    state: &ServerState,
+    session_id: Option<&str>,
+) -> Option<Value> {
+    handle_payload(payload, state, session_id, handle_mcp_single)
 }
 
 /// Handles a single JSON-RPC message or batch arriving at `POST /rpc`.
 ///
 /// `/rpc` exposes every tool directly by name (`method: "disassemble"`, `params: { ... }`) without
 /// MCP text-content wrapping, making it ergonomic for Python and shell scripting clients.
-pub(crate) fn handle_rpc_payload(payload: Value, state: &ServerState) -> Option<Value> {
-    handle_payload(payload, state, handle_rpc_single)
+pub(crate) fn handle_rpc_payload(
+    payload: Value,
+    state: &ServerState,
+    session_id: Option<&str>,
+) -> Option<Value> {
+    handle_payload(payload, state, session_id, handle_rpc_single)
 }
 
 fn handle_payload(
     payload: Value,
     state: &ServerState,
-    handler: fn(Value, &ServerState) -> Option<Value>,
+    session_id: Option<&str>,
+    handler: fn(Value, &ServerState, Option<&str>) -> Option<Value>,
 ) -> Option<Value> {
     match payload {
         Value::Array(items) => {
@@ -54,7 +80,7 @@ fn handle_payload(
             }
             let replies: Vec<Value> = items
                 .into_iter()
-                .filter_map(|item| handler(item, state))
+                .filter_map(|item| handler(item, state, session_id))
                 .collect();
             if replies.is_empty() {
                 None
@@ -62,11 +88,15 @@ fn handle_payload(
                 Some(Value::Array(replies))
             }
         }
-        other => handler(other, state),
+        other => handler(other, state, session_id),
     }
 }
 
-fn handle_mcp_single(msg: Value, state: &ServerState) -> Option<Value> {
+fn handle_mcp_single(
+    msg: Value,
+    state: &ServerState,
+    session_id: Option<&str>,
+) -> Option<Value> {
     let Some(obj) = msg.as_object() else {
         return Some(jsonrpc_error(
             Value::Null,
@@ -78,36 +108,56 @@ fn handle_mcp_single(msg: Value, state: &ServerState) -> Option<Value> {
     let Some(method) = obj.get("method").and_then(Value::as_str) else {
         return id.map(|id| jsonrpc_error(id, -32600, "Missing JSON-RPC method"));
     };
-    let params = obj
-        .get("params")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+    let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
 
-    // Notifications carry no `id` and expect no JSON-RPC response body.
-    let id = id?;
+    // Handle notifications (no `id`) before returning `None`.
+    let Some(id) = id else {
+        if method == "notifications/cancelled"
+            && let Some(req_id) = params.get("requestId")
+        {
+            let sid = session_id.unwrap_or(super::DEFAULT_MCP_SESSION_ID);
+            state.events.mark_cancelled(sid, req_id);
+        }
+        return None;
+    };
+
+    let sid = session_id.unwrap_or(super::DEFAULT_MCP_SESSION_ID);
 
     match method {
-        "initialize" => Some(jsonrpc_ok(
-            id,
-            json!({
-                "protocolVersion": MCP_PROTOCOL_VERSION,
-                "capabilities": {
-                    "tools": {
-                        "listChanged": false
-                    }
-                },
-                "serverInfo": {
-                    "name": "kirin",
-                    "version": env!("CARGO_PKG_VERSION"),
-                },
-                "instructions": "Kirin reverse-engineering workbench. All program-scoped tools accept an optional `image` parameter and default to the currently focused program. Addresses accept hex strings (e.g. \"0x401000\"), integers, or symbol/function names (e.g. \"main\")."
-            }),
-        )),
+        "initialize" => {
+            let requested = params.get("protocolVersion").and_then(Value::as_str);
+            let negotiated = negotiate_protocol_version(requested);
+            Some(jsonrpc_ok(
+                id,
+                json!({
+                    "protocolVersion": negotiated,
+                    "capabilities": {
+                        "tools": {
+                            "listChanged": true
+                        },
+                        "resources": {
+                            "subscribe": true,
+                            "listChanged": true
+                        },
+                        "prompts": {
+                            "listChanged": false
+                        },
+                        "completions": {},
+                        "logging": {}
+                    },
+                    "serverInfo": {
+                        "name": "kirin",
+                        "version": env!("CARGO_PKG_VERSION"),
+                    },
+                    "instructions": "Kirin reverse-engineering workbench. All program-scoped tools accept an optional `image` parameter and default to the currently focused program. Addresses accept hex strings (e.g. \"0x401000\"), integers, or symbol/function names (e.g. \"main\")."
+                }),
+            ))
+        }
         "ping" => Some(jsonrpc_ok(id, json!({}))),
         "tools/list" => Some(jsonrpc_ok(
             id,
             json!({
-                "tools": tools::mcp_tool_descriptors(),
+                "tools": tools::mcp_tool_descriptors_for(state.is_read_only()),
             }),
         )),
         "tools/call" => {
@@ -122,10 +172,49 @@ fn handle_mcp_single(msg: Value, state: &ServerState) -> Option<Value> {
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            match tools::dispatch(name, &arguments, state) {
+            let progress_token = params
+                .get("_meta")
+                .and_then(|m| m.get("progressToken"))
+                .cloned();
+
+            if state.events.is_cancelled(sid, &id) {
+                state.events.clear_cancelled(sid, &id);
+                return Some(jsonrpc_error(id, -32800, "Request cancelled"));
+            }
+
+            if let Some(ref token) = progress_token {
+                state.events.notify_progress(
+                    session_id,
+                    token,
+                    0.0,
+                    Some(1.0),
+                    Some(&format!("Running {name}")),
+                );
+            }
+
+            let result = tools::dispatch(name, &arguments, state);
+
+            if let Some(ref token) = progress_token {
+                state.events.notify_progress(
+                    session_id,
+                    token,
+                    1.0,
+                    Some(1.0),
+                    Some(&format!("Finished {name}")),
+                );
+            }
+
+            if state.events.is_cancelled(sid, &id) {
+                state.events.clear_cancelled(sid, &id);
+                return Some(jsonrpc_error(id, -32800, "Request cancelled"));
+            }
+            state.events.clear_cancelled(sid, &id);
+
+            match result {
                 Ok(value) => {
-                    let text = serde_json::to_string(&value)
-                        .unwrap_or_else(|_| value.to_string());
+                    notify_after_tool_call(name, &value, state);
+                    let text =
+                        serde_json::to_string(&value).unwrap_or_else(|_| value.to_string());
                     Some(jsonrpc_ok(
                         id,
                         json!({
@@ -147,6 +236,98 @@ fn handle_mcp_single(msg: Value, state: &ServerState) -> Option<Value> {
                 )),
             }
         }
+        "resources/list" => Some(jsonrpc_ok(
+            id,
+            json!({
+                "resources": resources::list_resources(state),
+            }),
+        )),
+        "resources/templates/list" => Some(jsonrpc_ok(
+            id,
+            json!({
+                "resourceTemplates": resources::list_resource_templates(),
+            }),
+        )),
+        "resources/read" => {
+            let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+                return Some(jsonrpc_error(
+                    id,
+                    -32602,
+                    "resources/read requires a string `uri` parameter",
+                ));
+            };
+            match resources::read_resource(uri, state) {
+                Ok(result) => Some(jsonrpc_ok(id, result)),
+                Err(msg) => Some(jsonrpc_error(id, -32002, &msg)),
+            }
+        }
+        "resources/subscribe" => {
+            let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+                return Some(jsonrpc_error(
+                    id,
+                    -32602,
+                    "resources/subscribe requires a string `uri` parameter",
+                ));
+            };
+            state.events.subscribe_resource(sid, uri.to_owned());
+            Some(jsonrpc_ok(id, json!({})))
+        }
+        "resources/unsubscribe" => {
+            let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+                return Some(jsonrpc_error(
+                    id,
+                    -32602,
+                    "resources/unsubscribe requires a string `uri` parameter",
+                ));
+            };
+            state.events.unsubscribe_resource(sid, uri);
+            Some(jsonrpc_ok(id, json!({})))
+        }
+        "prompts/list" => Some(jsonrpc_ok(
+            id,
+            json!({
+                "prompts": prompts::list_prompts(),
+            }),
+        )),
+        "prompts/get" => {
+            let Some(name) = params.get("name").and_then(Value::as_str) else {
+                return Some(jsonrpc_error(
+                    id,
+                    -32602,
+                    "prompts/get requires a string `name` parameter",
+                ));
+            };
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            match prompts::get_prompt(name, &args, state) {
+                Ok(result) => Some(jsonrpc_ok(id, result)),
+                Err(msg) => Some(jsonrpc_error(id, -32602, &msg)),
+            }
+        }
+        "completion/complete" => match completions::complete(&params, state) {
+            Ok(result) => Some(jsonrpc_ok(id, result)),
+            Err(msg) => Some(jsonrpc_error(id, -32602, &msg)),
+        },
+        "logging/setLevel" => {
+            let Some(level_str) = params.get("level").and_then(Value::as_str) else {
+                return Some(jsonrpc_error(
+                    id,
+                    -32602,
+                    "logging/setLevel requires a string `level` parameter",
+                ));
+            };
+            let Some(level) = LogLevel::parse(level_str) else {
+                return Some(jsonrpc_error(
+                    id,
+                    -32602,
+                    &format!("Unknown log level: {level_str}"),
+                ));
+            };
+            state.events.set_log_level(sid, level);
+            Some(jsonrpc_ok(id, json!({})))
+        }
         _ => Some(jsonrpc_error(
             id,
             -32601,
@@ -155,7 +336,30 @@ fn handle_mcp_single(msg: Value, state: &ServerState) -> Option<Value> {
     }
 }
 
-fn handle_rpc_single(msg: Value, state: &ServerState) -> Option<Value> {
+fn notify_after_tool_call(name: &str, result: &Value, state: &ServerState) {
+    match name {
+        "open_project" | "import_binary" | "close_project" => {
+            state.events.notify_resources_list_changed();
+            state.events.notify_resource_updated("kirin://workspace");
+        }
+        "navigate" => {
+            state.events.notify_resource_updated("kirin://workspace");
+        }
+        "undo" | "redo" | "analyze_program" | "set_memory_regions" | "add_seed"
+        | "classify_ranges" | "edit_function" => {
+            if let Some(image) = result.get("image").and_then(Value::as_str) {
+                state.events.notify_program_updated(image);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn handle_rpc_single(
+    msg: Value,
+    state: &ServerState,
+    _session_id: Option<&str>,
+) -> Option<Value> {
     let Some(obj) = msg.as_object() else {
         return Some(jsonrpc_error(
             Value::Null,
@@ -167,10 +371,7 @@ fn handle_rpc_single(msg: Value, state: &ServerState) -> Option<Value> {
     let Some(method) = obj.get("method").and_then(Value::as_str) else {
         return Some(jsonrpc_error(id, -32600, "Missing JSON-RPC method"));
     };
-    let params = obj
-        .get("params")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+    let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
 
     match method {
         "ping" => Some(jsonrpc_ok(id, json!({ "ok": true }))),

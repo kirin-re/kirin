@@ -1,26 +1,31 @@
-//! Loopback HTTP/1.1 transport built on `hyper` + `tokio` with DNS-rebinding, CSRF, and
-//! constant-time Bearer-token enforcement.
+//! Loopback HTTP/1.1 transport built on `hyper` + `tokio` with DNS-rebinding, CSRF,
+//! constant-time Bearer-token enforcement, and Streamable HTTP SSE (`GET /mcp`).
 
 use std::convert::Infallible;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use bytes::Bytes;
 use http::{HeaderMap, Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::body::Incoming;
+use hyper::body::{Body, Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{broadcast, mpsc, watch};
+use tokio::time::MissedTickBehavior;
 
+use super::events::SseEvent;
 use super::{ServerState, mcp};
 
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+const SSE_KEEP_ALIVE_SECS: u64 = 15;
+const SSE_OUTBOUND_BUFFER: usize = 64;
 
 /// Runs the HTTP/1.1 accept loop until `shutdown` signals `true`.
 pub(crate) async fn serve(
@@ -44,11 +49,13 @@ pub(crate) async fn serve(
                     }
                 };
                 let conn_state = Arc::clone(&state);
+                let conn_shutdown = shutdown.clone();
                 tokio::spawn(async move {
                     let io = TokioIo(stream);
                     let service = service_fn(move |req| {
                         let st = Arc::clone(&conn_state);
-                        async move { Ok::<_, Infallible>(handle_request(req, st).await) }
+                        let sd = conn_shutdown.clone();
+                        async move { Ok::<_, Infallible>(handle_request(req, st, sd).await) }
                     });
                     if let Err(err) = http1::Builder::new()
                         .serve_connection(io, service)
@@ -62,7 +69,139 @@ pub(crate) async fn serve(
     }
 }
 
-async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Response<Full<Bytes>> {
+enum HttpBody {
+    Full(Full<Bytes>),
+    Sse(SseBody),
+}
+
+impl Body for HttpBody {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        match self.get_mut() {
+            Self::Full(full) => Pin::new(full).poll_frame(cx),
+            Self::Sse(sse) => Pin::new(sse).poll_frame(cx),
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        match self {
+            Self::Full(full) => full.is_end_stream(),
+            Self::Sse(sse) => sse.ended,
+        }
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        match self {
+            Self::Full(full) => full.size_hint(),
+            Self::Sse(_) => hyper::body::SizeHint::default(),
+        }
+    }
+}
+
+struct SseBody {
+    rx: mpsc::Receiver<Bytes>,
+    ended: bool,
+}
+
+impl Body for SseBody {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        if self.ended {
+            return Poll::Ready(None);
+        }
+        match self.rx.poll_recv(cx) {
+            Poll::Ready(Some(chunk)) => Poll::Ready(Some(Ok(Frame::data(chunk)))),
+            Poll::Ready(None) => {
+                self.ended = true;
+                Poll::Ready(None)
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+fn format_sse_event(ev: &SseEvent) -> Bytes {
+    let json = serde_json::to_string(&ev.payload).unwrap_or_else(|_| ev.payload.to_string());
+    Bytes::from(format!("id: {}\nevent: message\ndata: {json}\n\n", ev.id))
+}
+
+fn open_sse_stream(
+    session_id: String,
+    state: Arc<ServerState>,
+    mut shutdown: watch::Receiver<bool>,
+) -> Response<HttpBody> {
+    let (tx, rx) = mpsc::channel::<Bytes>(SSE_OUTBOUND_BUFFER);
+    let mut events_rx = state.events.subscribe_stream();
+    let sid_filter = session_id.clone();
+
+    tokio::spawn(async move {
+        // Send an initial comment immediately so HTTP response headers flush without waiting.
+        if tx.send(Bytes::from_static(b": connected\n\n")).await.is_err() {
+            return;
+        }
+        let mut keep_alive = tokio::time::interval(Duration::from_secs(SSE_KEEP_ALIVE_SECS));
+        keep_alive.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        keep_alive.tick().await;
+
+        loop {
+            tokio::select! {
+                changed = shutdown.changed() => {
+                    if changed.is_err() || *shutdown.borrow() {
+                        break;
+                    }
+                }
+                _ = keep_alive.tick() => {
+                    if tx.send(Bytes::from_static(b": keep-alive\n\n")).await.is_err() {
+                        break;
+                    }
+                }
+                ev = events_rx.recv() => {
+                    match ev {
+                        Ok(ev) => {
+                            let targeted = ev.target_session.as_deref();
+                            if (targeted.is_none() || targeted == Some(sid_filter.as_str()))
+                                && tx.send(format_sse_event(&ev)).await.is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        }
+    });
+
+    let mut resp = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::CONNECTION, "keep-alive")
+        .body(HttpBody::Sse(SseBody { rx, ended: false }))
+        .expect("static response builder");
+    if let Ok(val) = header::HeaderValue::from_str(&session_id) {
+        resp.headers_mut()
+            .insert(header::HeaderName::from_static("mcp-session-id"), val);
+    }
+    resp
+}
+
+async fn handle_request(
+    req: Request<Incoming>,
+    state: Arc<ServerState>,
+    shutdown: watch::Receiver<bool>,
+) -> Response<HttpBody> {
     // 1. Anti-DNS-rebinding: reject non-loopback Host headers.
     let host_ok = req
         .headers()
@@ -106,6 +245,11 @@ async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Resp
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
+    let accept_header = req
+        .headers()
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
 
     match (method, path.as_str()) {
         (Method::GET, "/health") => json_response(
@@ -119,11 +263,15 @@ async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Resp
             }),
         ),
         (Method::POST, "/mcp") => {
+            let sse_only = accept_header.as_deref().is_some_and(|a| {
+                a.contains("text/event-stream") && !a.contains("application/json")
+            });
             dispatch_json_body(
                 req.into_body(),
                 state,
                 EndpointKind::Mcp {
                     session_id: session_header,
+                    sse_only,
                 },
                 mcp::handle_mcp_payload,
             )
@@ -136,15 +284,19 @@ async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Resp
             empty_response(StatusCode::NO_CONTENT)
         }
         (Method::GET, "/mcp") => {
-            let mut resp = json_error(
-                StatusCode::METHOD_NOT_ALLOWED,
-                "Use POST /mcp for JSON-RPC requests",
-            );
-            resp.headers_mut().insert(
-                header::ALLOW,
-                header::HeaderValue::from_static("POST, DELETE"),
-            );
-            resp
+            let accepts_sse = accept_header
+                .as_deref()
+                .is_none_or(|a| a.contains("text/event-stream") || a.contains("*/*"));
+            if !accepts_sse {
+                return json_error(
+                    StatusCode::NOT_ACCEPTABLE,
+                    "GET /mcp requires Accept: text/event-stream",
+                );
+            }
+            let sid = session_header
+                .or_else(|| state.most_recent_mcp_session_id())
+                .unwrap_or_else(|| super::DEFAULT_MCP_SESSION_ID.to_owned());
+            open_sse_stream(sid, state, shutdown)
         }
         (Method::POST, "/rpc") => {
             dispatch_json_body(
@@ -163,8 +315,13 @@ async fn handle_request(req: Request<Incoming>, state: Arc<ServerState>) -> Resp
 }
 
 enum EndpointKind {
-    Mcp { session_id: Option<String> },
-    Rpc { user_agent: Option<String> },
+    Mcp {
+        session_id: Option<String>,
+        sse_only: bool,
+    },
+    Rpc {
+        user_agent: Option<String>,
+    },
 }
 
 struct SessionGuard {
@@ -182,8 +339,8 @@ async fn dispatch_json_body(
     body: Incoming,
     state: Arc<ServerState>,
     endpoint: EndpointKind,
-    handler: fn(serde_json::Value, &ServerState) -> Option<serde_json::Value>,
-) -> Response<Full<Bytes>> {
+    handler: fn(serde_json::Value, &ServerState, Option<&str>) -> Option<serde_json::Value>,
+) -> Response<HttpBody> {
     let limited = Limited::new(body, MAX_BODY_BYTES);
     let collected = match limited.collect().await {
         Ok(bytes) => bytes.to_bytes(),
@@ -210,8 +367,13 @@ async fn dispatch_json_body(
     };
 
     let mut issued_session_id: Option<String> = None;
+    let mut sse_only_response = false;
     let tracked_id = match endpoint {
-        EndpointKind::Mcp { session_id } => {
+        EndpointKind::Mcp {
+            session_id,
+            sse_only,
+        } => {
+            sse_only_response = sse_only;
             let rpc_method = value.get("method").and_then(|v| v.as_str());
             let active_tool = match rpc_method {
                 Some("tools/call") => value
@@ -268,35 +430,52 @@ async fn dispatch_json_body(
             let id = format!("rpc:{label}");
             let active_tool = value
                 .get("method")
-                .and_then(|v| v.as_str())
+                .and_then(|m| m.as_str())
+                .filter(|m| *m != "ping" && *m != "tools/list")
                 .map(str::to_owned);
             state.begin_session_request(&id, "rpc", &label, active_tool);
             Some(id)
         }
     };
 
-    // Tool calls may block on UI bridge roundtrips or decompilation, so run them on Tokio's
-    // blocking pool rather than stalling the HTTP accept/IO thread.
-    let worker_state = Arc::clone(&state);
-    let result = tokio::task::spawn_blocking(move || {
-        let _guard = tracked_id.map(|session_id| SessionGuard {
-            state: Arc::clone(&worker_state),
-            session_id,
-        });
-        handler(value, &worker_state)
+    let _guard = tracked_id.clone().map(|session_id| SessionGuard {
+        state: Arc::clone(&state),
+        session_id,
+    });
+
+    let dispatch_state = Arc::clone(&state);
+    let dispatch_sid = tracked_id.clone();
+    let reply = tokio::task::spawn_blocking(move || {
+        handler(value, &dispatch_state, dispatch_sid.as_deref())
     })
     .await;
 
-    let mut resp = match result {
-        Ok(Some(reply)) => json_response(StatusCode::OK, &reply),
+    let mut resp = match reply {
+        Ok(Some(response_json)) if sse_only_response => {
+            let text = serde_json::to_string(&response_json)
+                .unwrap_or_else(|_| response_json.to_string());
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/event-stream")
+                .header(header::CACHE_CONTROL, "no-cache")
+                .body(HttpBody::Full(Full::new(Bytes::from(format!(
+                    "event: message\ndata: {text}\n\n"
+                )))))
+                .expect("static response builder")
+        }
+        Ok(Some(response_json)) => json_response(StatusCode::OK, &response_json),
         Ok(None) => empty_response(StatusCode::ACCEPTED),
-        Err(err) => json_error(
+        Err(err) => json_response(
             StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("Worker task failed: {err}"),
+            &mcp::jsonrpc_error(
+                serde_json::Value::Null,
+                -32603,
+                &format!("Internal server error: {err}"),
+            ),
         ),
     };
-    if let Some(id) = issued_session_id
-        && let Ok(val) = header::HeaderValue::from_str(&id)
+    if let Some(session_id) = issued_session_id
+        && let Ok(val) = header::HeaderValue::from_str(&session_id)
     {
         resp.headers_mut()
             .insert(header::HeaderName::from_static("mcp-session-id"), val);
@@ -305,61 +484,60 @@ async fn dispatch_json_body(
 }
 
 fn is_sessionless_probe(value: &serde_json::Value) -> bool {
-    let is_probe_msg = |msg: &serde_json::Value| {
+    let is_probe_obj = |msg: &serde_json::Value| {
         msg.get("id").is_none() || msg.get("method").and_then(|m| m.as_str()) == Some("ping")
     };
     match value {
-        serde_json::Value::Array(items) => !items.is_empty() && items.iter().all(is_probe_msg),
-        other => is_probe_msg(other),
+        serde_json::Value::Array(items) => items.iter().all(is_probe_obj),
+        other => is_probe_obj(other),
     }
 }
 
 fn is_authorized(headers: &HeaderMap, expected_token: &str) -> bool {
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
-        .is_some_and(|presented| bool::from(presented.as_bytes().ct_eq(expected_token.as_bytes())))
+    let Some(raw) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let Some(token) = raw.strip_prefix("Bearer ") else {
+        return false;
+    };
+    token.as_bytes().ct_eq(expected_token.as_bytes()).into()
 }
 
 pub(crate) fn is_loopback_host(host: &str, port: u16) -> bool {
-    let trimmed = host.trim();
-    let port_str = port.to_string();
-    if trimmed.eq_ignore_ascii_case("localhost") || trimmed == "127.0.0.1" || trimmed == "[::1]" {
-        return true;
-    }
-    if let Some((name, host_port)) = trimmed.rsplit_once(':')
-        && host_port == port_str
-    {
-        return name.eq_ignore_ascii_case("localhost") || name == "127.0.0.1" || name == "[::1]";
-    }
-    false
+    let expected = [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+        "127.0.0.1".to_owned(),
+        "localhost".to_owned(),
+        "[::1]".to_owned(),
+    ];
+    expected.iter().any(|allowed| host.eq_ignore_ascii_case(allowed))
 }
 
-fn json_response(status: StatusCode, value: &serde_json::Value) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
+fn json_response(status: StatusCode, value: &serde_json::Value) -> Response<HttpBody> {
+    let bytes = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::CACHE_CONTROL, "no-store")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap()
+        .body(HttpBody::Full(Full::new(Bytes::from(bytes))))
+        .expect("static response builder")
 }
 
-fn empty_response(status: StatusCode) -> Response<Full<Bytes>> {
+fn empty_response(status: StatusCode) -> Response<HttpBody> {
     Response::builder()
         .status(status)
         .header(header::CACHE_CONTROL, "no-store")
-        .body(Full::new(Bytes::new()))
-        .unwrap()
+        .body(HttpBody::Full(Full::new(Bytes::new())))
+        .expect("static response builder")
 }
 
-fn json_error(status: StatusCode, message: &str) -> Response<Full<Bytes>> {
+fn json_error(status: StatusCode, message: &str) -> Response<HttpBody> {
     json_response(status, &serde_json::json!({ "error": message }))
 }
 
-/// Minimal `hyper::rt::{Read, Write}` adapter for `tokio::net::TcpStream`.
-struct TokioIo(TcpStream);
+pub(crate) struct TokioIo(pub(crate) TcpStream);
 
 impl hyper::rt::Read for TokioIo {
     fn poll_read(
@@ -367,18 +545,16 @@ impl hyper::rt::Read for TokioIo {
         cx: &mut Context<'_>,
         mut buf: hyper::rt::ReadBufCursor<'_>,
     ) -> Poll<io::Result<()>> {
-        let n = unsafe {
-            let mut read_buf = ReadBuf::uninit(buf.as_mut());
-            match Pin::new(&mut self.0).poll_read(cx, &mut read_buf) {
-                Poll::Ready(Ok(())) => read_buf.filled().len(),
-                Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
-                Poll::Pending => return Poll::Pending,
+        let mut read_buf = ReadBuf::uninit(unsafe { buf.as_mut() });
+        match Pin::new(&mut self.0).poll_read(cx, &mut read_buf) {
+            Poll::Ready(Ok(())) => {
+                let n = read_buf.filled().len();
+                unsafe { buf.advance(n) };
+                Poll::Ready(Ok(()))
             }
-        };
-        unsafe {
-            buf.advance(n);
+            Poll::Ready(Err(e)) => Poll::Ready(Err(e)),
+            Poll::Pending => Poll::Pending,
         }
-        Poll::Ready(Ok(()))
     }
 }
 

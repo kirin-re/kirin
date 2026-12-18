@@ -725,3 +725,462 @@ fn mcp_sessions_deduplicate_same_client_and_sessionless_requests() {
 
     server.stop();
 }
+
+#[test]
+fn mcp_resources_prompts_completions_and_tool_hints() {
+    let host = Arc::new(MockHost::new());
+    let img = host.image.clone();
+    let mut server = ServerHandle::start(
+        host,
+        ServerConfig {
+            port: 0,
+            read_only: true,
+            discovery_path: None,
+            token_path: None,
+        },
+    )
+    .unwrap();
+    let info = server.info();
+
+    // 1. Protocol version negotiation & advertised capabilities.
+    let (status, init_old) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": { "name": "test-client", "version": "1.0" }
+            }
+        }),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(init_old["result"]["protocolVersion"], "2025-03-26");
+    assert_eq!(init_old["result"]["capabilities"]["tools"]["listChanged"], true);
+    assert_eq!(init_old["result"]["capabilities"]["resources"]["subscribe"], true);
+    assert!(init_old["result"]["capabilities"]["prompts"].is_object());
+    assert!(init_old["result"]["capabilities"]["completions"].is_object());
+    assert!(init_old["result"]["capabilities"]["logging"].is_object());
+
+    let (status, init_new) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": { "name": "test-client", "version": "2.0" }
+            }
+        }),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(init_new["result"]["protocolVersion"], "2025-06-18");
+
+    // 2. Read-only mode filters out write tools and populates title + idempotentHint.
+    let (status, ro_tools) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }),
+    );
+    assert_eq!(status, 200);
+    let ro_list = ro_tools["result"]["tools"].as_array().unwrap();
+    assert!(!ro_list.is_empty());
+    assert!(ro_list.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
+    assert!(ro_list.iter().all(|t| t["annotations"]["idempotentHint"] == true));
+    assert!(ro_list.iter().all(|t| t["title"].as_str().is_some_and(|s| !s.is_empty())));
+    assert!(!ro_list.iter().any(|t| t["name"] == "rename"));
+
+    // Enabling write mode exposes mutating tools with accurate idempotentHint.
+    server.set_read_only(false);
+    let (status, rw_tools) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }),
+    );
+    assert_eq!(status, 200);
+    let rw_list = rw_tools["result"]["tools"].as_array().unwrap();
+    assert!(rw_list.len() > ro_list.len());
+    let rename_tool = rw_list.iter().find(|t| t["name"] == "rename").unwrap();
+    assert_eq!(rename_tool["title"], "Rename");
+    assert_eq!(rename_tool["annotations"]["readOnlyHint"], false);
+    assert_eq!(rename_tool["annotations"]["idempotentHint"], true);
+    let undo_tool = rw_list.iter().find(|t| t["name"] == "undo").unwrap();
+    assert_eq!(undo_tool["annotations"]["idempotentHint"], false);
+
+    // 3. Resources & Resource Templates.
+    let (status, res_list) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({ "jsonrpc": "2.0", "id": 5, "method": "resources/list" }),
+    );
+    assert_eq!(status, 200);
+    let resources = res_list["result"]["resources"].as_array().unwrap();
+    assert!(resources.iter().any(|r| r["uri"] == "kirin://workspace"));
+    assert!(resources.iter().any(|r| r["uri"] == format!("kirin://program/{img}/summary")));
+
+    let (status, tpl_list) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({ "jsonrpc": "2.0", "id": 6, "method": "resources/templates/list" }),
+    );
+    assert_eq!(status, 200);
+    let templates = tpl_list["result"]["resourceTemplates"].as_array().unwrap();
+    assert!(
+        templates
+            .iter()
+            .any(|t| t["uriTemplate"] == "kirin://program/{image}/function/{addr}/decompile")
+    );
+
+    let (status, ws_read) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "resources/read",
+            "params": { "uri": "kirin://workspace" }
+        }),
+    );
+    assert_eq!(status, 200);
+    let ws_text = ws_read["result"]["contents"][0]["text"].as_str().unwrap();
+    assert!(ws_text.contains(&img));
+
+    let (status, disasm_read) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "resources/read",
+            "params": { "uri": format!("kirin://program/{img}/function/main/disasm") }
+        }),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(disasm_read["result"]["contents"][0]["mimeType"], "text/plain");
+    assert!(!disasm_read["result"]["contents"][0]["text"].as_str().unwrap().is_empty());
+
+    // 4. Prompts.
+    let (status, prompts_resp) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({ "jsonrpc": "2.0", "id": 9, "method": "prompts/list" }),
+    );
+    assert_eq!(status, 200);
+    let prompt_list = prompts_resp["result"]["prompts"].as_array().unwrap();
+    assert_eq!(prompt_list.len(), 5);
+
+    let (status, prompt_get) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "prompts/get",
+            "params": {
+                "name": "analyze-function",
+                "arguments": { "addr": "main" }
+            }
+        }),
+    );
+    assert_eq!(status, 200);
+    let msg_text = prompt_get["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap();
+    assert!(msg_text.contains("main"));
+
+    // 5. Completions.
+    let (status, comp_img) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "completion/complete",
+            "params": {
+                "ref": { "type": "ref/prompt", "name": "triage-binary" },
+                "argument": { "name": "image", "value": &img[..4] }
+            }
+        }),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(comp_img["result"]["completion"]["values"][0], img);
+
+    let (status, comp_addr) = post_json(
+        info.port,
+        "/mcp",
+        &info.token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "completion/complete",
+            "params": {
+                "ref": { "type": "ref/prompt", "name": "analyze-function" },
+                "argument": { "name": "addr", "value": "ma" }
+            }
+        }),
+    );
+    assert_eq!(status, 200);
+    let vals = comp_addr["result"]["completion"]["values"].as_array().unwrap();
+    assert!(vals.iter().any(|v| v == "main"));
+
+    server.stop();
+}
+
+#[test]
+fn mcp_sse_stream_notifications_progress_logging_and_cancellation() {
+    use std::io::BufRead;
+    use std::time::Duration;
+
+    let host = Arc::new(MockHost::new());
+    let mut server = ServerHandle::start(
+        host,
+        ServerConfig {
+            port: 0,
+            read_only: true,
+            discovery_path: None,
+            token_path: None,
+        },
+    )
+    .unwrap();
+    let info = server.info();
+
+    // GET /mcp without text/event-stream is rejected with 406.
+    let (status, _) = http_raw(
+        info.port,
+        &format!(
+            "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
+            info.port, info.token
+        ),
+    );
+    assert_eq!(status, 406);
+
+    let sid = "sse-test-session";
+
+    // Open a live GET /mcp SSE stream on a dedicated TCP connection.
+    let mut sse_stream = TcpStream::connect(("127.0.0.1", info.port)).unwrap();
+    sse_stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let req = format!(
+        "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nAccept: text/event-stream\r\nMcp-Session-Id: {sid}\r\n\r\n",
+        info.port, info.token
+    );
+    sse_stream.write_all(req.as_bytes()).unwrap();
+    sse_stream.flush().unwrap();
+
+    let mut reader = std::io::BufReader::new(sse_stream);
+    let mut status_line = String::new();
+    reader.read_line(&mut status_line).unwrap();
+    assert!(status_line.contains("200"), "unexpected SSE status: {status_line}");
+    let mut saw_sse_ct = false;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        if line == "\r\n" || line == "\n" {
+            break;
+        }
+        if line.to_ascii_lowercase().contains("text/event-stream") {
+            saw_sse_ct = true;
+        }
+    }
+    assert!(saw_sse_ct, "missing text/event-stream content-type");
+
+    // Helper to post with our explicit Mcp-Session-Id.
+    let post_sid = |payload: &Value| -> (u16, Value) {
+        let body = serde_json::to_string(payload).unwrap();
+        let raw = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nMcp-Session-Id: {sid}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            info.port,
+            info.token,
+            body.len()
+        );
+        let (st, text) = http_raw(info.port, &raw);
+        let parsed = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("invalid JSON ({e}): {text}"))
+        };
+        (st, parsed)
+    };
+
+    // Helper to read the next JSON-RPC `data:` payload from the chunked SSE stream.
+    let mut read_next_sse_json = || -> Value {
+        loop {
+            let mut line = String::new();
+            let n = reader.read_line(&mut line).unwrap();
+            assert!(n > 0, "SSE stream closed before expected event");
+            let trimmed = line.trim();
+            if let Some(json_str) = trimmed.strip_prefix("data: ") {
+                return serde_json::from_str(json_str).unwrap();
+            }
+        }
+    };
+
+    // Subscribe to kirin://workspace and set log level to "info".
+    let (st, _) = post_sid(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "resources/subscribe",
+        "params": { "uri": "kirin://workspace" }
+    }));
+    assert_eq!(st, 200);
+    let (st, _) = post_sid(&json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "logging/setLevel",
+        "params": { "level": "info" }
+    }));
+    assert_eq!(st, 200);
+
+    // 1. Toggling read_only emits notifications/tools/list_changed.
+    server.set_read_only(false);
+    let ev = read_next_sse_json();
+    assert_eq!(ev["method"], "notifications/tools/list_changed");
+
+    // 2. Tool call with _meta.progressToken emits start/finish progress + resource updated.
+    let (st, res) = post_sid(&json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+            "name": "navigate",
+            "arguments": { "address": "main" },
+            "_meta": { "progressToken": "tok-nav" }
+        }
+    }));
+    assert_eq!(st, 200);
+    assert_eq!(res["result"]["isError"], false);
+
+    let mut seen_progress = 0;
+    let mut seen_updated = false;
+    for _ in 0..3 {
+        let ev = read_next_sse_json();
+        match ev["method"].as_str() {
+            Some("notifications/progress") => {
+                assert_eq!(ev["params"]["progressToken"], "tok-nav");
+                seen_progress += 1;
+            }
+            Some("notifications/resources/updated") => {
+                assert_eq!(ev["params"]["uri"], "kirin://workspace");
+                seen_updated = true;
+            }
+            other => panic!("unexpected SSE event: {other:?}"),
+        }
+    }
+    assert_eq!(seen_progress, 2);
+    assert!(seen_updated);
+
+    // 3. Logging level filters Debug out and forwards Info over SSE.
+    server.emit_log(
+        crate::server::LogLevel::Debug,
+        "kirin::analysis",
+        json!("ignored debug"),
+    );
+    server.emit_log(
+        crate::server::LogLevel::Info,
+        "kirin::analysis",
+        json!("analysis ready"),
+    );
+    let log_ev = read_next_sse_json();
+    assert_eq!(log_ev["method"], "notifications/message");
+    assert_eq!(log_ev["params"]["level"], "info");
+    assert_eq!(log_ev["params"]["data"], "analysis ready");
+
+    // 4. notifications/cancelled cancels a request ID cleanly.
+    let (st, _) = post_sid(&json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/cancelled",
+        "params": { "requestId": 99, "reason": "user aborted" }
+    }));
+    assert_eq!(st, 202);
+    let (st, cancelled_resp) = post_sid(&json!({
+        "jsonrpc": "2.0",
+        "id": 99,
+        "method": "tools/call",
+        "params": { "name": "list_programs", "arguments": {} }
+    }));
+    assert_eq!(st, 200);
+    assert_eq!(cancelled_resp["error"]["code"], -32800);
+
+    drop(reader);
+    server.stop();
+}
+
+#[test]
+fn stdio_bridge_forwards_mcp_and_cleans_up_session() {
+    use std::io::Cursor;
+
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "kirin-stdio-test-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let discovery_path = tmp_dir.join("server.json");
+
+    let host = Arc::new(MockHost::new());
+    let mut server = ServerHandle::start(
+        host,
+        ServerConfig {
+            port: 0,
+            read_only: false,
+            discovery_path: Some(discovery_path.clone()),
+            token_path: Some(tmp_dir.join("server.token")),
+        },
+    )
+    .expect("start server");
+
+    let input = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"stdio-test","version":"1.0"}}}"#,
+        "
+",
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        "
+",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        "
+",
+    );
+    let mut output = Vec::new();
+    crate::server::stdio::run_stdio_bridge_io(
+        Cursor::new(input.as_bytes()),
+        &mut output,
+        discovery_path.clone(),
+    )
+    .expect("run stdio bridge");
+
+    let lines: Vec<Value> = String::from_utf8(output)
+        .expect("utf8 output")
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("valid json line"))
+        .collect();
+    assert_eq!(lines.len(), 2, "initialize + tools/list replies");
+    assert_eq!(lines[0]["id"], 1);
+    assert_eq!(lines[0]["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(lines[1]["id"], 2);
+    assert!(lines[1]["result"]["tools"].as_array().is_some_and(|t| !t.is_empty()));
+
+    // EOF triggers DELETE /mcp so no active session remains.
+    assert_eq!(server.sessions().len(), 0);
+
+    server.stop();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

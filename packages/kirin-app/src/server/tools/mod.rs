@@ -55,6 +55,52 @@ impl fmt::Display for ToolError {
     }
 }
 
+fn humanize_tool_name(name: &str) -> String {
+    name.split('_')
+        .map(|word| match word {
+            "cfg" => "CFG".to_owned(),
+            "pdb" => "PDB".to_owned(),
+            "svd" => "SVD".to_owned(),
+            "isa" => "ISA".to_owned(),
+            "pcode" => "P-Code".to_owned(),
+            "xrefs" => "Xrefs".to_owned(),
+            "id" => "ID".to_owned(),
+            other => {
+                let mut chars = other.chars();
+                match chars.next() {
+                    Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                    None => String::new(),
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn is_idempotent_write(name: &str) -> bool {
+    matches!(
+        name,
+        "navigate"
+            | "save_project"
+            | "cancel_analysis"
+            | "add_seed"
+            | "set_memory_regions"
+            | "classify_ranges"
+            | "edit_function"
+            | "rename"
+            | "set_comment"
+            | "set_function_comment"
+            | "set_prototype"
+            | "set_constant_display"
+            | "force_union_field"
+            | "set_decompiler_language"
+            | "define_types"
+            | "retype_local"
+            | "retype_data"
+            | "adopt_debug_type"
+    )
+}
+
 pub(super) fn tool(
     name: &str,
     description: &str,
@@ -62,19 +108,40 @@ pub(super) fn tool(
     destructive: bool,
     input_schema: Value,
 ) -> Value {
+    let title = humanize_tool_name(name);
+    let idempotent = read_only || (!destructive && is_idempotent_write(name));
     json!({
         "name": name,
+        "title": title,
         "description": description,
         "inputSchema": input_schema,
         "annotations": {
+            "title": title,
             "readOnlyHint": read_only,
             "destructiveHint": destructive,
+            "idempotentHint": idempotent,
             "openWorldHint": false
         }
     })
 }
 
-/// Returns MCP tool descriptors for `tools/list`.
+/// Returns MCP tool descriptors for `tools/list`, hiding mutating tools when `read_only` is true.
+pub fn mcp_tool_descriptors_for(read_only: bool) -> Vec<Value> {
+    let all = mcp_tool_descriptors();
+    if !read_only {
+        return all;
+    }
+    all.into_iter()
+        .filter(|t| {
+            t.get("annotations")
+                .and_then(|a| a.get("readOnlyHint"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        })
+        .collect()
+}
+
+/// Returns all MCP tool descriptors regardless of read-only mode.
 pub fn mcp_tool_descriptors() -> Vec<Value> {
     let image_prop = json!({
         "type": "string",
@@ -156,6 +223,7 @@ pub(super) fn commit_session(
     if let Some(obj) = payload.as_object_mut() {
         obj.insert("image".into(), json!(image));
         if let Some(c) = commit {
+            state.events.notify_program_updated(image);
             obj.insert("committed".into(), json!(true));
             obj.insert("revision".into(), json!(c.revision));
             obj.insert("changes".into(), json!(c.changes));

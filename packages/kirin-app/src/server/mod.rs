@@ -7,9 +7,16 @@
 //! Both endpoints dispatch through the same tool registry (`tools.rs`), which reuses
 //! [`crate::extensions::Session`] so edits commit as atomic, undoable project transactions.
 
+pub mod completions;
+pub mod events;
 pub mod http;
 pub mod mcp;
+pub mod prompts;
+pub mod resources;
+pub mod stdio;
 pub mod tools;
+
+pub use events::LogLevel;
 
 use std::io;
 use std::net::SocketAddr;
@@ -490,6 +497,7 @@ pub(crate) struct ServerState {
     pub token: RwLock<String>,
     pub port: u16,
     pub read_only: AtomicBool,
+    pub events: events::EventHub,
     sessions: RwLock<HashMap<String, TrackedSession>>,
     session_rev: AtomicU64,
 }
@@ -601,6 +609,8 @@ impl ServerState {
         if map.remove(id).is_some() {
             self.session_rev.fetch_add(1, Ordering::Release);
         }
+        drop(map);
+        self.events.remove_session(id);
     }
 
     pub fn remove_client_group(&self, id: &str) {
@@ -613,12 +623,22 @@ impl ServerState {
             target.client_name.clone(),
             target.client_version.clone(),
         );
-        let before = map.len();
-        map.retain(|_, s| {
-            s.transport != key.0 || s.client_name != key.1 || s.client_version != key.2
-        });
-        if map.len() != before {
+        let removed_ids: Vec<String> = map
+            .iter()
+            .filter(|(_, s)| {
+                s.transport == key.0 && s.client_name == key.1 && s.client_version == key.2
+            })
+            .map(|(sid, _)| sid.clone())
+            .collect();
+        if !removed_ids.is_empty() {
+            for sid in &removed_ids {
+                map.remove(sid);
+            }
             self.session_rev.fetch_add(1, Ordering::Release);
+        }
+        drop(map);
+        for sid in removed_ids {
+            self.events.remove_session(&sid);
         }
     }
 
@@ -732,6 +752,7 @@ impl ServerHandle {
             token: RwLock::new(token),
             port: addr.port(),
             read_only: AtomicBool::new(config.read_only),
+            events: events::EventHub::new(),
             sessions: RwLock::new(HashMap::new()),
             session_rev: AtomicU64::new(0),
         });
@@ -807,9 +828,29 @@ impl ServerHandle {
     }
 
     /// Updates the read-only gate live without restarting the listener or rotating the token.
+    ///
+    /// Broadcasts `notifications/tools/list_changed` to connected SSE clients when the mode flips.
     pub fn set_read_only(&self, read_only: bool) {
-        self.state.read_only.store(read_only, Ordering::Release);
+        let prev = self.state.read_only.swap(read_only, Ordering::AcqRel);
+        if prev != read_only {
+            self.state.events.notify_tools_list_changed();
+        }
         self.refresh_discovery_file();
+    }
+
+    /// Notifies subscribed MCP clients that a resource URI has updated.
+    pub fn notify_resource_updated(&self, uri: &str) {
+        self.state.events.notify_resource_updated(uri);
+    }
+
+    /// Notifies connected MCP clients that the list of available resources changed.
+    pub fn notify_resources_list_changed(&self) {
+        self.state.events.notify_resources_list_changed();
+    }
+
+    /// Emits a structured MCP log notification to sessions whose log level permits `level`.
+    pub fn emit_log(&self, level: LogLevel, logger: &str, data: serde_json::Value) {
+        self.state.events.emit_log(level, logger, data);
     }
 
     /// Rotates the Bearer token live without restarting the listener, updating the persisted

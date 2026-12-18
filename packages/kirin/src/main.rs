@@ -59,6 +59,10 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use mimalloc as _;
 
 fn main() -> Result<(), zgui::Error> {
+    if matches!(std::env::args().nth(1).as_deref(), Some("mcp")) {
+        run_mcp_bridge_cli();
+        return Ok(());
+    }
     use std::io::IsTerminal;
     kirin_app::diagnostics::init(std::io::stderr().is_terminal());
     // Load preferences first so that the language is selected before any message is looked up.
@@ -145,3 +149,38 @@ impl<V: IntoView> Boxed for V {
     }
 }
 
+
+/// Runs `kirin mcp [--discovery <path>]` as a headless stdio-to-HTTP MCP bridge.
+fn run_mcp_bridge_cli() {
+    let mut discovery: Option<std::path::PathBuf> = None;
+    let mut args = std::env::args_os().skip(2);
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("-h" | "--help") => {
+                eprintln!(
+                    "Usage: kirin mcp [--discovery <path>]\n\nBridge MCP stdio (stdin/stdout) to a running Kirin GUI server via server.json."
+                );
+                return;
+            }
+            Some("-d" | "--discovery") => {
+                let Some(path) = args.next() else {
+                    eprintln!("kirin mcp: --discovery requires a file path");
+                    std::process::exit(2);
+                };
+                discovery = Some(std::path::PathBuf::from(path));
+            }
+            Some(other) => {
+                eprintln!("kirin mcp: unknown argument `{other}` (use --help for usage)");
+                std::process::exit(2);
+            }
+            None => {
+                eprintln!("kirin mcp: invalid UTF-8 argument");
+                std::process::exit(2);
+            }
+        }
+    }
+    if let Err(err) = kirin_app::server::stdio::run_stdio_bridge(discovery) {
+        eprintln!("kirin mcp: {err}");
+        std::process::exit(1);
+    }
+}
