@@ -71,6 +71,10 @@ pub struct DetachedState {
 pub struct Layout {
     pub dock: DockState,
     pub panels: Vec<PanelRecord>,
+    /// Panel ID of a program view in `dock`, kept so that project layout restore can place the
+    /// next program view in the same tab group even when the view's own state is not saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program_slot: Option<u64>,
 }
 
 /// Saved form of a panel. The panel kind restores the panel from it.
@@ -88,8 +92,13 @@ impl Layout {
     /// Reads the saved state of every panel, so a change to the state of any panel changes the
     /// layout.
     pub fn of(dock: Dock) -> Self {
-        let panels = dock
-            .panels()
+        let app = App::get();
+        let dock_panels = dock.panels();
+        let program_slot = dock_panels
+            .iter()
+            .copied()
+            .find(|id| app.panels.kind(*id) == Some(crate::workspace::dock::panel_kinds::PROGRAM));
+        let panels = dock_panels
             .into_iter()
             .filter_map(|id| {
                 let (kind, state) = crate::workspace::dock::panel_kinds::save(id)?;
@@ -99,6 +108,7 @@ impl Layout {
         Self {
             dock: dock.save(),
             panels,
+            program_slot,
         }
     }
 
@@ -353,6 +363,7 @@ mod tests {
                 layout: Layout {
                     dock: DockState::new(),
                     panels,
+                    program_slot: None,
                 },
                 detached: Vec::new(),
                 project_layout: None,

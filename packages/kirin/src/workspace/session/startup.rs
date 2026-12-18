@@ -98,7 +98,7 @@ pub fn snapshot() -> SessionFile {
             WindowState {
                 width,
                 height,
-                layout: crate::workspace::dock::layout::saved(workspace),
+                layout: crate::workspace::session::Layout::of(workspace.dock()),
                 detached: workspaces
                     .detached_of(workspace.key)
                     .into_iter()
@@ -144,19 +144,36 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
         workspace.welcome_layout.set(Some(stashed));
     }
     let restored = match layout {
-        Some(layout) => match layout.restore_into(workspace.dock()) {
-            Ok(()) => true,
-            Err(error) => {
-                // Saving stops so that the damaged session file is kept as it is.
-                workspaces.session.set_writable(false);
-                workspace.warn(
-                    "layout",
-                    &tr!("workspace-layout-not-restored"),
-                    tr!("workspace-layout-default-shown", error = error.to_string()),
-                );
-                false
+        Some(layout) => {
+            // Preserve the program slot when restoring a session whose program view was not saved
+            // (for example, an untitled project).
+            let stashed_from_unsaved = (layout.program_slot.is_some()
+                && layout
+                    .panels
+                    .iter()
+                    .all(|r| r.kind != crate::workspace::dock::panel_kinds::PROGRAM))
+            .then(|| layout.clone());
+            match layout.restore_into(workspace.dock()) {
+                Ok(()) => {
+                    if let Some(stashed) = stashed_from_unsaved
+                        && !workspace.has_views()
+                    {
+                        workspace.project_layout.set(Some(stashed));
+                    }
+                    true
+                }
+                Err(error) => {
+                    // Saving stops so that the damaged session file is kept as it is.
+                    workspaces.session.set_writable(false);
+                    workspace.warn(
+                        "layout",
+                        &tr!("workspace-layout-not-restored"),
+                        tr!("workspace-layout-default-shown", error = error.to_string()),
+                    );
+                    false
+                }
             }
-        },
+        }
         None => false,
     };
     if restored {

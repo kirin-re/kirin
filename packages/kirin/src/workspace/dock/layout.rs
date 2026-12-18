@@ -19,7 +19,7 @@ use crate::panels::{bound, context, inventory, references};
 use crate::workspace::dock::panel_kinds::{DECOMPILER, PROGRAM, WELCOME};
 use crate::workspace::dock::workspaces::Workspaces;
 use crate::workspace::frame::Workspace;
-use crate::workspace::session::{Layout, PanelRecord};
+use crate::workspace::session::Layout;
 
 /// Panel kinds that have a default placement in the layout.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -307,14 +307,15 @@ fn restore_project_layout(
         .filter(|panel| app.panels.kind(*panel) == Some(WELCOME))
         .collect();
 
-    // Find the saved program slot (or legacy welcome slot from older sessions) to place
-    // `program_id` in the exact tab group it previously occupied.
-    let program_slot = stashed
-        .panels
-        .iter()
-        .find(|record| record.kind == PROGRAM)
-        .or_else(|| stashed.panels.iter().find(|record| record.kind == WELCOME))
-        .map(|record| record.id);
+    let Some(program_slot) = stashed.program_slot.or_else(|| {
+        stashed
+            .panels
+            .iter()
+            .find(|record| record.kind == PROGRAM)
+            .map(|record| record.id)
+    }) else {
+        return Err("Saved project layout has no program view slot".to_owned());
+    };
 
     for record in stashed.panels {
         if matches!(record.kind.as_str(), WELCOME | PROGRAM) {
@@ -330,12 +331,10 @@ fn restore_project_layout(
 
     dock.load(stashed.dock)?;
 
-    if let Some(slot) = program_slot
-        && dock.contains(slot)
-    {
-        if slot != program_id {
-            dock.add(program_id, Place::Group(slot));
-            dock.remove(slot);
+    if dock.contains(program_slot) {
+        if program_slot != program_id {
+            dock.add(program_id, Place::Group(program_slot));
+            dock.remove(program_slot);
         }
     } else if !dock.contains(program_id) {
         dock.add(program_id, Place::Focused);
@@ -374,7 +373,9 @@ pub fn reconcile_startup(workspace: Workspace) {
     if workspace.has_views() {
         remove_welcome(workspace);
     } else {
-        stash_project_layout(workspace);
+        if workspace.project_layout.get_untracked().is_none() {
+            stash_project_layout(workspace);
+        }
         enter_welcome_mode(workspace);
     }
 }
@@ -392,33 +393,6 @@ pub fn ensure_program_layout(workspace: Workspace) {
     if !has_companion {
         lay_out_home(workspace);
     }
-}
-
-/// Returns the layout of main window `workspace` in the form that the session saves.
-pub fn saved(workspace: Workspace) -> Layout {
-    let app = App::get();
-    let dock = workspace.dock();
-    let mut layout = Layout::of(dock);
-    if layout
-        .panels
-        .iter()
-        .any(|record| matches!(record.kind.as_str(), PROGRAM | WELCOME))
-    {
-        return layout;
-    }
-    let unsaved = dock.panels().into_iter().find(|id| {
-        app.panels.kind(*id) == Some(PROGRAM) && !layout.panels.iter().any(|r| r.id == *id)
-    });
-    if let Some(id) = unsaved
-        && let Some(state) = app.panels.spec(WELCOME).and_then(|spec| (spec.save)(id))
-    {
-        layout.panels.push(PanelRecord {
-            id,
-            kind: WELCOME.to_owned(),
-            state,
-        });
-    }
-    layout
 }
 
 /// Removes the welcome panels from the dock.
