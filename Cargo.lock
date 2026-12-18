@@ -2807,7 +2807,7 @@ dependencies = [
 [[package]]
 name = "kirin-specs"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "kuna-slacomp",
 ]
@@ -2815,7 +2815,7 @@ dependencies = [
 [[package]]
 name = "kuna-analysis"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "cpp_demangle",
  "flate2",
@@ -2838,7 +2838,7 @@ dependencies = [
 [[package]]
 name = "kuna-base"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
@@ -2847,7 +2847,7 @@ dependencies = [
 [[package]]
 name = "kuna-cli"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "kuna-analysis",
  "kuna-base",
@@ -2872,7 +2872,7 @@ dependencies = [
 [[package]]
 name = "kuna-console"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "kuna-analysis",
  "kuna-base",
@@ -2886,7 +2886,7 @@ dependencies = [
 [[package]]
 name = "kuna-decomp"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "kuna-base",
  "kuna-num",
@@ -2901,12 +2901,12 @@ dependencies = [
 [[package]]
 name = "kuna-dex"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 
 [[package]]
 name = "kuna-jvm"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "flate2",
  "kuna-dex",
@@ -2919,12 +2919,12 @@ dependencies = [
 [[package]]
 name = "kuna-managed"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 
 [[package]]
 name = "kuna-num"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "kuna-base",
 ]
@@ -2932,7 +2932,7 @@ dependencies = [
 [[package]]
 name = "kuna-slacomp"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "kuna-base",
  "kuna-num",
@@ -2942,10 +2942,11 @@ dependencies = [
 [[package]]
 name = "kuna-sleigh"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1021.1#eb4252dc2ff08d3efa920b986047a9733a04af85"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1022.1#fa19e41746bf0db75f1df0679e3e3baadffc76db"
 dependencies = [
  "kuna-base",
  "kuna-num",
+ "smallvec",
 ]
 
 [[package]]
