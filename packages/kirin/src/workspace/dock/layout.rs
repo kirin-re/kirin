@@ -1,8 +1,11 @@
-//! Default layout, Reset layout, Restore previous layout, and the saved layout of a main window.
+//! Default layout, Reset layout, Restore previous layout, and Welcome/Project layout switching.
 //!
-//! The default layout has three columns. The Inventory is on the left at 240 px. The program views
-//! (or the welcome panel) are in the middle. The Decompiler and Context panels share a tab group on
-//! the right at 400 px with the Decompiler first, and any References panel joins them.
+//! A workspace maintains two independent layouts:
+//! - A **welcome layout** used when no project is open (Welcome plus any workspace-global panels
+//!   such as Terminal).
+//! - A **project layout** used when one or more program views are open (defaulting to three
+//!   columns: Inventory on the left at 240 px, program views in the middle, Decompiler and Context
+//!   on the right at 400 px).
 
 use crate::state::App;
 use crate::widgets::notifications::Tone;
@@ -14,6 +17,7 @@ use zgui::prelude::*;
 
 use crate::panels::{bound, context, inventory, references};
 use crate::workspace::dock::panel_kinds::{DECOMPILER, PROGRAM, WELCOME};
+use crate::workspace::dock::workspaces::Workspaces;
 use crate::workspace::frame::Workspace;
 use crate::workspace::session::{Layout, PanelRecord};
 
@@ -29,8 +33,7 @@ pub enum Role {
 
 /// Column of the default layout. A panel goes to a column based on its role.
 ///
-/// Variants are declared in the order the columns are built, so the middle comes
-/// first.
+/// Variants are declared in the order the columns are built, so the middle comes first.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Column {
     Middle,
@@ -47,7 +50,6 @@ impl Column {
         }
     }
 
-    /// Returns where this column's first panel goes relative to the middle column's first panel.
     fn start(self, middle: Option<PanelId>) -> Place {
         match (self, middle) {
             (Self::Left, Some(middle)) => Place::Split(middle, Edge::Left),
@@ -56,8 +58,6 @@ impl Column {
         }
     }
 
-    /// Returns the width of the column in CSS pixels, or `None` for the middle, which takes the
-    /// rest.
     fn width(self) -> Option<f64> {
         match self {
             Self::Left => Some(240.0),
@@ -80,10 +80,6 @@ pub fn role_of(id: PanelId) -> Option<Role> {
 }
 
 /// Adds a new panel of `role` to the dock of `workspace` and returns its ID.
-///
-/// The panel joins a panel of the same kind, or the focused tab group (see
-/// [`crate::workspace::dock::shell::add_panel`]). The new panel follows the active program view of the
-/// window.
 pub fn add(workspace: Workspace, role: Role) -> Option<PanelId> {
     let app = App::get();
     let id = match role {
@@ -132,63 +128,193 @@ pub fn requires_open_project(id: PanelId) -> bool {
         .is_some_and(kind_requires_open_project)
 }
 
-/// Stashes the current program layout and strips program-bound companion panels from the dock so
-/// the welcome screen only shows workspace-global panels (such as Welcome and Terminal).
-pub fn stash_and_strip_program_panels(workspace: Workspace) {
-    let app = App::get();
+/// Saves the current project dock layout before the last program view leaves `workspace`.
+pub fn stash_project_layout(workspace: Workspace) {
     let dock = workspace.dock();
-    let program_panels: Vec<PanelId> = dock
-        .panels()
-        .into_iter()
-        .filter(|panel| requires_open_project(*panel))
-        .collect();
-    if program_panels.is_empty() {
-        return;
-    }
-    workspace.program_layout.set(Some(Layout::of(dock)));
-    for panel in program_panels {
-        dock.remove(panel);
-        crate::workspace::session::projects::after_unmount(vec![panel], move || {
-            app.panels.remove(panel)
-        });
+    let has_project_panels = dock.panels().into_iter().any(requires_open_project);
+    if has_project_panels {
+        workspace.project_layout.set(Some(Layout::of(dock)));
     }
 }
 
-/// Restores a stashed program layout around `program_id`, or builds the default three-column
-/// layout if none was stashed.
+/// Transitions `workspace` into welcome mode after its last program view closes (or at startup
+/// when no program views are open).
 ///
-/// Any live workspace-global panels (such as Terminal) remain open with their sessions intact.
-pub fn restore_or_ensure_program_layout(workspace: Workspace, program_id: PanelId) {
-    if let Some(stashed) = workspace.program_layout.get_untracked() {
-        workspace.program_layout.set(None);
-        if restore_stashed_program_layout(workspace, program_id, stashed).is_ok() {
+/// Every panel that requires an open project is stripped across the main window and all detached
+/// windows (closing any detached windows that become empty). Live workspace-global panels such as
+/// Terminal keep their running sessions intact, and any saved welcome layout is restored.
+pub fn enter_welcome_mode(workspace: Workspace) {
+    let app = App::get();
+    workspace.previous.set(None);
+
+    // Strip project-bound panels from every detached window of this workspace.
+    for detached in Workspaces::get().detached_of(workspace.key) {
+        let strip: Vec<PanelId> = detached
+            .frame
+            .dock
+            .panels()
+            .into_iter()
+            .filter(|panel| requires_open_project(*panel))
+            .collect();
+        for panel in strip {
+            detached.frame.dock.remove(panel);
+            crate::workspace::session::projects::after_unmount(vec![panel], move || {
+                crate::workspace::session::projects::forget(panel)
+            });
+        }
+        if detached.frame.dock.panels().is_empty() {
+            crate::workspace::dock::detached::remove(detached.frame);
+        }
+    }
+
+    let dock = workspace.dock();
+    let live_before = dock.panels();
+    let mut live_global = Vec::new();
+    for panel in live_before {
+        if requires_open_project(panel) {
+            dock.remove(panel);
+            crate::workspace::session::projects::after_unmount(vec![panel], move || {
+                crate::workspace::session::projects::forget(panel)
+            });
+        } else if app.panels.kind(panel).is_some_and(|k| k != WELCOME) {
+            live_global.push(panel);
+        }
+    }
+
+    if let Some(stashed) = workspace.welcome_layout.get_untracked() {
+        workspace.welcome_layout.set(None);
+        if restore_welcome_layout(workspace, stashed, &live_global).is_ok() {
             return;
         }
     }
-    remove_welcome(workspace);
-    ensure_program_layout(workspace);
-    workspace.dock().activate(program_id);
+
+    let welcome = dock
+        .panels()
+        .into_iter()
+        .find(|panel| app.panels.kind(*panel) == Some(WELCOME))
+        .or_else(|| add(workspace, Role::Welcome));
+    if let Some(welcome) = welcome {
+        dock.activate(welcome);
+    }
 }
 
-fn restore_stashed_program_layout(
+fn restore_welcome_layout(
     workspace: Workspace,
-    program_id: PanelId,
     stashed: Layout,
+    live_global: &[PanelId],
 ) -> Result<(), String> {
     stashed.dock.validate()?;
     let app = App::get();
     let dock = workspace.dock();
+
+    for record in stashed.panels {
+        if kind_requires_open_project(&record.kind) {
+            continue;
+        }
+        if app.panels.kind(record.id).is_some() {
+            continue;
+        }
+        crate::workspace::dock::panel_kinds::restore(record);
+    }
+
+    dock.load(stashed.dock)?;
+
+    for panel in dock.panels() {
+        if app.panels.kind(panel).is_none() || requires_open_project(panel) {
+            dock.remove(panel);
+        }
+    }
+
+    let welcome = dock
+        .panels()
+        .into_iter()
+        .find(|panel| app.panels.kind(*panel) == Some(WELCOME))
+        .or_else(|| add(workspace, Role::Welcome));
+
+    for &panel in live_global {
+        if !dock.contains(panel) && app.panels.kind(panel).is_some() {
+            let place = welcome.map_or(Place::Focused, Place::Group);
+            dock.add(panel, place);
+        }
+    }
+
+    for panel in dock.panels() {
+        crate::workspace::dock::shell::placed(panel, workspace.key);
+    }
+    if let Some(welcome) = welcome {
+        dock.activate(welcome);
+    }
+    Ok(())
+}
+
+/// Transitions `workspace` from welcome mode into project mode around the first opened
+/// `program_id`.
+///
+/// The current welcome layout is saved before switching, any saved project layout is restored
+/// around `program_id` (falling back to the default three-column layout), and live
+/// workspace-global panels keep their running sessions intact.
+pub fn enter_project_mode(workspace: Workspace, program_id: PanelId) {
+    let app = App::get();
+    let dock = workspace.dock();
     let live_before = dock.panels();
-    let welcome_in_stash = stashed
-        .panels
+    let in_welcome_mode = live_before
         .iter()
-        .find(|record| record.kind == WELCOME)
-        .map(|record| record.id);
-    let old_welcomes: Vec<PanelId> = live_before
+        .any(|panel| app.panels.kind(*panel) == Some(WELCOME))
+        || !live_before.iter().copied().any(requires_open_project);
+    if in_welcome_mode && !live_before.is_empty() {
+        workspace.welcome_layout.set(Some(Layout::of(dock)));
+    }
+    workspace.previous.set(None);
+
+    let live_global: Vec<PanelId> = live_before
         .iter()
         .copied()
+        .filter(|panel| {
+            *panel != program_id
+                && app.panels.kind(*panel).is_some_and(|k| k != WELCOME)
+                && !requires_open_project(*panel)
+        })
+        .collect();
+
+    if let Some(stashed) = workspace.project_layout.get_untracked() {
+        workspace.project_layout.set(None);
+        if restore_project_layout(workspace, program_id, stashed, &live_global).is_ok() {
+            return;
+        }
+    }
+
+    remove_welcome(workspace);
+    if !dock.contains(program_id) {
+        dock.add(program_id, Place::Focused);
+    }
+    crate::workspace::dock::shell::placed(program_id, workspace.key);
+    ensure_program_layout(workspace);
+    dock.activate(program_id);
+}
+
+fn restore_project_layout(
+    workspace: Workspace,
+    program_id: PanelId,
+    stashed: Layout,
+    live_global: &[PanelId],
+) -> Result<(), String> {
+    stashed.dock.validate()?;
+    let app = App::get();
+    let dock = workspace.dock();
+    let old_welcomes: Vec<PanelId> = dock
+        .panels()
+        .into_iter()
         .filter(|panel| app.panels.kind(*panel) == Some(WELCOME))
         .collect();
+
+    // Find the saved program slot (or legacy welcome slot from older sessions) to place
+    // `program_id` in the exact tab group it previously occupied.
+    let program_slot = stashed
+        .panels
+        .iter()
+        .find(|record| record.kind == PROGRAM)
+        .or_else(|| stashed.panels.iter().find(|record| record.kind == WELCOME))
+        .map(|record| record.id);
 
     for record in stashed.panels {
         if matches!(record.kind.as_str(), WELCOME | PROGRAM) {
@@ -203,11 +329,14 @@ fn restore_stashed_program_layout(
     }
 
     dock.load(stashed.dock)?;
-    if let Some(old_welcome) = welcome_in_stash
-        && dock.contains(old_welcome)
+
+    if let Some(slot) = program_slot
+        && dock.contains(slot)
     {
-        dock.add(program_id, Place::Group(old_welcome));
-        dock.remove(old_welcome);
+        if slot != program_id {
+            dock.add(program_id, Place::Group(slot));
+            dock.remove(slot);
+        }
     } else if !dock.contains(program_id) {
         dock.add(program_id, Place::Focused);
     }
@@ -219,11 +348,8 @@ fn restore_stashed_program_layout(
         }
     }
 
-    for panel in live_before {
-        if !dock.contains(panel)
-            && let Some(kind) = app.panels.kind(panel)
-            && kind != WELCOME
-        {
+    for &panel in live_global {
+        if !dock.contains(panel) && app.panels.kind(panel).is_some() {
             dock.add(panel, Place::Group(program_id));
         }
     }
@@ -242,27 +368,37 @@ fn restore_stashed_program_layout(
     Ok(())
 }
 
-/// Builds the default three-column layout when the first program opens in a welcome-only dock.
+/// Ensures a restored window at startup obeys the welcome/project mode invariant across its main
+/// and detached windows.
+pub fn reconcile_startup(workspace: Workspace) {
+    if workspace.has_views() {
+        remove_welcome(workspace);
+    } else {
+        stash_project_layout(workspace);
+        enter_welcome_mode(workspace);
+    }
+}
+
+/// Builds the default three-column layout when the first program opens without a saved project
+/// layout.
 ///
-/// Existing non-program panels (such as a terminal) are preserved in the middle column. If any
-/// companion panel is already present, the user's current layout is left intact.
+/// Existing workspace-global panels (such as Terminal) are preserved in the middle column. If any
+/// project companion panel is already present, the current layout is left intact.
 pub fn ensure_program_layout(workspace: Workspace) {
     let has_companion = workspace
         .dock()
         .panels()
         .into_iter()
-        .any(requires_open_project);
+        .any(|panel| {
+            let kind = App::get().panels.kind(panel);
+            kind != Some(PROGRAM) && requires_open_project(panel)
+        });
     if !has_companion {
         lay_out_home(workspace);
     }
 }
 
 /// Returns the layout of main window `workspace` in the form that the session saves.
-///
-/// The session cannot reopen the program view of an untitled project, so that view is left out.
-/// If no program view of the window is saved, the first view left out is saved as a welcome panel
-/// in its place. Without it, the tab group of the view would be dropped when the session is
-/// restored, and the next program view would open beside a sidebar panel instead of in the middle.
 pub fn saved(workspace: Workspace) -> Layout {
     let app = App::get();
     let dock = workspace.dock();
@@ -289,7 +425,7 @@ pub fn saved(workspace: Workspace) -> Layout {
     layout
 }
 
-/// Removes the welcome panels from the center, where the first program view replaces them.
+/// Removes the welcome panels from the dock.
 pub fn remove_welcome(workspace: Workspace) {
     let app = App::get();
     for panel in workspace.dock().panels() {
@@ -302,27 +438,63 @@ pub fn remove_welcome(workspace: Workspace) {
     }
 }
 
-/// Resets the layout. Every live panel is moved to its default place, and missing default roles are
-/// created.
-///
-/// The previous layout is kept for Restore previous layout.
+/// Resets the layout. In project mode, every live panel moves to its default column and missing
+/// default roles are created. In welcome mode, resets to Welcome plus any live workspace-global
+/// panels.
 pub fn reset(workspace: Workspace) {
     crate::workspace::dock::detached::gather(workspace);
     workspace.previous.set(Some(Layout::of(workspace.dock())));
-    lay_out_home(workspace);
+    if workspace.has_views() {
+        lay_out_home(workspace);
+    } else {
+        reset_welcome_layout(workspace);
+    }
 }
 
-/// Creates the missing default roles and puts every panel in its column of the default layout.
-///
-/// The Inventory goes to the left column, the Decompiler, Context, and References go to the right
-/// column, and everything else goes to the middle.
+fn reset_welcome_layout(workspace: Workspace) {
+    let app = App::get();
+    let dock = workspace.dock();
+    let mut panels: Vec<PanelId> = dock
+        .panels()
+        .into_iter()
+        .filter(|panel| !requires_open_project(*panel))
+        .collect();
+    if !panels
+        .iter()
+        .any(|panel| app.panels.kind(*panel) == Some(WELCOME))
+    {
+        let id = identity::allocate();
+        app.panels.insert(id, WELCOME, || ());
+        panels.insert(0, id);
+    }
+    panels.sort_by_key(|panel| app.panels.kind(*panel) != Some(WELCOME));
+    let mut state = DockState::new();
+    let mut first = None;
+    for panel in &panels {
+        let place = first.map_or(Place::Focused, Place::Group);
+        first.get_or_insert(*panel);
+        state = state.with(*panel, place);
+    }
+    if let Err(error) = dock.load(state) {
+        workspace.frame.toast(
+            Tone::Error,
+            tr!("workspace-layout-reset-failed", error = error.to_string()),
+        );
+        return;
+    }
+    if let Some(welcome) = first {
+        dock.activate(welcome);
+    }
+    for panel in dock.panels() {
+        crate::workspace::dock::shell::placed(panel, workspace.key);
+    }
+}
+
+/// Creates the missing default roles and puts every panel in its column of the default project
+/// layout.
 fn lay_out_home(workspace: Workspace) {
     let dock = workspace.dock();
-    let has_views = workspace.has_views();
     let mut missing = vec![Role::Inventory, Role::Decompiler, Role::Context];
-    if !has_views {
-        missing.push(Role::Welcome);
-    }
     for panel in dock.panels() {
         if let Some(role) = role_of(panel) {
             missing.retain(|m| *m != role);
@@ -337,8 +509,6 @@ fn lay_out_home(workspace: Workspace) {
         .into_iter()
         .map(|id| (id, role_of(id)))
         .collect();
-    // Within each column, program views and decompilers sort first so that one of them is the first
-    // panel of the column.
     panels.sort_by_key(|(id, role)| {
         let first = match role {
             Some(Role::Decompiler) => true,
@@ -348,10 +518,9 @@ fn lay_out_home(workspace: Workspace) {
         (Column::of(*role), !first)
     });
     let mut state = DockState::new();
-    // First panel of each column, which the others join.
     let mut firsts: BTreeMap<Column, PanelId> = BTreeMap::new();
     for (id, role) in &panels {
-        if *role == Some(Role::Welcome) && has_views {
+        if *role == Some(Role::Welcome) {
             dock.remove(*id);
             let id = *id;
             crate::workspace::session::projects::after_unmount(vec![id], move || {
@@ -405,14 +574,13 @@ pub fn restore(workspace: Workspace) {
         );
         return;
     }
-    // A panel that no longer exists is removed from the arrangement.
     for panel in dock.panels() {
-        if app.panels.kind(panel).is_none() {
+        if app.panels.kind(panel).is_none()
+            || (!workspace.has_views() && requires_open_project(panel))
+        {
             dock.remove(panel);
         }
     }
-    // A live panel missing from the restored layout is forgotten, except a program view, which is
-    // placed in the center.
     for panel in live {
         if dock.contains(panel) {
             continue;

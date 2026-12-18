@@ -98,6 +98,9 @@ pub fn restore(main: Workspace, state: DetachedState) {
 
 /// Moves panel `id` out of `frame`'s window into a new detached window for the same main window.
 pub fn detach(frame: Frame, id: PanelId) {
+    if App::get().panels.kind(id) == Some(crate::workspace::dock::panel_kinds::WELCOME) {
+        return;
+    }
     let workspaces = Workspaces::get();
     let Some(main) = workspaces.workspace_untracked(frame.main) else {
         return;
@@ -119,6 +122,13 @@ pub fn open_panel(main: WindowKey, id: PanelId, size: (f32, f32)) {
     let Some(main) = Workspaces::get().workspace_untracked(main) else {
         return;
     };
+    if crate::workspace::dock::layout::requires_open_project(id)
+        && App::get().panels.kind(id) != Some(crate::workspace::dock::panel_kinds::PROGRAM)
+        && !main.has_views()
+    {
+        crate::workspace::session::projects::forget(id);
+        return;
+    }
     if open(main, DockState::new().with(id, Place::Focused), size).is_some() {
         crate::workspace::dock::shell::placed(id, main.key);
     }
@@ -178,6 +188,9 @@ const LANDING_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 /// the pointer is over no such window, the tab opens in a new detached window. The function waits
 /// up to [`LANDING_WAIT`] for another window to receive the pointer.
 pub fn dropped_outside(frame: Frame, id: PanelId, _at: (f32, f32)) {
+    if App::get().panels.kind(id) == Some(crate::workspace::dock::panel_kinds::WELCOME) {
+        return;
+    }
     let workspaces = Workspaces::get();
     let released = std::time::Instant::now();
     // Window of the same main window that received the pointer after the release. Reading it here

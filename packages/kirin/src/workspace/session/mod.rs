@@ -46,9 +46,12 @@ pub struct WindowState {
     /// Detached windows of the main window.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub detached: Vec<DetachedState>,
-    /// Program layout stashed while no program view is open.
+    /// Project layout saved while no project is open.
+    #[serde(default, alias = "program_layout", skip_serializing_if = "Option::is_none")]
+    pub project_layout: Option<Layout>,
+    /// Welcome layout saved while a project is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub program_layout: Option<Layout>,
+    pub welcome_layout: Option<Layout>,
 }
 
 /// Detached window of the session.
@@ -209,7 +212,11 @@ impl SessionFile {
             kirin_app::identity::reserve(id);
         }
         for window in &self.windows {
-            if let Some(layout) = &window.program_layout {
+            for layout in window
+                .project_layout
+                .iter()
+                .chain(window.welcome_layout.iter())
+            {
                 for record in &layout.panels {
                     if record.id != 0 {
                         kirin_app::identity::reserve(record.id);
@@ -344,7 +351,8 @@ mod tests {
                     panels,
                 },
                 detached: Vec::new(),
-                program_layout: None,
+                project_layout: None,
+                welcome_layout: None,
             }],
         }
     }

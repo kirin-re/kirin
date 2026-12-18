@@ -223,6 +223,9 @@ fn menu(frame: Frame, id: PanelId) -> AnyView {
         .spec_of(id)
         .and_then(|spec| spec.menu)
         .map(|menu| menu(id));
+    if app.panels.kind(id) == Some(crate::workspace::dock::panel_kinds::WELCOME) {
+        return view! { {own} }.boxed();
+    }
     let (label, detach) = if frame.is_detached() {
         (tr!("workspace-reattach-panel"), false)
     } else {
@@ -243,17 +246,20 @@ fn menu(frame: Frame, id: PanelId) -> AnyView {
 }
 
 fn add_menu(frame: Frame, target: PanelId) -> AnyView {
-    let app = App::get();
-    let active_program = app
-        .hub
-        .sources
-        .with_untracked(|s| s.last_active.get(&frame.main).copied());
-    let no_program = active_program.is_none();
+    let workspace = Workspaces::get().workspace_untracked(frame.main);
+    let active_program = workspace.and_then(|w| w.active_view().or_else(|| w.views().into_iter().next()));
+    let open_terminal = UnsyncCallback::new(move |()| {
+        crate::panels::terminal::add_in(frame, target);
+    });
+    let Some(source) = active_program else {
+        return view! {
+            MenuItem(on_select = open_terminal) {{tr!("panel-terminal")}}
+        }
+        .boxed();
+    };
 
     let open_program_view = UnsyncCallback::new(move |()| {
-        if let Some(source) = active_program {
-            crate::panels::program::duplicate_in(frame, target, source);
-        }
+        crate::panels::program::duplicate_in(frame, target, source);
     });
     let open_decompiler = UnsyncCallback::new(move |()| {
         crate::panels::decompiler::add_in(frame, target);
@@ -282,23 +288,20 @@ fn add_menu(frame: Frame, target: PanelId) -> AnyView {
     let open_strings = UnsyncCallback::new(move |()| {
         crate::panels::bound::add_in(&crate::panels::strings::kind(), frame, target);
     });
-    let open_terminal = UnsyncCallback::new(move |()| {
-        crate::panels::terminal::add_in(frame, target);
-    });
 
     view! {
-        MenuItem(disabled = no_program, on_select = open_program_view) {{tr!("panel-program-view")}}
-        MenuItem(disabled = no_program, on_select = open_decompiler) {{tr!("panel-decompiler")}}
+        MenuItem(on_select = open_program_view) {{tr!("panel-program-view")}}
+        MenuItem(on_select = open_decompiler) {{tr!("panel-decompiler")}}
         MenuSeparator()
-        MenuItem(disabled = no_program, on_select = open_inventory) {{tr!("panel-inventory")}}
-        MenuItem(disabled = no_program, on_select = open_context) {{tr!("panel-context")}}
-        MenuItem(disabled = no_program, on_select = open_stack_frame) {{tr!("panel-stack-frame")}}
-        MenuItem(disabled = no_program, on_select = open_call_graph) {{tr!("panel-call-graph")}}
-        MenuItem(disabled = no_program, on_select = open_references) {{tr!("panel-references")}}
+        MenuItem(on_select = open_inventory) {{tr!("panel-inventory")}}
+        MenuItem(on_select = open_context) {{tr!("panel-context")}}
+        MenuItem(on_select = open_stack_frame) {{tr!("panel-stack-frame")}}
+        MenuItem(on_select = open_call_graph) {{tr!("panel-call-graph")}}
+        MenuItem(on_select = open_references) {{tr!("panel-references")}}
         MenuSeparator()
-        MenuItem(disabled = no_program, on_select = open_memory_regions) {{tr!("panel-memory-regions")}}
-        MenuItem(disabled = no_program, on_select = open_types) {{tr!("panel-types")}}
-        MenuItem(disabled = no_program, on_select = open_strings) {{tr!("panel-strings")}}
+        MenuItem(on_select = open_memory_regions) {{tr!("panel-memory-regions")}}
+        MenuItem(on_select = open_types) {{tr!("panel-types")}}
+        MenuItem(on_select = open_strings) {{tr!("panel-strings")}}
         MenuSeparator()
         MenuItem(on_select = open_terminal) {{tr!("panel-terminal")}}
     }

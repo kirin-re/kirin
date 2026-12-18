@@ -83,10 +83,22 @@ pub fn install() {
 /// Adds panel `id`, whose model already exists, to main window `window` and shows it.
 ///
 /// The panel goes where [`place_for`] chooses. The `placed` hook of its kind then runs.
+fn allowed_in_workspace(workspace: crate::workspace::frame::Workspace, id: PanelId) -> bool {
+    let app = App::get();
+    if app.panels.kind(id) == Some(PROGRAM) {
+        return true;
+    }
+    !crate::workspace::dock::layout::requires_open_project(id) || workspace.has_views()
+}
+
 pub fn add_panel(window: WindowKey, id: PanelId) {
     let Some(workspace) = Workspaces::get().workspace_untracked(window) else {
         return;
     };
+    if !allowed_in_workspace(workspace, id) {
+        crate::workspace::session::projects::forget(id);
+        return;
+    }
     let dock = workspace.dock();
     dock.add(id, place_for(dock, id));
     placed(id, window);
@@ -95,6 +107,12 @@ pub fn add_panel(window: WindowKey, id: PanelId) {
 
 /// Adds panel `id`, whose model already exists, into `target`'s tab group in `frame` and shows it.
 pub fn add_panel_in(frame: Frame, id: PanelId, target: PanelId) {
+    if let Some(workspace) = Workspaces::get().workspace_untracked(frame.main)
+        && !allowed_in_workspace(workspace, id)
+    {
+        crate::workspace::session::projects::forget(id);
+        return;
+    }
     frame.dock.add(id, Place::Group(target));
     placed(id, frame.main);
     frame.dock.activate(id);

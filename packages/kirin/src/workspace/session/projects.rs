@@ -383,20 +383,15 @@ pub fn remove_panel(id: PanelId) {
     let frame = workspaces.frame_of(id);
     let unsettled = last_view_of_modified(id);
     if let Some(frame) = frame {
-        let last_in_main = workspaces
+        let last_in_workspace = workspaces
             .workspace_untracked(frame.main)
-            .filter(|workspace| last_view_in_main(*workspace, id));
-        if let Some(workspace) = last_in_main {
-            // The welcome panel is added before the view leaves so that it takes over the tab group
-            // of the view before the program layout is stashed.
-            crate::workspace::dock::layout::add(
-                workspace,
-                crate::workspace::dock::layout::Role::Welcome,
-            );
+            .filter(|workspace| last_view_in_workspace(*workspace, id));
+        if let Some(workspace) = last_in_workspace {
+            crate::workspace::dock::layout::stash_project_layout(workspace);
         }
         frame.dock.remove(id);
-        if let Some(workspace) = last_in_main {
-            crate::workspace::dock::layout::stash_and_strip_program_panels(workspace);
+        if let Some(workspace) = last_in_workspace {
+            crate::workspace::dock::layout::enter_welcome_mode(workspace);
         }
     }
     REMOVING.with_borrow_mut(|r| r.insert(id));
@@ -438,9 +433,8 @@ pub fn remove_panel(id: PanelId) {
 }
 
 /// Returns `true` if panel `id` is the only program view left in the main dock of `workspace`.
-fn last_view_in_main(workspace: Workspace, id: PanelId) -> bool {
+fn last_view_in_workspace(workspace: Workspace, id: PanelId) -> bool {
     App::get().panels.kind(id) == Some(crate::workspace::dock::panel_kinds::PROGRAM)
-        && workspace.dock().contains(id)
         && workspace
             .views()
             .into_iter()
@@ -481,11 +475,11 @@ fn reopen(id: PanelId, frame: Frame) {
             crate::workspace::dock::shell::place_for(target.dock, id),
         );
         crate::workspace::dock::shell::placed(id, target.main);
-        // Restore any stashed program layout and remove the welcome panel that held the view's slot.
+        // Restore the project layout if cancelling put the last program view back into a welcome dock.
         if let Some(workspace) = workspaces.workspace_untracked(target.main)
             && workspace.has_views()
         {
-            crate::workspace::dock::layout::restore_or_ensure_program_layout(workspace, id);
+            crate::workspace::dock::layout::enter_project_mode(workspace, id);
         }
     }
 }

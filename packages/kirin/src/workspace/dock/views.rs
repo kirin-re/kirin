@@ -28,11 +28,10 @@ pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<Pat
     }
     let first = !workspace.has_views();
     let id = create(prepared);
-    // The view is added before the welcome panel is removed so that it takes over the tab group of
-    // the welcome panel.
-    crate::workspace::dock::shell::add_panel(workspace.key, id);
     if first {
-        crate::workspace::dock::layout::restore_or_ensure_program_layout(workspace, id);
+        crate::workspace::dock::layout::enter_project_mode(workspace, id);
+    } else {
+        crate::workspace::dock::shell::add_panel(workspace.key, id);
     }
     id
 }

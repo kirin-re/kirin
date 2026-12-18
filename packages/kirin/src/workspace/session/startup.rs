@@ -104,7 +104,8 @@ pub fn snapshot() -> SessionFile {
                     .into_iter()
                     .map(|d| d.state())
                     .collect(),
-                program_layout: workspace.program_layout.get(),
+                project_layout: workspace.project_layout.get(),
+                welcome_layout: workspace.welcome_layout.get(),
             }
         })
         .collect();
@@ -127,12 +128,20 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
         Workspace::new(key, Dock::new(DockState::new()), size)
     });
     workspaces.main.update(|m| m.push(workspace));
-    let (layout, detached, program_layout) = match state {
-        Some(state) => (Some(state.layout), state.detached, state.program_layout),
-        None => (None, Vec::new(), None),
+    let (layout, detached, project_layout, welcome_layout) = match state {
+        Some(state) => (
+            Some(state.layout),
+            state.detached,
+            state.project_layout,
+            state.welcome_layout,
+        ),
+        None => (None, Vec::new(), None, None),
     };
-    if let Some(stashed) = program_layout {
-        workspace.program_layout.set(Some(stashed));
+    if let Some(stashed) = project_layout {
+        workspace.project_layout.set(Some(stashed));
+    }
+    if let Some(stashed) = welcome_layout {
+        workspace.welcome_layout.set(Some(stashed));
     }
     let restored = match layout {
         Some(layout) => match layout.restore_into(workspace.dock()) {
@@ -154,11 +163,6 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
         for panel in workspace.dock().panels() {
             crate::workspace::dock::shell::placed(panel, key);
         }
-        if workspace.dock().panels().is_empty() {
-            crate::workspace::dock::layout::default_layout(workspace);
-        } else if !workspace.has_views() {
-            crate::workspace::dock::layout::stash_and_strip_program_panels(workspace);
-        }
     } else {
         crate::workspace::dock::layout::default_layout(workspace);
     }
@@ -176,6 +180,9 @@ pub fn open_window(state: Option<WindowState>) -> Workspace {
     // views install the projects that the detached windows show.
     for state in detached {
         crate::workspace::dock::detached::restore(workspace, state);
+    }
+    if restored {
+        crate::workspace::dock::layout::reconcile_startup(workspace);
     }
     if workspaces.focused.get_untracked().is_none() {
         workspaces.focused.set(Some(key));

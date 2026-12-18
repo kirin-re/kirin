@@ -199,8 +199,10 @@ pub struct Workspace {
     pub opening: Opening,
     /// Layout before the last Reset layout. Restore previous layout applies it.
     pub previous: RwSignal<Option<Layout>, LocalStorage>,
-    /// Program layout stashed while no program view is open, restored when the next program opens.
-    pub program_layout: RwSignal<Option<Layout>, LocalStorage>,
+    /// Project layout saved while no project is open, restored when the next program opens.
+    pub project_layout: RwSignal<Option<Layout>, LocalStorage>,
+    /// Welcome layout saved while a project is open, restored when the last program closes.
+    pub welcome_layout: RwSignal<Option<Layout>, LocalStorage>,
     /// If true, the Move panel dialog is open.
     pub moving: RwSignal<bool, LocalStorage>,
 }
@@ -213,7 +215,8 @@ impl Workspace {
             banners: RwSignal::new_local(Vec::new()),
             opening: Opening::new(),
             previous: RwSignal::new_local(None),
-            program_layout: RwSignal::new_local(None),
+            project_layout: RwSignal::new_local(None),
+            welcome_layout: RwSignal::new_local(None),
             moving: RwSignal::new_local(false),
         }
     }
@@ -278,9 +281,7 @@ impl Workspace {
         App::get().hub.image_of(id)
     }
 
-    /// Returns the program views placed in this window.
-    ///
-    /// Program views in detached windows are not included.
+    /// Returns the program views belonging to this workspace (across the main and detached windows).
     pub fn views(self) -> Vec<PanelId> {
         let app = App::get();
         let registered: Vec<PanelId> = app.hub.sources.with(|s| {
