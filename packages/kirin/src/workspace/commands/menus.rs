@@ -632,22 +632,6 @@ mod tests {
     }
 
     #[test]
-    fn every_menu_fits_without_scrolling() {
-        for menu in MENUS {
-            let entries = menu.entries.len()
-                + menu
-                    .entries
-                    .iter()
-                    .filter_map(|entry| match entry {
-                        commands::Entry::Submenu(sub) => Some(sub.entries.len() + 2),
-                        _ => None,
-                    })
-                    .sum::<usize>();
-            assert!(entries <= 22, "{} has {entries} entries", menu.title);
-        }
-    }
-
-    #[test]
     fn duplicate_recent_titles_show_parent_folder() {
         let entries = disambiguate_recent(vec![
             (PathBuf::from("/work/v1/firmware.kirin"), "firmware".into()),

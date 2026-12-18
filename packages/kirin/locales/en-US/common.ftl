@@ -34,7 +34,6 @@ select-all = Select all
 select-none = Select none
 copy-name = Copy name
 copy-path = Copy path
-rename = Rename
 edit-ellipsis = Edit…
 define-data = Define data
 add-ellipsis = Add…
