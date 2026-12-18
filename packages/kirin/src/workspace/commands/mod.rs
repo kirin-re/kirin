@@ -115,6 +115,7 @@ pub fn register() {
     for (index, command) in tabs.into_iter().enumerate() {
         on_frame(command, move |frame, _| frame.dock.tab(index + 1));
     }
+    on_frame(&commands::NEW_TAB, |frame, _| frame.dock.open_add_menu());
     on_frame(&commands::CLOSE_TAB, crate::workspace::dock::tabs::close);
 
     // The palette and finder open in the window where the command was run.

@@ -101,6 +101,25 @@ pub fn add(invocation: &Invocation) -> PanelId {
     id
 }
 
+/// Adds a decompiler into `target`'s tab group in `frame`, following the window's active program
+/// view.
+pub fn add_in(frame: crate::workspace::frame::Frame, target: PanelId) -> PanelId {
+    let app = App::get();
+    let window = frame.main;
+    let binding = app
+        .hub
+        .sources
+        .with_untracked(|sources| sources.last_active.get(&window).copied())
+        .map_or(Binding::FollowActive, Binding::FollowView);
+    let id = kirin_app::identity::allocate();
+    let model = app
+        .panels
+        .insert(id, KIND, || Decompiler::new(id, binding, 1.0));
+    model.place(window);
+    crate::workspace::dock::shell::add_panel_in(frame, id, target);
+    id
+}
+
 /// Shows and focuses a decompiler in the window, adding one if none exists.
 ///
 /// A decompiler that follows the program view shows the function at the cursor.

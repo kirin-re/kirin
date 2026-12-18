@@ -58,6 +58,7 @@ pub static DEFAULTS: &[(&Command, &str, Scope)] = &[
     (&commands::NEXT_TAB, "ctrl-pagedown", Scope::Global),
     (&commands::PREVIOUS_TAB, "ctrl-shift-tab", Scope::Global),
     (&commands::PREVIOUS_TAB, "ctrl-pageup", Scope::Global),
+    (&commands::NEW_TAB, "secondary-t", Scope::Workspace),
     (&commands::CLOSE_TAB, "secondary-w", Scope::Workspace),
     (&commands::TAB_1, "alt-1", Scope::Global),
     (&commands::TAB_2, "alt-2", Scope::Global),

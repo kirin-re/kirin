@@ -174,6 +174,8 @@ const fn builtin(id: &'static str, requires: &'static [Requirement]) -> Command 
 pub static NEXT_TAB: Command = builtin("kirin.next-tab", &[Requirement::MovablePanel]);
 /// Command that shows the tab before the current one in the focused group.
 pub static PREVIOUS_TAB: Command = builtin("kirin.previous-tab", &[Requirement::MovablePanel]);
+/// Command that opens the new-tab menu of the focused tab group.
+pub static NEW_TAB: Command = builtin("kirin.new-tab", &[]);
 /// Command that closes the tab of the focused group. Prompts about unsaved changes on the last
 /// view of a project.
 pub static CLOSE_TAB: Command = builtin("kirin.close-tab", &[Requirement::MovablePanel]);
@@ -374,6 +376,7 @@ pub static REDO_KNOWLEDGE: Command = builtin(
 pub static BUILTINS: &[&Command] = &[
     &NEXT_TAB,
     &PREVIOUS_TAB,
+    &NEW_TAB,
     &CLOSE_TAB,
     &TAB_1,
     &TAB_2,

@@ -131,6 +131,14 @@ pub fn register() {
     });
 }
 
+/// Adds a new Terminal panel into `target`'s tab group in `frame`.
+pub fn add_in(frame: crate::workspace::frame::Frame, target: PanelId) -> PanelId {
+    let id = kirin_app::identity::allocate();
+    App::get().panels.insert(id, KIND, TerminalModel::new);
+    crate::workspace::dock::shell::add_panel_in(frame, id, target);
+    id
+}
+
 #[component]
 fn TerminalPanel(id: PanelId) -> AnyView {
     install_stylesheet("kirin-terminal", include_str!("terminal.css"));

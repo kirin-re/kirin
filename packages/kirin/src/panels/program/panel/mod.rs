@@ -88,6 +88,22 @@ pub fn duplicate(window: WindowKey, source: PanelId) -> Option<PanelId> {
     Some(id)
 }
 
+/// Adds another view of `source`'s program into `target`'s tab group in `frame`.
+pub fn duplicate_in(
+    frame: crate::workspace::frame::Frame,
+    target: PanelId,
+    source: PanelId,
+) -> Option<PanelId> {
+    let model = model(source)?;
+    let mut view = model.view.get_untracked();
+    view.navigation = model.snapshot();
+    let notes = model.notes.with_untracked(|n| n.list().to_vec());
+    let id = identity::allocate();
+    create(id, view, notes, model.source.get_untracked());
+    crate::workspace::dock::shell::add_panel_in(frame, id, target);
+    Some(id)
+}
+
 /// Records `window` as view `id`'s main window when the dock places or moves it.
 fn placed(id: PanelId, window: WindowKey) {
     if let Some(model) = model(id) {

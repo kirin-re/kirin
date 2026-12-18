@@ -9,6 +9,7 @@ use zgui::prelude::*;
 
 use crate::workspace::dock::panel_kinds::{PROGRAM, WELCOME};
 use crate::workspace::dock::workspaces::Workspaces;
+use crate::workspace::frame::Frame;
 
 /// Returns the panels of `kind` in main window `window`, including its detached windows.
 ///
@@ -90,6 +91,13 @@ pub fn add_panel(window: WindowKey, id: PanelId) {
     dock.add(id, place_for(dock, id));
     placed(id, window);
     dock.activate(id);
+}
+
+/// Adds panel `id`, whose model already exists, into `target`'s tab group in `frame` and shows it.
+pub fn add_panel_in(frame: Frame, id: PanelId, target: PanelId) {
+    frame.dock.add(id, Place::Group(target));
+    placed(id, frame.main);
+    frame.dock.activate(id);
 }
 
 /// Shows the first panel of `kind` in main window `window`.

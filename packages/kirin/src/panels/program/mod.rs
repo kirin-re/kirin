@@ -9,7 +9,7 @@ mod menu;
 pub mod model;
 mod panel;
 
-pub use panel::{KIND, create, model, navigate, register, select, source};
+pub use panel::{duplicate_in, KIND, create, model, navigate, register, select, source};
 
 /// Erases the type of a view so that views of different kinds can be put in one list.
 pub(crate) trait Boxed: zgui::prelude::IntoView + Sized + 'static {

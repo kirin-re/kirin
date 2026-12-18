@@ -100,6 +100,7 @@ fn host(frame: Frame) -> DockHost {
     .with_detail(crate::workspace::dock::tabs::detail)
     .with_modified(crate::workspace::dock::tabs::modified)
     .with_menu(move |id| menu(frame, id))
+    .with_add_menu(move |id| add_menu(frame, id))
     .with_closable(move |id| closable(id))
     .with_activated(move |id| focus_content(frame, mounts, id))
     .with_focused(move |id| focused(frame, id))
@@ -237,6 +238,69 @@ fn menu(frame: Frame, id: PanelId) -> AnyView {
     view! {
         {own.map(|own| view! { {own} MenuSeparator() })}
         MenuItem(on_select = choose) {{label}}
+    }
+    .boxed()
+}
+
+fn add_menu(frame: Frame, target: PanelId) -> AnyView {
+    let app = App::get();
+    let active_program = app
+        .hub
+        .sources
+        .with_untracked(|s| s.last_active.get(&frame.main).copied());
+    let no_program = active_program.is_none();
+
+    let open_program_view = UnsyncCallback::new(move |()| {
+        if let Some(source) = active_program {
+            crate::panels::program::duplicate_in(frame, target, source);
+        }
+    });
+    let open_decompiler = UnsyncCallback::new(move |()| {
+        crate::panels::decompiler::add_in(frame, target);
+    });
+    let open_inventory = UnsyncCallback::new(move |()| {
+        crate::panels::bound::add_in(&crate::panels::inventory::kind(), frame, target);
+    });
+    let open_context = UnsyncCallback::new(move |()| {
+        crate::panels::bound::add_in(&crate::panels::context::kind(), frame, target);
+    });
+    let open_stack_frame = UnsyncCallback::new(move |()| {
+        crate::panels::bound::add_in(&crate::panels::stack_frame::kind(), frame, target);
+    });
+    let open_call_graph = UnsyncCallback::new(move |()| {
+        crate::panels::bound::add_in(&crate::panels::call_graph::kind(), frame, target);
+    });
+    let open_references = UnsyncCallback::new(move |()| {
+        crate::panels::bound::add_in(&crate::panels::references::kind(), frame, target);
+    });
+    let open_memory_regions = UnsyncCallback::new(move |()| {
+        crate::panels::bound::add_in(&crate::panels::memory_regions::kind(), frame, target);
+    });
+    let open_types = UnsyncCallback::new(move |()| {
+        crate::panels::bound::add_in(&crate::panels::types::kind(), frame, target);
+    });
+    let open_strings = UnsyncCallback::new(move |()| {
+        crate::panels::bound::add_in(&crate::panels::strings::kind(), frame, target);
+    });
+    let open_terminal = UnsyncCallback::new(move |()| {
+        crate::panels::terminal::add_in(frame, target);
+    });
+
+    view! {
+        MenuItem(disabled = no_program, on_select = open_program_view) {{tr!("panel-program-view")}}
+        MenuItem(disabled = no_program, on_select = open_decompiler) {{tr!("panel-decompiler")}}
+        MenuSeparator()
+        MenuItem(disabled = no_program, on_select = open_inventory) {{tr!("panel-inventory")}}
+        MenuItem(disabled = no_program, on_select = open_context) {{tr!("panel-context")}}
+        MenuItem(disabled = no_program, on_select = open_stack_frame) {{tr!("panel-stack-frame")}}
+        MenuItem(disabled = no_program, on_select = open_call_graph) {{tr!("panel-call-graph")}}
+        MenuItem(disabled = no_program, on_select = open_references) {{tr!("panel-references")}}
+        MenuSeparator()
+        MenuItem(disabled = no_program, on_select = open_memory_regions) {{tr!("panel-memory-regions")}}
+        MenuItem(disabled = no_program, on_select = open_types) {{tr!("panel-types")}}
+        MenuItem(disabled = no_program, on_select = open_strings) {{tr!("panel-strings")}}
+        MenuSeparator()
+        MenuItem(on_select = open_terminal) {{tr!("panel-terminal")}}
     }
     .boxed()
 }

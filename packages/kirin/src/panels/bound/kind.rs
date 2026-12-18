@@ -194,6 +194,20 @@ pub fn add<M: Copy + 'static>(kind: &Kind<M>, window: WindowKey) -> PanelId {
     id
 }
 
+/// Adds a new panel of `kind` into `target`'s tab group in `frame`, following its active program
+/// view.
+pub fn add_in<M: Copy + 'static>(
+    kind: &Kind<M>,
+    frame: crate::workspace::frame::Frame,
+    target: PanelId,
+) -> PanelId {
+    let id = kirin_app::identity::allocate();
+    let panel = kind.insert(id, Binding::FollowActive);
+    panel.bound.window.set(Some(frame.main));
+    crate::workspace::dock::shell::add_panel_in(frame, id, target);
+    id
+}
+
 /// Shows the `kind` panel in main window `window` with `binding` and returns its model.
 ///
 /// If the window has no panel of `kind`, opens one at the kind's default placement.

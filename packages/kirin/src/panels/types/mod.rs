@@ -8,6 +8,7 @@
 
 pub mod c_language;
 mod editor;
+pub use editor::kind;
 mod project;
 
 use kirin_app::commands;
@@ -21,7 +22,7 @@ use kirin_core::program::Program;
 use kirin_core::types::TypeId;
 use zgui::prelude::*;
 
-pub use editor::{KIND, create, open, open_field};
+pub use editor::{create, open, open_field};
 pub use project::{commit, program_untracked};
 
 /// Kind of type that New creates.
