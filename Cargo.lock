@@ -148,7 +148,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -5501,7 +5500,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -7889,7 +7888,7 @@ dependencies = [
 [[package]]
 name = "zgui-editor"
 version = "0.1.0"
-source = "git+https://github.com/zortax/zgui-editor#4dc574868e7d17743b84332abd6fe5f85ebc9764"
+source = "git+https://github.com/kirin-re/zgui-editor#493cfeb5a1bf925738afb60b4e368169a0450ae3"
 dependencies = [
  "compact_str",
  "flume",
@@ -8350,7 +8349,7 @@ dependencies = [
 [[package]]
 name = "zgui-terminal"
 version = "0.1.0"
-source = "git+https://github.com/zortax/zgui-terminal#874c8d2f6c575325ca2c0ecfe17afdf9b0c86aca"
+source = "git+https://github.com/kirin-re/zgui-terminal#22be026c9f28c9dbfb85465f7f085c19064db191"
 dependencies = [
  "alacritty_terminal",
  "compact_str",
