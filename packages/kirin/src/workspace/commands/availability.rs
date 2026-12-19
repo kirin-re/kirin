@@ -115,9 +115,6 @@ fn unmet(
         Requirement::Program if workspace.active_context().is_none() => {
             tr!("open-program-first")
         }
-        Requirement::Views | Requirement::PreviousLayout if !workspace.has_views() => {
-            tr!("open-program-first")
-        }
         Requirement::MovablePanel if workspace.dock().panels().is_empty() => {
             tr!("workspace-open-panel-first")
         }

@@ -48,11 +48,8 @@ pub struct ProvidedText {
 /// Each condition checks the window where the command runs and its active program view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Requirement {
-    /// A program view is active.
+    /// A program is open in the workspace with a loaded context.
     Program,
-
-    /// The window shows program views in a layout of tabs and panels.
-    Views,
 
     /// The window has a panel that can be moved.
     MovablePanel,
@@ -306,7 +303,7 @@ pub static MOVE_PANEL: Command =
 /// Command that moves the focused panel into a window of its own, or back.
 pub static DETACH_PANEL: Command = builtin("kirin.detach-panel", &[Requirement::MovablePanel]);
 /// Command that restores the default panels and keeps the previous layout.
-pub static RESET_LAYOUT: Command = builtin("kirin.reset-layout", &[Requirement::Views])
+pub static RESET_LAYOUT: Command = builtin("kirin.reset-layout", &[])
     .for_main_window()
     .discarding_edits();
 /// Command that undoes the last layout reset.
@@ -319,7 +316,7 @@ pub static SHOW_DECOMPILER: Command =
     builtin("kirin.show-decompiler", &[Requirement::Program]).for_main_window();
 /// Command that adds a decompiler panel that follows the active program view.
 pub static DECOMPILER: Command =
-    builtin("kirin.decompiler", &[Requirement::Views]).for_main_window();
+    builtin("kirin.decompiler", &[Requirement::Program]).for_main_window();
 /// Command that goes to an address or symbol, or finds functions, strings, and annotations.
 pub static FIND: Command = builtin("kirin.find", &[Requirement::Program]);
 /// Command that opens the command palette.
@@ -327,18 +324,18 @@ pub static COMMANDS: Command = builtin("kirin.commands", &[]);
 /// Command that copies the selected virtual address.
 pub static COPY_ADDRESS: Command = builtin("kirin.copy-address", &[Requirement::Program]);
 /// Command that adds an Inventory panel.
-pub static INVENTORY: Command = builtin("kirin.inventory", &[Requirement::Views]).for_main_window();
+pub static INVENTORY: Command = builtin("kirin.inventory", &[Requirement::Program]).for_main_window();
 /// Command that adds a Context panel with the details of the selection.
-pub static CONTEXT: Command = builtin("kirin.context", &[Requirement::Views]).for_main_window();
+pub static CONTEXT: Command = builtin("kirin.context", &[Requirement::Program]).for_main_window();
 /// Command that adds a Stack frame panel showing the current function's stack layout.
 pub static STACK_FRAME: Command =
-    builtin("kirin.stack-frame", &[Requirement::Views]).for_main_window();
+    builtin("kirin.stack-frame", &[Requirement::Program]).for_main_window();
 /// Command that adds a Call graph panel showing callers and callees of the current function.
 pub static CALL_GRAPH: Command =
-    builtin("kirin.call-graph", &[Requirement::Views]).for_main_window();
+    builtin("kirin.call-graph", &[Requirement::Program]).for_main_window();
 /// Command that adds a References panel.
 pub static REFERENCES_PANEL: Command =
-    builtin("kirin.references-panel", &[Requirement::Views]).for_main_window();
+    builtin("kirin.references-panel", &[Requirement::Program]).for_main_window();
 /// Command that opens or focuses the embedded Terminal panel.
 pub static TERMINAL: Command = builtin("kirin.terminal", &[]).for_main_window();
 /// Command that adds another view of the active program with its own selection and viewport.
