@@ -24,6 +24,7 @@ pub fn AnalysisPane() -> impl IntoView {
     view! {
         PaneHeading(title = tr!("preferences-analysis"), description = tr!("preferences-analysis-description"))
         SignaturesGroup()
+        SleighGroup()
         EnginesGroup()
         AnalysisMemoryGroup()
     }
@@ -32,7 +33,42 @@ pub fn AnalysisPane() -> impl IntoView {
 /// Shows the folder for library signature files.
 #[component]
 fn SignaturesGroup() -> impl IntoView {
-    let folder = preferences::signature_folder();
+    view! {
+        FolderCard(
+            title = tr!("library-signatures"),
+            label = tr!("signature-folder"),
+            description = tr!("preferences-signature-folder-description"),
+            folder = preferences::signature_folder(),
+            create_failed = |path, cause| tr!("desktop-signature-folder-create-failed", path = path, cause = cause),
+            open_failed = |path, cause| tr!("desktop-signature-folder-open-failed", path = path, cause = cause)
+        )
+    }
+}
+
+/// Shows the folder for custom SLEIGH processor specifications.
+#[component]
+fn SleighGroup() -> impl IntoView {
+    view! {
+        FolderCard(
+            title = tr!("preferences-sleigh-specs"),
+            label = tr!("preferences-sleigh-folder"),
+            description = tr!("preferences-sleigh-folder-description"),
+            folder = preferences::sleigh_folder(),
+            create_failed = |path, cause| tr!("preferences-sleigh-folder-create-failed", path = path, cause = cause),
+            open_failed = |path, cause| tr!("preferences-sleigh-folder-open-failed", path = path, cause = cause)
+        )
+    }
+}
+
+#[component]
+fn FolderCard(
+    #[prop(into)] title: String,
+    #[prop(into)] label: String,
+    #[prop(into)] description: String,
+    folder: std::path::PathBuf,
+    create_failed: fn(String, String) -> String,
+    open_failed: fn(String, String) -> String,
+) -> impl IntoView {
     let tooltip = folder.display().to_string();
     let error = RwSignal::new_local(None::<String>);
     let open = move |_: &mut EventCx<'_, events::Click>| {
@@ -42,19 +78,9 @@ fn SignaturesGroup() -> impl IntoView {
             let path = folder.display().to_string();
             let result = zgui::reactive::blocking(move || {
                 if let Err(err) = std::fs::create_dir_all(&folder) {
-                    return Err(tr!(
-                        "desktop-signature-folder-create-failed",
-                        path = path,
-                        cause = err.to_string()
-                    ));
+                    return Err(create_failed(path, err.to_string()));
                 }
-                opener::open(&folder).map_err(|err| {
-                    tr!(
-                        "desktop-signature-folder-open-failed",
-                        path = path,
-                        cause = err.to_string()
-                    )
-                })
+                opener::open(&folder).map_err(|err| open_failed(path, err.to_string()))
             })
             .await;
             if let Err(message) = result {
@@ -63,11 +89,8 @@ fn SignaturesGroup() -> impl IntoView {
         });
     };
     view! {
-        SettingsCard(title = tr!("library-signatures")) {
-            SettingsItem(
-                label = tr!("signature-folder"),
-                description = tr!("preferences-signature-folder-description")
-            ) {
+        SettingsCard(title = title) {
+            SettingsItem(label = label, description = description) {
                 Tooltip {
                     TooltipTrigger {
                         Button(variant = ButtonVariant::Outline, size = ButtonSize::Sm, on:click = open) {

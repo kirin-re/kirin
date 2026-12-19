@@ -372,6 +372,11 @@ pub fn signature_folder() -> PathBuf {
     kirin_analysis::paths::data().join("signatures")
 }
 
+/// Returns the folder for custom SLEIGH processor specifications.
+pub fn sleigh_folder() -> PathBuf {
+    kirin_analysis::paths::data().join("sleigh")
+}
+
 /// Returns the sorted signature files in `folder` and up to four levels of subfolders.
 ///
 /// Returns no files for a missing or unreadable folder. The call reads the file system, so run it

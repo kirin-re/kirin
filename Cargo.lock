@@ -2745,6 +2745,7 @@ dependencies = [
  "kuna-console",
  "kuna-decomp",
  "kuna-num",
+ "kuna-slacomp",
  "kuna-sleigh",
  "libc",
  "object",

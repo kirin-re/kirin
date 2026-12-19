@@ -29,6 +29,11 @@ preferences-engine-processes = Engine processes
 preferences-engine-path = Engine path
 preferences-engine-path-description = Path of the kirin-engine executable. Leave empty to use KIRIN_ENGINE, a kirin-engine beside Kirin, or kirin-engine on the search path.
 preferences-engine-path-placeholder = Search for kirin-engine
+preferences-sleigh-specs = Custom SLEIGH specs
+preferences-sleigh-folder = Processor specs folder
+preferences-sleigh-folder-description = Kirin loads custom processor specifications (.ldefs with .sla or .slaspec files) from this folder and compiles .slaspec sources automatically.
+preferences-sleigh-folder-create-failed = Could not create the SLEIGH specs folder { $path }: { $cause }
+preferences-sleigh-folder-open-failed = Could not open the SLEIGH specs folder { $path }: { $cause }
 preferences-engines = Engines
 preferences-engines-description = The number of engine processes that decode in the background at once. Automatic adds an engine while analysis waits for engines and removes one while results wait, up to one less than the number of cores. Only as many run as fit in memory.
 # $ceiling is the most engines that the automatic setting runs at once.

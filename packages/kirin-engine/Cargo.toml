@@ -17,6 +17,7 @@ kuna-cli = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1022.1" }
 kuna-console = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1022.1" }
 kuna-decomp = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1022.1" }
 kuna-num = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1022.1" }
+kuna-slacomp = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1022.1" }
 kuna-sleigh = { git = "https://github.com/kirin-re/kuna", tag = "kirin-v1.1022.1" }
 flirt-sig = { version = "=0.2.1", default-features = false }
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "pe", "macho", "coff", "std", "archive"] }

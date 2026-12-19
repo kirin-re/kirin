@@ -292,6 +292,7 @@ fn start(key: &Key, cancel: &Cancellation, background: bool) -> Result<Server> {
     let _permit = gate::acquire(cancel, background)?;
     let limit = memory::memory_limit();
     let mut command = process::engine_command(&key.executable, limit);
+    process::apply_sleigh_folder(&mut command);
     command
         .arg("serve")
         .stdin(Stdio::piped())

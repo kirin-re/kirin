@@ -120,6 +120,18 @@ fn reply(output: std::process::Output) -> Result<Reply> {
     }
 }
 
+/// Passes the custom SLEIGH specification folder to an engine process.
+///
+/// Leaves an existing `KIRIN_SPECS_DIRS` environment variable untouched so CLI and test overrides
+/// continue to work.
+pub(crate) fn apply_sleigh_folder(command: &mut Command) {
+    if std::env::var_os("KIRIN_SPECS_DIRS").is_some_and(|value| !value.is_empty()) {
+        return;
+    }
+    let folder = crate::paths::data().join("sleigh");
+    command.env("KIRIN_SPECS_DIRS", folder);
+}
+
 /// Creates an engine command in its own process group with a memory backstop and no core file.
 ///
 /// On Windows, the engine is started without a console window.
@@ -256,6 +268,7 @@ fn run(
     let limit = permit.limit;
     let background = permit.background;
     let mut command = engine_command(executable, limit);
+    apply_sleigh_folder(&mut command);
     if background {
         yield_to_foreground(&mut command);
     }
