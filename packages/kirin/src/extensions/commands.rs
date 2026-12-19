@@ -187,7 +187,7 @@ fn start(
     running: RwSignal<Option<Cancellation>, LocalStorage>,
 ) {
     let app = App::get();
-    let Some(context) = workspace.active_context() else {
+    let Some(context) = workspace.active_context_untracked() else {
         return;
     };
     let image = context.program.image.clone();

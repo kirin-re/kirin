@@ -269,16 +269,42 @@ impl Workspace {
         })
     }
 
+    /// Returns the active program view of this window without tracking.
+    pub fn active_view_untracked(self) -> Option<PanelId> {
+        let app = App::get();
+        app.hub.sources.with_untracked(|s| {
+            s.last_active
+                .get(&self.key)
+                .copied()
+                .filter(|id| s.programs.get(id) == Some(&self.key))
+        })
+    }
+
     /// Returns the context of the active program view of this window.
     pub fn active_context(self) -> Option<ProgramContext> {
         let id = self.active_view()?;
         App::get().hub.contexts.with(|c| c.get(&id).cloned())
     }
 
+    /// Returns the context of the active program view of this window without tracking.
+    pub fn active_context_untracked(self) -> Option<ProgramContext> {
+        let id = self.active_view_untracked()?;
+        App::get()
+            .hub
+            .contexts
+            .with_untracked(|c| c.get(&id).cloned())
+    }
+
     /// Returns the image of the active program of this window.
     pub fn active_image(self) -> Option<String> {
         let id = self.active_view()?;
         App::get().hub.image_of(id)
+    }
+
+    /// Returns the image of the active program of this window without tracking.
+    pub fn active_image_untracked(self) -> Option<String> {
+        let id = self.active_view_untracked()?;
+        App::get().hub.image_of_untracked(id)
     }
 
     /// Returns the program views belonging to this workspace (across the main and detached windows).

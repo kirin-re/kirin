@@ -364,7 +364,7 @@ pub fn cancel(workspace: Workspace) {
     if workspace.opening.cancel() {
         return;
     }
-    if let Some(image) = workspace.active_image() {
+    if let Some(image) = workspace.active_image_untracked() {
         crate::analysis::runs::cancel(&image);
     }
 }

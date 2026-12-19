@@ -510,11 +510,11 @@ fn active_workspace_context() -> Option<kirin_app::context::ProgramContext> {
     workspaces.main.with_untracked(|list| {
         if let Some(key) = focused_key
             && let Some(ws) = list.iter().find(|w| w.key == key)
-            && let Some(ctx) = ws.active_context()
+            && let Some(ctx) = ws.active_context_untracked()
         {
             return Some(ctx);
         }
-        list.iter().find_map(|ws| ws.active_context())
+        list.iter().find_map(|ws| ws.active_context_untracked())
     })
 }
 

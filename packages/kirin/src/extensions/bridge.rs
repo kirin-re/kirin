@@ -124,7 +124,7 @@ fn handle_workspace_request(
         WorkspaceRequest::State => {
             let open = workspace.occupied();
             let name = workspace
-                .active_context()
+                .active_context_untracked()
                 .map(|ctx| ctx.program.name.clone());
             proto::workspace::Return::State(ProjectState {
                 workspace_id: workspace.key,

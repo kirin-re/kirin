@@ -40,7 +40,7 @@ thread_local! {
 pub fn open(frame: Frame, find: bool) {
     let source = Workspaces::get()
         .workspace_untracked(frame.main)
-        .and_then(|w| w.active_view());
+        .and_then(|w| w.active_view_untracked());
     let serial = SERIAL.with(|s| {
         s.set(s.get() + 1);
         s.get()

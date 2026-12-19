@@ -248,7 +248,7 @@ fn menu(frame: Frame, id: PanelId) -> AnyView {
 fn add_menu(frame: Frame, target: PanelId) -> AnyView {
     let workspace = Workspaces::get().workspace_untracked(frame.main);
     let active_program =
-        workspace.and_then(|w| w.active_view().or_else(|| w.views().into_iter().next()));
+        workspace.and_then(|w| w.active_view_untracked().or_else(|| w.views().into_iter().next()));
     let open_terminal = UnsyncCallback::new(move |()| {
         crate::panels::terminal::add_in(frame, target);
     });

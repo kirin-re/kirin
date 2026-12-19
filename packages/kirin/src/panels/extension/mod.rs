@@ -155,7 +155,7 @@ impl ExtensionPanelModel {
         if let Some(bound) = self.bound {
             bound.retained.get_untracked()
         } else {
-            self.workspace().and_then(|ws| ws.active_context())
+            self.workspace().and_then(|ws| ws.active_context_untracked())
         }
     }
 

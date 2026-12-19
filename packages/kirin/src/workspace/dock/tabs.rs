@@ -96,7 +96,11 @@ pub fn close(frame: Frame, workspace: Workspace) {
         .dock
         .focused()
         .filter(|p| frame.dock.contains(*p))
-        .or_else(|| workspace.active_view().filter(|p| frame.dock.contains(*p)));
+        .or_else(|| {
+            workspace
+                .active_view_untracked()
+                .filter(|p| frame.dock.contains(*p))
+        });
     if let Some(panel) = panel {
         crate::workspace::session::projects::close_panel(panel);
     }

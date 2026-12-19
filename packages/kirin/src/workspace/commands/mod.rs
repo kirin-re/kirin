@@ -127,12 +127,12 @@ pub fn register() {
     });
 
     on_workspace(&commands::UNDO_KNOWLEDGE, |w| {
-        if let Some(context) = w.active_context() {
+        if let Some(context) = w.active_context_untracked() {
             crate::project::knowledge::undo(&context);
         }
     });
     on_workspace(&commands::REDO_KNOWLEDGE, |w| {
-        if let Some(context) = w.active_context() {
+        if let Some(context) = w.active_context_untracked() {
             crate::project::knowledge::redo(&context);
         }
     });
@@ -155,7 +155,9 @@ pub fn register() {
     );
     let clipboard = try_use_clipboard();
     on_workspace(&commands::COPY_ADDRESS, move |workspace| {
-        if let (Some(context), Some(clipboard)) = (workspace.active_context(), &clipboard) {
+        if let (Some(context), Some(clipboard)) =
+            (workspace.active_context_untracked(), &clipboard)
+        {
             clipboard.set_text(
                 ClipboardKind::Standard,
                 format!("0x{:x}", context.address()),
