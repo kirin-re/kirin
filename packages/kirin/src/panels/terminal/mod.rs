@@ -1,10 +1,11 @@
 //! Embedded terminal panel backed by `zgui-terminal` and a local PTY.
 //!
 //! Each terminal panel holds a [`TerminalSession`] in its panel model so the running shell
-//! outlives tab moves, dock splits, and window detaches. New shells automatically inherit Kirin's
-//! local MCP/RPC server environment variables and active project working directory.
+//! outlives tab moves, dock splits, and window detaches. New shells start in the active project
+//! directory with Kirin's executable directory appended to `PATH`.
 
-use std::path::PathBuf;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use kirin_app::commands;
@@ -22,7 +23,6 @@ use zgui_terminal::{
 use zgui_ui::prelude::*;
 
 use crate::Boxed;
-use crate::server::ServerStatus;
 use crate::state::App;
 use crate::state::panels::{KindSpec, PanelKind, Placement};
 
@@ -342,74 +342,46 @@ fn terminal_config_from_prefs(prefs: &Preferences) -> TerminalConfig {
     }
 }
 
-/// Builds the shell `CommandBuilder` with working directory and Kirin MCP/RPC env vars.
+/// Builds the shell `CommandBuilder` with the active working directory and Kirin on `PATH`.
 fn build_shell_command(prefs: &Preferences, app: &App) -> CommandBuilder {
     let shell = default_shell(&prefs.terminal.shell);
-    let mut env_vars = vec![
-        ("TERM".to_owned(), "xterm-256color".to_owned()),
-        ("COLORTERM".to_owned(), "truecolor".to_owned()),
-    ];
+    let (program, args) = parse_shell_command(&shell);
+    let mut cmd = CommandBuilder::new(&program);
+    cmd.args(args);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
 
-    if let ServerStatus::Running(info) = app.server.status.get_untracked() {
-        env_vars.push(("KIRIN_MCP_URL".to_owned(), info.mcp_url));
-        env_vars.push(("KIRIN_RPC_URL".to_owned(), info.rpc_url));
-        env_vars.push(("KIRIN_SERVER_PORT".to_owned(), info.port.to_string()));
-        env_vars.push(("KIRIN_SERVER_TOKEN".to_owned(), info.token));
-        env_vars.push((
-            "KIRIN_SERVER_READ_ONLY".to_owned(),
-            if info.read_only { "1" } else { "0" }.to_owned(),
-        ));
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+        && let Some(path) = append_to_path(std::env::var_os("PATH").as_deref(), dir)
+    {
+        cmd.env("PATH", path);
     }
 
-    let (active_image, project_dir, fallback_dir) = active_workspace_paths(app);
-    if let Some(image) = active_image {
-        env_vars.push(("KIRIN_ACTIVE_IMAGE".to_owned(), image));
-    }
-    if let Some(dir) = &project_dir {
-        env_vars.push((
-            "KIRIN_PROJECT_DIR".to_owned(),
-            dir.to_string_lossy().into_owned(),
-        ));
-    }
-    let cwd = project_dir
-        .or(fallback_dir)
+    if let Some(cwd) = active_working_dir(app)
         .or_else(dirs::home_dir)
-        .or_else(|| std::env::current_dir().ok());
-
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("FLATPAK_ID").is_some() {
-        // Run the user's host shell instead of a shell inside the read-only Flatpak sandbox.
-        // KIRIN_BIN is omitted because /app/bin/kirin is not reachable from the host.
-        let mut cmd = CommandBuilder::new("flatpak-spawn");
-        cmd.arg("--host");
-        if let Some(dir) = cwd {
-            let mut flag = std::ffi::OsString::from("--directory=");
-            flag.push(dir);
-            cmd.arg(flag);
-        }
-        for (key, value) in env_vars {
-            cmd.arg(format!("--env={key}={value}"));
-        }
-        cmd.arg(&shell);
-        return cmd;
-    }
-
-    let mut cmd = CommandBuilder::new(&shell);
-    if let Ok(exe) = std::env::current_exe() {
-        cmd.env("KIRIN_BIN", exe);
-    }
-    for (key, value) in env_vars {
-        cmd.env(key, value);
-    }
-    if let Some(dir) = cwd {
-        cmd.cwd(dir);
+        .or_else(|| std::env::current_dir().ok())
+    {
+        cmd.cwd(cwd);
     }
 
     cmd
 }
 
-/// Resolves the active program image ID, saved project folder, and source binary folder.
-fn active_workspace_paths(app: &App) -> (Option<String>, Option<PathBuf>, Option<PathBuf>) {
+/// Appends `dir` to `PATH` when it is not already present.
+fn append_to_path(current: Option<&OsStr>, dir: &Path) -> Option<OsString> {
+    let mut paths: Vec<PathBuf> = current
+        .map(|val| std::env::split_paths(val).collect())
+        .unwrap_or_default();
+    if paths.iter().any(|existing| existing == dir) {
+        return None;
+    }
+    paths.push(dir.to_path_buf());
+    std::env::join_paths(paths).ok()
+}
+
+/// Resolves the saved project folder or source binary folder for the active program.
+fn active_working_dir(app: &App) -> Option<PathBuf> {
     let active_image = crate::workspace::dock::workspaces::Workspaces::get()
         .frontmost()
         .and_then(|ws| {
@@ -424,26 +396,21 @@ fn active_workspace_paths(app: &App) -> (Option<String>, Option<PathBuf>, Option
             app.hub
                 .contexts
                 .with_untracked(|ctxs| ctxs.values().next().map(|c| c.program.image.clone()))
-        });
-    let Some(image) = active_image else {
-        return (None, None, None);
-    };
-    let (project_dir, source_dir) = app.hub.projects.with_untracked(|projects| {
-        let Some(state) = projects.get(&image) else {
-            return (None, None);
-        };
-        let proj_dir = state
+        })?;
+    app.hub.projects.with_untracked(|projects| {
+        let state = projects.get(&active_image)?;
+        state
             .file
             .as_ref()
-            .and_then(|f| f.parent().map(PathBuf::from));
-        let src_dir = state.program(&image).and_then(|p| {
-            p.source
-                .as_ref()
-                .and_then(|s| s.parent().map(PathBuf::from))
-        });
-        (proj_dir, src_dir)
-    });
-    (Some(image), project_dir, source_dir)
+            .and_then(|f| f.parent().map(PathBuf::from))
+            .or_else(|| {
+                state.program(&active_image).and_then(|p| {
+                    p.source
+                        .as_ref()
+                        .and_then(|s| s.parent().map(PathBuf::from))
+                })
+            })
+    })
 }
 
 fn default_shell(configured: &str) -> String {
@@ -453,10 +420,80 @@ fn default_shell(configured: &str) -> String {
     }
     #[cfg(windows)]
     {
-        std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_owned())
+        std::env::var("COMSPEC")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "cmd.exe".to_owned())
     }
     #[cfg(not(windows))]
     {
-        std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_owned())
+        std::env::var("SHELL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "/bin/sh".to_owned())
+    }
+}
+
+/// Splits a shell command line into `(program, args)`.
+///
+/// If the entire string is an existing file path (for example an unquoted path containing spaces),
+/// it is returned verbatim with no arguments.
+fn parse_shell_command(spec: &str) -> (String, Vec<String>) {
+    let trimmed = spec.trim();
+    if trimmed.is_empty() || Path::new(trimmed).is_file() {
+        return (trimmed.to_owned(), Vec::new());
+    }
+    match shell_words::split(trimmed) {
+        Ok(mut words) if !words.is_empty() => {
+            let program = words.remove(0);
+            (program, words)
+        }
+        _ => (trimmed.to_owned(), Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    use super::{append_to_path, parse_shell_command};
+
+    #[test]
+    fn appends_exe_dir_to_path_once() {
+        let existing = std::env::join_paths(["/usr/local/bin", "/usr/bin"]).unwrap();
+        let updated = append_to_path(Some(existing.as_os_str()), Path::new("/opt/kirin/bin"))
+            .expect("should append new dir");
+        let entries: Vec<_> = std::env::split_paths(&updated).collect();
+        assert_eq!(
+            entries.last().map(|p| p.as_path()),
+            Some(Path::new("/opt/kirin/bin"))
+        );
+        assert!(append_to_path(Some(updated.as_os_str()), Path::new("/opt/kirin/bin")).is_none());
+        assert_eq!(
+            append_to_path(None, Path::new("/opt/kirin/bin")).as_deref(),
+            Some(OsStr::new("/opt/kirin/bin"))
+        );
+    }
+
+    #[test]
+    fn parses_shell_with_quoted_args() {
+        let (prog, args) = parse_shell_command(r#"/bin/zsh -ilc "nu -il""#);
+        assert_eq!(prog, "/bin/zsh");
+        assert_eq!(args, vec!["-ilc", "nu -il"]);
+    }
+
+    #[test]
+    fn parses_plain_shell_path() {
+        let (prog, args) = parse_shell_command("/bin/zsh");
+        assert_eq!(prog, "/bin/zsh");
+        assert!(args.is_empty());
+    }
+
+    #[test]
+    fn parses_single_quoted_program_and_args() {
+        let (prog, args) = parse_shell_command("'/opt/my shell/nu' --login");
+        assert_eq!(prog, "/opt/my shell/nu");
+        assert_eq!(args, vec!["--login"]);
     }
 }

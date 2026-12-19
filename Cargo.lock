@@ -2641,6 +2641,7 @@ dependencies = [
  "ropey",
  "serde",
  "serde_json",
+ "shell-words",
  "smallvec",
  "tree-sitter",
  "tree-sitter-c",

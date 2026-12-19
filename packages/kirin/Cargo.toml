@@ -24,6 +24,7 @@ serde_json.workspace = true
 opener = { version = "0.9", features = ["reveal"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 ropey = "1.6"
+shell-words = "1.1"
 smallvec = "1"
 tree-sitter = "0.26.13"
 tree-sitter-c = "0.24.2"
