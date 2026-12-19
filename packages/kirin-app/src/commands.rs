@@ -324,7 +324,8 @@ pub static COMMANDS: Command = builtin("kirin.commands", &[]);
 /// Command that copies the selected virtual address.
 pub static COPY_ADDRESS: Command = builtin("kirin.copy-address", &[Requirement::Program]);
 /// Command that adds an Inventory panel.
-pub static INVENTORY: Command = builtin("kirin.inventory", &[Requirement::Program]).for_main_window();
+pub static INVENTORY: Command =
+    builtin("kirin.inventory", &[Requirement::Program]).for_main_window();
 /// Command that adds a Context panel with the details of the selection.
 pub static CONTEXT: Command = builtin("kirin.context", &[Requirement::Program]).for_main_window();
 /// Command that adds a Stack frame panel showing the current function's stack layout.

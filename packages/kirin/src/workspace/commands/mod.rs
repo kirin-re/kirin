@@ -155,8 +155,7 @@ pub fn register() {
     );
     let clipboard = try_use_clipboard();
     on_workspace(&commands::COPY_ADDRESS, move |workspace| {
-        if let (Some(context), Some(clipboard)) =
-            (workspace.active_context_untracked(), &clipboard)
+        if let (Some(context), Some(clipboard)) = (workspace.active_context_untracked(), &clipboard)
         {
             clipboard.set_text(
                 ClipboardKind::Standard,
