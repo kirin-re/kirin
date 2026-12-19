@@ -148,6 +148,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -1696,7 +1697,7 @@ dependencies = [
 [[package]]
 name = "fontique"
 version = "0.11.1"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "hashbrown 0.17.2",
  "linebender_resource_handle",
@@ -5500,7 +5501,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -7683,7 +7684,7 @@ dependencies = [
 [[package]]
 name = "zgui"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "web-time",
  "zgui-atlas",
@@ -7716,7 +7717,7 @@ dependencies = [
 [[package]]
 name = "zgui-a11y"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "accesskit",
  "zgui-bits",
@@ -7732,7 +7733,7 @@ dependencies = [
 [[package]]
 name = "zgui-anim"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui-bits",
  "zgui-dom",
@@ -7745,12 +7746,12 @@ dependencies = [
 [[package]]
 name = "zgui-arena"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 
 [[package]]
 name = "zgui-atlas"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "etagere",
  "rustc-hash 2.1.5",
@@ -7762,7 +7763,7 @@ dependencies = [
 [[package]]
 name = "zgui-bits"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "bitflags 2.13.2",
  "zgui-geom",
@@ -7771,7 +7772,7 @@ dependencies = [
 [[package]]
 name = "zgui-canvas"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "kurbo",
  "peniko",
@@ -7784,12 +7785,12 @@ dependencies = [
 [[package]]
 name = "zgui-color"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 
 [[package]]
 name = "zgui-css"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "app_units",
  "cssparser",
@@ -7806,7 +7807,7 @@ dependencies = [
 [[package]]
 name = "zgui-custom"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "rustc-hash 2.1.5",
  "zgui-elements",
@@ -7821,7 +7822,7 @@ dependencies = [
 [[package]]
 name = "zgui-dom"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "app_units",
  "bitflags 2.13.2",
@@ -7837,6 +7838,7 @@ dependencies = [
  "web_atoms",
  "zgui-arena",
  "zgui-bits",
+ "zgui-css",
  "zgui-geom",
  "zgui-interned",
  "zgui-profile",
@@ -7846,7 +7848,7 @@ dependencies = [
 [[package]]
 name = "zgui-dylib"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui-atlas",
  "zgui-bits",
@@ -7876,7 +7878,7 @@ dependencies = [
 [[package]]
 name = "zgui-edit"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui-dom",
  "zgui-geom",
@@ -7907,7 +7909,7 @@ dependencies = [
 [[package]]
 name = "zgui-elements"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "kurbo",
  "zgui-canvas",
@@ -7921,7 +7923,7 @@ dependencies = [
 [[package]]
 name = "zgui-geom"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "bytemuck",
 ]
@@ -7929,7 +7931,7 @@ dependencies = [
 [[package]]
 name = "zgui-image"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "image",
  "thiserror 2.0.21",
@@ -7939,7 +7941,7 @@ dependencies = [
 [[package]]
 name = "zgui-input"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "rustc-hash 2.1.5",
  "smallvec",
@@ -7956,7 +7958,7 @@ dependencies = [
 [[package]]
 name = "zgui-interned"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "rustc-hash 2.1.5",
 ]
@@ -7964,7 +7966,7 @@ dependencies = [
 [[package]]
 name = "zgui-layout"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "cephal",
  "rayon",
@@ -7987,7 +7989,7 @@ dependencies = [
 [[package]]
 name = "zgui-paint"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "rustc-hash 2.1.5",
  "smallvec",
@@ -8015,7 +8017,7 @@ dependencies = [
 [[package]]
 name = "zgui-platform"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "accesskit",
  "raw-window-handle",
@@ -8028,7 +8030,7 @@ dependencies = [
 [[package]]
 name = "zgui-platform-headless"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "accesskit",
  "web-time",
@@ -8040,7 +8042,7 @@ dependencies = [
 [[package]]
 name = "zgui-platform-wayland"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -8065,7 +8067,7 @@ dependencies = [
 [[package]]
 name = "zgui-platform-web"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "accesskit",
  "js-sys",
@@ -8083,7 +8085,7 @@ dependencies = [
 [[package]]
 name = "zgui-platform-winit"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -8107,7 +8109,7 @@ dependencies = [
 [[package]]
 name = "zgui-profile"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "tracing",
  "web-time",
@@ -8116,7 +8118,7 @@ dependencies = [
 [[package]]
 name = "zgui-reactive"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "any_spawner",
  "futures",
@@ -8132,7 +8134,7 @@ dependencies = [
 [[package]]
 name = "zgui-render"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "thiserror 2.0.21",
  "web-time",
@@ -8145,7 +8147,7 @@ dependencies = [
 [[package]]
 name = "zgui-render-vector-coverage"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "bytemuck",
  "kurbo",
@@ -8164,7 +8166,7 @@ dependencies = [
 [[package]]
 name = "zgui-render-vector-vello"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "kurbo",
  "peniko",
@@ -8184,7 +8186,7 @@ dependencies = [
 [[package]]
 name = "zgui-render-wgpu"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "ash",
  "bincode",
@@ -8209,7 +8211,7 @@ dependencies = [
 [[package]]
 name = "zgui-runtime"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "rustc-hash 2.1.5",
  "thiserror 2.0.21",
@@ -8246,7 +8248,7 @@ dependencies = [
 [[package]]
 name = "zgui-scene"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "bytemuck",
  "kurbo",
@@ -8265,7 +8267,7 @@ dependencies = [
 [[package]]
 name = "zgui-scroll"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "rustc-hash 2.1.5",
  "smallvec",
@@ -8279,7 +8281,7 @@ dependencies = [
 [[package]]
 name = "zgui-shader"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui-geom",
  "zgui-paint",
@@ -8293,7 +8295,7 @@ dependencies = [
 [[package]]
 name = "zgui-shader-macro"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "bincode",
  "naga",
@@ -8306,7 +8308,7 @@ dependencies = [
 [[package]]
 name = "zgui-style"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "app_units",
  "bitflags 2.13.2",
@@ -8335,7 +8337,7 @@ dependencies = [
 [[package]]
 name = "zgui-svg"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "kurbo",
  "peniko",
@@ -8366,7 +8368,7 @@ dependencies = [
 [[package]]
 name = "zgui-text"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "accesskit",
  "kurbo",
@@ -8383,7 +8385,7 @@ dependencies = [
 [[package]]
 name = "zgui-text-parley"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "fontique",
  "kurbo",
@@ -8404,7 +8406,7 @@ dependencies = [
 [[package]]
 name = "zgui-text-style"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "rustc-hash 2.1.5",
  "smallvec",
@@ -8418,7 +8420,7 @@ dependencies = [
 [[package]]
 name = "zgui-ui"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui",
  "zgui-ui-icons",
@@ -8429,7 +8431,7 @@ dependencies = [
 [[package]]
 name = "zgui-ui-icons"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui",
 ]
@@ -8437,7 +8439,7 @@ dependencies = [
 [[package]]
 name = "zgui-ui-primitives"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui",
 ]
@@ -8445,7 +8447,7 @@ dependencies = [
 [[package]]
 name = "zgui-ui-tokens"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui",
 ]
@@ -8453,7 +8455,7 @@ dependencies = [
 [[package]]
 name = "zgui-view"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui-geom",
  "zgui-interned",
@@ -8464,7 +8466,7 @@ dependencies = [
 [[package]]
 name = "zgui-view-dom"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "rustc-hash 2.1.5",
  "tracing",
@@ -8477,7 +8479,7 @@ dependencies = [
 [[package]]
 name = "zgui-view-macro"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -8487,7 +8489,7 @@ dependencies = [
 [[package]]
 name = "zgui-vocab"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "accesskit",
  "zgui-geom",
@@ -8497,7 +8499,7 @@ dependencies = [
 [[package]]
 name = "zgui-wgpu"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "rustc-hash 2.1.5",
  "tracing",
@@ -8518,7 +8520,7 @@ dependencies = [
 [[package]]
 name = "zgui-wgsl"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/zgui?branch=kirin#3162cb4b9dbfb88b00f76129e047db50ae2c9d90"
+source = "git+https://github.com/kirin-re/zgui?branch=kirin#b89cff7f292515edf11f145dcae4415dd4561b88"
 dependencies = [
  "zgui-scene",
 ]

@@ -86,10 +86,13 @@ opt-level = 0
 [profile.ci.build-override]
 opt-level = 0
 
-# zgui-editor depends on upstream zgui. Its zgui crates come from Kirin's fork too, so there is
-# only one copy of zgui in the build.
+# zdock and zgui-editor depend on upstream zgui. Their zgui crates come from Kirin's fork too, so
+# there is only one copy of zgui in the build.
 [patch."https://github.com/zortax/zgui"]
 zgui = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
+zgui-ui = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
+zgui-ui-tokens = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
+zgui-ui-icons = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
 zgui-interned = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
 zgui-css = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
 zgui-text-style = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
