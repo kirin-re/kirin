@@ -126,7 +126,7 @@ pub fn run(workspace: Workspace, path: PathBuf, raw: Option<RawImage>) {
     }
     let retry = (path.clone(), raw.clone());
     let source = path.clone();
-    spawn_local(async move {
+    crate::workspace::dock::workspaces::Workspaces::get().spawn(workspace.key, async move {
         let result = blocking(move || match raw {
             Some(mut raw) => {
                 raw.source_identity = open::source_identity(&source)?;
@@ -206,7 +206,7 @@ fn import_members(workspace: Workspace, path: PathBuf, selectors: Vec<String>) {
     let (request, generation) = workspace.opening.begin(kirin_app::text::file_name(&path));
     let open = crate::project::files::open_images();
     let source = path.clone();
-    spawn_local(async move {
+    crate::workspace::dock::workspaces::Workspaces::get().spawn(workspace.key, async move {
         let result = blocking(move || {
             crate::forms::import_archive::import_members(
                 &request, &source, &selectors, &open, adding,
