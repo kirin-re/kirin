@@ -63,7 +63,7 @@ pub fn show_program(workspace: Workspace, image: &str) {
     let Some((program, file)) = found else {
         return;
     };
-    spawn_local(async move {
+    Workspaces::get().spawn(workspace.key, async move {
         let request = kirin_app::analysis::open::OpenRequest::default();
         let result = blocking(move || {
             let (opened, pending) = request.load_program(&program)?;
