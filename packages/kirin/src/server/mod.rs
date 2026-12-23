@@ -1,6 +1,6 @@
 //! Desktop integration for Kirin's local MCP and scripting server.
 //!
-//! Bridges HTTP worker threads in [`kirin_app::server::ServerHandle`] onto the UI thread via an
+//! Bridges HTTP worker threads in [`kirin_app::local_server::ServerHandle`] onto the UI thread via an
 //! `mpsc` channel driven by an async task on the main event loop.
 
 use std::sync::{Arc, mpsc};
@@ -12,7 +12,7 @@ use kirin_app::references::Index;
 use std::path::PathBuf;
 
 use kirin_app::analysis::open::{self, OpenRequest, PreparedProgram};
-use kirin_app::server::{
+use kirin_app::local_server::{
     ActiveContext, AnalysisNoteInfo, AnalysisOptionsPatch, AnalysisStatusResult,
     AnalyzeProgramRequest, ClientSessionInfo, CloseProjectResult, CommitResult, HistoryResult,
     HostBridge, ImportBinaryRequest, ImportBinaryResult, KnowledgeEditFn, NavigateResult,
@@ -142,8 +142,8 @@ impl Server {
                 log::error!(target: "kirin::server", "Failed to rotate Bearer token: {err}");
             }
             None => {
-                let path = kirin_app::server::default_token_path();
-                if let Err(err) = kirin_app::server::regenerate_persisted_token(&path) {
+                let path = kirin_app::local_server::default_token_path();
+                if let Err(err) = kirin_app::local_server::regenerate_persisted_token(&path) {
                     log::error!(target: "kirin::server", "Failed to rotate Bearer token: {err}");
                 }
             }

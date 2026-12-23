@@ -179,7 +179,7 @@ fn run_mcp_bridge_cli() {
             }
         }
     }
-    if let Err(err) = kirin_app::server::stdio::run_stdio_bridge(discovery) {
+    if let Err(err) = kirin_app::local_server::stdio::run_stdio_bridge(discovery) {
         eprintln!("kirin mcp: {err}");
         std::process::exit(1);
     }

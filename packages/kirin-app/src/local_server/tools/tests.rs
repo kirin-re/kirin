@@ -6,11 +6,11 @@ use kirin_core::program::Program;
 use serde_json::{Value, json};
 
 use crate::knowledge::{Batch, Knowledge};
-use crate::references::Index;
-use crate::server::{
+use crate::local_server::{
     ActiveContext, CommitResult, HistoryResult, HostBridge, NavigateResult, ProgramSnapshot,
     ProgramSummary, ServerConfig, ServerHandle,
 };
+use crate::references::Index;
 
 struct MockHost {
     image: String,
@@ -1149,12 +1149,12 @@ fn mcp_sse_stream_notifications_progress_logging_and_cancellation() {
 
     // 3. Logging level filters Debug out and forwards Info over SSE.
     server.emit_log(
-        crate::server::LogLevel::Debug,
+        crate::local_server::LogLevel::Debug,
         "kirin::analysis",
         json!("ignored debug"),
     );
     server.emit_log(
-        crate::server::LogLevel::Info,
+        crate::local_server::LogLevel::Info,
         "kirin::analysis",
         json!("analysis ready"),
     );
@@ -1220,7 +1220,7 @@ fn stdio_bridge_forwards_mcp_and_cleans_up_session() {
 ",
     );
     let mut output = Vec::new();
-    crate::server::stdio::run_stdio_bridge_io(
+    crate::local_server::stdio::run_stdio_bridge_io(
         Cursor::new(input.as_bytes()),
         &mut output,
         discovery_path.clone(),
