@@ -213,6 +213,7 @@
     font-weight: var(--zui-type-weight-semibold);
 }
 .kl-hover-lines {
+    font-family: var(--kirin-font-mono);
     font-size: var(--zui-type-size-xs);
     white-space: pre;
     overflow: hidden;
