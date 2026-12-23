@@ -26,6 +26,8 @@ impl BackgroundAnalysis {
     ) -> Result<Outcome, String> {
         let walked = self.references.code();
         let mut done = Outcome::default();
+        self.in_flight_done
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         // There are twice as many workers as engines so that Kirin converts engine output while
         // the engines work.
         let workers = 2 * kirin_analysis::background_parallelism();
@@ -39,6 +41,7 @@ impl BackgroundAnalysis {
                 for _ in 0..workers {
                     let results = results.clone();
                     let queue = &queue;
+                    let in_flight_done = &self.in_flight_done;
                     scope.spawn(move || {
                         // Workers take the scheduling priority of background engines. On Linux,
                         // foreground work then runs first.
@@ -57,6 +60,8 @@ impl BackgroundAnalysis {
                                 &code,
                                 &self.cancel,
                             );
+                            in_flight_done
+                                .fetch_add(job.group.len(), std::sync::atomic::Ordering::Relaxed);
                             results
                                 .send((job, result))
                                 .expect("the batch receives every outcome");
@@ -87,7 +92,10 @@ impl BackgroundAnalysis {
             })
         };
 
-        self.finish_jobs(program, session, outcomes, done)
+        let result = self.finish_jobs(program, session, outcomes, done);
+        self.in_flight_done
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        result
     }
 
     // Adds the decoded code to `program` and records which functions each job

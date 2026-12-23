@@ -620,6 +620,18 @@ fn start(image: String, source: PathBuf) {
             sync_progress(decode, &image);
             let (request, path, worker_input) =
                 (analysis.clone(), source.clone(), prepared.clone());
+            let batch_done = std::rc::Rc::new(std::cell::Cell::new(false));
+            let poller_done = batch_done.clone();
+            let poller_image = image.clone();
+            tasks::run(async move {
+                loop {
+                    tasks::sleep(Duration::from_millis(200)).await;
+                    if poller_done.get() {
+                        break;
+                    }
+                    sync_progress(decode, &poller_image);
+                }
+            });
             let result = zgui::reactive::blocking(move || {
                 let input = worker_input
                     .result
@@ -634,6 +646,7 @@ fn start(image: String, source: PathBuf) {
                 )
             })
             .await;
+            batch_done.set(true);
             let accepted = decode.accept(&image, &analysis, &prepared, result);
             sync_progress(decode, &image);
             decode.wake();

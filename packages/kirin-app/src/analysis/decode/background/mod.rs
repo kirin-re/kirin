@@ -152,6 +152,9 @@ pub struct BackgroundAnalysis {
     /// This includes cloning the program, the whole-program passes, and building the snapshot.
     /// Batches decode for longer when this overhead is large.
     overhead: Arc<Mutex<Duration>>,
+    /// Addresses finished by workers in the running batch before the batch commits.
+    in_flight_done: Arc<std::sync::atomic::AtomicUsize>,
+
     references: Arc<super::walk::References>,
 }
 
@@ -235,8 +238,12 @@ impl BackgroundAnalysis {
     /// Returns the current progress counters.
     pub fn progress(&self) -> Progress {
         let q = self.queue.lock().unwrap();
+        let committed = q.attempted.len() - q.in_flight.len();
+        let live = self
+            .in_flight_done
+            .load(std::sync::atomic::Ordering::Relaxed);
         Progress {
-            completed: q.attempted.len() - q.in_flight.len(),
+            completed: (committed + live).min(q.total),
             total: q.total,
             failed: q.failed.len(),
             paused: q.paused,
