@@ -20,7 +20,7 @@ mod sky;
 
 /// Returns the label of the menu item that reveals a file, using the platform's file manager
 /// name.
-fn show_in_folder() -> String {
+pub(crate) fn show_in_folder() -> String {
     if cfg!(target_os = "macos") {
         tr!("welcome-show-in-finder")
     } else if cfg!(target_os = "windows") {

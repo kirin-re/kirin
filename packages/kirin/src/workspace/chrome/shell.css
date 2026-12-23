@@ -722,3 +722,103 @@
 .kirin-mcp-popover__actions.kirin-mcp-popover__actions {
     padding-top: 2px;
 }
+
+/* Project management status bar popover */
+
+.kirin-project-popover.kirin-project-popover {
+    width: 340px;
+    max-width: 90vw;
+}
+
+.kirin-project-popover__header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--zui-space-sm);
+}
+
+.kirin-project-popover__title-group {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 0;
+}
+
+.kirin-project-popover__header-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+}
+
+.kirin-project-popover__path {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding-top: 2px;
+}
+
+.kirin-project-popover__body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: var(--zui-space-sm);
+}
+
+.kirin-project-popover__section {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding-top: 2px;
+}
+
+.kirin-project-popover__list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.kirin-project-popover .kirin-project-popover__item[data-variant] {
+    gap: 4px;
+    cursor: pointer;
+    background-color: transparent;
+    border-color: var(--zui-color-control-outline-border);
+    transition-property: background-color, border-color, color, box-shadow;
+    transition-duration: var(--zui-motion-duration-normal);
+    transition-timing-function: var(--zui-motion-ease-standard);
+}
+
+.kirin-project-popover .kirin-project-popover__item[data-variant]:hover {
+    background-color: var(--zui-color-control-outline-hover);
+    color: var(--zui-color-accent-foreground);
+}
+
+.kirin-project-popover__select {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    flex: 1 1 0;
+    min-width: 0;
+    cursor: pointer;
+    outline: none;
+    border-radius: var(--zui-radius-sm);
+}
+
+.kirin-project-popover__select:focus-visible {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--zui-color-ring) 50%, transparent);
+}
+
+.kirin-project-popover__empty {
+    font-size: var(--zui-type-size-xs);
+    color: var(--zui-color-muted-foreground);
+    padding: 4px 0;
+}
+
+.kirin-project-popover__add.kirin-project-popover__add {
+    width: 100%;
+}

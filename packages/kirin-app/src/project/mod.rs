@@ -549,6 +549,49 @@ pub fn add_program(
     Knowledge::open_working(knowledge.project_path())
 }
 
+/// Removes `image` from an open project.
+///
+/// Refuses to remove the last remaining program of a project. Does nothing if `image` is not in
+/// the project.
+///
+/// # Errors
+///
+/// Returns a message if `image` is the last program in the project or the project cannot be
+/// written.
+pub fn remove_program(knowledge: &Knowledge, image: &str) -> Result<Knowledge, String> {
+    let images = knowledge.images();
+    if !images.iter().any(|entry| entry.id == image) {
+        return Ok(knowledge.clone());
+    }
+    if images.len() <= 1 {
+        return Err(tr!("project-program-last"));
+    }
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
+    let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
+    let mut extensions = Vec::new();
+    let mut members = members_of(&snapshot.extensions)?;
+    if members.remove(image).is_some() {
+        extensions.push((MEMBERS, members_data(&members)));
+    }
+    let mut analyses = analyses_of(&snapshot.extensions)?;
+    if analyses.images.remove(image).is_some() {
+        extensions.push((ANALYSIS, analysis_data(&analyses)));
+    }
+    let mut raws = raws_of(&snapshot.extensions)?;
+    if raws.remove(image).is_some() {
+        extensions.push((RAW_IMPORT, raw_data(&raws)));
+    }
+    let extensions: Vec<(&str, &kirin_project::ExtensionData)> = extensions
+        .iter()
+        .map(|(name, data)| (*name, data))
+        .collect();
+    store
+        .remove_image(knowledge.revision(), image, &extensions)
+        .map_err(|e| tr!("project-program-not-removed", error = store_error_text(&e)))?;
+    drop(store);
+    Knowledge::open_working(knowledge.project_path())
+}
+
 //
 // MARK: Opening
 //
@@ -1240,6 +1283,39 @@ mod tests {
             ]
         );
 
+        discard(&opened.knowledge);
+    }
+
+    #[test]
+    fn removing_a_program_drops_its_record_and_guards_the_last_one() {
+        let dir = scratch();
+        let dirs = Directories {
+            working: dir.0.join("state/kirin/working"),
+            unpacked: dir.0.join("cache/kirin/sources"),
+        };
+        let first_path = dir.0.join("tool");
+        let first = imported(&first_path);
+        let created = create_in(&dirs, &first, Some(&first_path)).unwrap();
+        assert!(remove_program(&created, &first.image).is_err());
+
+        let second_path = dir.0.join("helper.bin");
+        let mut second = imported(&second_path);
+        let settings = RawImage::whole_file("x86:LE:64:default", &second.image, 0x8000, 0x10);
+        second.image = format!("raw:{}", second.image);
+        second.raw_image = Some(settings);
+        let added = add_program(&created, &second, &second_path).unwrap();
+        assert_eq!(added.images().len(), 2);
+
+        let removed = remove_program(&added, &second.image).unwrap();
+        assert_eq!(removed.images().len(), 1);
+        assert_eq!(removed.images()[0].id, first.image);
+
+        let file = with_extension(&dir.0.join("trimmed"));
+        save(&removed, &file).unwrap();
+        discard(&removed);
+        let opened = open_in(&dirs, &file).unwrap();
+        assert_eq!(opened.programs.len(), 1);
+        assert_eq!(opened.programs[0].image, first.image);
         discard(&opened.knowledge);
     }
 }

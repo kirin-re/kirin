@@ -461,6 +461,66 @@ impl Store {
         Ok(next)
     }
 
+    /// Removes `image` along with its assertions and history entries in one transaction.
+    ///
+    /// Writes `extensions` payloads alongside the removal and drops the image's primary source if
+    /// no remaining image references it. Removing an image is not an undo step. Does nothing if
+    /// `image` is not in the project.
+    pub fn remove_image(
+        &mut self,
+        expected: u64,
+        image: &str,
+        extensions: &[(&str, &ExtensionData)],
+    ) -> Result<u64> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (revision, cursor) = meta(&tx)?;
+        check_revision(revision, expected)?;
+        let primary_source: Option<Option<String>> = tx
+            .query_row(
+                "SELECT primary_source FROM images WHERE id=?1",
+                [image],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(primary_source) = primary_source else {
+            return Ok(revision);
+        };
+        tx.execute("DELETE FROM assertions WHERE image=?1", [image])?;
+        tx.execute("DELETE FROM changes WHERE image=?1", [image])?;
+        tx.execute(
+            "DELETE FROM transactions WHERE id NOT IN (SELECT DISTINCT transaction_id FROM changes)",
+            [],
+        )?;
+        tx.execute("DELETE FROM images WHERE id=?1", [image])?;
+        if let Some(source_id) = primary_source {
+            let referenced: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM images WHERE primary_source=?1",
+                [&source_id],
+                |r| r.get(0),
+            )?;
+            if referenced == 0 {
+                tx.execute("DELETE FROM sources WHERE id=?1", [&source_id])?;
+            }
+        }
+        for (namespace, data) in extensions {
+            let payload = serde_json::to_string(&data.value).map_err(Error::Payload)?;
+            tx.execute(
+                "INSERT INTO extension_data VALUES(?1,?2,?3) ON CONFLICT(namespace) DO UPDATE SET schema_version=excluded.schema_version,payload=excluded.payload",
+                params![namespace, data.schema, payload],
+            )?;
+        }
+        let cursor: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(id),0) FROM transactions WHERE id<=?1",
+            [cursor],
+            |r| r.get(0),
+        )?;
+        let next = advance(&tx, revision, cursor)?;
+        tx.commit()?;
+        Ok(next)
+    }
+
     /// Writes the bytes of the embedded source `id` to `out` and returns how many were written.
     ///
     /// # Errors

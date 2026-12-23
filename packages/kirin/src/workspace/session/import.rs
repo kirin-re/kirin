@@ -56,6 +56,23 @@ pub fn choose(workspace: Workspace, raw: bool) {
     });
 }
 
+/// Opens a file picker for a binary and adds it directly to the project containing `project`.
+pub fn choose_into(workspace: Workspace, project: String) {
+    let title = tr!("workspace-import-dialog-title");
+    crate::workspace::dock::workspaces::Workspaces::get().spawn(workspace.key, async move {
+        let chosen = pick_file(PickFile {
+            title,
+            ..PickFile::default()
+        })
+        .await;
+        let _zone = zgui::reactive::enter_non_reactive_zone();
+        if let Some(path) = chosen.into_iter().next() {
+            workspace.opening.into.set_value(Some(project));
+            run(workspace, path, None);
+        }
+    });
+}
+
 /// Imports `path`, through the raw-import wizard if `raw` is set.
 ///
 /// If the window contains a project, the user first chooses whether the import adds to it or opens

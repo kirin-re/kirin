@@ -204,6 +204,28 @@ pub fn add_programs(project: &str, programs: Vec<ProjectProgram>, document: Know
     }
 }
 
+/// Removes `image` from the project containing `project` and installs `document` as its knowledge.
+pub fn remove_program(project: &str, image: &str, document: Knowledge) {
+    let mut orphan = None;
+    hub().projects.update(|p| {
+        let Some(state) = p.get_mut(project) else {
+            orphan = Some(document);
+            return;
+        };
+        state.programs.retain(|program| program.image != image);
+        state.status = ProjectStatus::Ready;
+        state.document = Some(Arc::new(document));
+    });
+    if let Some(document) = orphan {
+        crate::project::cleanup::discard(Arc::new(document));
+    } else {
+        let released = vec![image.to_owned()];
+        tasks::run(async move {
+            zgui::reactive::blocking(move || kirin_app::decompile::release(&released)).await;
+        });
+    }
+}
+
 /// Forgets the project that contains `image`, stops its decompile servers, and deletes its working
 /// copy.
 ///

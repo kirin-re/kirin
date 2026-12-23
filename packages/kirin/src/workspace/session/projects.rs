@@ -359,6 +359,119 @@ pub fn close_panel(id: PanelId) {
     ));
 }
 
+/// Prompts to remove program `image` from its project, closing its views if confirmed.
+pub fn remove_program(workspace: Workspace, image: String) {
+    let app = App::get();
+    let info = app.hub.projects.with_untracked(|projects| {
+        let state = projects.get(&image)?;
+        if state.programs.len() <= 1 {
+            return None;
+        }
+        let blocker = state.blocker();
+        let document = state.document.clone();
+        let program_name = state
+            .program(&image)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| image.clone());
+        let project_title = state.title();
+        let file = state.file.clone();
+        let remaining = state.programs.iter().find(|p| p.image != image).cloned()?;
+        Some((
+            blocker,
+            document,
+            program_name,
+            project_title,
+            file,
+            remaining,
+        ))
+    });
+    let Some((blocker, document, program_name, project_title, file, remaining)) = info else {
+        return;
+    };
+    if let Some(reason) = blocker {
+        workspace.frame.toast(Tone::Error, reason);
+        return;
+    }
+    let Some(document) = document else {
+        return;
+    };
+    let open_views: Vec<PanelId> = app.hub.contexts.with_untracked(|ctxs| {
+        ctxs.iter()
+            .filter(|(_, ctx)| ctx.program.image == image)
+            .map(|(id, _)| *id)
+            .collect()
+    });
+    if !open_views.is_empty() && drafts_block(workspace.frame) {
+        return;
+    }
+    workspace.frame.ask(Prompt::confirm(
+        tr!(
+            "workspace-remove-program-title",
+            program = program_name.as_str(),
+            project = project_title.as_str(),
+        ),
+        tr!("workspace-remove-program-description"),
+        tr!("workspace-remove-program-action"),
+        crate::widgets::dialogs::ButtonStyle::Destructive,
+        move || {
+            let app = App::get();
+            let has_other_open_view = app.hub.contexts.with_untracked(|ctxs| {
+                let project_images = app.hub.projects.with_untracked(|projects| {
+                    projects.get(&image).map(|s| s.images()).unwrap_or_default()
+                });
+                ctxs.values().any(|ctx| {
+                    ctx.program.image != image && project_images.contains(&ctx.program.image)
+                })
+            });
+            let image = image.clone();
+            let document = document.clone();
+            let remaining = remaining.clone();
+            let file = file.clone();
+            Workspaces::get().spawn(workspace.key, async move {
+                let result = blocking(move || {
+                    let next = kirin_app::project::remove_program(&document, &image)?;
+                    let replacement = if has_other_open_view {
+                        None
+                    } else {
+                        let (opened, pending) = kirin_app::analysis::open::OpenRequest::default()
+                            .load_program(&remaining)?;
+                        Some((opened.prepare()?, pending))
+                    };
+                    Ok::<_, String>((next, replacement, remaining.image, image))
+                })
+                .await;
+                let _zone = zgui::reactive::enter_non_reactive_zone();
+                match result {
+                    Ok((next, replacement, remaining_image, removed_image)) => {
+                        crate::project::knowledge::remove_program(
+                            &remaining_image,
+                            &removed_image,
+                            next,
+                        );
+                        if let Some((prepared, pending)) = replacement {
+                            let target = crate::analysis::runs::Target::imported(&prepared);
+                            crate::workspace::dock::views::open(workspace, prepared, file);
+                            if let Some(options) = pending {
+                                crate::workspace::session::import::analyze_again(target, options);
+                            }
+                        }
+                        let panels: Vec<PanelId> = App::get().hub.contexts.with_untracked(|ctxs| {
+                            ctxs.iter()
+                                .filter(|(_, ctx)| ctx.program.image == removed_image)
+                                .map(|(id, _)| *id)
+                                .collect()
+                        });
+                        for panel in panels {
+                            remove_panel(panel);
+                        }
+                    }
+                    Err(error) => workspace.frame.toast(Tone::Error, error),
+                }
+            });
+        },
+    ));
+}
+
 /// Returns `true` if panel `id` is a program view or contains an unsaved decompiler edit.
 ///
 /// The caller checks this together with `drafts_block`, so these panels remain open only while an

@@ -26,6 +26,8 @@ project-file-not-unpacked = A file of the project could not be unpacked: { $erro
 project-file-damaged = A file embedded in the project is damaged: { $error }
 project-analysis-file-not-added = A file that the analysis read could not be added to the project: { $error }
 project-program-not-added = The program could not be added to the project: { $error }
+project-program-last = A project must keep at least one program.
+project-program-not-removed = The program could not be removed from the project: { $error }
 project-file-not-added = The file could not be added to the project: { $error }
 # Name of a program in a project when its file name is unknown.
 project-program-name = program

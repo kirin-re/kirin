@@ -99,3 +99,19 @@ status-file-not-open = Not open
 status-file-search-placeholder = Search files in this project
 status-file-search-empty = No file matches this search
 status-switch-file = Switch to another file of this project
+
+# Remove program confirmation
+workspace-remove-program-title = Remove { $program } from { $project }?
+workspace-remove-program-description = Its views will close and its annotations will be removed from the project.
+workspace-remove-program-action = Remove program
+
+# Project status bar popover
+status-project-manage = Manage project and programs
+status-project-unsaved = Unsaved
+status-project-modified = Modified
+status-project-save = Save project
+status-project-programs = Programs
+status-project-program-active = Active
+status-project-program-open = Open
+status-project-program-remove = Remove from project
+status-project-add-program = Add program…

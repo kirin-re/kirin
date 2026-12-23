@@ -2,13 +2,12 @@
 //!
 //! It shows the active program, its architecture, and the cursor address on the left.
 //!
-//! In a multi-file project, the program name is a menu for switching files. The Notification
-//! Center sits on the right. Empty slots use no space.
+//! The leftmost segment opens a project management popover for switching, adding, and
+//! removing programs. The Notification Center sits on the right. Empty slots use no space.
 
 use crate::state::App;
 use crate::widgets::{IconProps, icons};
 use kirin_app::commands;
-use kirin_app::navigation::PanelId;
 use std::time::Duration;
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
@@ -16,7 +15,7 @@ use zgui_ui::prelude::*;
 use zgui_ui_primitives::{Align, Placement, Side};
 
 use super::notifications::NotificationCenterStatusProps;
-use crate::widgets::search_popover::{Entry, Options, SearchPopoverProps};
+use crate::widgets::search_bar::SearchBarProps;
 use crate::workspace::frame::Workspace;
 
 /// Which side of the status bar a [`StatusSegment`] sits on, determining where its divider draws.
@@ -67,7 +66,6 @@ pub fn StatusSegment(
 /// Content of the left segments of the status bar for the active program view.
 #[derive(Clone, PartialEq)]
 struct Shown {
-    view: PanelId,
     image: String,
     name: String,
     architecture: String,
@@ -101,7 +99,6 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
             })
             .unwrap_or_else(|| context.program.name.clone());
         Some(Shown {
-            view: context.source,
             image: context.program.image.clone(),
             name,
             architecture: context.program.architecture.clone(),
@@ -109,17 +106,11 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
             selected: context.selection.byte_len(),
         })
     });
-    // A change to the files of the project rebuilds the program segment and, with it, the file
-    // picker.
-    let members = Memo::new(move |_| {
-        let image = shown.with(|s| s.as_ref().map(|s| s.image.clone()))?;
-        app.hub.projects.with(|p| p.get(&image).map(files))
-    });
     let server_enabled = Memo::new(move |_| app.prefs.values.with(|p| p.server.enabled));
     view! {
         row(class = "kirin-statusbar") {
-            {{move || shown.get().filter(|_| members.with(|_| true)).map(|shown| view! {
-                ProgramSegment(workspace = workspace, view = shown.view, image = shown.image.clone(), name = shown.name.clone())
+            {{move || shown.get().map(|shown| view! {
+                ProgramSegment(workspace = workspace, image = shown.image.clone(), name = shown.name.clone())
             }.into_view())}}
             {{move || shown.get().map(|shown| view! {
                 StatusSegment(fixed = true) {
@@ -140,72 +131,268 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
     }
 }
 
-// Returns the image and display name of each program in `project`, in project order.
-fn files(project: &crate::state::hub::Project) -> Vec<(String, String)> {
-    project
-        .programs
-        .iter()
-        .map(|program| (program.image.clone(), program.name.clone()))
-        .collect()
+/// Snapshot of the active project shown inside the status bar's project popover.
+#[derive(Clone, PartialEq)]
+struct ProjectOverview {
+    title: String,
+    file: Option<std::path::PathBuf>,
+    modified: bool,
+    programs: Vec<(String, String)>,
 }
 
-/// Shows the active program's name. In a multi-file project, clicking it opens a menu of the
-/// project's files.
+/// Shows the active program's name and opens a project management popover for switching, adding,
+/// and removing programs.
 #[component]
-fn ProgramSegment(
-    workspace: Workspace,
-    view: PanelId,
-    image: String,
-    name: String,
-) -> impl IntoView {
+fn ProgramSegment(workspace: Workspace, image: String, name: String) -> impl IntoView {
     let app = App::get();
-    let files: Vec<(String, String)> = app
-        .hub
-        .projects
-        .with_untracked(|p| p.get(&image).map(files).unwrap_or_default());
-    if files.len() <= 1 {
-        return crate::Boxed::boxed(view! {
-            StatusSegment(class = "kirin-status-program") {
-                text(class = "kirin-ellipsis") {{name}}
-            }
-        });
-    }
-    let _ = view;
-    // Programs that are not open are marked "Not open", and they open when picked.
-    let entries = Signal::derive_local(move || {
-        let open: std::collections::HashSet<String> = app
-            .hub
-            .contexts
-            .with(|c| c.values().map(|c| c.program.image.clone()).collect());
-        files
-            .iter()
-            .enumerate()
-            .map(|(key, (file, label))| {
-                let program = file.clone();
-                Entry::new(key as u64, label.clone(), move || {
-                    crate::workspace::dock::views::show_program(workspace, &program)
-                })
-                .detail((!open.contains(file)).then(|| tr!("status-file-not-open")))
-                .checked(*file == image)
-            })
-            .collect::<Vec<_>>()
+    let open = RwSignal::new_local(false);
+    let filter = RwSignal::new_local(String::new());
+    let reset_filter = RenderEffect::new(move |_| {
+        if !open.get() {
+            filter.set(String::new());
+        }
     });
-    crate::Boxed::boxed(view! {
+    on_cleanup_local(move || drop(reset_filter));
+
+    let active_image = StoredValue::new_local(image);
+    let overview = Memo::new(move |_| {
+        let current = active_image.get_value();
+        app.hub.projects.with(|projects| {
+            let state = projects.get(&current)?;
+            Some(ProjectOverview {
+                title: state.title(),
+                file: state.file.clone(),
+                modified: state.modified(),
+                programs: state
+                    .programs
+                    .iter()
+                    .map(|p| (p.image.clone(), p.name.clone()))
+                    .collect(),
+            })
+        })
+    });
+
+    view! {
         StatusSegment(interactive = true) {
-            SearchPopover(
-                options = {Options {
-                    placeholder: tr!("status-file-search-placeholder"),
-                    empty: tr!("status-file-search-empty"),
-                }},
-                entries = entries,
-                label = tr!("status-switch-file"),
-                class = "kirin-status-segment__button kirin-status-program kirin-ellipsis"
-            ) {
-                text {{name}}
-                Icon(icon = icons::CHEVRONS_UP_DOWN)
+            Popover(open = open) {
+                PopoverTrigger(
+                    variant = ButtonVariant::Ghost,
+                    size = ButtonSize::Xs,
+                    class = "kirin-status-segment__button kirin-status-program kirin-ellipsis",
+                    a11y:label = tr!("status-project-manage")
+                ) {
+                    text(class = "kirin-ellipsis") {{name}}
+                    Icon(icon = icons::CHEVRONS_UP_DOWN)
+                }
+                PopoverContent(
+                    placement = Placement::new(Side::Top, Align::Start),
+                    offset = 8.0,
+                    class = "kirin-project-popover"
+                ) {
+                    {move || {
+                        let Some(project) = overview.get() else {
+                            return AnyView::new(());
+                        };
+                        let current = active_image.get_value();
+                        let save_image = current.clone();
+                        let add_image = current.clone();
+                        let reveal_path = project.file.clone();
+                        let path_text = project.file.as_deref().map(kirin_app::text::tilde);
+                        let badge = if project.file.is_none() {
+                            Some(tr!("status-project-unsaved"))
+                        } else if project.modified {
+                            Some(tr!("status-project-modified"))
+                        } else {
+                            None
+                        };
+                        let can_save = project.file.is_none() || project.modified;
+                        let show_search = project.programs.len() >= 5;
+                        let total_programs = project.programs.len();
+                        let all_programs = project.programs;
+
+                        AnyView::new(view! {
+                            row(class = "kirin-project-popover__header") {
+                                row(class = "kirin-project-popover__title-group") {
+                                    PopoverTitle(class = "kirin-ellipsis") {{project.title}}
+                                    {badge.map(|label| view! {
+                                        Badge(variant = BadgeVariant::Outline) {{label}}
+                                    }.into_view())}
+                                }
+                                row(class = "kirin-project-popover__header-actions") {
+                                    {can_save.then(|| view! {
+                                        Tooltip {
+                                            TooltipTrigger {
+                                                Button(
+                                                    variant = ButtonVariant::Ghost,
+                                                    size = ButtonSize::IconXs,
+                                                    a11y:label = tr!("status-project-save"),
+                                                    on:click = move |_| {
+                                                        open.set(false);
+                                                        crate::workspace::session::projects::save_project(
+                                                            workspace,
+                                                            save_image.clone(),
+                                                            false,
+                                                            |_| {},
+                                                        );
+                                                    }
+                                                ) {
+                                                    Icon(icon = icons::SAVE)
+                                                }
+                                            }
+                                            TooltipContent {{tr!("status-project-save")}}
+                                        }
+                                    }.into_view())}
+                                    {reveal_path.map(|path| {
+                                        let reveal_label = crate::workspace::welcome::show_in_folder();
+                                        view! {
+                                            Tooltip {
+                                                TooltipTrigger {
+                                                    Button(
+                                                        variant = ButtonVariant::Ghost,
+                                                        size = ButtonSize::IconXs,
+                                                        a11y:label = reveal_label.clone(),
+                                                        on:click = move |_| {
+                                                            open.set(false);
+                                                            let _ = opener::reveal(&path);
+                                                        }
+                                                    ) {
+                                                        Icon(icon = icons::FOLDER_OPEN)
+                                                    }
+                                                }
+                                                TooltipContent {{reveal_label}}
+                                            }
+                                        }.into_view()
+                                    })}
+                                }
+                            }
+                            {path_text.map(|path| view! {
+                                text(class = "kirin-project-popover__path kirin-mono kirin-ellipsis") {{path}}
+                            }.into_view())}
+                            column(class = "kirin-project-popover__body") {
+                                Separator()
+                                text(class = "kirin-project-popover__section") {{tr!("status-project-programs")}}
+                                {show_search.then(|| view! {
+                                    SearchBar(
+                                        value = filter,
+                                        placeholder = tr!("status-file-search-placeholder")
+                                    )
+                                }.into_view())}
+                                {move || {
+                                    let query = filter.get().trim().to_lowercase();
+                                    let open_images: std::collections::HashSet<String> = app
+                                        .hub
+                                        .contexts
+                                        .with(|c| c.values().map(|c| c.program.image.clone()).collect());
+                                    let filtered: Vec<_> = all_programs
+                                        .iter()
+                                        .filter(|(_, label)| {
+                                            query.is_empty() || label.to_lowercase().contains(&query)
+                                        })
+                                        .cloned()
+                                        .collect();
+                                    if filtered.is_empty() {
+                                        return AnyView::new(view! {
+                                            text(class = "kirin-project-popover__empty") {{tr!("status-file-search-empty")}}
+                                        });
+                                    }
+                                    let rows: Vec<AnyView> = filtered
+                                        .into_iter()
+                                        .map(|(prog_image, label)| {
+                                            let is_active = prog_image == current;
+                                            let is_open = open_images.contains(&prog_image);
+                                            let status_label = if is_active {
+                                                tr!("status-project-program-active")
+                                            } else if is_open {
+                                                tr!("status-project-program-open")
+                                            } else {
+                                                tr!("status-file-not-open")
+                                            };
+                                            let switch_image = prog_image.clone();
+                                            let remove_image = prog_image;
+                                            let can_remove = total_programs > 1;
+                                            AnyView::new(view! {
+                                                Item(
+                                                    variant = ItemVariant::Outline,
+                                                    size = ItemSize::Sm,
+                                                    class = "kirin-project-popover__item"
+                                                ) {
+                                                    control(
+                                                        class = "kirin-project-popover__select",
+                                                        tabindex = Focus::Sequential,
+                                                        a11y:role = Role::Button,
+                                                        a11y:label = label.clone(),
+                                                        on:click = move |_| {
+                                                            open.set(false);
+                                                            crate::workspace::dock::views::show_program(
+                                                                workspace,
+                                                                &switch_image,
+                                                            );
+                                                        }
+                                                    ) {
+                                                        ItemMedia {
+                                                            Icon(icon = if is_active { icons::CHECK } else { icons::FILE_CODE })
+                                                        }
+                                                        ItemContent {
+                                                            ItemTitle(class = "kirin-ellipsis") {{label}}
+                                                            ItemDescription(class = "kirin-ellipsis") {{status_label}}
+                                                        }
+                                                    }
+                                                    {can_remove.then(|| view! {
+                                                        ItemActions {
+                                                            Tooltip {
+                                                                TooltipTrigger {
+                                                                    Button(
+                                                                        variant = ButtonVariant::Ghost,
+                                                                        size = ButtonSize::IconXs,
+                                                                        a11y:label = tr!("status-project-program-remove"),
+                                                                        on:click = move |_| {
+                                                                            open.set(false);
+                                                                            crate::workspace::session::projects::remove_program(
+                                                                                workspace,
+                                                                                remove_image.clone(),
+                                                                            );
+                                                                        }
+                                                                    ) {
+                                                                        Icon(icon = icons::TRASH_2)
+                                                                    }
+                                                                }
+                                                                TooltipContent {{tr!("status-project-program-remove")}}
+                                                            }
+                                                        }
+                                                    }.into_view())}
+                                                }
+                                            })
+                                        })
+                                        .collect();
+                                    AnyView::new(view! {
+                                        column(class = "kirin-project-popover__list") {
+                                            {rows}
+                                        }
+                                    })
+                                }}
+                                Separator()
+                                Button(
+                                    variant = ButtonVariant::Outline,
+                                    size = ButtonSize::Xs,
+                                    class = "kirin-project-popover__add",
+                                    on:click = move |_| {
+                                        open.set(false);
+                                        crate::workspace::session::import::choose_into(
+                                            workspace,
+                                            add_image.clone(),
+                                        );
+                                    }
+                                ) {
+                                    Icon(icon = icons::PLUS)
+                                    text {{tr!("status-project-add-program")}}
+                                }
+                            }
+                        })
+                    }}
+                }
             }
         }
-    })
+    }
 }
 
 /// Shows the cursor address and selection. Pressing it opens the finder, which goes to an address
