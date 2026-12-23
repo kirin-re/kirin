@@ -151,10 +151,14 @@ impl BackgroundAnalysis {
                 if let kirin_analysis::Error::Io(error) = &error
                     && error.kind() == std::io::ErrorKind::OutOfMemory
                 {
+                    self.in_flight_done
+                        .store(0, std::sync::atomic::Ordering::Relaxed);
                     self.pause_for_allocation(&done.attempted, &groups);
                     return Err(tr!("analysis-paused-error", error = error.to_string()));
                 }
                 // The batch stops here. Its functions are queued again for a retry.
+                self.in_flight_done
+                    .store(0, std::sync::atomic::Ordering::Relaxed);
                 self.requeue(&groups);
                 return Err(error_text(&error));
             }
@@ -162,7 +166,17 @@ impl BackgroundAnalysis {
 
         for (job, successful) in finished {
             for (index, address) in job.group.into_iter().enumerate() {
-                self.queue.lock().unwrap().in_flight.remove(&address);
+                {
+                    // Decrement while holding the queue lock so `progress()` never double-counts
+                    // an address that was just removed from `in_flight`.
+                    let mut q = self.queue.lock().unwrap();
+                    q.in_flight.remove(&address);
+                    let _ = self.in_flight_done.try_update(
+                        std::sync::atomic::Ordering::Relaxed,
+                        std::sync::atomic::Ordering::Relaxed,
+                        |n| Some(n.saturating_sub(1)),
+                    );
+                }
                 let complete = if job.seed {
                     !decode::undecoded_seed(program, address)
                 } else {
