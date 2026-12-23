@@ -191,6 +191,7 @@ impl NotificationCenter {
         source: Option<String>,
         message: String,
         fraction: Option<(u64, u64)>,
+        actions: Vec<NotificationAction>,
     ) {
         let scope = window.map_or(NotificationScope::Global, NotificationScope::Window);
         let fraction = fraction
@@ -203,6 +204,12 @@ impl NotificationCenter {
                     && cur.source == source
                     && cur.message == message
                     && cur.kind == NotificationKind::Progress { fraction }
+                    && cur.actions.len() == actions.len()
+                    && cur
+                        .actions
+                        .iter()
+                        .zip(&actions)
+                        .all(|(a, b)| a.label == b.label)
             })
         });
         if unchanged {
@@ -231,7 +238,7 @@ impl NotificationCenter {
                     source,
                     message,
                     kind: NotificationKind::Progress { fraction },
-                    actions: Vec::new(),
+                    actions,
                     unread: false,
                     toast_visible,
                     toast_dismissed,

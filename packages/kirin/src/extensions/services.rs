@@ -428,6 +428,7 @@ fn set_extension_progress(
             Some(source),
             message,
             fraction,
+            Vec::new(),
         );
     }
 }

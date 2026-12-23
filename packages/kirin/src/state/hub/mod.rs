@@ -135,7 +135,7 @@ impl Hub {
             Some(message) => {
                 self.update_decompiler_busy(owner, true);
                 self.notifications
-                    .set_progress(owner, None, None, message, None);
+                    .set_progress(owner, None, None, message, None, Vec::new());
             }
             None => {
                 self.update_decompiler_busy(owner, false);

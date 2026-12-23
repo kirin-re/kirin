@@ -24,12 +24,13 @@ mod inputs;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use crate::state::hub::{Baseline, Hub};
 use kirin_app::analysis::decode::automatic_target;
-use kirin_app::analysis::decode::background::{BackgroundAnalysis, Batch};
+use kirin_app::analysis::decode::background::{BackgroundAnalysis, Batch, Progress};
 use kirin_app::program_view::ProgramView;
 use kirin_core::{note::Note, program::Program};
 use zgui::prelude::*;
@@ -41,9 +42,20 @@ use crate::state::tasks;
 // MARK: Service state
 //
 
+/// Atomic counter that allocates a notification owner ID for each image's decoding session.
+///
+/// The counter starts at 2^56, disjoint from panel IDs, `RUNS` (2^48), and `export_signatures`
+/// (2^62).
+static ACTIVITIES: AtomicU64 = AtomicU64::new(1 << 56);
+
+fn next_activity() -> u64 {
+    ACTIVITIES.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Background decoding state for one image.
-#[derive(Default)]
 struct ImageState {
+    /// Notification owner key used for this image's decoding progress item.
+    activity: u64,
     /// Session that runs decoding batches for the image.
     analysis: BackgroundAnalysis,
     inputs: inputs::Cache,
@@ -56,6 +68,19 @@ struct ImageState {
     /// The old baseline was decoded from a seed that the project no longer has (e.g. an undone
     /// disassembly).
     resetting: bool,
+}
+
+impl Default for ImageState {
+    fn default() -> Self {
+        Self {
+            activity: next_activity(),
+            analysis: BackgroundAnalysis::default(),
+            inputs: inputs::Cache::default(),
+            running: false,
+            source: None,
+            resetting: false,
+        }
+    }
 }
 
 /// Background decoding service. It is reached through `App::decode`.
@@ -351,6 +376,7 @@ pub fn replace_baseline(image: &str, view: ProgramView, notes: Vec<Note>, source
         .flatten();
     if let Some(old) = old {
         old.analysis.cancel();
+        App::get().notifications.clear(old.activity);
     }
     set_decoding(decode.hub, image, false);
     let mut replaced = None;
@@ -398,6 +424,7 @@ pub fn cancel_unused(image: &str) {
         .flatten();
     if let Some(state) = &state {
         state.analysis.cancel();
+        App::get().notifications.clear(state.activity);
     }
     decode.wake();
     set_decoding(decode.hub, image, false);
@@ -498,6 +525,7 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
             // A rebuild in flight keeps its `resetting` mark so that it is not started again in the
             // meantime.
             *state = ImageState {
+                activity: state.activity,
                 source: state.source.take(),
                 resetting: state.resetting,
                 ..ImageState::default()
@@ -564,6 +592,7 @@ fn start(image: String, source: PathBuf) {
         return;
     };
     decode.progress_tick.update(|t| *t += 1);
+    sync_progress(decode, &image);
     tasks::run(async move {
         let mut checkpoint = Instant::now();
         let mut dirty = false;
@@ -588,6 +617,7 @@ fn start(image: String, source: PathBuf) {
                 continue;
             };
             set_decoding(hub, &image, true);
+            sync_progress(decode, &image);
             let (request, path, worker_input) =
                 (analysis.clone(), source.clone(), prepared.clone());
             let result = zgui::reactive::blocking(move || {
@@ -605,6 +635,7 @@ fn start(image: String, source: PathBuf) {
             })
             .await;
             let accepted = decode.accept(&image, &analysis, &prepared, result);
+            sync_progress(decode, &image);
             decode.wake();
             dirty |= accepted;
             if dirty
@@ -642,9 +673,86 @@ fn start(image: String, source: PathBuf) {
         });
         if same == Some(true) {
             set_decoding(hub, &image, false);
+            sync_progress(decode, &image);
         }
         decode.wake();
     });
+}
+
+/// Publishes or clears the background decoding progress notification for `image`.
+fn sync_progress(decode: Decode, image: &str) {
+    let snapshot = decode.with_state(image, |state| {
+        (
+            state.activity,
+            state.analysis.progress(),
+            state.analysis.idle(),
+            state.running,
+            state.resetting,
+        )
+    });
+    let Some((activity, progress, idle, running, resetting)) = snapshot else {
+        return;
+    };
+    let program = decode
+        .hub
+        .baselines
+        .with_untracked(|b| {
+            b.get(image)
+                .map(|entry| (entry.view.program.name.clone(), entry.view.program.analysis.is_some()))
+        });
+    let analyzed = program.as_ref().is_some_and(|(_, analyzed)| *analyzed);
+    if !resetting && (!analyzed || idle || !running) {
+        App::get().notifications.clear(activity);
+        return;
+    }
+    let Progress {
+        completed,
+        total,
+        paused,
+        budget_paused,
+        ..
+    } = progress;
+    let message = if budget_paused {
+        tr!("status-analysis-memory-paused")
+    } else if paused {
+        tr!("status-paused-progress", done = completed, total = total)
+    } else if resetting || total == 0 {
+        tr!("status-analysis-preparing")
+    } else {
+        tr!("status-decoding-progress", done = completed, total = total)
+    };
+    let source = program.map(|(name, _)| name);
+    let fraction = (!resetting && total > 0).then_some((completed as u64, total as u64));
+    let actions = if resetting {
+        Vec::new()
+    } else {
+        let label = if budget_paused {
+            tr!("status-resume-past-limit")
+        } else if paused {
+            tr!("status-resume-analysis")
+        } else {
+            tr!("status-pause-analysis")
+        };
+        let image = image.to_owned();
+        vec![crate::widgets::notifications::NotificationAction {
+            label,
+            on_click: std::rc::Rc::new(move || toggle_pause(&image)),
+        }]
+    };
+    App::get()
+        .notifications
+        .set_progress(activity, None, source, message, fraction, actions);
+}
+
+/// Pauses or resumes background decoding of `image`.
+///
+/// Resuming past the memory limit lets analysis run for one more step. A step is a twentieth of the
+/// machine memory, and at least 1 GiB.
+pub fn toggle_pause(image: &str) {
+    let decode = decode();
+    decode.with_state(image, |state| state.analysis.toggle_pause());
+    decode.wake();
+    sync_progress(decode, image);
 }
 
 /// Marks `image` as decoding or not and writes only on a change.
@@ -694,6 +802,7 @@ fn rebuild(image: String, source: PathBuf) {
     decode.wake();
     // The image is shown as running analysis in the meantime.
     set_decoding(hub, &image, true);
+    sync_progress(decode, &image);
     let Some(program) = hub
         .baselines
         .with_untracked(|b| b.get(&image).map(|b| b.view.program.clone()))
@@ -715,6 +824,9 @@ fn rebuild(image: String, source: PathBuf) {
             return;
         }
         set_decoding(hub, &image, false);
+        if let Some(activity) = decode.with_state(&image, |state| state.activity) {
+            App::get().notifications.clear(activity);
+        }
         match result {
             Ok(prepared) => {
                 let mut old = None;
@@ -732,9 +844,11 @@ fn rebuild(image: String, source: PathBuf) {
                     crate::state::retire::retire([old.notes as _]);
                 }
                 decode.states.update_value(|s| {
+                    let activity = s.get(&image).map_or_else(next_activity, |state| state.activity);
                     s.insert(
                         image.clone(),
                         ImageState {
+                            activity,
                             source: Some(source),
                             ..ImageState::default()
                         },
