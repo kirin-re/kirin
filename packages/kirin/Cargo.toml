@@ -7,10 +7,9 @@ repository.workspace = true
 description = "Kirin native reverse-engineering workbench"
 
 [features]
-# Links zgui as one shared library for faster development builds. See the zgui README.
-dynamic_linking = ["zgui/dynamic_linking"]
-# Runs under a script on zgui's headless platform (`KIRIN_HEADLESS=SCRIPT`), for checks and
-# screenshots without a display server. Development only; see `src/headless.rs`.
+dynamic_linking = ["zgui/dynamic_linking"] # links zgui as a shared library for faster dev builds
+# Runs under a script on zgui's headless platform (`KIRIN_HEADLESS=SCRIPT`) for checks and
+# screenshots w/o a display server. see `src/headless.rs`
 headless = ["dep:zgui-platform-headless", "dep:zgui-render-wgpu", "dep:zgui-render-vector-vello", "dep:png"]
 
 [dependencies]
@@ -46,13 +45,9 @@ zgui-render-wgpu = { git = "https://github.com/kirin-re/zgui", branch = "kirin",
 zgui-render-vector-vello = { git = "https://github.com/kirin-re/zgui", branch = "kirin", optional = true }
 png = { version = "0.18", optional = true }
 
-# Windows resources: the executable's icon and version information (see `build.rs`). Kirin is
-# built for Windows on Windows, so the build script's host is the target.
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
-# Checking the desktop portal before showing a file picker (`widgets::dialogs::pick`). rfd answers
-# a missing portal as a cancel. Same version rfd uses through ashpd.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 

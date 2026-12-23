@@ -37,57 +37,35 @@ zgui-ui = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
 zgui-ui-tokens = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
 zgui-ui-icons = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
 zgui-ui-primitives = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
-# Reading computed colors: the decompiler hands the editor literal colors.
 zgui-css = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
 zgui-editor = { git = "https://github.com/kirin-re/zgui-editor" }
 zgui-terminal = { git = "https://github.com/kirin-re/zgui-terminal", features = ["pty"] }
 
 [profile.dev]
 debug = 0
+build-override.opt-level = 3 # kirin-specs compiles every SLEIGH spec in its build script.
+# Dependencies are optimized in development builds: zgui layout and rendering are too slow to
+# judge responsiveness without it.
+package."*".opt-level = 3
+# The engine runs the decompiler on real binaries in its tests, which is too slow unoptimized.
+package.kirin-engine.opt-level = 1
+# wgpu turns on the Vulkan validation layers when built with debug assertions, which took a third
+# of the UI thread's time while scrolling. `WGPU_VALIDATION=1` turns them back on.
+package.wgpu-types.debug-assertions = false
 
-# Release builds are what the packages under `packaging/` ship. Thin LTO keeps the build time of
-# the release jobs reasonable, and stripping the symbols keeps the download small.
 [profile.release]
 lto = "thin"
 codegen-units = 1
-strip = "symbols"
+build-override.opt-level = 3
 
-# Dependencies are optimized in development builds: zgui layout and rendering are too slow to
-# judge responsiveness without it.
-[profile.dev.package."*"]
-opt-level = 3
-
-# The engine runs the decompiler on real binaries in its tests, which is too slow unoptimized.
-[profile.dev.package.kirin-engine]
-opt-level = 1
-
-# kirin-specs compiles every SLEIGH spec in its build script.
-[profile.dev.build-override]
-opt-level = 3
-
-[profile.release.build-override]
-opt-level = 3
-
-# wgpu turns on the Vulkan validation layers when built with debug assertions, which took a third
-# of the UI thread's time while scrolling. `WGPU_VALIDATION=1` turns them back on.
-[profile.dev.package.wgpu-types]
-debug-assertions = false
-
-# CI checks and tests the workspace without optimizing anything, which builds fastest.
+# make CI checks/tests the workspace without optimizing anything, which builds fastest.
 [profile.ci]
 inherits = "dev"
+package."*".opt-level = 0
+package.kirin-engine.opt-level = 0
+build-override.opt-level = 0
 
-[profile.ci.package."*"]
-opt-level = 0
-
-[profile.ci.package.kirin-engine]
-opt-level = 0
-
-[profile.ci.build-override]
-opt-level = 0
-
-# zdock and zgui-editor depend on upstream zgui. Their zgui crates come from Kirin's fork too, so
-# there is only one copy of zgui in the build.
+# make sure dependencies use our downstream zgui fork
 [patch."https://github.com/zortax/zgui"]
 zgui = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
 zgui-ui = { git = "https://github.com/kirin-re/zgui", branch = "kirin" }
