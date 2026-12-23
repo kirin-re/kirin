@@ -244,6 +244,7 @@ fn ProgramSegment(workspace: Workspace, image: String, name: String) -> impl Int
                                     }.into_view())}
                                     {reveal_path.map(|path| {
                                         let reveal_label = crate::workspace::welcome::show_in_folder();
+                                        let tooltip_label = reveal_label.clone();
                                         view! {
                                             Tooltip {
                                                 TooltipTrigger {
@@ -259,7 +260,7 @@ fn ProgramSegment(workspace: Workspace, image: String, name: String) -> impl Int
                                                         Icon(icon = icons::FOLDER_OPEN)
                                                     }
                                                 }
-                                                TooltipContent {{reveal_label}}
+                                                TooltipContent {{tooltip_label.clone()}}
                                             }
                                         }.into_view()
                                     })}
