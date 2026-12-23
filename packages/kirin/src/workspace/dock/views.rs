@@ -37,6 +37,9 @@ pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<Pat
 }
 
 fn create(prepared: PreparedProgram) -> PanelId {
+    if prepared.from_cache {
+        crate::analysis::decode::mark_cached(&prepared.view.program.image);
+    }
     let id = kirin_app::identity::allocate();
     crate::panels::program::create(id, prepared.view, prepared.notes, Some(prepared.source));
     id

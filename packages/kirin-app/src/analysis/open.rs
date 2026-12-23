@@ -54,6 +54,9 @@ pub struct OpenedProgram {
 
     /// Notes for the user about loading and analysis.
     pub notes: Vec<Note>,
+
+    /// If true, this analysis was restored from the on-disk cache.
+    pub from_cache: bool,
 }
 
 /// Opened program with its view built, ready for a program panel.
@@ -66,6 +69,9 @@ pub struct PreparedProgram {
 
     /// Notes for the user about loading and analysis.
     pub notes: Vec<Note>,
+
+    /// If true, this analysis was restored from the on-disk cache.
+    pub from_cache: bool,
 }
 
 impl OpenedProgram {
@@ -84,6 +90,7 @@ impl OpenedProgram {
             view,
             source: self.source,
             notes: self.notes,
+            from_cache: self.from_cache,
         })
     }
 }
@@ -494,6 +501,7 @@ impl OpenRequest {
             program: result.program,
             source: result.input,
             notes: result.notes,
+            from_cache: false,
         })
     }
 
@@ -609,6 +617,7 @@ fn read_cache(path: &Path, image: &str) -> Result<OpenedProgram, String> {
         program,
         source,
         notes,
+        from_cache: true,
     })
 }
 

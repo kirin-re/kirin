@@ -6,6 +6,7 @@ analysis-applying-changes = Applying analysis changes…
 
 status-analysis-memory-paused = Analysis paused at memory limit
 status-analysis-preparing = Preparing analysis
+status-analysis-restoring-cache = Restoring cached analysis
 # $done and $total count functions.
 status-decoding-progress = Decoding { $done } / { $total }
 status-paused-progress = Paused { $done } / { $total }

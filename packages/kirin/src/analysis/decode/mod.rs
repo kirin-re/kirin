@@ -68,6 +68,9 @@ struct ImageState {
     /// The old baseline was decoded from a seed that the project no longer has (e.g. an undone
     /// disassembly).
     resetting: bool,
+    /// If true, the baseline came from the on-disk analysis cache and its initial background
+    /// pass has not finished yet.
+    restoring_cache: bool,
 }
 
 impl Default for ImageState {
@@ -79,6 +82,7 @@ impl Default for ImageState {
             running: false,
             source: None,
             resetting: false,
+            restoring_cache: false,
         }
     }
 }
@@ -252,6 +256,13 @@ pub fn adopt(view: &ProgramView, notes: &[Note], source: Option<PathBuf>) {
     }
 }
 
+/// Marks `image` as restoring from the on-disk analysis cache for its initial background pass.
+pub fn mark_cached(image: &str) {
+    decode().states.update_value(|s| {
+        s.entry(image.to_owned()).or_default().restoring_cache = true;
+    });
+}
+
 /// Records the file that the engine reads for `image`. For a member of a static library, this is
 /// the archive.
 pub fn set_source(image: &str, source: PathBuf) {
@@ -368,7 +379,13 @@ pub fn changed_notes(previous: &mut Option<Weak<Vec<Note>>>, notes: &Arc<Vec<Not
 ///
 /// This is used when a program is analyzed after it was loaded. Background decoding of the old
 /// baseline stops, and a new session starts from this baseline.
-pub fn replace_baseline(image: &str, view: ProgramView, notes: Vec<Note>, source: PathBuf) {
+pub fn replace_baseline(
+    image: &str,
+    view: ProgramView,
+    notes: Vec<Note>,
+    source: PathBuf,
+    from_cache: bool,
+) {
     let decode = decode();
     let old = decode
         .states
@@ -398,6 +415,7 @@ pub fn replace_baseline(image: &str, view: ProgramView, notes: Vec<Note>, source
             image.to_owned(),
             ImageState {
                 source: Some(source),
+                restoring_cache: from_cache,
                 ..ImageState::default()
             },
         );
@@ -681,6 +699,7 @@ fn start(image: String, source: PathBuf) {
             let same = state.analysis.same_session(&analysis);
             if same {
                 state.running = false;
+                state.restoring_cache = false;
             }
             same
         });
@@ -701,18 +720,20 @@ fn sync_progress(decode: Decode, image: &str) {
             state.analysis.idle(),
             state.running,
             state.resetting,
+            state.restoring_cache,
         )
     });
-    let Some((activity, progress, idle, running, resetting)) = snapshot else {
+    let Some((activity, progress, idle, running, resetting, restoring_cache)) = snapshot else {
         return;
     };
-    let program = decode
-        .hub
-        .baselines
-        .with_untracked(|b| {
-            b.get(image)
-                .map(|entry| (entry.view.program.name.clone(), entry.view.program.analysis.is_some()))
-        });
+    let program = decode.hub.baselines.with_untracked(|b| {
+        b.get(image).map(|entry| {
+            (
+                entry.view.program.name.clone(),
+                entry.view.program.analysis.is_some(),
+            )
+        })
+    });
     let analyzed = program.as_ref().is_some_and(|(_, analyzed)| *analyzed);
     if !resetting && (!analyzed || idle || !running) {
         App::get().notifications.clear(activity);
@@ -729,8 +750,14 @@ fn sync_progress(decode: Decode, image: &str) {
         tr!("status-analysis-memory-paused")
     } else if paused {
         tr!("status-paused-progress", done = completed, total = total)
-    } else if resetting || total == 0 {
+    } else if resetting {
         tr!("status-analysis-preparing")
+    } else if total == 0 {
+        if restoring_cache {
+            tr!("status-analysis-restoring-cache")
+        } else {
+            tr!("status-analysis-preparing")
+        }
     } else {
         tr!("status-decoding-progress", done = completed, total = total)
     };
@@ -857,7 +884,9 @@ fn rebuild(image: String, source: PathBuf) {
                     crate::state::retire::retire([old.notes as _]);
                 }
                 decode.states.update_value(|s| {
-                    let activity = s.get(&image).map_or_else(next_activity, |state| state.activity);
+                    let activity = s
+                        .get(&image)
+                        .map_or_else(next_activity, |state| state.activity);
                     s.insert(
                         image.clone(),
                         ImageState {

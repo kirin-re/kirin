@@ -253,6 +253,7 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
                         prepared.view,
                         prepared.notes,
                         target.source,
+                        prepared.from_cache,
                     );
                     Some(program)
                 }
@@ -351,7 +352,13 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
                 apply(vec![target], choice);
                 return;
             }
-            crate::analysis::decode::replace_baseline(&image, view, notes, target.source.clone());
+            crate::analysis::decode::replace_baseline(
+                &image,
+                view,
+                notes,
+                target.source.clone(),
+                false,
+            );
             if let Some(program) = baseline(&image) {
                 record(image, program).await;
             }
