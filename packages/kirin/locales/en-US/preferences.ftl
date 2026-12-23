@@ -54,6 +54,12 @@ preferences-analysis-memory-description = The memory Kirin may use for decoded c
 # $limit is the automatic memory limit, such as "9.6 GiB" or "60% of memory".
 preferences-analysis-memory-automatic = Automatic (up to { $limit })
 preferences-analysis-memory-fallback = 60% of memory
+preferences-analysis-cache = Analysis cache
+preferences-analysis-cache-description = Cached automatic analysis results stored on disk. Clearing removes saved results so programs are analyzed fresh next time.
+preferences-analysis-cache-size = Using { $size } on disk.
+preferences-analysis-cache-empty = The cache is empty.
+preferences-clear-cache = Clear cache
+preferences-clear-cache-failed = Could not clear the analysis cache: { $cause }
 
 preferences-appearance-description = Choose colors and fonts for all windows.
 preferences-theme = Theme

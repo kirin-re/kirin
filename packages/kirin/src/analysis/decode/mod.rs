@@ -61,6 +61,8 @@ struct ImageState {
     inputs: inputs::Cache,
     /// If true, the image's batch loop is running.
     running: bool,
+    /// If true, a decoding batch is currently executing inside `run_batch`.
+    batch_active: bool,
     /// File that the engine reads for the image.
     source: Option<PathBuf>,
     /// If true, a fresh analysis replaces the baseline.
@@ -80,10 +82,27 @@ impl Default for ImageState {
             analysis: BackgroundAnalysis::default(),
             inputs: inputs::Cache::default(),
             running: false,
+            batch_active: false,
             source: None,
             resetting: false,
             restoring_cache: false,
         }
+    }
+}
+
+/// Clears the notification owned by `activity` on the UI thread.
+fn clear_activity(activity: u64) {
+    if let Some(app) = App::current() {
+        app.notifications.clear(activity);
+    }
+}
+
+/// Stops a batch progress poller when dropped, even if the enclosing future is cancelled early.
+struct PollerStop(std::rc::Rc<std::cell::Cell<bool>>);
+
+impl Drop for PollerStop {
+    fn drop(&mut self) {
+        self.0.set(true);
     }
 }
 
@@ -393,7 +412,7 @@ pub fn replace_baseline(
         .flatten();
     if let Some(old) = old {
         old.analysis.cancel();
-        App::get().notifications.clear(old.activity);
+        clear_activity(old.activity);
     }
     set_decoding(decode.hub, image, false);
     let mut replaced = None;
@@ -442,7 +461,7 @@ pub fn cancel_unused(image: &str) {
         .flatten();
     if let Some(state) = &state {
         state.analysis.cancel();
-        App::get().notifications.clear(state.activity);
+        clear_activity(state.activity);
     }
     decode.wake();
     set_decoding(decode.hub, image, false);
@@ -540,6 +559,9 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
     }
     let Some(source) = decode.with_state(image, |state| {
         if state.analysis.is_cancelled() {
+            if !state.resetting {
+                clear_activity(state.activity);
+            }
             // A rebuild in flight keeps its `resetting` mark so that it is not started again in the
             // meantime.
             *state = ImageState {
@@ -610,7 +632,6 @@ fn start(image: String, source: PathBuf) {
         return;
     };
     decode.progress_tick.update(|t| *t += 1);
-    sync_progress(decode, &image);
     tasks::run(async move {
         let mut checkpoint = Instant::now();
         let mut dirty = false;
@@ -619,6 +640,7 @@ fn start(image: String, source: PathBuf) {
                 break;
             }
             let Some(prepared) = decode.batch_inputs(&image, &analysis) else {
+                sync_progress(decode, &image);
                 // Each condition that blocks a batch has a signal that changes with that state:
                 // `wake` for the session and its inputs, the activity for interactive work, and the
                 // classification service for its own runs.
@@ -634,12 +656,18 @@ fn start(image: String, source: PathBuf) {
                 .await;
                 continue;
             };
+            decode.with_state(&image, |state| {
+                if state.analysis.same_session(&analysis) {
+                    state.batch_active = true;
+                }
+            });
             set_decoding(hub, &image, true);
             sync_progress(decode, &image);
             let (request, path, worker_input) =
                 (analysis.clone(), source.clone(), prepared.clone());
             let batch_done = std::rc::Rc::new(std::cell::Cell::new(false));
-            let poller_done = batch_done.clone();
+            let _stop_poller = PollerStop(batch_done.clone());
+            let poller_done = batch_done;
             let poller_image = image.clone();
             tasks::run(async move {
                 loop {
@@ -664,7 +692,12 @@ fn start(image: String, source: PathBuf) {
                 )
             })
             .await;
-            batch_done.set(true);
+            drop(_stop_poller);
+            decode.with_state(&image, |state| {
+                if state.analysis.same_session(&analysis) {
+                    state.batch_active = false;
+                }
+            });
             let accepted = decode.accept(&image, &analysis, &prepared, result);
             sync_progress(decode, &image);
             decode.wake();
@@ -699,6 +732,7 @@ fn start(image: String, source: PathBuf) {
             let same = state.analysis.same_session(&analysis);
             if same {
                 state.running = false;
+                state.batch_active = false;
                 state.restoring_cache = false;
             }
             same
@@ -719,11 +753,14 @@ fn sync_progress(decode: Decode, image: &str) {
             state.analysis.progress(),
             state.analysis.idle(),
             state.running,
+            state.batch_active,
             state.resetting,
             state.restoring_cache,
         )
     });
-    let Some((activity, progress, idle, running, resetting, restoring_cache)) = snapshot else {
+    let Some((activity, progress, idle, running, batch_active, resetting, restoring_cache)) =
+        snapshot
+    else {
         return;
     };
     let program = decode.hub.baselines.with_untracked(|b| {
@@ -735,10 +772,6 @@ fn sync_progress(decode: Decode, image: &str) {
         })
     });
     let analyzed = program.as_ref().is_some_and(|(_, analyzed)| *analyzed);
-    if !resetting && (!analyzed || idle || !running) {
-        App::get().notifications.clear(activity);
-        return;
-    }
     let Progress {
         completed,
         total,
@@ -746,6 +779,11 @@ fn sync_progress(decode: Decode, image: &str) {
         budget_paused,
         ..
     } = progress;
+    let waiting_empty = !batch_active && !paused && total == 0;
+    if !resetting && (!analyzed || idle || !running || waiting_empty) {
+        clear_activity(activity);
+        return;
+    }
     let message = if budget_paused {
         tr!("status-analysis-memory-paused")
     } else if paused {
@@ -865,7 +903,7 @@ fn rebuild(image: String, source: PathBuf) {
         }
         set_decoding(hub, &image, false);
         if let Some(activity) = decode.with_state(&image, |state| state.activity) {
-            App::get().notifications.clear(activity);
+            clear_activity(activity);
         }
         match result {
             Ok(prepared) => {

@@ -651,17 +651,84 @@ pub fn save_cache(program: &Program, source: &Path, notes: &[Note]) -> Result<()
     save_cache_at(&cache_path(&program.image)?, program, source, notes)
 }
 
+/// Revision that this process last wrote to each cache file.
+///
+/// The lock is held through each write so that saves never interleave and an older revision never
+/// overwrites a newer one.
+static CACHE_WRITES: std::sync::Mutex<Option<std::collections::BTreeMap<PathBuf, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// Returns the total size in bytes of all `analysis-*` cache folders on disk.
+pub fn cache_size() -> u64 {
+    let root = kirin_analysis::paths::cache();
+    let mut total = 0u64;
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let is_cache = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with("analysis-"));
+        if !is_cache {
+            continue;
+        }
+        for file in std::fs::read_dir(entry.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if let Ok(meta) = file.metadata()
+                && meta.is_file()
+            {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+/// Removes all `analysis-*` cache folders on disk.
+///
+/// # Errors
+///
+/// Returns an error message if any cache folder cannot be removed.
+pub fn clear_cache() -> Result<(), String> {
+    let root = kirin_analysis::paths::cache();
+    let entries = match std::fs::read_dir(&root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut guard = CACHE_WRITES.lock().unwrap();
+    let mut first_error = None;
+    for entry in entries.flatten() {
+        let is_cache = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with("analysis-"));
+        if !is_cache {
+            continue;
+        }
+        if let Err(error) = std::fs::remove_dir_all(entry.path())
+            && first_error.is_none()
+        {
+            first_error = Some(error.to_string());
+        }
+    }
+    if let Some(revisions) = guard.as_mut() {
+        revisions.clear();
+    }
+    match first_error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
 fn save_cache_at(
     path: &Path,
     program: &Program,
     source: &Path,
     notes: &[Note],
 ) -> Result<(), String> {
-    // Revision that this process last wrote to each cache file. The lock is held through the write
-    // so that saves never interleave and an older revision never overwrites a newer one.
-    static WRITES: std::sync::Mutex<Option<std::collections::BTreeMap<PathBuf, u64>>> =
-        std::sync::Mutex::new(None);
-    let mut guard = WRITES.lock().unwrap();
+    let mut guard = CACHE_WRITES.lock().unwrap();
     let revisions = guard.get_or_insert_with(Default::default);
     if revisions.get(path).is_some_and(|r| *r > program.revision) {
         return Ok(());

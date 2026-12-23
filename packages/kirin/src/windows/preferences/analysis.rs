@@ -27,6 +27,7 @@ pub fn AnalysisPane() -> impl IntoView {
         SleighGroup()
         EnginesGroup()
         AnalysisMemoryGroup()
+        CacheGroup()
     }
 }
 
@@ -313,6 +314,78 @@ fn AnalysisMemoryGroup() -> impl IntoView {
             if move || mode() == AnalysisMemory::Unlimited {
                 Warning(text = tr!("preferences-no-memory-limit-warning"))
             }
+        }
+    }
+}
+
+/// Shows the on-disk analysis cache size and lets the user clear it.
+#[component]
+fn CacheGroup() -> impl IntoView {
+    let size = RwSignal::new_local(None::<u64>);
+    let clearing = RwSignal::new_local(false);
+    let error = RwSignal::new_local(None::<String>);
+    spawn_local(async move {
+        let bytes = zgui::reactive::blocking(kirin_app::analysis::open::cache_size).await;
+        size.try_set(Some(bytes));
+    });
+    let clear = move |_: &mut EventCx<'_, events::Click>| {
+        if clearing.get_untracked() {
+            return;
+        }
+        clearing.set(true);
+        error.set(None);
+        spawn_local(async move {
+            let result = zgui::reactive::blocking(kirin_app::analysis::open::clear_cache).await;
+            match result {
+                Ok(()) => {
+                    size.try_set(Some(0));
+                }
+                Err(cause) => {
+                    let bytes =
+                        zgui::reactive::blocking(kirin_app::analysis::open::cache_size).await;
+                    size.try_set(Some(bytes));
+                    error.try_set(Some(tr!("preferences-clear-cache-failed", cause = cause)));
+                }
+            }
+            clearing.try_set(false);
+        });
+    };
+    let description = move || match size.get() {
+        Some(0) => format!(
+            "{} {}",
+            tr!("preferences-analysis-cache-description"),
+            tr!("preferences-analysis-cache-empty")
+        ),
+        Some(bytes) => format!(
+            "{} {}",
+            tr!("preferences-analysis-cache-description"),
+            tr!(
+                "preferences-analysis-cache-size",
+                size = kirin_app::text::byte_size(bytes)
+            )
+        ),
+        None => tr!("preferences-analysis-cache-description"),
+    };
+    let disabled = Signal::derive_local(move || clearing.get() || size.get() == Some(0));
+    view! {
+        SettingsCard(title = tr!("preferences-analysis-cache")) {
+            {move || view! {
+                SettingsItem(
+                    label = tr!("preferences-analysis-cache"),
+                    description = description()
+                ) {
+                    Button(
+                        variant = ButtonVariant::Outline,
+                        size = ButtonSize::Sm,
+                        disabled = disabled,
+                        on:click = clear
+                    ) {
+                        Icon(icon = icons::TRASH_2)
+                        text {{tr!("preferences-clear-cache")}}
+                    }
+                }
+            }}
+            ErrorLine(error = error)
         }
     }
 }
