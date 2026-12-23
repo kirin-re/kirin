@@ -201,10 +201,17 @@
     align-items: stretch;
     height: 100%;
     min-width: 0;
+    max-width: 100%;
 }
 
 .kirin-statusbar .kirin-status-task.kirin-status-task {
     gap: 8px;
+    max-width: 100%;
+    overflow: hidden;
+}
+
+.kirin-status-task__text {
+    flex: 0 1 auto;
 }
 
 .kirin-statusbar .kirin-status-segment__button.kirin-status-segment__button > .kirin-status-notif-icon {
@@ -233,6 +240,7 @@
 .kirin-status-spinner {
     width: 12px;
     height: 12px;
+    flex: none;
 }
 
 /* Doubled selector wins over zgui_ui's lazily-installed PopoverStyle (:scope { width: 288px }). */
