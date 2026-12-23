@@ -60,8 +60,9 @@ impl BackgroundAnalysis {
                                 &code,
                                 &self.cancel,
                             );
+                            let completed = if result.is_ok() { job.group.len() } else { 1 };
                             in_flight_done
-                                .fetch_add(job.group.len(), std::sync::atomic::Ordering::Relaxed);
+                                .fetch_add(completed, std::sync::atomic::Ordering::Relaxed);
                             results
                                 .send((job, result))
                                 .expect("the batch receives every outcome");
@@ -171,11 +172,13 @@ impl BackgroundAnalysis {
                     // an address that was just removed from `in_flight`.
                     let mut q = self.queue.lock().unwrap();
                     q.in_flight.remove(&address);
-                    let _ = self.in_flight_done.try_update(
-                        std::sync::atomic::Ordering::Relaxed,
-                        std::sync::atomic::Ordering::Relaxed,
-                        |n| Some(n.saturating_sub(1)),
-                    );
+                    if successful || index == 0 {
+                        let _ = self.in_flight_done.try_update(
+                            std::sync::atomic::Ordering::Relaxed,
+                            std::sync::atomic::Ordering::Relaxed,
+                            |n| Some(n.saturating_sub(1)),
+                        );
+                    }
                 }
                 let complete = if job.seed {
                     !decode::undecoded_seed(program, address)
