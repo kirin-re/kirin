@@ -137,6 +137,156 @@ pub fn stash_project_layout(workspace: Workspace) {
     }
 }
 
+/// Placement of a workspace-global panel relative to the anchor (`welcome` or `program`) in a
+/// dock tree.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum RelativePlace {
+    Group,
+    Split(Edge),
+}
+
+/// Returns `panel`'s placement relative to `anchor` in `state` by inspecting its serialized tree.
+fn relative_place(state: &DockState, panel: PanelId, anchor: PanelId) -> Option<RelativePlace> {
+    let value = serde_json::to_value(state).ok()?;
+    let root = value.get("root")?;
+    if root.is_null() {
+        return None;
+    }
+    find_relative_place(root, panel, anchor)
+}
+
+fn find_relative_place(
+    node: &serde_json::Value,
+    panel: PanelId,
+    anchor: PanelId,
+) -> Option<RelativePlace> {
+    if let Some(group) = node.get("group") {
+        let tabs = group.get("tabs")?.as_array()?;
+        let has_panel = tabs.iter().any(|id| id.as_u64() == Some(panel));
+        let has_anchor = tabs.iter().any(|id| id.as_u64() == Some(anchor));
+        return (has_panel && has_anchor).then_some(RelativePlace::Group);
+    }
+    let split = node.get("split")?;
+    let children = split.get("children")?.as_array()?;
+    for child in children {
+        if let Some(found) = find_relative_place(child, panel, anchor) {
+            return Some(found);
+        }
+    }
+    let panel_idx = children.iter().position(|c| node_contains(c, panel))?;
+    let anchor_idx = children.iter().position(|c| node_contains(c, anchor))?;
+    if panel_idx == anchor_idx {
+        return None;
+    }
+    let before = panel_idx < anchor_idx;
+    let axis = split.get("axis")?.as_str()?;
+    let edge = match (axis, before) {
+        ("row", true) => Edge::Left,
+        ("row", false) => Edge::Right,
+        (_, true) => Edge::Top,
+        (_, false) => Edge::Bottom,
+    };
+    Some(RelativePlace::Split(edge))
+}
+
+fn node_contains(node: &serde_json::Value, target: PanelId) -> bool {
+    if let Some(group) = node.get("group") {
+        return group
+            .get("tabs")
+            .and_then(|t| t.as_array())
+            .is_some_and(|tabs| tabs.iter().any(|id| id.as_u64() == Some(target)));
+    }
+    node.get("split")
+        .and_then(|s| s.get("children"))
+        .and_then(|c| c.as_array())
+        .is_some_and(|children| children.iter().any(|c| node_contains(c, target)))
+}
+
+fn capture_live_global(
+    dock: zdock::Dock,
+    anchor: Option<PanelId>,
+    keep: impl Fn(PanelId) -> bool,
+) -> Vec<(PanelId, Option<RelativePlace>)> {
+    let saved = dock.save();
+    dock.panels()
+        .into_iter()
+        .filter(|&panel| keep(panel))
+        .map(|panel| {
+            let rel = anchor.and_then(|a| relative_place(&saved, panel, a));
+            (panel, rel)
+        })
+        .collect()
+}
+
+/// Returns one panel living in the nearest sibling subtree on `edge` relative to `anchor`.
+fn neighbor_on_side(state: &DockState, anchor: PanelId, edge: Edge) -> Option<PanelId> {
+    let value = serde_json::to_value(state).ok()?;
+    let root = value.get("root")?;
+    if root.is_null() {
+        return None;
+    }
+    find_neighbor_on_side(root, anchor, edge)
+}
+
+fn find_neighbor_on_side(node: &serde_json::Value, anchor: PanelId, edge: Edge) -> Option<PanelId> {
+    let split = node.get("split")?;
+    let children = split.get("children")?.as_array()?;
+    let anchor_idx = children.iter().position(|c| node_contains(c, anchor))?;
+    if let Some(deeper) = find_neighbor_on_side(&children[anchor_idx], anchor, edge) {
+        return Some(deeper);
+    }
+    let axis = split.get("axis")?.as_str()?;
+    let target_idx = match (axis, edge) {
+        ("row", Edge::Left) => anchor_idx.checked_sub(1),
+        ("row", Edge::Right) => (anchor_idx + 1 < children.len()).then_some(anchor_idx + 1),
+        ("column", Edge::Top) => anchor_idx.checked_sub(1),
+        ("column", Edge::Bottom) => (anchor_idx + 1 < children.len()).then_some(anchor_idx + 1),
+        _ => None,
+    }?;
+    first_panel(&children[target_idx])
+}
+
+fn first_panel(node: &serde_json::Value) -> Option<PanelId> {
+    if let Some(group) = node.get("group") {
+        let tabs = group.get("tabs")?.as_array()?;
+        return group
+            .get("active")
+            .and_then(|id| id.as_u64())
+            .or_else(|| tabs.first().and_then(|id| id.as_u64()));
+    }
+    node.get("split")?
+        .get("children")?
+        .as_array()?
+        .first()
+        .and_then(first_panel)
+}
+
+fn place_live_global(
+    dock: zdock::Dock,
+    anchor: Option<PanelId>,
+    live_global: &[(PanelId, Option<RelativePlace>)],
+) {
+    let app = App::get();
+    for &(panel, rel) in live_global {
+        if app.panels.kind(panel).is_none() || Some(panel) == anchor || dock.contains(panel) {
+            continue;
+        }
+        let place = match (rel, anchor) {
+            (Some(RelativePlace::Split(edge @ (Edge::Left | Edge::Right))), Some(anchor)) => {
+                let saved = dock.save();
+                match neighbor_on_side(&saved, anchor, edge) {
+                    Some(neighbor) => Place::Group(neighbor),
+                    None => Place::Split(anchor, edge),
+                }
+            }
+            (Some(RelativePlace::Split(edge)), Some(anchor)) => Place::Split(anchor, edge),
+            (_, Some(anchor)) => Place::Group(anchor),
+            (_, None) => Place::Focused,
+        };
+        dock.add(panel, place);
+    }
+}
+
 /// Transitions `workspace` into welcome mode after its last program view closes (or at startup
 /// when no program views are open).
 ///
@@ -169,15 +319,25 @@ pub fn enter_welcome_mode(workspace: Workspace) {
 
     let dock = workspace.dock();
     let live_before = dock.panels();
-    let mut live_global = Vec::new();
+    let anchor = live_before
+        .iter()
+        .copied()
+        .find(|&panel| app.panels.kind(panel) == Some(PROGRAM))
+        .or_else(|| {
+            live_before
+                .iter()
+                .copied()
+                .find(|&panel| app.panels.kind(panel) == Some(WELCOME))
+        });
+    let live_global = capture_live_global(dock, anchor, |panel| {
+        !requires_open_project(panel) && app.panels.kind(panel).is_some_and(|k| k != WELCOME)
+    });
     for panel in live_before {
         if requires_open_project(panel) {
             dock.remove(panel);
             crate::workspace::session::projects::after_unmount(vec![panel], move || {
                 crate::workspace::session::projects::forget(panel)
             });
-        } else if app.panels.kind(panel).is_some_and(|k| k != WELCOME) {
-            live_global.push(panel);
         }
     }
 
@@ -201,7 +361,7 @@ pub fn enter_welcome_mode(workspace: Workspace) {
 fn restore_welcome_layout(
     workspace: Workspace,
     stashed: Layout,
-    live_global: &[PanelId],
+    live_global: &[(PanelId, Option<RelativePlace>)],
 ) -> Result<(), String> {
     stashed.dock.validate()?;
     let app = App::get();
@@ -231,12 +391,7 @@ fn restore_welcome_layout(
         .find(|panel| app.panels.kind(*panel) == Some(WELCOME))
         .or_else(|| add(workspace, Role::Welcome));
 
-    for &panel in live_global {
-        if !dock.contains(panel) && app.panels.kind(panel).is_some() {
-            let place = welcome.map_or(Place::Focused, Place::Group);
-            dock.add(panel, place);
-        }
-    }
+    place_live_global(dock, welcome, live_global);
 
     for panel in dock.panels() {
         crate::workspace::dock::shell::placed(panel, workspace.key);
@@ -266,15 +421,15 @@ pub fn enter_project_mode(workspace: Workspace, program_id: PanelId) {
     }
     workspace.previous.set(None);
 
-    let live_global: Vec<PanelId> = live_before
+    let anchor = live_before
         .iter()
         .copied()
-        .filter(|panel| {
-            *panel != program_id
-                && app.panels.kind(*panel).is_some_and(|k| k != WELCOME)
-                && !requires_open_project(*panel)
-        })
-        .collect();
+        .find(|&panel| app.panels.kind(panel) == Some(WELCOME));
+    let live_global = capture_live_global(dock, anchor, |panel| {
+        panel != program_id
+            && app.panels.kind(panel).is_some_and(|k| k != WELCOME)
+            && !requires_open_project(panel)
+    });
 
     if let Some(stashed) = workspace.project_layout.get_untracked() {
         workspace.project_layout.set(None);
@@ -296,7 +451,7 @@ fn restore_project_layout(
     workspace: Workspace,
     program_id: PanelId,
     stashed: Layout,
-    live_global: &[PanelId],
+    live_global: &[(PanelId, Option<RelativePlace>)],
 ) -> Result<(), String> {
     stashed.dock.validate()?;
     let app = App::get();
@@ -347,11 +502,7 @@ fn restore_project_layout(
         }
     }
 
-    for &panel in live_global {
-        if !dock.contains(panel) && app.panels.kind(panel).is_some() {
-            dock.add(panel, Place::Group(program_id));
-        }
-    }
+    place_live_global(dock, Some(program_id), live_global);
 
     for panel in dock.panels() {
         crate::workspace::dock::shell::placed(panel, workspace.key);
@@ -564,4 +715,49 @@ pub fn restore(workspace: Workspace) {
         }
     }
     workspace.previous.set(None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_place_tracks_group_and_split_edges() {
+        let anchor = 1;
+        let terminal = 2;
+
+        let grouped = DockState::new()
+            .with(anchor, Place::Focused)
+            .with(terminal, Place::Group(anchor));
+        assert_eq!(
+            relative_place(&grouped, terminal, anchor),
+            Some(RelativePlace::Group)
+        );
+
+        for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
+            let split = DockState::new()
+                .with(anchor, Place::Focused)
+                .with(terminal, Place::Split(anchor, edge));
+            assert_eq!(
+                relative_place(&split, terminal, anchor),
+                Some(RelativePlace::Split(edge))
+            );
+        }
+    }
+
+    #[test]
+    fn neighbor_on_side_finds_adjacent_columns() {
+        let inventory = 1;
+        let program = 2;
+        let decompiler = 3;
+        let state = DockState::new()
+            .with(program, Place::Focused)
+            .with(inventory, Place::Split(program, Edge::Left))
+            .with(decompiler, Place::Split(program, Edge::Right));
+
+        assert_eq!(neighbor_on_side(&state, program, Edge::Left), Some(inventory));
+        assert_eq!(neighbor_on_side(&state, program, Edge::Right), Some(decompiler));
+        assert_eq!(neighbor_on_side(&state, program, Edge::Top), None);
+        assert_eq!(neighbor_on_side(&state, program, Edge::Bottom), None);
+    }
 }
