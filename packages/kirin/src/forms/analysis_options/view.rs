@@ -391,18 +391,18 @@ fn Footer(form: Form) -> impl IntoView {
     let applicable = move || form.applicable();
     view! {
         row(class = "ki-dialog-actions ki-dialog-actions--end") {
-            Button(variant = ButtonVariant::Outline, size = ButtonSize::Sm, on:click = move |_| form.modal.close()) {
+            Button(variant = ButtonVariant::Outline, on:click = move |_| form.modal.close()) {
                 {if analyzed { tr!("cancel") } else { tr!("not-now") }}
             }
             if move || !analyzed {
-                Button(size = ButtonSize::Sm, on:click = move |_| form.analyze()) {{tr!("analyze")}}
+                Button(on:click = move |_| form.analyze()) {{tr!("analyze")}}
             } else {
-                Button(variant = ButtonVariant::Outline, size = ButtonSize::Sm, on:click = move |_| form.analyze()) {{tr!("reanalyze")}}
+                Button(variant = ButtonVariant::Outline, on:click = move |_| form.analyze()) {{tr!("reanalyze")}}
                 if move || applicable() {
-                    Button(size = ButtonSize::Sm, on:click = move |_| form.apply()) {{tr!("apply")}}
+                    Button(on:click = move |_| form.apply()) {{tr!("apply")}}
                 } else {
                     Tip(text = tr!("form-analysis-apply-unavailable")) {
-                        Button(size = ButtonSize::Sm, disabled = true) {{tr!("apply")}}
+                        Button(disabled = true) {{tr!("apply")}}
                     }
                 }
             }

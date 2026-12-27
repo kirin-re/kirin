@@ -53,9 +53,9 @@ pub fn ask(
                     AlertDialogDescription {{move || strings.with_value(|s| s.1.clone())}}
                 }
                 AlertDialogFooter {
-                    AlertDialogCancel(size = ButtonSize::Sm) {{tr!("cancel")}}
-                    Button(variant = ButtonVariant::Outline, size = ButtonSize::Sm, on:click = move |_| choose(Destination::NewWindow)) {{tr!("form-import-target-new-window")}}
-                    Button(size = ButtonSize::Sm, on:click = move |_| choose(Destination::Add)) {{move || strings.with_value(|s| s.2.clone())}}
+                    AlertDialogCancel {{tr!("cancel")}}
+                    Button(variant = ButtonVariant::Outline, on:click = move |_| choose(Destination::NewWindow)) {{tr!("form-import-target-new-window")}}
+                    Button(on:click = move |_| choose(Destination::Add)) {{move || strings.with_value(|s| s.2.clone())}}
                 }
             }
         }

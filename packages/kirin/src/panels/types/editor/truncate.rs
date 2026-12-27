@@ -59,8 +59,8 @@ pub(crate) fn TruncateDialog(model: Model) -> impl IntoView {
                     AlertDialogDescription {{move || words().1}}
                 }
                 AlertDialogFooter {
-                    AlertDialogCancel(size = ButtonSize::Sm) {{tr!("cancel")}}
-                    AlertDialogAction(variant = ButtonVariant::Destructive, size = ButtonSize::Sm, on:click = move |_| model.truncate()) {
+                    AlertDialogCancel {{tr!("cancel")}}
+                    AlertDialogAction(variant = ButtonVariant::Destructive, on:click = move |_| model.truncate()) {
                         {move || words().2}
                     }
                 }

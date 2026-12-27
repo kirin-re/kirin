@@ -271,11 +271,11 @@ fn MemberPicker(picker: Picker) -> impl IntoView {
                 }
                 ErrorLine(error = picker.error)
                 row(class = "ki-dialog-actions") {
-                    Button(variant = ButtonVariant::Ghost, size = ButtonSize::Sm, on:click = move |_| picker.choose_shown(true)) {{tr!("select-all")}}
-                    Button(variant = ButtonVariant::Ghost, size = ButtonSize::Sm, on:click = move |_| picker.choose_shown(false)) {{tr!("select-none")}}
+                    Button(variant = ButtonVariant::Ghost, on:click = move |_| picker.choose_shown(true)) {{tr!("select-all")}}
+                    Button(variant = ButtonVariant::Ghost, on:click = move |_| picker.choose_shown(false)) {{tr!("select-none")}}
                     box(class = "kirin-spacer") {}
                     text(class = "kirin-hint") {{move || tr!("form-archive-selected", selected = picker.chosen.with(BTreeSet::len), total = objects)}}
-                    Button(size = ButtonSize::Sm, on:click = move |_| picker.import()) {{tr!("import")}}
+                    Button(on:click = move |_| picker.import()) {{tr!("import")}}
                 }
             }
         }
