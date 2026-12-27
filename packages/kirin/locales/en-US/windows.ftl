@@ -1,6 +1,5 @@
 # Messages of the About window and the Memory regions panel.
 
-about-version = Version { $version }
 about-description = A graphical workbench for static analysis and reverse engineering.
 # Kuna is the analysis engine. $version is its version tag.
 about-engine = Powered by Kuna ({ $version })

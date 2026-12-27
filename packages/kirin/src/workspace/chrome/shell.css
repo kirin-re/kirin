@@ -692,16 +692,17 @@
     color: var(--zui-color-foreground);
 }
 
-.kirin-mcp-popover__endpoint {
-    font-size: var(--zui-type-size-xs);
-    color: var(--zui-color-muted-foreground);
-    padding-top: 2px;
+.kirin-mcp-popover__section-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--zui-space-sm);
 }
 
 .kirin-mcp-popover__section {
     font-size: var(--zui-type-size-xs);
     color: var(--zui-color-muted-foreground);
-    padding-top: 4px;
 }
 
 .kirin-mcp-popover__clients {
@@ -725,10 +726,6 @@
     font-size: var(--zui-type-size-xs);
     color: var(--zui-color-muted-foreground);
     padding: 4px 0;
-}
-
-.kirin-mcp-popover__actions.kirin-mcp-popover__actions {
-    padding-top: 2px;
 }
 
 /* Project management status bar popover */
@@ -792,7 +789,6 @@
 
 .kirin-project-popover .kirin-project-popover__item[data-variant] {
     gap: 4px;
-    cursor: pointer;
     background-color: transparent;
     border-color: var(--zui-color-control-outline-border);
     transition-property: background-color, border-color, color, box-shadow;
@@ -812,7 +808,6 @@
     gap: 10px;
     flex: 1 1 0;
     min-width: 0;
-    cursor: pointer;
     outline: none;
     border-radius: var(--zui-radius-sm);
 }

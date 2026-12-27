@@ -500,13 +500,13 @@ fn ServerStatusSegment() -> impl IntoView {
     let app = App::get();
     let open = RwSignal::new_local(false);
     let tooltip_open = RwSignal::new_local(false);
-    let copied = RwSignal::new_local(0u8); // 0=none, 1=config, 2=token
+    let copied = RwSignal::new_local(false);
     let clipboard = StoredValue::new_local(try_use_clipboard());
 
     let sync_open = RenderEffect::new(move |_| {
         if open.get() {
             tooltip_open.set(false);
-            copied.set(0);
+            copied.set(false);
         }
     });
     on_cleanup_local(move || drop(sync_open));
@@ -514,7 +514,7 @@ fn ServerStatusSegment() -> impl IntoView {
     let enabled = Binding::controlled(
         Signal::derive_local(move || app.prefs.values.with(|p| p.server.enabled)),
         move |on: bool| {
-            copied.set(0);
+            copied.set(false);
             app.prefs.edit(|p| p.server.enabled = on);
         },
     );
@@ -531,9 +531,9 @@ fn ServerStatusSegment() -> impl IntoView {
         let sessions = app.server.sessions.get();
         match status {
             crate::server::ServerStatus::Stopped => {
-                "MCP Server: stopped (click to configure)".to_owned()
+                "Local Server: stopped (click to configure)".to_owned()
             }
-            crate::server::ServerStatus::Failed(reason) => format!("MCP Server error: {reason}"),
+            crate::server::ServerStatus::Failed(reason) => format!("Local Server error: {reason}"),
             crate::server::ServerStatus::Running(info) => {
                 let mode = if info.read_only {
                     "read-only"
@@ -541,12 +541,12 @@ fn ServerStatusSegment() -> impl IntoView {
                     "read-write"
                 };
                 if sessions.is_empty() {
-                    format!("MCP Server: listening on :{} ({mode})", info.port)
+                    format!("Local Server: listening on :{} ({mode})", info.port)
                 } else {
                     let names: Vec<&str> =
                         sessions.iter().map(|s| s.client_name.as_str()).collect();
                     format!(
-                        "MCP Server: {} connected ({}) · :{} ({mode})",
+                        "Local Server: {} connected ({}) · :{} ({mode})",
                         sessions.len(),
                         names.join(", "),
                         info.port
@@ -629,17 +629,21 @@ fn ServerStatusSegment() -> impl IntoView {
                                     view! { Badge(variant = variant) {{badge_text}} }
                                 }}
                             }
-                            Button(
-                                variant = ButtonVariant::Ghost,
-                                size = ButtonSize::IconXs,
-                                a11y:label = tr!("status-server-popover-settings"),
-                                attr:title = tr!("status-server-popover-settings"),
-                                on:click = move |_| {
-                                    open.set(false);
-                                    crate::windows::preferences::open_server();
+                            Tooltip {
+                                TooltipTrigger {
+                                    Button(
+                                        variant = ButtonVariant::Ghost,
+                                        size = ButtonSize::IconXs,
+                                        a11y:label = tr!("status-server-popover-settings"),
+                                        on:click = move |_| {
+                                            open.set(false);
+                                            crate::windows::preferences::open_server();
+                                        }
+                                    ) {
+                                        Icon(icon = icons::SETTINGS)
+                                    }
                                 }
-                            ) {
-                                Icon(icon = icons::SETTINGS)
+                                TooltipContent {{tr!("status-server-popover-settings")}}
                             }
                         }
                         column(class = "kirin-mcp-popover__body") {
@@ -658,113 +662,100 @@ fn ServerStatusSegment() -> impl IntoView {
                                         AlertDescription {{reason}}
                                     }
                                 })),
-                                crate::server::ServerStatus::Running(info) => {
+                                crate::server::ServerStatus::Running(_) => {
                                     let sessions = app.server.sessions.get();
-                                    let endpoint = info.mcp_url.clone();
-                                    Some(AnyView::new(view! {
-                                        Separator()
-                                        text(class = "kirin-mcp-popover__endpoint kirin-mono kirin-ellipsis") {{endpoint}}
-                                        {if sessions.is_empty() {
-                                            AnyView::new(view! {
-                                                row(class = "kirin-mcp-popover__empty") {
-                                                    Spinner(class = "kirin-status-spinner")
-                                                    text() {{tr!("status-server-popover-waiting")}}
-                                                }
-                                            })
-                                        } else {
-                                            let rows: Vec<AnyView> = sessions
-                                                .into_iter()
-                                                .map(|s| {
-                                                    let sid = s.id.clone();
-                                                    let title = match &s.client_version {
-                                                        Some(v) if !v.is_empty() => format!("{} ({v})", s.client_name),
-                                                        _ => s.client_name.clone(),
-                                                    };
-                                                    let detail = match &s.active_tool {
-                                                        Some(tool) => format!("Running {tool}…"),
-                                                        None => format!(
-                                                            "{} · {} calls · {}",
-                                                            s.transport.to_uppercase(),
-                                                            s.request_count,
-                                                            format_idle(s.idle_secs)
-                                                        ),
-                                                    };
-                                                    let is_busy = s.active_tool.is_some();
-                                                    AnyView::new(view! {
-                                                        Item(variant = ItemVariant::Outline, size = ItemSize::Sm) {
-                                                            ItemMedia {
-                                                                {if is_busy {
-                                                                    AnyView::new(view! { Spinner(class = "kirin-mcp-popover__client-spinner") })
-                                                                } else {
-                                                                    AnyView::new(view! { row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--connected") })
-                                                                }}
-                                                            }
-                                                            ItemContent {
-                                                                ItemTitle(class = "kirin-ellipsis") {{title}}
-                                                                ItemDescription(class = "kirin-ellipsis") {{detail}}
-                                                            }
-                                                            ItemActions {
-                                                                Button(
-                                                                    variant = ButtonVariant::Ghost,
-                                                                    size = ButtonSize::IconXs,
-                                                                    on:click = move |_| app.server.disconnect_session(&sid)
-                                                                ) {
-                                                                    Icon(icon = icons::X)
+                                    let clients: Vec<AnyView> = if sessions.is_empty() {
+                                        vec![AnyView::new(view! {
+                                            row(class = "kirin-mcp-popover__empty") {
+                                                Spinner(class = "kirin-status-spinner")
+                                                text() {{tr!("status-server-popover-waiting")}}
+                                            }
+                                        })]
+                                    } else {
+                                        sessions
+                                            .into_iter()
+                                            .map(|s| {
+                                                let sid = s.id.clone();
+                                                let title = match &s.client_version {
+                                                    Some(v) if !v.is_empty() => format!("{} ({v})", s.client_name),
+                                                    _ => s.client_name.clone(),
+                                                };
+                                                let detail = match &s.active_tool {
+                                                    Some(tool) => format!("Running {tool}…"),
+                                                    None => format!(
+                                                        "{} · {} calls · {}",
+                                                        s.transport.to_uppercase(),
+                                                        s.request_count,
+                                                        format_idle(s.idle_secs)
+                                                    ),
+                                                };
+                                                let is_busy = s.active_tool.is_some();
+                                                AnyView::new(view! {
+                                                    Item(variant = ItemVariant::Outline, size = ItemSize::Sm) {
+                                                        ItemMedia {
+                                                            {if is_busy {
+                                                                AnyView::new(view! { Spinner(class = "kirin-mcp-popover__client-spinner") })
+                                                            } else {
+                                                                AnyView::new(view! { row(class = "kirin-status-mcp__dot kirin-status-mcp__dot--connected") })
+                                                            }}
+                                                        }
+                                                        ItemContent {
+                                                            ItemTitle(class = "kirin-ellipsis") {{title}}
+                                                            ItemDescription(class = "kirin-ellipsis") {{detail}}
+                                                        }
+                                                        ItemActions {
+                                                            Tooltip {
+                                                                TooltipTrigger {
+                                                                    Button(
+                                                                        variant = ButtonVariant::Ghost,
+                                                                        size = ButtonSize::IconXs,
+                                                                        a11y:label = tr!("status-server-popover-disconnect"),
+                                                                        on:click = move |_| app.server.disconnect_session(&sid)
+                                                                    ) {
+                                                                        Icon(icon = icons::X)
+                                                                    }
                                                                 }
+                                                                TooltipContent {{tr!("status-server-popover-disconnect")}}
                                                             }
                                                         }
-                                                    })
+                                                    }
                                                 })
-                                                .collect();
-                                            AnyView::new(view! {
-                                                text(class = "kirin-mcp-popover__section") {{tr!("status-server-popover-clients")}}
-                                                column(class = "kirin-mcp-popover__clients") {
-                                                    {rows}
-                                                }
                                             })
-                                        }}
+                                            .collect()
+                                    };
+                                    Some(AnyView::new(view! {
                                         Separator()
-                                        ButtonGroup(class = "kirin-mcp-popover__actions") {
-                                            Button(
-                                                variant = ButtonVariant::Outline,
-                                                size = ButtonSize::Xs,
-                                                on:click = move |_| {
-                                                    if let crate::server::ServerStatus::Running(info) = app.server.status.get_untracked() {
-                                                        clipboard.with_value(|cb| {
-                                                            if let Some(cb) = cb.as_ref() {
-                                                                cb.set_text(ClipboardKind::Standard, info.mcp_client_config_json());
-                                                                copied.set(1);
-                                                            }
-                                                        });
+                                        row(class = "kirin-mcp-popover__section-row") {
+                                            text(class = "kirin-mcp-popover__section") {{tr!("status-server-popover-clients")}}
+                                            Tooltip {
+                                                TooltipTrigger {
+                                                    Button(
+                                                        variant = ButtonVariant::Outline,
+                                                        size = ButtonSize::Xs,
+                                                        on:click = move |_| {
+                                                            clipboard.with_value(|cb| {
+                                                                if let Some(cb) = cb.as_ref() {
+                                                                    cb.set_text(
+                                                                        ClipboardKind::Standard,
+                                                                        kirin_app::local_server::mcp_stdio_config_json(),
+                                                                    );
+                                                                    copied.set(true);
+                                                                }
+                                                            });
+                                                        }
+                                                    ) {
+                                                        {{move || if copied.get() {
+                                                            tr!("preferences-server-copied")
+                                                        } else {
+                                                            tr!("status-server-popover-copy-config")
+                                                        }}}
                                                     }
                                                 }
-                                            ) {
-                                                {{move || if copied.get() == 1 {
-                                                    tr!("preferences-server-copied")
-                                                } else {
-                                                    tr!("status-server-popover-copy-config")
-                                                }}}
+                                                TooltipContent {{tr!("status-server-popover-copy-config-tooltip")}}
                                             }
-                                            Button(
-                                                variant = ButtonVariant::Outline,
-                                                size = ButtonSize::Xs,
-                                                on:click = move |_| {
-                                                    if let crate::server::ServerStatus::Running(info) = app.server.status.get_untracked() {
-                                                        clipboard.with_value(|cb| {
-                                                            if let Some(cb) = cb.as_ref() {
-                                                                cb.set_text(ClipboardKind::Standard, info.token);
-                                                                copied.set(2);
-                                                            }
-                                                        });
-                                                    }
-                                                }
-                                            ) {
-                                                {{move || if copied.get() == 2 {
-                                                    tr!("preferences-server-copied")
-                                                } else {
-                                                    tr!("status-server-popover-copy-token")
-                                                }}}
-                                            }
+                                        }
+                                        column(class = "kirin-mcp-popover__clients") {
+                                            {clients}
                                         }
                                     }))
                                 }

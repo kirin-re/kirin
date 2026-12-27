@@ -21,7 +21,7 @@ preferences-show-comments-description = Show comments beside listing rows.
 preferences-show-minimap = Show minimap
 preferences-show-minimap-description = Show an overview of the listing that also works as a scrollbar.
 preferences-show-branch-arrows = Show branch arrows
-preferences-show-branch-arrows-description = Jumps within a function, drawn beside the addresses. Hidden in narrow views.
+preferences-show-branch-arrows-description = Show branch arrows within a function in the gutter.
 
 preferences-analysis-description = Applies to analysis and decompilation started from now on.
 preferences-signature-folder-description = Analysis uses the FLIRT (.sig) and Function ID (.fid) files in this folder and its subfolders to name library functions.
@@ -86,21 +86,26 @@ preferences-font-system = System default ({ $family })
 # A chosen font that is not installed. $fallback is the name of the font shown instead.
 preferences-font-unavailable = { $family } (unavailable, using { $fallback })
 
-preferences-server = MCP Server
-preferences-server-description = Expose open programs to local AI agents (MCP) and scripts over loopback (127.0.0.1).
+preferences-server = Local Server
+preferences-server-description = Exposes a local server for agents and scripts to remotely interact with Kirin.
 preferences-server-connection = Connection
 preferences-server-enable = Enable local server
-preferences-server-enable-description = Listen on 127.0.0.1 with a persisted Bearer token. Off by default.
+preferences-server-enable-description = Listen on 127.0.0.1 and an MCP stdio backend via kirin mcp.
 preferences-server-read-only = Read-only mode
-preferences-server-read-only-description = Block write tools that rename symbols, add comments, define types, or edit functions. Takes effect immediately.
+preferences-server-read-only-description = Prevent agents from calling tools that edit the project.
 preferences-server-port = Port
-preferences-server-port-description = Preferred loopback port (default { $default }). Use 0 to pick an available port automatically.
-preferences-server-client = Client setup
+preferences-server-port-description = Preferred loopback port (default { $default }). Set this to 0 to automatically pick an available port.
+preferences-server-mcp-setup = MCP setup
+preferences-server-stdio = Stdio bridge
+preferences-server-stdio-description = Run the kirin mcp stdio backend in any MCP client.
+preferences-server-stdio-copy-command = Copy command
+preferences-server-stdio-copy-config = Copy MCP config
+preferences-server-http = HTTP & authentication
 preferences-server-status = Status
 preferences-server-status-stopped = Server is stopped.
 preferences-server-status-running = Listening on { $url } (RPC: { $rpc })
 preferences-server-status-failed = Could not start server: { $reason }
-preferences-server-copy-config = Copy MCP config
+preferences-server-copy-config = Copy HTTP config
 preferences-server-copied = Copied
 preferences-server-token = Bearer token
 preferences-server-token-stopped = Start the server to view or copy the Bearer token.
@@ -108,9 +113,6 @@ preferences-server-token-show = Show
 preferences-server-token-hide = Hide
 preferences-server-token-copy = Copy
 preferences-server-token-regenerate = Regenerate
-preferences-server-stdio = Stdio bridge
-preferences-server-stdio-description = Run `kirin mcp` as a stdio MCP server in any MCP client — reads server.json automatically with no port or token config.
-preferences-server-stdio-copy = Copy command
 status-server-label = MCP ({ $count })
 status-server-popover-stopped = Stopped
 status-server-popover-listening = Listening
@@ -120,9 +122,10 @@ status-server-popover-enable = Enable server
 status-server-popover-read-only = Read-only mode
 status-server-popover-clients = Connected clients
 status-server-popover-waiting = Waiting for clients…
-status-server-popover-settings = Open MCP Server preferences
+status-server-popover-settings = Open Local Server preferences
+status-server-popover-disconnect = Disconnect client
 status-server-popover-copy-config = Copy config
-status-server-popover-copy-token = Copy token
+status-server-popover-copy-config-tooltip = Copy stdio MCP config for kirin mcp
 
 ## Terminal
 

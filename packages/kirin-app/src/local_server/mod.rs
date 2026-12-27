@@ -484,7 +484,7 @@ struct TrackedSession {
 }
 
 impl ServerInfo {
-    /// Returns a ready-to-paste MCP client configuration snippet for this server.
+    /// Returns a ready-to-paste HTTP MCP client configuration snippet for this server.
     pub fn mcp_client_config_json(&self) -> String {
         let payload = serde_json::json!({
             "mcpServers": {
@@ -499,6 +499,19 @@ impl ServerInfo {
         });
         serde_json::to_string_pretty(&payload).unwrap_or_default()
     }
+}
+
+/// Returns a ready-to-paste MCP client configuration snippet using the `kirin mcp` stdio bridge.
+pub fn mcp_stdio_config_json() -> String {
+    let payload = serde_json::json!({
+        "mcpServers": {
+            "kirin": {
+                "command": "kirin",
+                "args": ["mcp"]
+            }
+        }
+    });
+    serde_json::to_string_pretty(&payload).unwrap_or_default()
 }
 
 const SESSION_IDLE_PRUNE_SECS: u64 = 15 * 60;

@@ -128,18 +128,15 @@ impl Listing {
                 rows,
             }))
         });
-        let width = Memo::new(move |_| model.geometry.with(|g| g.width));
         let chars = RwSignal::new_local((0.0f32, 0.0f32));
         let columns = Memo::new(move |_| {
             let (small_char, body_char) = chars.get();
             let (bytes, arrows) = app.prefs.values.with(|p| (p.linear_bytes, p.linear_arrows));
-            let listing_width = width.get();
             let zoom = model.layout_zoom.get();
             Columns {
                 zoom,
                 row_height: row_height(zoom, model.geometry.with(|g| g.scale)),
-                gutter: arrows
-                    && (listing_width == 0.0 || listing_width >= arrows::MIN_LISTING_WIDTH),
+                gutter: arrows,
                 bytes,
                 wide_addresses: model.view.with(|v| v.address_digits == 16),
                 small_char,

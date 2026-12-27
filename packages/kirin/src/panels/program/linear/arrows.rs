@@ -18,8 +18,6 @@ pub const LANES: usize = 6;
 pub const LANE: f32 = 11.0;
 /// Width of the gutter in CSS pixels at 100% zoom.
 pub const WIDTH: f32 = LANES as f32 * LANE + 18.0;
-/// Minimum listing width (in CSS pixels) required to show the gutter at any zoom.
-pub const MIN_LISTING_WIDTH: f32 = 420.0;
 
 /// Piece of one arrow in one row.
 #[derive(Clone, Copy, Debug, PartialEq)]

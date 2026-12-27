@@ -9,21 +9,19 @@ use zgui_ui::prelude::*;
 
 use super::parts::*;
 use crate::widgets::settings::SettingsCardProps;
+use crate::widgets::{IconProps, icons};
 
 #[component]
 pub fn ServerPane() -> impl IntoView {
     let app = App::get();
     let clipboard = try_use_clipboard();
-    let copied_config = RwSignal::new_local(false);
-    let copied_token = RwSignal::new_local(false);
-    let copied_stdio = RwSignal::new_local(false);
+    let copied = RwSignal::new_local(0u8); // 0=none, 1=stdio cmd, 2=stdio cfg, 3=http cfg, 4=token
     let show_token = RwSignal::new_local(false);
 
     let enabled = Binding::controlled(
         Signal::derive_local(move || app.prefs.values.with(|p| p.server.enabled)),
         move |on: bool| {
-            copied_config.set(false);
-            copied_token.set(false);
+            copied.set(0);
             app.prefs.edit(|p| p.server.enabled = on);
         },
     );
@@ -38,11 +36,12 @@ pub fn ServerPane() -> impl IntoView {
     let initial_port = f64::from(app.prefs.values.with_untracked(|p| p.server.port));
     let on_port = UnsyncCallback::new(move |value: f64| {
         let port = value.round().clamp(0.0, f64::from(u16::MAX)) as u16;
-        copied_config.set(false);
+        copied.set(0);
         app.prefs.edit(|p| p.server.port = port);
     });
 
-    let cb_stdio = clipboard.clone();
+    let cb_stdio_cmd = clipboard.clone();
+    let cb_stdio_cfg = clipboard.clone();
 
     view! {
         PaneHeading(
@@ -75,7 +74,51 @@ pub fn ServerPane() -> impl IntoView {
                 )
             }
         }
-        SettingsCard(title = tr!("preferences-server-client")) {
+        SettingsCard(title = tr!("preferences-server-mcp-setup")) {
+            SettingsItem(
+                label = tr!("preferences-server-stdio"),
+                description = tr!("preferences-server-stdio-description"),
+            ) {
+                row(class = "kirin-prefs__buttons") {
+                    Button(
+                        variant = ButtonVariant::Outline,
+                        size = ButtonSize::Sm,
+                        on:click = move |_| {
+                            if let Some(cb) = cb_stdio_cmd.as_ref() {
+                                cb.set_text(ClipboardKind::Standard, "kirin mcp".to_owned());
+                                copied.set(1);
+                            }
+                        },
+                    ) {
+                        {{move || if copied.get() == 1 {
+                            tr!("preferences-server-copied")
+                        } else {
+                            tr!("preferences-server-stdio-copy-command")
+                        }}}
+                    }
+                    Button(
+                        variant = ButtonVariant::Outline,
+                        size = ButtonSize::Sm,
+                        on:click = move |_| {
+                            if let Some(cb) = cb_stdio_cfg.as_ref() {
+                                cb.set_text(
+                                    ClipboardKind::Standard,
+                                    kirin_app::local_server::mcp_stdio_config_json(),
+                                );
+                                copied.set(2);
+                            }
+                        },
+                    ) {
+                        {{move || if copied.get() == 2 {
+                            tr!("preferences-server-copied")
+                        } else {
+                            tr!("preferences-server-stdio-copy-config")
+                        }}}
+                    }
+                }
+            }
+        }
+        SettingsCard(title = tr!("preferences-server-http")) {
             {{move || {
                 let status = app.server.status.get();
                 let revealed = show_token.get();
@@ -115,14 +158,12 @@ pub fn ServerPane() -> impl IntoView {
                                     && let Some(cb) = cb_cfg.as_ref()
                                 {
                                     cb.set_text(ClipboardKind::Standard, info.mcp_client_config_json());
-                                    copied_config.set(true);
-                                    copied_token.set(false);
-                                    copied_stdio.set(false);
+                                    copied.set(3);
                                 }
                             },
                             {..use_settings_item_attrs()}
                         ) {
-                            {{move || if copied_config.get() {
+                            {{move || if copied.get() == 3 {
                                 tr!("preferences-server-copied")
                             } else {
                                 tr!("preferences-server-copy-config")
@@ -136,17 +177,23 @@ pub fn ServerPane() -> impl IntoView {
                         row(class = "kirin-prefs__buttons") {
                             Button(
                                 variant = ButtonVariant::Outline,
-                                size = ButtonSize::Sm,
+                                size = ButtonSize::IconSm,
                                 disabled = !is_running,
+                                a11y:label = if revealed {
+                                    tr!("preferences-server-token-hide")
+                                } else {
+                                    tr!("preferences-server-token-show")
+                                },
+                                attr:title = if revealed {
+                                    tr!("preferences-server-token-hide")
+                                } else {
+                                    tr!("preferences-server-token-show")
+                                },
                                 on:click = move |_| {
                                     show_token.update(|v| *v = !*v);
                                 },
                             ) {
-                                {{move || if show_token.get() {
-                                    tr!("preferences-server-token-hide")
-                                } else {
-                                    tr!("preferences-server-token-show")
-                                }}}
+                                Icon(icon = if revealed { icons::EYE_OFF } else { icons::EYE })
                             }
                             Button(
                                 variant = ButtonVariant::Outline,
@@ -157,13 +204,11 @@ pub fn ServerPane() -> impl IntoView {
                                         && let Some(cb) = cb_tok.as_ref()
                                     {
                                         cb.set_text(ClipboardKind::Standard, info.token);
-                                        copied_token.set(true);
-                                        copied_config.set(false);
-                                        copied_stdio.set(false);
+                                        copied.set(4);
                                     }
                                 },
                             ) {
-                                {{move || if copied_token.get() {
+                                {{move || if copied.get() == 4 {
                                     tr!("preferences-server-copied")
                                 } else {
                                     tr!("preferences-server-token-copy")
@@ -174,8 +219,7 @@ pub fn ServerPane() -> impl IntoView {
                                 size = ButtonSize::Sm,
                                 on:click = move |_| {
                                     app.server.regenerate_token();
-                                    copied_token.set(false);
-                                    copied_config.set(false);
+                                    copied.set(0);
                                 },
                             ) {
                                 text {{tr!("preferences-server-token-regenerate")}}
@@ -185,30 +229,6 @@ pub fn ServerPane() -> impl IntoView {
                 }
                 .into_view()
             }}}
-            SettingsItem(
-                label = tr!("preferences-server-stdio"),
-                description = tr!("preferences-server-stdio-description"),
-            ) {
-                Button(
-                    variant = ButtonVariant::Outline,
-                    size = ButtonSize::Sm,
-                    on:click = move |_| {
-                        if let Some(cb) = cb_stdio.as_ref() {
-                            cb.set_text(ClipboardKind::Standard, "kirin mcp".to_owned());
-                            copied_stdio.set(true);
-                            copied_config.set(false);
-                            copied_token.set(false);
-                        }
-                    },
-                    {..use_settings_item_attrs()}
-                ) {
-                    {{move || if copied_stdio.get() {
-                        tr!("preferences-server-copied")
-                    } else {
-                        tr!("preferences-server-stdio-copy")
-                    }}}
-                }
-            }
         }
     }
 }
