@@ -51,7 +51,11 @@ pub fn TitleBar(workspace: Workspace) -> impl IntoView {
     let close =
         UnsyncCallback::new(move |()| crate::workspace::session::projects::close_window(workspace));
     view! {
-        row(class = "kirin-titlebar", on:pointer_down = drag) {
+        row(
+            class = "kirin-titlebar",
+            class:kirin-titlebar-collapsed = collapsed,
+            on:pointer_down = drag
+        ) {
             WindowControls(side = Side::Start, on_close = close)
             if move || collapsed.get() {
                 box(class = "kirin-titlebar__overflow", on:pointer_down = keep()) {

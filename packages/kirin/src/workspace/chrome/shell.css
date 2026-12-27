@@ -45,6 +45,10 @@
     border-bottom: 1px solid var(--kirin-chrome-border);
 }
 
+.kirin-titlebar-collapsed {
+    --kirin-bar-start: var(--zui-space-sm);
+}
+
 .kirin-titlebar__overflow {
     flex-shrink: 0;
 }
