@@ -149,7 +149,7 @@ pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
         .starting_at(function)
         .is_some()
         .then(|| Inputs {
-            image: program.image.clone(),
+            image: program.id.clone(),
             address_space: program.address_space.clone(),
             function,
             isa: kirin_analysis::isa::at(program, function),
@@ -163,7 +163,7 @@ pub fn inputs(program: &Program, function: u64) -> Option<Inputs> {
 /// This is the counterpart of [`inputs`] for code outside every function.
 pub fn preview_inputs(program: &Program, run: &std::ops::Range<u64>) -> Inputs {
     Inputs {
-        image: program.image.clone(),
+        image: program.id.clone(),
         address_space: program.address_space.clone(),
         function: run.start,
         isa: kirin_analysis::isa::at(program, run.start),

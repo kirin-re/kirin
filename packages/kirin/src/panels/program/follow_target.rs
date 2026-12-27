@@ -15,7 +15,7 @@ const POPOVER_WIDTH: f32 = 380.0;
 /// Opens an anchored popover listing the outgoing targets of `context`'s selected address.
 pub fn show(context: ProgramContext) {
     let address = context.address();
-    let document = crate::project::knowledge::snapshot(&context.program.image);
+    let document = crate::project::knowledge::snapshot(&context.program.id);
     let rows = reference_listing::rows(
         &context.program,
         &context.references,

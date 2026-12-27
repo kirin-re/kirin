@@ -103,7 +103,7 @@ fn AnnotationForm(
             if submission.busy() {
                 return;
             }
-            let image = context.program.image.clone();
+            let image = context.program.id.clone();
             if let Err(error) = knowledge::require_revision(&image, document.revision()) {
                 submission.fail(error);
                 return;

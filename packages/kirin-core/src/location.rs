@@ -1,17 +1,17 @@
 //! Locations in programs.
 //!
-//! A [`Location`] is an address in one program image and one address space.
+//! A [`Location`] is an address in one program and one address space.
 //!
 //! A [`Selection`] is the cursor or the byte ranges that the user has selected. Every selection
 //! starts at a location.
 
 use serde::{Deserialize, Serialize};
 
-/// Address within a specific program image and address space.
+/// Address within a specific program and address space.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Location {
-    /// Content identity of the program image. It has the form `sha256:<hex>`.
-    pub image: String,
+    /// Content identity of the program. It has the form `sha256:<hex>`.
+    pub program: String,
     /// Name of the address space that contains `virtual_address`.
     ///
     /// Loaded programs use the space `ram`.
@@ -58,7 +58,7 @@ impl Selection {
     ///
     /// Sorts the ranges and merges the ones that overlap or touch.
     ///
-    /// The result starts at the first range and uses the image and address space of `start`.
+    /// The result starts at the first range and uses the program and address space of `start`.
     ///
     /// # Returns
     ///
@@ -155,7 +155,7 @@ mod tests {
     use super::*;
     fn location() -> Location {
         Location {
-            image: "test".into(),
+            program: "test".into(),
             address_space: "va".into(),
             virtual_address: 0,
         }

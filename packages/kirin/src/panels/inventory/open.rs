@@ -17,7 +17,7 @@ pub fn memory(context: Context, edit: Option<u64>) {
     // The latest context of the view, if it still shows the same program.
     let Some(mut current) = app.hub.contexts.with_untracked(|c| {
         c.get(&retained.source)
-            .filter(|c| c.program.image == retained.program.image)
+            .filter(|c| c.program.id == retained.program.id)
             .cloned()
     }) else {
         return;

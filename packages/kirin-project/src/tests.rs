@@ -29,16 +29,35 @@ impl Drop for Database {
     }
 }
 
-fn image(id: &str) -> ImageIdentity {
-    ImageIdentity {
+fn empty_source(id: &str) -> (SourceFile, &'static [u8]) {
+    (
+        SourceFile {
+            id: format!("sha256:{id}"),
+            name: id.into(),
+            size: 0,
+        },
+        &[],
+    )
+}
+
+fn image(id: &str) -> ProgramRecord {
+    ProgramRecord {
         id: id.into(),
-        original_path: "binary".into(),
-        sha256: "hash".into(),
+        name: id.into(),
         processor: "test".into(),
-        processor_version: "1".into(),
-        abi: "unknown".into(),
-        primary_source: None,
+        engine_version: "1".into(),
+        primary_source: format!("sha256:{id}"),
+        member: None,
+        raw_import: None,
+        analysis_options: None,
+        analysis_manual: false,
     }
+}
+
+fn program_for(id: &str, source: &SourceFile) -> ProgramRecord {
+    let mut record = image(id);
+    record.primary_source = source.id.clone();
+    record
 }
 
 fn change(image: &str, address: u64, before: Option<&str>, after: Option<&str>) -> Change {
@@ -49,7 +68,7 @@ fn change(image: &str, address: u64, before: Option<&str>, after: Option<&str>) 
     Change {
         key: AssertionKey {
             location: Location {
-                image: image.into(),
+                program: image.into(),
                 address_space: "ram".into(),
                 virtual_address: address,
             },
@@ -70,7 +89,12 @@ fn transaction(label: &str, changes: Vec<Change>) -> Transaction {
 #[test]
 fn snapshot_lookup_keeps_sql_and_deserialized_key_order() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[], &[image("a"), image("b")]).unwrap();
+    let mut store = Store::create(
+        &path.0,
+        &[empty_source("a"), empty_source("b")],
+        &[image("a"), image("b")],
+    )
+    .unwrap();
     let mut changes = Vec::new();
 
     for image in ["b", "a"] {
@@ -119,7 +143,12 @@ fn snapshot_lookup_keeps_sql_and_deserialized_key_order() {
 #[test]
 fn file_is_sqlite_and_unsigned_addresses_are_qualified_by_image() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[], &[image("a"), image("b")]).unwrap();
+    let mut store = Store::create(
+        &path.0,
+        &[empty_source("a"), empty_source("b")],
+        &[image("a"), image("b")],
+    )
+    .unwrap();
     let a = change("a", u64::MAX, None, Some("high_a"));
     let b = change("b", u64::MAX, None, Some("high_b"));
     store
@@ -134,13 +163,13 @@ fn file_is_sqlite_and_unsigned_addresses_are_qualified_by_image() {
     let store = Store::open(&path.0).unwrap();
     assert_eq!(store.assertion(&a.key).unwrap(), a.after);
     assert_eq!(store.assertion(&b.key).unwrap(), b.after);
-    assert_eq!(store.snapshot().unwrap().images.len(), 2);
+    assert_eq!(store.snapshot().unwrap().programs.len(), 2);
 }
 
 #[test]
 fn late_constraint_failure_rolls_back_changes_history_and_revision() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[], &[image("a")]).unwrap();
+    let mut store = Store::create(&path.0, &[empty_source("a")], &[image("a")]).unwrap();
     let valid = change("a", 1, None, Some("valid"));
     let bad = change("missing", 2, None, Some("invalid"));
     assert!(
@@ -165,7 +194,7 @@ fn late_constraint_failure_rolls_back_changes_history_and_revision() {
 #[test]
 fn independent_connections_cannot_both_commit_the_same_revision() {
     let path = Database::new();
-    drop(Store::create(&path.0, &[], &[image("a")]).unwrap());
+    drop(Store::create(&path.0, &[empty_source("a")], &[image("a")]).unwrap());
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
     let handles: Vec<_> = (0..2)
         .map(|i| {
@@ -196,7 +225,7 @@ fn independent_connections_cannot_both_commit_the_same_revision() {
 #[test]
 fn history_survives_reopen_and_new_edits_discard_the_redo_branch() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[], &[image("a")]).unwrap();
+    let mut store = Store::create(&path.0, &[empty_source("a")], &[image("a")]).unwrap();
     store
         .commit(
             0,
@@ -231,7 +260,7 @@ fn history_survives_reopen_and_new_edits_discard_the_redo_branch() {
 #[test]
 fn extension_payloads_are_namespaced_versioned_and_revision_checked() {
     let path = Database::new();
-    let mut store = Store::create(&path.0, &[], &[image("a")]).unwrap();
+    let mut store = Store::create(&path.0, &[empty_source("a")], &[image("a")]).unwrap();
     let data = ExtensionData {
         schema: 7,
         value: serde_json::json!({"unknown_field":[1,"retained"]}),
@@ -273,7 +302,6 @@ fn source(bytes: &[u8], name: &str) -> SourceFile {
     SourceFile {
         id: format!("sha256:{name}"),
         name: name.into(),
-        original_path: format!("/files/{name}"),
         size: bytes.len() as u64,
     }
 }
@@ -284,7 +312,7 @@ fn sources_are_embedded_deduplicated_and_streamed_back() {
     let firmware = vec![0x5au8; 3 << 20];
     let main = source(&firmware, "firmware");
     let mut primary = image("a");
-    primary.primary_source = Some(main.id.clone());
+    primary.primary_source = main.id.clone();
     let mut store = Store::create(&path.0, &[(main.clone(), &firmware)], &[primary]).unwrap();
     assert_eq!(store.revision().unwrap(), 0);
 
@@ -305,7 +333,7 @@ fn sources_are_embedded_deduplicated_and_streamed_back() {
     let snapshot = Store::open(&path.0).unwrap().snapshot().unwrap();
     assert_eq!(snapshot.sources, vec![main.clone(), second.clone()]);
     assert_eq!(
-        snapshot.images[0].primary_source.as_deref(),
+        Some(snapshot.programs[0].primary_source.as_str()),
         Some(main.id.as_str())
     );
     let mut read = Vec::new();
@@ -323,7 +351,7 @@ fn sources_are_embedded_deduplicated_and_streamed_back() {
     // A primary source must exist.
     let other = Database::new();
     let mut orphan = image("b");
-    orphan.primary_source = Some("sha256:missing".into());
+    orphan.primary_source = "sha256:missing".into();
     assert!(Store::create(&other.0, &[], &[orphan]).is_err());
     assert!(!other.0.exists());
 }
@@ -333,7 +361,8 @@ fn saving_writes_a_complete_copy_atomically() {
     let path = Database::new();
     let bytes = b"binary bytes".to_vec();
     let main = source(&bytes, "main");
-    let mut store = Store::create(&path.0, &[(main.clone(), &bytes)], &[image("a")]).unwrap();
+    let mut store =
+        Store::create(&path.0, &[(main.clone(), &bytes)], &[program_for("a", &main)]).unwrap();
     store
         .commit(
             0,
@@ -379,7 +408,8 @@ fn saving_over_existing_project_updates_in_place_without_replacing_file() {
     let path = Database::new();
     let bytes = vec![0x5au8; 256 * 1024];
     let main = source(&bytes, "main");
-    let mut store = Store::create(&path.0, &[(main.clone(), &bytes)], &[image("a")]).unwrap();
+    let mut store =
+        Store::create(&path.0, &[(main.clone(), &bytes)], &[program_for("a", &main)]).unwrap();
     let saved = Database::new();
     store.save_to(&saved.0).unwrap();
 
@@ -449,7 +479,7 @@ fn saving_over_unrelated_project_falls_back_to_compacted_copy() {
     let first = Store::create(
         &first_path.0,
         &[(first_source.clone(), &first_bytes)],
-        &[image("first")],
+        &[program_for("first", &first_source)],
     )
     .unwrap();
     let saved = Database::new();
@@ -461,7 +491,7 @@ fn saving_over_unrelated_project_falls_back_to_compacted_copy() {
     let second = Store::create(
         &second_path.0,
         &[(second_source.clone(), &second_bytes)],
-        &[image("second")],
+        &[program_for("second", &second_source)],
     )
     .unwrap();
     second.save_to(&saved.0).unwrap();

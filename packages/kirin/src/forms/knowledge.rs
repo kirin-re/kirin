@@ -6,6 +6,6 @@ use kirin_app::context::ProgramContext;
 ///
 /// The decode source is preferred. The source of the program view is the fallback.
 pub fn source(context: &ProgramContext) -> Option<std::path::PathBuf> {
-    crate::analysis::decode::source(&context.program.image)
+    crate::analysis::decode::source(&context.program.id)
         .or_else(|| crate::panels::program::source(context.source))
 }

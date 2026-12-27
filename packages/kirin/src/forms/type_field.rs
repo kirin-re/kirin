@@ -33,7 +33,7 @@ pub enum Part {
 ///
 /// The field is the member at position `index` of the structure or union `owner`.
 pub fn edit(context: ProgramContext, owner: TypeId, index: usize, part: Part) {
-    let image = context.program.image.clone();
+    let image = context.program.id.clone();
     let Some(document) = crate::project::knowledge::snapshot(&image) else {
         return;
     };
@@ -165,7 +165,7 @@ fn FieldForm(
         if submission.busy() {
             return;
         }
-        let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
+        let Some(document) = crate::project::knowledge::snapshot(&context.program.id) else {
             return;
         };
         let text = value.get_untracked().trim().to_owned();

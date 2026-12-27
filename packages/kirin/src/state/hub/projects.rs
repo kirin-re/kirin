@@ -43,15 +43,15 @@ pub enum Status {
 
 impl State {
     /// Returns the program `image` of the project, or `None` if the project has no such program.
-    pub fn program(&self, image: &str) -> Option<&ProjectProgram> {
-        self.programs.iter().find(|program| program.image == image)
+    pub fn program(&self, program_id: &str) -> Option<&ProjectProgram> {
+        self.programs.iter().find(|program| program.image == program_id)
     }
 
     /// Returns the program `image` of the project so that the caller can change its project record.
-    pub fn program_mut(&mut self, image: &str) -> Option<&mut ProjectProgram> {
+    pub fn program_mut(&mut self, program_id: &str) -> Option<&mut ProjectProgram> {
         self.programs
             .iter_mut()
-            .find(|program| program.image == image)
+            .find(|program| program.image == program_id)
     }
 
     /// Returns the project's program images in the order they were added.
@@ -102,16 +102,16 @@ impl State {
 pub struct Projects(Vec<State>);
 
 impl Projects {
-    pub fn get(&self, image: &str) -> Option<&State> {
-        self.0.iter().find(|state| state.program(image).is_some())
+    pub fn get(&self, program_id: &str) -> Option<&State> {
+        self.0.iter().find(|state| state.program(program_id).is_some())
     }
-    pub fn get_mut(&mut self, image: &str) -> Option<&mut State> {
+    pub fn get_mut(&mut self, program_id: &str) -> Option<&mut State> {
         self.0
             .iter_mut()
-            .find(|state| state.program(image).is_some())
+            .find(|state| state.program(program_id).is_some())
     }
-    pub fn contains_key(&self, image: &str) -> bool {
-        self.get(image).is_some()
+    pub fn contains_key(&self, program_id: &str) -> bool {
+        self.get(program_id).is_some()
     }
     /// Adds the project `state` and replaces any project that contains one of its programs.
     pub fn insert(&mut self, state: State) {
@@ -124,11 +124,11 @@ impl Projects {
     }
 
     /// Forgets the whole project that contains `image`.
-    pub fn remove(&mut self, image: &str) -> Option<State> {
+    pub fn remove(&mut self, program_id: &str) -> Option<State> {
         let index = self
             .0
             .iter()
-            .position(|state| state.program(image).is_some())?;
+            .position(|state| state.program(program_id).is_some())?;
         Some(self.0.remove(index))
     }
     /// Returns the first image and project of the main window `window`.

@@ -87,7 +87,7 @@ impl BoundContext {
             if self.retained.is_none() {
                 let location = selection.location();
                 if let Some(context) = contexts.values().find(|context| {
-                    context.program.image == location.image
+                    context.program.id == location.program
                         && context.program.address_space == location.address_space
                         && context.program.revision == *revision
                 }) {

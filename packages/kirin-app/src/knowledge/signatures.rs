@@ -190,7 +190,7 @@ impl Knowledge {
             .assertions()
             .filter(|(key, _)| {
                 key.property == SIGNATURE
-                    && key.location.image == program.image
+                    && key.location.program == program.id
                     && key.location.address_space == program.address_space
             })
             .filter_map(|(key, assertion)| {
@@ -373,7 +373,7 @@ impl Knowledge {
         selector: &str,
         ty: Option<&TypeExpr>,
     ) -> Result<Self, String> {
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || !program
                 .functions
@@ -413,7 +413,7 @@ impl Knowledge {
         selector: &str,
         ty: Option<&TypeExpr>,
     ) -> Result<(), String> {
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || !program
                 .functions

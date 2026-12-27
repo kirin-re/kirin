@@ -73,7 +73,7 @@ impl MemoryRegions {
     fn reveal(self, context: &ProgramContext, edit: bool) {
         let space = context.program.address_space.clone();
         let address = context.address();
-        self.0.request(&context.program.image, move |manager| {
+        self.0.request(&context.program.id, move |manager| {
             manager.editor.reveal(&space, address, edit);
         });
     }
@@ -125,7 +125,7 @@ fn files(document: &Knowledge, program: &Program) -> Vec<FileChoice> {
 impl Manager {
     fn new(context: ProgramContext) -> Self {
         let source = crate::panels::program::source(context.source);
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let document = crate::project::knowledge::snapshot(&image);
         let layout = document
             .as_ref()
@@ -176,7 +176,7 @@ impl Manager {
         App::get()
             .hub
             .contexts
-            .with(|c| c.values().any(|context| context.program.image == image))
+            .with(|c| c.values().any(|context| context.program.id == image))
     }
 
     fn source_open_untracked(self) -> bool {
@@ -184,7 +184,7 @@ impl Manager {
         App::get()
             .hub
             .contexts
-            .with_untracked(|c| c.values().any(|context| context.program.image == image))
+            .with_untracked(|c| c.values().any(|context| context.program.id == image))
     }
 
     /// Returns the program baseline as last published by analysis.
@@ -199,7 +199,7 @@ impl Manager {
             .or_else(|| {
                 App::get().hub.contexts.with(|c| {
                     c.values()
-                        .find(|context| context.program.image == image)
+                        .find(|context| context.program.id == image)
                         .map(|context| context.program.clone())
                 })
             })
@@ -215,7 +215,7 @@ impl Manager {
             .or_else(|| {
                 App::get().hub.contexts.with_untracked(|c| {
                     c.values()
-                        .find(|context| context.program.image == image)
+                        .find(|context| context.program.id == image)
                         .map(|context| context.program.clone())
                 })
             })

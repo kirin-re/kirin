@@ -38,7 +38,7 @@ pub fn open(workspace: Workspace, prepared: PreparedProgram, project: Option<Pat
 
 fn create(prepared: PreparedProgram) -> PanelId {
     if prepared.from_cache {
-        crate::analysis::decode::mark_cached(&prepared.view.program.image);
+        crate::analysis::decode::mark_cached(&prepared.view.program.id);
     }
     let id = kirin_app::identity::allocate();
     crate::panels::program::create(id, prepared.view, prepared.notes, Some(prepared.source));
@@ -52,7 +52,7 @@ pub fn show_program(workspace: Workspace, image: &str) {
     let app = App::get();
     let shown = app.hub.contexts.with_untracked(|c| {
         c.iter()
-            .find(|(_, context)| context.program.image == image)
+            .find(|(_, context)| context.program.id == image)
             .map(|(id, _)| *id)
     });
     if let Some(view) = shown {

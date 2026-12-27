@@ -35,7 +35,7 @@ impl Decompiler {
         let Some(context) = self.context.get() else {
             return Vec::new();
         };
-        let Some(document) = app.hub.knowledge(&context.program.image) else {
+        let Some(document) = app.hub.knowledge(&context.program.id) else {
             return Vec::new();
         };
         let key = (
@@ -123,7 +123,7 @@ impl Decompiler {
         else {
             return;
         };
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let Some(document) = knowledge::document(&image) else {
             return;
         };

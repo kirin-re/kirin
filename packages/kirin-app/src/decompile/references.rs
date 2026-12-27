@@ -17,7 +17,7 @@ pub use kirin_core::decompiler::identifiers::{Reference, Target};
 /// Returns no references if `result` comes from another image, address space, or program
 /// revision.
 pub fn resolve(result: &DecompilerOutput, program: &Program) -> Vec<Reference> {
-    if result.function.image != program.image
+    if result.function.program != program.id
         || result.function.address_space != program.address_space
         || result.revision != program.revision
     {

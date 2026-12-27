@@ -20,7 +20,7 @@ use super::{
     resolve_required_address, snapshot, tool,
 };
 
-pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value> {
+pub(super) fn descriptors(program_id_prop: &Value, addr_schema: &Value) -> Vec<Value> {
     let analysis_options_schema = json!({
         "type": "object",
         "description": "Analysis options patch. Omitted fields keep the program's current setting (or defaults on initial import).",
@@ -76,7 +76,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                 },
                 "required": ["address"]
@@ -87,14 +87,14 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             "Undo the most recent project transaction.",
             false,
             false,
-            json!({ "type": "object", "properties": { "image": image_prop } }),
+            json!({ "type": "object", "properties": { "program_id": program_id_prop } }),
         ),
         tool(
             "redo",
             "Redo the most recently undone project transaction.",
             false,
             false,
-            json!({ "type": "object", "properties": { "image": image_prop } }),
+            json!({ "type": "object", "properties": { "program_id": program_id_prop } }),
         ),
         tool(
             "open_project",
@@ -112,7 +112,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
         ),
         tool(
             "import_binary",
-            "Import a binary (ELF/PE/Mach-O, static archive, or raw image) into a new Kirin project or an existing open project, optionally running analysis and saving to a .kirin file (requires write mode).",
+            "Import a binary (ELF/PE/Mach-O, static archive, or raw program_id) into a new Kirin project or an existing open project, optionally running analysis and saving to a .kirin file (requires write mode).",
             false,
             false,
             json!({
@@ -172,7 +172,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "path": { "type": "string", "description": "Optional destination .kirin path (required for untitled projects or Save As)." }
                 }
             }),
@@ -185,7 +185,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "force": { "type": "boolean", "description": "Discard unsaved changes and close anyway (default false)." }
                 }
             }),
@@ -198,7 +198,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "options": analysis_options_schema,
                     "reanalyze": { "type": "boolean", "description": "Force a full reanalysis even if only SVD/signatures/folder/lanes changed (default false)." },
                     "wait": { "type": "boolean", "description": "Wait for analysis or option application to complete before returning (default true)." }
@@ -210,21 +210,21 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             "Check background analysis status, active analysis options, and function/peripheral counts for an open program.",
             true,
             false,
-            json!({ "type": "object", "properties": { "image": image_prop } }),
+            json!({ "type": "object", "properties": { "program_id": program_id_prop } }),
         ),
         tool(
             "cancel_analysis",
             "Cancel any in-flight background analysis for an open program (requires write mode).",
             false,
             false,
-            json!({ "type": "object", "properties": { "image": image_prop } }),
+            json!({ "type": "object", "properties": { "program_id": program_id_prop } }),
         ),
         tool(
             "list_seeds",
             "List user-defined disassembly/analysis seeds (addresses and optional ISA overrides) for an open program.",
             true,
             false,
-            json!({ "type": "object", "properties": { "image": image_prop } }),
+            json!({ "type": "object", "properties": { "program_id": program_id_prop } }),
         ),
         tool(
             "add_seed",
@@ -234,7 +234,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "isa": { "type": ["string", "null"], "enum": ["arm", "thumb", null], "description": "Optional instruction set for multi-ISA targets (e.g. \"arm\" or \"thumb\")." }
                 },
@@ -246,7 +246,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             "List analysis notes, warnings, unsupported-feature notices, and refusals recorded for an open program.",
             true,
             false,
-            json!({ "type": "object", "properties": { "image": image_prop } }),
+            json!({ "type": "object", "properties": { "program_id": program_id_prop } }),
         ),
         tool(
             "list_archive_members",
@@ -309,13 +309,13 @@ fn dispatch_project(name: &str, args: &Value, state: &ServerState) -> Result<Val
             }
             let snap = snapshot(args, state)?;
             let res = if name == "undo" {
-                state.bridge.undo(&snap.image)
+                state.bridge.undo(&snap.program_id)
             } else {
-                state.bridge.redo(&snap.image)
+                state.bridge.redo(&snap.program_id)
             }
             .map_err(ToolError::Failed)?;
             Ok(json!({
-                "image": res.image,
+                "program_id": res.program_id,
                 "action": name,
                 "revision": res.revision,
                 "label": res.label,
@@ -482,7 +482,7 @@ fn dispatch_project(name: &str, args: &Value, state: &ServerState) -> Result<Val
                 .map(std::path::PathBuf::from);
             let res = state
                 .bridge
-                .save_project(&snap.image, path)
+                .save_project(&snap.program_id, path)
                 .map_err(ToolError::Failed)?;
             serde_json::to_value(res).map_err(|e| ToolError::Failed(e.to_string()))
         }
@@ -494,7 +494,7 @@ fn dispatch_project(name: &str, args: &Value, state: &ServerState) -> Result<Val
             let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
             let res = state
                 .bridge
-                .close_project(&snap.image, force)
+                .close_project(&snap.program_id, force)
                 .map_err(ToolError::Failed)?;
             serde_json::to_value(res).map_err(|e| ToolError::Failed(e.to_string()))
         }
@@ -515,7 +515,7 @@ fn dispatch_project(name: &str, args: &Value, state: &ServerState) -> Result<Val
             let res = state
                 .bridge
                 .analyze_program(
-                    &snap.image,
+                    &snap.program_id,
                     AnalyzeProgramRequest {
                         options,
                         reanalyze,
@@ -529,7 +529,7 @@ fn dispatch_project(name: &str, args: &Value, state: &ServerState) -> Result<Val
             let snap = snapshot(args, state)?;
             let res = state
                 .bridge
-                .analysis_status(&snap.image)
+                .analysis_status(&snap.program_id)
                 .map_err(ToolError::Failed)?;
             serde_json::to_value(res).map_err(|e| ToolError::Failed(e.to_string()))
         }
@@ -543,7 +543,7 @@ fn handle_get_context(state: &ServerState) -> Result<Value, ToolError> {
     };
     let mut result = json!({
         "active": true,
-        "image": ctx.image,
+        "program_id": ctx.program_id,
         "name": ctx.name,
         "architecture": ctx.architecture,
         "address": hex(ctx.address),
@@ -553,7 +553,7 @@ fn handle_get_context(state: &ServerState) -> Result<Value, ToolError> {
             "length": end.saturating_sub(start),
         })),
     });
-    if let Ok(snap) = state.bridge.snapshot(Some(&ctx.image)) {
+    if let Ok(snap) = state.bridge.snapshot(Some(&ctx.program_id)) {
         let mut session = make_session(&snap, false);
         if let Return::Functions(FunctionReturn::Function(Some(func))) =
             session.answer(Call::Functions(FunctionCall::FunctionAt(ctx.address)))
@@ -569,15 +569,15 @@ fn handle_get_context(state: &ServerState) -> Result<Value, ToolError> {
 }
 
 fn handle_navigate(args: &Value, state: &ServerState) -> Result<Value, ToolError> {
-    let image = args.get("image").and_then(Value::as_str);
-    let snap = state.bridge.snapshot(image).map_err(ToolError::Failed)?;
+    let program_id = args.get("program_id").and_then(Value::as_str);
+    let snap = state.bridge.snapshot(program_id).map_err(ToolError::Failed)?;
     let address = resolve_required_address(args, "address", &snap)?;
     let res = state
         .bridge
-        .navigate(Some(&snap.image), address)
+        .navigate(Some(&snap.program_id), address)
         .map_err(ToolError::Failed)?;
     Ok(json!({
-        "image": res.image,
+        "program_id": res.program_id,
         "address": hex(res.address),
     }))
 }
@@ -589,10 +589,10 @@ fn handle_cancel_analysis(args: &Value, state: &ServerState) -> Result<Value, To
     let snap = snapshot(args, state)?;
     let cancelled = state
         .bridge
-        .cancel_analysis(&snap.image)
+        .cancel_analysis(&snap.program_id)
         .map_err(ToolError::Failed)?;
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "cancelled": cancelled,
     }))
 }
@@ -607,7 +607,7 @@ fn handle_list_seeds(snap: &ProgramSnapshot) -> Result<Value, ToolError> {
         .map(|(&addr, isa)| json!({ "address": hex(addr), "isa": isa }))
         .collect();
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "count": items.len(),
         "seeds": items,
     }))
@@ -635,7 +635,7 @@ fn handle_add_seed(args: &Value, state: &ServerState) -> Result<Value, ToolError
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, _source| {
                 let expected = knowledge.revision();
                 knowledge.add_seed(expected, &program, address, isa)
@@ -643,7 +643,7 @@ fn handle_add_seed(args: &Value, state: &ServerState) -> Result<Value, ToolError
         )
         .map_err(ToolError::Failed)?;
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "address": hex(address),
         "isa": isa_out,
         "revision": revision,
@@ -654,10 +654,10 @@ fn handle_list_analysis_notes(args: &Value, state: &ServerState) -> Result<Value
     let snap = snapshot(args, state)?;
     let notes = state
         .bridge
-        .analysis_notes(&snap.image)
+        .analysis_notes(&snap.program_id)
         .map_err(ToolError::Failed)?;
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "count": notes.len(),
         "notes": notes,
     }))

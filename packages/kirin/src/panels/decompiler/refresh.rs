@@ -22,7 +22,7 @@ pub(crate) fn publish_signature(result: &DecompilerOutput) {
         return;
     };
     let key = (
-        result.function.image.clone(),
+        result.function.program.clone(),
         result.function.virtual_address,
     );
     let unchanged = app
@@ -94,7 +94,7 @@ impl Decompiler {
 
         let knowledge = context
             .as_ref()
-            .and_then(|c| app.hub.knowledge(&c.program.image));
+            .and_then(|c| app.hub.knowledge(&c.program.id));
         let annotation_revision = knowledge.as_ref().map(|k| k.revision());
         let previous_source = self.inner.with_value(|inner| inner.previous_source);
         self.inner
@@ -112,7 +112,7 @@ impl Decompiler {
                         owners.get(&c.source) == Some(&self.id),
                     )
                 })
-                .map(|entry| (c.program.image.clone(), c.program.revision, entry))
+                .map(|entry| (c.program.id.clone(), c.program.revision, entry))
         });
         // Code outside every function is previewed from where it starts.
         let preview = context
@@ -122,7 +122,7 @@ impl Decompiler {
         let key = key.or_else(|| {
             let c = context.as_ref()?;
             let run = preview.as_ref()?;
-            Some((c.program.image.clone(), c.program.revision, run.start))
+            Some((c.program.id.clone(), c.program.revision, run.start))
         });
         // Without a function, the message depends on what the selection is. It changes as analysis
         // decodes more code.
@@ -424,7 +424,7 @@ impl Decompiler {
             return;
         };
         let owners = app.hub.selection_owners.get_value();
-        if result.function.image != context.program.image
+        if result.function.program != context.program.id
             || result.revision != context.program.revision
             || decompile::function_for_address(
                 &context.program,

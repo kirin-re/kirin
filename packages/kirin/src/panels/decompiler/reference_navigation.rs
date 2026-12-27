@@ -55,7 +55,7 @@ impl Decompiler {
         if let Some(cached) = cached {
             return Some(cached);
         }
-        let knowledge = crate::project::knowledge::snapshot(&context.program.image);
+        let knowledge = crate::project::knowledge::snapshot(&context.program.id);
         let mut followable = references::resolve(&result, &context.program);
         // Tokens not linked by the result's evidence are looked up by name (e.g. a function found
         // after decompiling) and by numeric address.

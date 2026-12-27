@@ -389,13 +389,13 @@ fn active_working_dir(app: &App) -> Option<PathBuf> {
             app.hub.contexts.with_untracked(|ctxs| {
                 recent
                     .into_iter()
-                    .find_map(|panel_id| ctxs.get(&panel_id).map(|c| c.program.image.clone()))
+                    .find_map(|panel_id| ctxs.get(&panel_id).map(|c| c.program.id.clone()))
             })
         })
         .or_else(|| {
             app.hub
                 .contexts
-                .with_untracked(|ctxs| ctxs.values().next().map(|c| c.program.image.clone()))
+                .with_untracked(|ctxs| ctxs.values().next().map(|c| c.program.id.clone()))
         })?;
     app.hub.projects.with_untracked(|projects| {
         let state = projects.get(&active_image)?;

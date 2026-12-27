@@ -298,7 +298,7 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: SymbolRename<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        if edit.baseline.function.image != program.image
+        if edit.baseline.function.program != program.id
             || edit.baseline.function.address_space != program.address_space
             || edit.baseline.revision != program.revision
         {
@@ -353,7 +353,7 @@ impl DecompileRequest {
         baseline: &DecompilerOutput,
         text: &str,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
             || !program
@@ -408,7 +408,7 @@ impl DecompileRequest {
         baseline: &DecompilerOutput,
         name: &str,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
             || !program
@@ -473,7 +473,7 @@ impl DecompileRequest {
         knowledge: &crate::knowledge::Knowledge,
         edit: CommentEdit<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
-        if edit.baseline.function.image != program.image
+        if edit.baseline.function.program != program.id
             || edit.baseline.function.address_space != program.address_space
             || edit.baseline.revision != program.revision
             || !edit
@@ -562,7 +562,7 @@ impl DecompileRequest {
             index,
             name,
         } = edit;
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
         {
@@ -631,7 +631,7 @@ impl DecompileRequest {
             index,
             name,
         } = edit;
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
         {
@@ -917,7 +917,7 @@ impl DecompileRequest {
         retype: LocalRetype<'_>,
     ) -> Result<(crate::knowledge::Knowledge, Decompilation), String> {
         let baseline = retype.baseline;
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
         {
@@ -983,7 +983,7 @@ impl DecompileRequest {
             region,
             text,
         } = edit;
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
         {

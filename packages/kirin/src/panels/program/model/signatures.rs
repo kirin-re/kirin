@@ -16,9 +16,9 @@ pub(super) fn start(model: ProgramModel) {
     // Program and knowledge revision used to format the headings.
     let key = Memo::new(move |_| {
         let program = model.program.get();
-        let knowledge = app.hub.knowledge(&program.image)?;
+        let knowledge = app.hub.knowledge(&program.id)?;
         Some((
-            program.image.clone(),
+            program.id.clone(),
             program.address_space.clone(),
             program.revision,
             knowledge.revision(),
@@ -34,7 +34,7 @@ pub(super) fn start(model: ProgramModel) {
             return;
         };
         let program = model.program_untracked();
-        let Some(knowledge) = crate::project::knowledge::snapshot(&program.image) else {
+        let Some(knowledge) = crate::project::knowledge::snapshot(&program.id) else {
             return;
         };
         let request = DeclarationRequest::default();

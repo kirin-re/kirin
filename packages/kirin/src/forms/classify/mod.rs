@@ -48,7 +48,7 @@ pub fn target_ranges(
 ///
 /// Restoring automatic analysis there would change those bytes.
 pub fn has_override(context: &ProgramContext, ranges: &[Range<u64>]) -> bool {
-    crate::project::knowledge::snapshot(&context.program.image).is_some_and(|document| {
+    crate::project::knowledge::snapshot(&context.program.id).is_some_and(|document| {
         document
             .classifications(&context.program)
             .is_ok_and(|classified| {
@@ -92,7 +92,7 @@ pub fn apply_to_selection(
     at: Option<WindowId>,
 ) {
     let app = App::get();
-    let Some(document) = crate::project::knowledge::document(&context.program.image) else {
+    let Some(document) = crate::project::knowledge::document(&context.program.id) else {
         app.notifications
             .show(at, Tone::Warning, tr!("project-busy"));
         return;
@@ -148,7 +148,7 @@ pub fn seed(
 ) {
     let address = context.address();
     let program = context.program;
-    crate::forms::function::commit(program.image.clone(), at, move || {
+    crate::forms::function::commit(program.id.clone(), at, move || {
         document.add_seed(document.revision(), &program, address, isa)
     });
 }
@@ -173,7 +173,7 @@ impl Edit {
             ranges,
         } = self;
         let program = context.program;
-        crate::forms::function::commit(program.image.clone(), at, move || {
+        crate::forms::function::commit(program.id.clone(), at, move || {
             apply(&document, &program, source.as_deref(), &ranges, kind)
         });
     }

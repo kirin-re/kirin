@@ -95,11 +95,11 @@ fn copy(model: ProgramModel, clipboard: Option<&Clipboards>, here: Option<Window
             v.navigation.current.selection.clone(),
         )
     });
-    let knowledge = crate::project::knowledge::snapshot(&program.image);
+    let knowledge = crate::project::knowledge::snapshot(&program.id);
     let pcode = (model.representation.get_untracked() == kirin_app::pcode::Representation::Pcode)
         .then(|| {
             app.hub
-                .pcode_for_untracked(&program.image, program.revision)
+                .pcode_for_untracked(&program.id, program.revision)
         })
         .flatten();
     let put = |text: String| {

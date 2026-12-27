@@ -143,7 +143,7 @@ pub fn mcp_tool_descriptors_for(read_only: bool) -> Vec<Value> {
 
 /// Returns all MCP tool descriptors regardless of read-only mode.
 pub fn mcp_tool_descriptors() -> Vec<Value> {
-    let image_prop = json!({
+    let program_id_prop = json!({
         "type": "string",
         "description": "Optional program image ID from list_programs. Defaults to the currently focused program."
     });
@@ -155,12 +155,12 @@ pub fn mcp_tool_descriptors() -> Vec<Value> {
     });
 
     let mut tools = Vec::new();
-    tools.extend(project::descriptors(&image_prop, &addr_schema));
-    tools.extend(memory::descriptors(&image_prop, &addr_schema));
-    tools.extend(program::descriptors(&image_prop, &addr_schema));
-    tools.extend(decompile::descriptors(&image_prop, &addr_schema));
-    tools.extend(types::descriptors(&image_prop, &addr_schema));
-    tools.extend(export::descriptors(&image_prop, &addr_schema));
+    tools.extend(project::descriptors(&program_id_prop, &addr_schema));
+    tools.extend(memory::descriptors(&program_id_prop, &addr_schema));
+    tools.extend(program::descriptors(&program_id_prop, &addr_schema));
+    tools.extend(decompile::descriptors(&program_id_prop, &addr_schema));
+    tools.extend(types::descriptors(&program_id_prop, &addr_schema));
+    tools.extend(export::descriptors(&program_id_prop, &addr_schema));
     tools
 }
 
@@ -188,8 +188,8 @@ pub(crate) fn dispatch(name: &str, args: &Value, state: &ServerState) -> Result<
 }
 
 pub(super) fn snapshot(args: &Value, state: &ServerState) -> Result<ProgramSnapshot, ToolError> {
-    let image = args.get("image").and_then(Value::as_str);
-    state.bridge.snapshot(image).map_err(ToolError::Failed)
+    let program_id = args.get("program_id").and_then(Value::as_str);
+    state.bridge.snapshot(program_id).map_err(ToolError::Failed)
 }
 
 pub(super) fn make_session<'a>(snap: &'a ProgramSnapshot, allow_edits: bool) -> Session<'a> {
@@ -204,7 +204,7 @@ pub(super) fn make_session<'a>(snap: &'a ProgramSnapshot, allow_edits: bool) -> 
 }
 
 pub(super) fn commit_session(
-    image: &str,
+    program_id: &str,
     session: Session<'_>,
     mut payload: Value,
     state: &ServerState,
@@ -216,14 +216,14 @@ pub(super) fn commit_session(
         Some(
             state
                 .bridge
-                .commit_batch(image, batch)
+                .commit_batch(program_id, batch)
                 .map_err(ToolError::Failed)?,
         )
     };
     if let Some(obj) = payload.as_object_mut() {
-        obj.insert("image".into(), json!(image));
+        obj.insert("program_id".into(), json!(program_id));
         if let Some(c) = commit {
-            state.events.notify_program_updated(image);
+            state.events.notify_program_updated(program_id);
             obj.insert("committed".into(), json!(true));
             obj.insert("revision".into(), json!(c.revision));
             obj.insert("changes".into(), json!(c.changes));

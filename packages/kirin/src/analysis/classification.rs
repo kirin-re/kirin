@@ -89,18 +89,18 @@ fn service() -> Classification {
 
 /// Returns the composed program that views of `image` should show, or `None` before one has been
 /// prepared.
-pub fn current(image: &str) -> Option<Shared<Prepared>> {
-    service().results.with(|r| r.get(image).cloned())
+pub fn current(program_id: &str) -> Option<Shared<Prepared>> {
+    service().results.with(|r| r.get(program_id).cloned())
 }
 
 /// Returns `true` while the classification of `image` is being prepared. This read is tracked.
-pub fn running(image: &str) -> bool {
-    service().running.with(|r| r.contains(image))
+pub fn running(program_id: &str) -> bool {
+    service().running.with(|r| r.contains(program_id))
 }
 
 /// Returns `true` while the classification of `image` is being prepared without tracking.
-pub fn running_untracked(image: &str) -> bool {
-    service().running.with_untracked(|r| r.contains(image))
+pub fn running_untracked(program_id: &str) -> bool {
+    service().running.with_untracked(|r| r.contains(program_id))
 }
 
 /// Builds the view that a program view adopts from `prepared`.
@@ -128,9 +128,9 @@ pub async fn project(
     if !previous.listing.has_changed_folds() {
         return Some(view);
     }
-    let image = previous.program.image.clone();
-    let baseline = baseline_revision(&image);
-    let knowledge = crate::project::knowledge::snapshot(&image).map(|k| k.revision());
+    let program_id = previous.program.id.clone();
+    let baseline = baseline_revision(&program_id);
+    let knowledge = crate::project::knowledge::snapshot(&program_id).map(|k| k.revision());
     let expected = Arc::downgrade(&prepared.0);
     let view = zgui::reactive::blocking(move || {
         view.keep_folds(&previous);
@@ -140,42 +140,42 @@ pub async fn project(
     })
     .await;
     let still = service().results.with_untracked(|r| {
-        r.get(&image)
+        r.get(&program_id)
             .is_some_and(|result| expected.ptr_eq(&Arc::downgrade(&result.0)))
-    }) && !running_untracked(&image)
-        && baseline_revision(&image) == baseline
-        && crate::project::knowledge::snapshot(&image).map(|k| k.revision()) == knowledge
+    }) && !running_untracked(&program_id)
+        && baseline_revision(&program_id) == baseline
+        && crate::project::knowledge::snapshot(&program_id).map(|k| k.revision()) == knowledge
         && still_current();
     still.then_some(view)
 }
 
-fn baseline_revision(image: &str) -> Option<u64> {
+fn baseline_revision(program_id: &str) -> Option<u64> {
     App::get()
         .hub
         .baselines
-        .with_untracked(|b| b.get(image).map(|b| b.view.program.revision))
+        .with_untracked(|b| b.get(program_id).map(|b| b.view.program.revision))
 }
 
 /// Forgets the classification of `image` and cancels its worker.
 ///
 /// Returns the snapshots of the classification. The caller drops them off the UI thread.
-pub(crate) fn remove(image: &str) -> Option<impl Send + 'static> {
+pub(crate) fn remove(program_id: &str) -> Option<impl Send + 'static> {
     let service = service();
     let state = service
         .states
-        .try_update_value(|s| s.remove(image))
+        .try_update_value(|s| s.remove(program_id))
         .flatten();
     if let Some(state) = &state {
         state.cancel();
     }
-    let result = if service.results.with_untracked(|r| r.contains_key(image)) {
+    let result = if service.results.with_untracked(|r| r.contains_key(program_id)) {
         let mut result = None;
-        service.results.update(|r| result = r.remove(image));
+        service.results.update(|r| result = r.remove(program_id));
         result
     } else {
         None
     };
-    set_running(service, image, false);
+    set_running(service, program_id, false);
     let parts: Vec<Arc<dyn std::any::Any + Send + Sync>> = state
         .and_then(|mut s| s.result.take())
         .into_iter()
@@ -194,15 +194,15 @@ pub(crate) fn cancel_all() {
     });
 }
 
-fn set_running(service: Classification, image: &str, running: bool) {
-    if service.running.with_untracked(|r| r.contains(image)) == running {
+fn set_running(service: Classification, program_id: &str, running: bool) {
+    if service.running.with_untracked(|r| r.contains(program_id)) == running {
         return;
     }
     service.running.update(|r| {
         if running {
-            r.insert(image.to_owned());
+            r.insert(program_id.to_owned());
         } else {
-            r.remove(image);
+            r.remove(program_id);
         }
     });
     let any = service.running.with_untracked(|r| !r.is_empty());
@@ -215,22 +215,22 @@ fn set_running(service: Classification, image: &str, running: bool) {
 ///
 /// Starts a classification when the baseline or the knowledge changed since the last one. A running
 /// classification whose inputs became stale is cancelled.
-pub(crate) fn refresh(image: &str) {
+pub(crate) fn refresh(program_id: &str) {
     let app = App::get();
     let service = app.classification;
     let hub = app.hub;
-    let Some(document) = crate::project::knowledge::snapshot(image) else {
+    let Some(document) = crate::project::knowledge::snapshot(program_id) else {
         return;
     };
     let Some(revision) = hub
         .baselines
-        .with_untracked(|b| b.get(image).map(|b| b.view.program.revision))
+        .with_untracked(|b| b.get(program_id).map(|b| b.view.program.revision))
     else {
         return;
     };
     let key = (revision, document.revision());
     let busy = service.states.with_value(|s| {
-        let state = s.get(image)?;
+        let state = s.get(program_id)?;
         if state.running {
             if let Some((_, pending_key, request)) = &state.pending
                 && *pending_key != key
@@ -246,13 +246,13 @@ pub(crate) fn refresh(image: &str) {
     }
     // The baseline is cloned only after the checks above, because the driver runs on every
     // selection change.
-    let Some(baseline) = hub.baselines.with_untracked(|b| b.get(image).cloned()) else {
+    let Some(baseline) = hub.baselines.with_untracked(|b| b.get(program_id).cloned()) else {
         return;
     };
     let request = ClassificationRequest::default();
     let request_id = kirin_app::identity::allocate();
     let Some((revision, previous)) = service.states.try_update_value(|s| {
-        let state = s.entry(image.to_owned()).or_default();
+        let state = s.entry(program_id.to_owned()).or_default();
         state.running = true;
         state.pending = Some((request_id, key, request.clone()));
         (
@@ -262,9 +262,9 @@ pub(crate) fn refresh(image: &str) {
     }) else {
         return;
     };
-    set_running(service, image, true);
-    let source = crate::analysis::decode::source(image);
-    let image = image.to_owned();
+    set_running(service, program_id, true);
+    let source = crate::analysis::decode::source(program_id);
+    let program_id = program_id.to_owned();
     tasks::run(async move {
         let worker = request.clone();
         let result = zgui::reactive::blocking(move || {
@@ -278,23 +278,23 @@ pub(crate) fn refresh(image: &str) {
             )
         })
         .await;
-        publish(&image, request_id, key, result);
+        publish(&program_id, request_id, key, result);
         app.decode.wake();
     });
 }
 
-fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Prepared>, String>) {
+fn publish(program_id: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Prepared>, String>) {
     let app = App::get();
     let service = app.classification;
     let hub = app.hub;
     let baseline_revision = hub
         .baselines
-        .with_untracked(|b| b.get(image).map(|b| b.view.program.revision));
-    let knowledge_revision = crate::project::knowledge::snapshot(image).map(|d| d.revision());
+        .with_untracked(|b| b.get(program_id).map(|b| b.view.program.revision));
+    let knowledge_revision = crate::project::knowledge::snapshot(program_id).map(|d| d.revision());
     // Only the state that started this request may publish it, because a closed and reopened image
     // may have the same revisions.
     let current = service.states.with_value(|s| {
-        s.get(image)
+        s.get(program_id)
             .is_some_and(|state| state.owns_request(request_id))
     });
     if !current {
@@ -302,12 +302,12 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
         return;
     }
     service.states.update_value(|s| {
-        if let Some(state) = s.get_mut(image) {
+        if let Some(state) = s.get_mut(program_id) {
             state.running = false;
             state.pending = None;
         }
     });
-    set_running(service, image, false);
+    set_running(service, program_id, false);
     if baseline_revision != Some(key.0) || knowledge_revision != Some(key.1) {
         // A rejected result can be as large as a published one, so it is retired off the UI thread.
         crate::state::retire::retire(result.into_iter().map(|r| r as _));
@@ -318,7 +318,7 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
             let old = service
                 .states
                 .try_update_value(|s| {
-                    let state = s.get_mut(image)?;
+                    let state = s.get_mut(program_id)?;
                     state.key = Some(key);
                     state.revision = state.revision.max(result.view.program.revision);
                     state.result.replace(result.clone())
@@ -331,7 +331,7 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
             hub.contexts.update(|contexts| {
                 for context in contexts
                     .values_mut()
-                    .filter(|context| context.program.image == image)
+                    .filter(|context| context.program.id == program_id)
                 {
                     replaced.push(std::mem::replace(
                         &mut context.program,
@@ -347,7 +347,7 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
             let mut old = None;
             service
                 .results
-                .update(|r| old = r.insert(image.to_owned(), Shared::new(result)));
+                .update(|r| old = r.insert(program_id.to_owned(), Shared::new(result)));
             if let Some(old) = old {
                 crate::state::retire::retire([old.0 as _]);
             }
@@ -356,7 +356,7 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
             let old = service
                 .states
                 .try_update_value(|s| {
-                    let state = s.get_mut(image)?;
+                    let state = s.get_mut(program_id)?;
                     state.key = Some(key);
                     state.result.take()
                 })
@@ -365,7 +365,7 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
                 crate::state::retire::retire([old as _]);
             }
             service.failed.emit(&Failed {
-                image: image.to_owned(),
+                image: program_id.to_owned(),
                 error,
             });
         }
@@ -375,9 +375,9 @@ fn publish(image: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Pre
 /// Calls `listener` with the error whenever classification fails for `image`.
 ///
 /// The listener is removed when the reactive owner that called this function is cleaned up.
-pub fn on_failed(image: String, listener: impl Fn(&str) + 'static) {
+pub fn on_failed(program_id: String, listener: impl Fn(&str) + 'static) {
     App::get().classification.failed.listen(move |failed| {
-        if failed.image == image {
+        if failed.image == program_id {
             listener(&failed.error);
         }
     });

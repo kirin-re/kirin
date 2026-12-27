@@ -82,7 +82,7 @@ pub fn tokens(
     knowledge: Option<&Knowledge>,
     resolved: &[Reference],
 ) -> Vec<Token> {
-    if result.function.image != program.image
+    if result.function.program != program.id
         || result.function.address_space != program.address_space
     {
         return Vec::new();

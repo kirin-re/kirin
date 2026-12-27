@@ -23,7 +23,7 @@ use super::{
     resolve_optional_address, resolve_required_address, snapshot, tool,
 };
 
-pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value> {
+pub(super) fn descriptors(program_id_prop: &Value, addr_schema: &Value) -> Vec<Value> {
     vec![
         tool(
             "list_raw_targets",
@@ -43,7 +43,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             "Inspect the full memory layout of an open program: regions, backing sources/offsets, R/W/X/MMIO flags, overlays, analysis exclusions, and embedded project sources.",
             true,
             false,
-            json!({ "type": "object", "properties": { "image": image_prop } }),
+            json!({ "type": "object", "properties": { "program_id": program_id_prop } }),
         ),
         tool(
             "set_memory_regions",
@@ -53,7 +53,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "restore": { "type": "boolean", "description": "Restore the loader's original memory layout (default false)." },
                     "blocks": {
                         "type": "array",
@@ -87,7 +87,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "path": { "type": "string", "description": "Path to the binary file to embed into the project." }
                 },
                 "required": ["path"]
@@ -101,7 +101,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "length": { "type": "integer", "minimum": 1, "maximum": MAX_READ_BYTES }
                 },
@@ -116,7 +116,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "encoding": { "type": "string", "enum": ["ascii", "utf8", "utf16"], "default": "utf8" },
                     "max_bytes": { "type": "integer", "minimum": 1, "maximum": MAX_READ_BYTES, "default": 512 }
@@ -132,7 +132,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "count": { "type": "integer", "minimum": 1, "maximum": 256, "default": 16 }
                 },
@@ -147,7 +147,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "start": addr_schema,
                     "filter": { "type": "string" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
@@ -162,7 +162,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema
                 },
                 "required": ["address"]
@@ -176,7 +176,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "query": { "type": "string", "description": "Case-insensitive substring to match (empty lists strings)" },
                     "offset": { "type": "integer", "minimum": 0 },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
@@ -191,7 +191,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "pattern": { "type": "string" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
                 },
@@ -206,7 +206,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
                 }
             }),
@@ -219,7 +219,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "ranges": {
                         "type": "array",
                         "items": {
@@ -376,7 +376,7 @@ fn handle_list_memory_regions(snap: &ProgramSnapshot) -> Result<Value, ToolError
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "address_space": snap.program.address_space,
         "custom_layout": is_custom,
         "blocks": blocks,
@@ -483,7 +483,7 @@ fn handle_set_memory_regions(args: &Value, state: &ServerState) -> Result<Value,
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, source| {
                 let expected = knowledge.revision();
                 knowledge.edit_memory_layout(expected, &program, source.as_deref(), new_layout)
@@ -492,7 +492,7 @@ fn handle_set_memory_regions(args: &Value, state: &ServerState) -> Result<Value,
         .map_err(ToolError::Failed)?;
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "restored": restore,
         "blocks_count": block_count,
         "revision": revision,
@@ -516,7 +516,7 @@ fn handle_embed_source_file(args: &Value, state: &ServerState) -> Result<Value, 
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, _program, _source| {
                 let (next, source_file) = crate::project::add_source(&knowledge, &path)?;
                 *embedded_slot.lock().unwrap() = Some(source_file);
@@ -527,7 +527,7 @@ fn handle_embed_source_file(args: &Value, state: &ServerState) -> Result<Value, 
 
     let source_file = embedded.lock().unwrap().take();
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "revision": revision,
         "source": source_file.map(|s| json!({
             "id": s.id,
@@ -570,7 +570,7 @@ fn handle_read_memory(args: &Value, snap: &ProgramSnapshot) -> Result<Value, Too
         })
         .collect();
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "address": hex(address),
         "length": bytes.len(),
         "hex": hex_str,
@@ -636,7 +636,7 @@ fn handle_read_string(args: &Value, snap: &ProgramSnapshot) -> Result<Value, Too
     };
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "address": hex(address),
         "encoding": encoding,
         "text": text,
@@ -718,7 +718,7 @@ fn handle_read_pointers(args: &Value, snap: &ProgramSnapshot) -> Result<Value, T
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "address": hex(address),
         "pointer_size": ptr_size,
         "entries": entries,
@@ -768,7 +768,7 @@ fn handle_list_data(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolE
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "items": out,
         "truncated": truncated,
     }))
@@ -789,7 +789,7 @@ fn handle_get_data(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolEr
         )));
     };
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "address": hex(item.address),
         "length": item.length,
         "label": item.label,
@@ -857,7 +857,7 @@ fn handle_search_strings(args: &Value, snap: &ProgramSnapshot) -> Result<Value, 
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "total": total,
         "offset": offset,
         "strings": matched,
@@ -904,7 +904,7 @@ fn handle_search_bytes(args: &Value, snap: &ProgramSnapshot) -> Result<Value, To
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "matches": matches,
         "truncated": truncated,
     }))
@@ -935,7 +935,7 @@ fn handle_list_classifications(args: &Value, snap: &ProgramSnapshot) -> Result<V
         })
         .collect();
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "total": total,
         "truncated": total > items.len(),
         "classifications": items,
@@ -1044,7 +1044,7 @@ fn handle_classify_ranges(args: &Value, state: &ServerState) -> Result<Value, To
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, _source| {
                 let expected = knowledge.revision();
                 knowledge.classify_ranges(expected, &program, &ranges, classification)
@@ -1053,7 +1053,7 @@ fn handle_classify_ranges(args: &Value, state: &ServerState) -> Result<Value, To
         .map_err(ToolError::Failed)?;
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "ranges_count": count,
         "revision": revision,
     }))

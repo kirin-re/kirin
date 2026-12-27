@@ -86,20 +86,14 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
         .snapshot()
         .unwrap();
 
+    assert_ne!(snapshot.programs[0].id, raw.source_identity);
     assert_eq!(
-        snapshot.images[0].sha256,
-        raw.source_identity.strip_prefix("sha256:").unwrap()
+        snapshot.programs[0].primary_source.as_str(),
+        raw.source_identity.as_str()
     );
-    assert_ne!(snapshot.images[0].id, raw.source_identity);
-    assert_eq!(
-        snapshot.images[0].primary_source.as_deref(),
-        Some(raw.source_identity.as_str())
-    );
-    assert_eq!(
-        snapshot.extensions["kirin.raw-import"].value["images"][&opened.program.image]["regions"]
-            [0]["address"],
-        0x4000
-    );
+    let stored_raw: serde_json::Value =
+        serde_json::from_str(snapshot.programs[0].raw_import.as_deref().unwrap()).unwrap();
+    assert_eq!(stored_raw["regions"][0]["address"], 0x4000);
 
     let mut layout = kirin_app::memory::layout::Layout::from_program(&opened.program);
     layout.blocks[0].name = "Code".into();

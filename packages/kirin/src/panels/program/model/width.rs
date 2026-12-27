@@ -61,10 +61,10 @@ pub(super) fn start(model: ProgramModel) {
     let app = App::get();
     let key = Memo::new(move |_| {
         let program = model.program.get();
-        let knowledge = app.hub.knowledge(&program.image).map(|k| k.revision());
+        let knowledge = app.hub.knowledge(&program.id).map(|k| k.revision());
         let comments = app.prefs.values.with(|p| p.linear_comments);
         let pcode = (model.representation.get() == Representation::Pcode)
-            .then(|| app.hub.pcode_for(&program.image, program.revision))
+            .then(|| app.hub.pcode_for(&program.id, program.revision))
             .flatten()
             .map(Shared::new);
         (
@@ -83,7 +83,7 @@ pub(super) fn start(model: ProgramModel) {
         }
         model.width.update(|w| w.ready = false);
         let (program, listing, _, comments, pcode) = requested.clone();
-        let knowledge = crate::project::knowledge::snapshot(&program.image);
+        let knowledge = crate::project::knowledge::snapshot(&program.id);
         let pcode = pcode.map(|p| p.0);
         let request = WidthRequest::default();
         running.set_value(Some(request.clone()));

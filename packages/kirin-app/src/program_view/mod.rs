@@ -238,7 +238,7 @@ impl ProgramView {
     pub fn restore_navigation(&mut self, mut navigation: Navigation) {
         let valid = |visit: &crate::navigation::Visit| {
             let selection = &visit.selection;
-            selection.location().image == self.program.image
+            selection.location().program == self.program.id
                 && selection.location().address_space == self.program.address_space
                 && if selection.is_range() {
                     selection
@@ -330,7 +330,7 @@ impl ProgramView {
     /// any of its ranges is invalid or unmapped. The current selection is then unchanged.
     pub fn select_selection(&mut self, selection: Selection) -> Result<(), &'static str> {
         let location = selection.location();
-        if location.image != self.program.image
+        if location.program != self.program.id
             || location.address_space != self.program.address_space
         {
             return Err("Selection belongs to another image or address space");

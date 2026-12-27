@@ -79,7 +79,7 @@ pub fn register() {
             };
             let program = context.program;
             let target = crate::analysis::runs::Target {
-                image: program.image.clone(),
+                image: program.id.clone(),
                 name: program.name.clone(),
                 source,
                 program,
@@ -88,7 +88,7 @@ pub fn register() {
             analysis_options::ask(window, vec![target]);
         },
         move |invocation: &Invocation| match App::get().hub.active_context(invocation.window) {
-            Some(context) if crate::analysis::runs::running(&context.program.image) => {
+            Some(context) if crate::analysis::runs::running(&context.program.id) => {
                 CommandState::disabled(tr!("form-program-analyzing"))
             }
             _ => CommandState::READY,
@@ -171,7 +171,7 @@ pub fn register() {
         (&commands::DISASSEMBLE_THUMB, "thumb"),
     ] {
         knowledge_command(command, move |context, at| {
-            if let Some(document) = crate::project::knowledge::document(&context.program.image) {
+            if let Some(document) = crate::project::knowledge::document(&context.program.id) {
                 classify::seed(context, document, Some(isa.to_owned()), at);
             }
         });

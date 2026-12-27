@@ -108,7 +108,7 @@ fn publish_demand(model: ProgramModel, hub: crate::state::hub::Hub) {
     });
 
     let demand = PcodeDemand {
-        image: program.image.clone(),
+        image: program.id.clone(),
         source,
         ranges,
     };
@@ -140,7 +140,7 @@ pub fn start(model: ProgramModel) {
         let _source = model.source.get();
         let _window = model.viewport().window();
 
-        let target = (program.image.clone(), program.revision);
+        let target = (program.id.clone(), program.revision);
         let immediate = last_target.with_value(|prev| prev.as_ref() != Some(&target));
         last_target.set_value(Some(target));
 
@@ -164,7 +164,7 @@ pub fn start(model: ProgramModel) {
         let rep = model.representation.get();
         let program = model.program.get();
         let pcode = if rep == Representation::Pcode {
-            hub.pcode_for(&program.image, program.revision)
+            hub.pcode_for(&program.id, program.revision)
         } else {
             None
         };

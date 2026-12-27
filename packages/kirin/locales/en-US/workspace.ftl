@@ -104,6 +104,12 @@ status-switch-file = Switch to another file of this project
 workspace-remove-program-title = Remove { $program } from { $project }?
 workspace-remove-program-description = Its views will close and its annotations will be removed from the project.
 workspace-remove-program-action = Remove program
+workspace-rename-program-title = Rename “{ $program }”
+workspace-rename-program-description = Enter a new display name for this program in the project.
+workspace-rename-program-placeholder = Program name
+workspace-rename-program-action = Rename
+workspace-export-program-title = Export program
+workspace-export-program-done = Exported { $file }
 
 # Project status bar popover
 status-project-manage = Manage project and programs
@@ -113,5 +119,7 @@ status-project-save = Save project
 status-project-programs = Programs
 status-project-program-active = Active
 status-project-program-open = Open
+status-project-program-rename = Rename program
+status-project-program-export = Export binary
 status-project-program-remove = Remove from project
 status-project-add-program = Import program…

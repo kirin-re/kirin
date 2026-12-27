@@ -95,7 +95,7 @@ impl ReferenceTable {
     /// The sort and filter are kept.
     pub fn show(self, context: ProgramContext, address: u64) {
         let revision =
-            crate::project::knowledge::snapshot(&context.program.image).map_or(0, |k| k.revision());
+            crate::project::knowledge::snapshot(&context.program.id).map_or(0, |k| k.revision());
         let key = (
             Arc::as_ptr(&context.program) as usize,
             Arc::as_ptr(&context.references) as usize,
@@ -109,7 +109,7 @@ impl ReferenceTable {
         }
         self.built.set_value(Some(key));
         self.address.set(address);
-        let document = crate::project::knowledge::snapshot(&context.program.image);
+        let document = crate::project::knowledge::snapshot(&context.program.id);
         let rows = reference_listing::rows(
             &context.program,
             &context.references,

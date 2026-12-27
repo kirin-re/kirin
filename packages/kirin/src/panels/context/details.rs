@@ -277,7 +277,7 @@ pub fn Details(
     }
 
     // The buttons in the Annotations header edit the name and comment at the address.
-    let image = program.image.clone();
+    let image = program.id.clone();
     let editable = Signal::derive_local(move || crate::project::knowledge::ready(&image));
     let edit = |property: Property, icon: &'static str, tooltip: String| {
         let context = context.clone();
@@ -342,7 +342,7 @@ pub fn Details(
             }),
         ));
     }
-    let image = program.image.clone();
+    let image = program.id.clone();
     let error = app
         .hub
         .projects

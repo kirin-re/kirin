@@ -243,7 +243,7 @@ impl crate::Engine {
         input.functions = roots.to_vec();
         Ok(ReferenceWalk {
             key: server::Key {
-                image: program.image.clone(),
+                image: program.id.clone(),
                 executable: self.executable.clone(),
                 input,
                 purpose: kirin_engine_protocol::Purpose::References {

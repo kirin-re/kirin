@@ -65,7 +65,7 @@ pub fn edit(
         });
     let decompiled = app.hub.signatures.with_untracked(|signatures| {
         signatures
-            .get(&(program.image.clone(), function.start))
+            .get(&(program.id.clone(), function.start))
             .cloned()
     });
     let signature = saved
@@ -289,7 +289,7 @@ fn EditForm(
             if submission.busy() {
                 return;
             }
-            let image = context.program.image.clone();
+            let image = context.program.id.clone();
             let Some(document) = knowledge::document(&image) else {
                 submission.fail(tr!("project-busy"));
                 return;

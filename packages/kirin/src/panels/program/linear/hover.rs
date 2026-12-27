@@ -177,7 +177,7 @@ pub fn PreviewCard(model: ProgramModel, node: NodeRef) -> impl IntoView {
     let card = move || {
         let hover = shown.get()?;
         let program = model.program_untracked();
-        let knowledge = crate::project::knowledge::snapshot(&program.image);
+        let knowledge = crate::project::knowledge::snapshot(&program.id);
         let (listing, references) = model
             .view
             .with_untracked(|v| (v.listing.clone(), v.references.clone()));
@@ -186,7 +186,7 @@ pub fn PreviewCard(model: ProgramModel, node: NodeRef) -> impl IntoView {
             .then(|| {
                 crate::App::get()
                     .hub
-                    .pcode_for_untracked(&program.image, program.revision)
+                    .pcode_for_untracked(&program.id, program.revision)
             })
             .flatten();
         let preview = if hover.references {

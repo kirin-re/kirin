@@ -113,7 +113,7 @@ impl Decompiler {
                 )
             })
             .flatten();
-        let image = program.image.clone();
+        let image = program.id.clone();
         let request = DecompileRequest::default();
         self.inner
             .update_value(|inner| inner.request = Some(request.clone()));

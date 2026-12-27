@@ -246,7 +246,7 @@ impl Knowledge {
         selector: &str,
         name: &str,
     ) -> Result<Vec<Change>, String> {
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
             || !program

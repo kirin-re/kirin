@@ -14,28 +14,28 @@ pub(crate) fn list_resources(state: &ServerState) -> Vec<Value> {
     })];
 
     for program in state.bridge.list_programs() {
-        let image = &program.image;
+        let program_id = &program.program_id;
         let name = &program.name;
         resources.push(json!({
-            "uri": format!("kirin://program/{image}/summary"),
+            "uri": format!("kirin://program/{program_id}/summary"),
             "name": format!("{name} — Summary"),
             "description": format!("Architecture, segments, entry point, and analysis status for {name}."),
             "mimeType": "application/json",
         }));
         resources.push(json!({
-            "uri": format!("kirin://program/{image}/types"),
+            "uri": format!("kirin://program/{program_id}/types"),
             "name": format!("{name} — Types"),
             "description": format!("C type definitions currently stored in {name}."),
             "mimeType": "text/x-c",
         }));
         resources.push(json!({
-            "uri": format!("kirin://program/{image}/imports"),
+            "uri": format!("kirin://program/{program_id}/imports"),
             "name": format!("{name} — Imports"),
             "description": format!("Imported symbols and resolved stub/slot addresses in {name}."),
             "mimeType": "application/json",
         }));
         resources.push(json!({
-            "uri": format!("kirin://program/{image}/strings"),
+            "uri": format!("kirin://program/{program_id}/strings"),
             "name": format!("{name} — Strings"),
             "description": format!("Defined strings in {name} (first 200 entries)."),
             "mimeType": "application/json",
@@ -49,49 +49,49 @@ pub(crate) fn list_resources(state: &ServerState) -> Vec<Value> {
 pub(crate) fn list_resource_templates() -> Vec<Value> {
     vec![
         json!({
-            "uriTemplate": "kirin://program/{image}/summary",
+            "uriTemplate": "kirin://program/{program_id}/summary",
             "name": "Program Summary",
             "description": "Metadata, memory regions, and background analysis status for a program.",
             "mimeType": "application/json",
         }),
         json!({
-            "uriTemplate": "kirin://program/{image}/function/{addr}/decompile",
+            "uriTemplate": "kirin://program/{program_id}/function/{addr}/decompile",
             "name": "Decompiled Function",
             "description": "Decompiled pseudocode for the function at `addr` (hex address or symbol name).",
             "mimeType": "text/x-c",
         }),
         json!({
-            "uriTemplate": "kirin://program/{image}/function/{addr}/disasm",
+            "uriTemplate": "kirin://program/{program_id}/function/{addr}/disasm",
             "name": "Function Disassembly",
             "description": "Disassembly listing for the function at `addr` (hex address or symbol name).",
             "mimeType": "text/plain",
         }),
         json!({
-            "uriTemplate": "kirin://program/{image}/types",
+            "uriTemplate": "kirin://program/{program_id}/types",
             "name": "Program Types",
             "description": "C header representation of all defined types in a program.",
             "mimeType": "text/x-c",
         }),
         json!({
-            "uriTemplate": "kirin://program/{image}/strings",
+            "uriTemplate": "kirin://program/{program_id}/strings",
             "name": "Program Strings",
             "description": "Defined strings in a program.",
             "mimeType": "application/json",
         }),
         json!({
-            "uriTemplate": "kirin://program/{image}/imports",
+            "uriTemplate": "kirin://program/{program_id}/imports",
             "name": "Program Imports",
             "description": "Imported symbols and stub addresses in a program.",
             "mimeType": "application/json",
         }),
         json!({
-            "uriTemplate": "kirin://program/{image}/exports",
+            "uriTemplate": "kirin://program/{program_id}/exports",
             "name": "Program Exports",
             "description": "Exported symbols in a program.",
             "mimeType": "application/json",
         }),
         json!({
-            "uriTemplate": "kirin://program/{image}/segments",
+            "uriTemplate": "kirin://program/{program_id}/segments",
             "name": "Memory Regions",
             "description": "Mapped memory regions, permissions, overlays, and backing sources.",
             "mimeType": "application/json",
@@ -119,13 +119,13 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
     if parts.len() < 2 || parts[0].is_empty() {
         return Err(format!("Malformed program resource URI: {uri}"));
     }
-    let image = percent_decode(parts[0]);
+    let program_id = percent_decode(parts[0]);
 
     match parts.as_slice() {
         [_, "summary"] => {
-            let info = tools::dispatch("program_info", &json!({ "image": image }), state)
+            let info = tools::dispatch("program_info", &json!({ "program_id": program_id }), state)
                 .map_err(|e| e.to_string())?;
-            let status = tools::dispatch("analysis_status", &json!({ "image": image }), state).ok();
+            let status = tools::dispatch("analysis_status", &json!({ "program_id": program_id }), state).ok();
             let body = json!({
                 "program": info,
                 "analysis": status,
@@ -135,7 +135,7 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
         [_, "types"] => {
             let val = tools::dispatch(
                 "list_types",
-                &json!({ "image": image, "limit": 500 }),
+                &json!({ "program_id": program_id, "limit": 500 }),
                 state,
             )
             .map_err(|e| e.to_string())?;
@@ -161,7 +161,7 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
         [_, "imports"] => {
             let val = tools::dispatch(
                 "list_imports",
-                &json!({ "image": image, "limit": 500 }),
+                &json!({ "program_id": program_id, "limit": 500 }),
                 state,
             )
             .map_err(|e| e.to_string())?;
@@ -170,7 +170,7 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
         [_, "exports"] => {
             let val = tools::dispatch(
                 "list_exports",
-                &json!({ "image": image, "limit": 500 }),
+                &json!({ "program_id": program_id, "limit": 500 }),
                 state,
             )
             .map_err(|e| e.to_string())?;
@@ -179,14 +179,14 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
         [_, "strings"] => {
             let val = tools::dispatch(
                 "search_strings",
-                &json!({ "image": image, "query": "", "limit": 200 }),
+                &json!({ "program_id": program_id, "query": "", "limit": 200 }),
                 state,
             )
             .map_err(|e| e.to_string())?;
             Ok(text_content(uri, "application/json", pretty_json(&val)))
         }
         [_, "segments"] => {
-            let val = tools::dispatch("list_memory_regions", &json!({ "image": image }), state)
+            let val = tools::dispatch("list_memory_regions", &json!({ "program_id": program_id }), state)
                 .map_err(|e| e.to_string())?;
             Ok(text_content(uri, "application/json", pretty_json(&val)))
         }
@@ -194,7 +194,7 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
             let addr = percent_decode(raw_addr);
             let val = tools::dispatch(
                 "decompile",
-                &json!({ "image": image, "address": addr }),
+                &json!({ "program_id": program_id, "address": addr }),
                 state,
             )
             .map_err(|e| e.to_string())?;
@@ -209,7 +209,7 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
             let addr = percent_decode(raw_addr);
             let val = tools::dispatch(
                 "disassemble",
-                &json!({ "image": image, "function": addr }),
+                &json!({ "program_id": program_id, "function": addr }),
                 state,
             )
             .map_err(|e| e.to_string())?;

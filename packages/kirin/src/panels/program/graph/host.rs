@@ -61,7 +61,7 @@ pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
     let timers = Timers::current();
     let program = Signal::derive_local(move || model.program.get());
     let knowledge = Signal::derive_local(move || {
-        let image = model.program.with(|p| p.image.clone());
+        let image = model.program.with(|p| p.id.clone());
         app.hub.knowledge(&image).map(Shared::new)
     });
     let selection = Signal::derive_local(move || model.selection.get());
@@ -70,7 +70,7 @@ pub fn GraphPresentation(model: ProgramModel) -> impl IntoView {
             return None;
         }
         let program = model.program.get();
-        app.hub.pcode_for(&program.image, program.revision)
+        app.hub.pcode_for(&program.id, program.revision)
     });
     let requests = Rc::new(move |request: Request| match request {
         Request::Select(address) => model.select_address(address),

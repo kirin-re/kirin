@@ -30,7 +30,7 @@ pub fn AnalysisNotice(
     let target = move || {
         let program = program.get_untracked();
         source.get_untracked().map(|source| Target {
-            image: program.image.clone(),
+            image: program.id.clone(),
             name: program.name.clone(),
             source,
             program,
@@ -43,7 +43,7 @@ pub fn AnalysisNotice(
     };
     move || {
         let program = program.get();
-        let image = program.image.clone();
+        let image = program.id.clone();
         let analyze = |label: String| {
             let prompt = prompt.clone();
             source.with(Option::is_some).then(|| {
@@ -119,7 +119,7 @@ pub fn PcodeNotice(model: ProgramModel) -> impl IntoView {
         if model.representation.get() != Representation::Pcode {
             return None;
         }
-        let image = model.program.with(|p| p.image.clone());
+        let image = model.program.with(|p| p.id.clone());
         let switch_to_assembly = move || {
             model.representation.set(Representation::Assembly);
             model.focus();

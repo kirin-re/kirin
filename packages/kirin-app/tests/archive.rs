@@ -87,7 +87,7 @@ fn archive_members_share_one_project_across_reopening() {
         .unwrap();
     let knowledge = project::create(&one.program, Some(&library)).unwrap();
     let knowledge = project::add_program(&knowledge, &two.program, &library).unwrap();
-    assert_eq!(knowledge.images().len(), 2);
+    assert_eq!(knowledge.programs().len(), 2);
     assert_eq!(knowledge.sources().len(), 1, "both members read one file");
     let function = two
         .program
@@ -113,7 +113,7 @@ fn archive_members_share_one_project_across_reopening() {
     std::fs::remove_file(&library).unwrap();
     let reopened = project::open(&file).unwrap();
     assert_eq!(
-        project::images_of(&file).unwrap(),
+        project::programs_of(&file).unwrap(),
         [one.program.image.clone(), two.program.image.clone()]
     );
 

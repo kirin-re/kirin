@@ -69,7 +69,7 @@ pub fn register() {
 
 /// Copies type `id` from `program`'s project to the clipboard as C.
 pub fn copy_as_c(program: &Program, id: TypeId) {
-    let Some(document) = crate::project::knowledge::snapshot(&program.image) else {
+    let Some(document) = crate::project::knowledge::snapshot(&program.id) else {
         return;
     };
     let table = document.types(program);
@@ -88,7 +88,7 @@ pub fn copy_as_c(program: &Program, id: TypeId) {
 /// window where the request originated).
 pub fn delete(context: ProgramContext, id: TypeId, window: Option<WindowId>) {
     let app = App::get();
-    let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
+    let Some(document) = crate::project::knowledge::snapshot(&context.program.id) else {
         return;
     };
     let program = project::program_untracked(&context.program);

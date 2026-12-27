@@ -483,7 +483,7 @@ mod tests {
         crate::decompile::fixtures::c_tokens(DecompilerOutput {
             tokens: Vec::new(),
             function: Location {
-                image: "test".into(),
+                program: "test".into(),
                 address_space: "ram".into(),
                 virtual_address: 0x1000,
             },

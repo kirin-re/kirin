@@ -74,7 +74,7 @@ impl Knowledge {
     ) -> Result<Self, String> {
         let function = &before.function;
         if *function != after.function
-            || function.image != program.image
+            || function.program != program.id
             || function.address_space != program.address_space
             || before.revision != program.revision
             || program

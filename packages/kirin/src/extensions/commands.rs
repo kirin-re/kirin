@@ -190,7 +190,7 @@ fn start(
     let Some(context) = workspace.active_context_untracked() else {
         return;
     };
-    let image = context.program.image.clone();
+    let image = context.program.id.clone();
     let Some(snapshot) = crate::project::knowledge::snapshot(&image) else {
         workspace
             .frame

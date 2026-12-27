@@ -37,7 +37,7 @@ pub fn LocationMenuItems(
     context.selection = Selection::Object(context.program.location(address));
     let context = Rc::new(context);
     let source = context.source;
-    let image = context.program.image.clone();
+    let image = context.program.id.clone();
     let mapped = context.program.regions.iter().any(|r| r.contains(address));
     let available =
         Signal::derive_local(move || mapped && app.hub.contexts.with(|c| c.contains_key(&source)));

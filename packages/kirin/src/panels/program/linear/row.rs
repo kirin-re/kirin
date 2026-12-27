@@ -221,7 +221,7 @@ pub fn ListingRow(
         // The prototype is looked up for this heading alone. A prototype decompiled in this session
         // is preferred, and a saved one is used otherwise.
         let (app, start) = (App::get(), data.address);
-        let image = model.program.with_untracked(|p| p.image.clone());
+        let image = model.program.with_untracked(|p| p.id.clone());
         let text = move || {
             let signature = app
                 .hub

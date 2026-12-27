@@ -188,7 +188,7 @@ impl Knowledge {
         let mut edits = self.function_edits(program)?.clone();
         for (key, change) in &batch.changes {
             if key.property != KIND
-                || key.location.image != program.image
+                || key.location.program != program.id
                 || key.location.address_space != program.address_space
             {
                 continue;

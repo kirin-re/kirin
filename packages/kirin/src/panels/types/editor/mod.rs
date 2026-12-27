@@ -106,7 +106,7 @@ fn request(context: ProgramContext, request: Option<Request>) {
         panel
             .model
             .0
-            .request(&context.program.image, move |model| apply(model, request));
+            .request(&context.program.id, move |model| apply(model, request));
     }
 }
 

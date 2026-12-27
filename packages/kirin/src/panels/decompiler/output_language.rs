@@ -29,7 +29,7 @@ impl Decompiler {
             let context = context.as_ref()?;
             App::get()
                 .hub
-                .knowledge(&context.program.image)?
+                .knowledge(&context.program.id)?
                 .decompiler_language(&context.program.location(function))
         })
     }
@@ -38,7 +38,7 @@ impl Decompiler {
     fn chosen_language_untracked(self) -> Option<OutputLanguage> {
         let (_, _, function) = self.key.get_untracked()?;
         let context = self.context.get_untracked()?;
-        crate::project::knowledge::snapshot(&context.program.image)?
+        crate::project::knowledge::snapshot(&context.program.id)?
             .decompiler_language(&context.program.location(function))
     }
 
@@ -53,7 +53,7 @@ impl Decompiler {
         });
         let ready = self
             .context
-            .with(|c| c.as_ref().map(|c| c.program.image.clone()))
+            .with(|c| c.as_ref().map(|c| c.program.id.clone()))
             .is_some_and(|image| {
                 self.key.with(Option::is_some) && crate::project::knowledge::ready(&image)
             });
@@ -94,7 +94,7 @@ impl Decompiler {
             let program = context.program.clone();
             entries.push(Entry::check(label, chosen == language, move || {
                 let program = program.clone();
-                knowledge::change(&program.image.clone(), move |knowledge, revision| {
+                knowledge::change(&program.id.clone(), move |knowledge, revision| {
                     knowledge.edit_decompiler_language(revision, &program, function, language)
                 });
             }));

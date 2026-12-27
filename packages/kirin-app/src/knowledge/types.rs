@@ -47,7 +47,7 @@ pub struct Uses {
 
 fn location(program: &Program, id: TypeId) -> Location {
     Location {
-        image: program.image.clone(),
+        program: program.id.clone(),
         address_space: SPACE.into(),
         virtual_address: id.0.into(),
     }
@@ -113,7 +113,7 @@ impl Knowledge {
             }
             types
         });
-        types.get(&program.image).unwrap_or(&NONE)
+        types.get(&program.id).unwrap_or(&NONE)
     }
 
     /// Returns the types that refer to `id` and any data ranges typed with it.
@@ -171,7 +171,7 @@ impl Knowledge {
         let mut table = (*self.types(program)).clone();
         for (key, change) in &batch.changes {
             if key.property != PROPERTY
-                || key.location.image != program.image
+                || key.location.program != program.id
                 || key.location.address_space != SPACE
             {
                 continue;

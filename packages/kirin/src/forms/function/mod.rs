@@ -23,7 +23,7 @@ use zgui::prelude::*;
 /// returns `None`.
 pub(crate) fn document(context: &ProgramContext, at: Option<WindowId>) -> Option<Arc<Knowledge>> {
     let app = App::get();
-    let document = crate::project::knowledge::document(&context.program.image);
+    let document = crate::project::knowledge::document(&context.program.id);
     if document.is_none() {
         app.notifications
             .show(at, Tone::Warning, tr!("project-busy"));
@@ -88,7 +88,7 @@ pub fn create(context: ProgramContext, source: Option<PathBuf>, at: Option<Windo
         .instructions
         .binary_search_by_key(&start, |i| i.address)
         .is_ok();
-    commit(program.image.clone(), at, move || {
+    commit(program.id.clone(), at, move || {
         let reach = kirin_app::classification::reachable_code(&source, &program, start, decoded)?;
         let end = reach.iter().map(|r| r.end).max().unwrap_or(start + 1);
         let code = if decoded { vec![] } else { reach };
@@ -122,7 +122,7 @@ pub fn delete(context: ProgramContext, at: Option<WindowId>) {
     let Some(document) = document(&context, at) else {
         return;
     };
-    commit(program.image.clone(), at, move || {
+    commit(program.id.clone(), at, move || {
         document.edit_function(
             document.revision(),
             &program,

@@ -253,14 +253,14 @@ impl Knowledge {
             .assertions()
             .filter(|(k, _)| {
                 matches!(k.property.as_str(), KIND | END)
-                    && k.location.image == program.image
+                    && k.location.program == program.id
                     && k.location.address_space == program.address_space
             })
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         for (k, change) in &batch.changes {
             if matches!(k.property.as_str(), KIND | END)
-                && k.location.image == program.image
+                && k.location.program == program.id
                 && k.location.address_space == program.address_space
             {
                 match &change.after {

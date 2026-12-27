@@ -82,7 +82,7 @@ pub fn selection_for_text(
     text: std::ops::Range<usize>,
 ) -> Option<kirin_core::Selection> {
     use kirin_core::Selection;
-    if result.function.image != program.image
+    if result.function.program != program.id
         || result.function.address_space != program.address_space
         || result.revision != program.revision
     {
@@ -135,7 +135,7 @@ pub fn function_for_address(
 ) -> Option<u64> {
     let ordinary = program.function_at(address).map(|function| function.start);
     if let Some(result) = preferred
-        && result.function.image == program.image
+        && result.function.program == program.id
         && result.function.address_space == program.address_space
         && result.contains_address(address)
         && program
@@ -246,7 +246,7 @@ mod tests {
             Some(0x410e50)
         );
 
-        output.function.image = "another-image".into();
+        output.function.program = "another-image".into();
         assert_eq!(
             super::function_for_address(&program, 0x401018, Some(&output), true),
             Some(0x400fd7)
@@ -340,7 +340,7 @@ mod tests {
         code.revision += 1;
         assert!(selection_for_text(&code, &program, 0..8).is_none());
         code.revision = program.revision;
-        code.function.image = "other".into();
+        code.function.program = "other".into();
         assert!(selection_for_text(&code, &program, 0..8).is_none());
     }
 }

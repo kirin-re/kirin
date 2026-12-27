@@ -258,7 +258,7 @@ impl Engine {
             .map(|svd| crate::peripherals::svd_path(svd, cancel))
             .transpose()?;
         Ok(crate::engine::server::Key {
-            image: program.image.clone(),
+            image: program.id.clone(),
             executable: self.executable.clone(),
             input: engine,
             purpose: Purpose::Decompile {
@@ -451,7 +451,7 @@ impl Engine {
             identifiers: Default::default(),
             comments: function.comments,
             function: Location {
-                image: program.image.clone(),
+                program: program.id.clone(),
                 address_space: program.address_space.clone(),
                 virtual_address: address,
             },

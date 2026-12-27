@@ -173,7 +173,7 @@ impl ExtensionPanelModel {
             self.error.set(Some(tr!("extension-panel-no-program")));
             return;
         };
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let Some(snapshot) = crate::project::knowledge::snapshot(&image) else {
             self.error.set(Some(tr!("extension-project-busy")));
             return;
@@ -274,7 +274,7 @@ impl ExtensionPanelModel {
         let Some(context) = self.context_untracked() else {
             return;
         };
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let Some(snapshot) = crate::project::knowledge::snapshot(&image) else {
             return;
         };
@@ -607,7 +607,7 @@ fn ExtensionPanelView(model: ExtensionPanelModel, mgr: ExtensionManager) -> impl
 
     // Open or reopen the panel when its bound/active program image appears or switches.
     let context_effect = RenderEffect::new(move |_| {
-        let current_image = model.context().map(|ctx| ctx.program.image.clone());
+        let current_image = model.context().map(|ctx| ctx.program.id.clone());
         let Some(image) = current_image else {
             return;
         };

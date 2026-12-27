@@ -49,7 +49,7 @@ impl Knowledge {
         constant: Constant,
         display: Option<DisplayAs>,
     ) -> Result<Self, String> {
-        if function.image != program.image
+        if function.program != program.id
             || function.address_space != program.address_space
             || program
                 .functions

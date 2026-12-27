@@ -107,7 +107,7 @@ impl Knowledge {
         selector: &str,
         text: &str,
     ) -> Result<Self, String> {
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
             || !program
@@ -181,7 +181,7 @@ impl Knowledge {
         selector: &str,
         text: &str,
     ) -> Result<(), String> {
-        if baseline.function.image != program.image
+        if baseline.function.program != program.id
             || baseline.function.address_space != program.address_space
             || baseline.revision != program.revision
             || !program

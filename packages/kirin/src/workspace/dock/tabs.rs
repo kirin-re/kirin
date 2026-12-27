@@ -61,7 +61,7 @@ pub fn window_title(workspace: Workspace) -> String {
     app.hub
         .projects
         .with(|projects| {
-            let project = projects.get(&context.program.image)?;
+            let project = projects.get(&context.program.id)?;
             let mut title = project.title();
             if project.programs.len() > 1 {
                 title = format!("{title} › {}", context.program.name);

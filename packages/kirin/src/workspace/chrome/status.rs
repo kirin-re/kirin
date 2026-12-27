@@ -93,13 +93,13 @@ pub fn StatusBar(workspace: Workspace) -> impl IntoView {
             .hub
             .projects
             .with(|p| {
-                p.get(&context.program.image)
-                    .and_then(|p| p.program(&context.program.image))
+                p.get(&context.program.id)
+                    .and_then(|p| p.program(&context.program.id))
                     .map(|program| program.name.clone())
             })
             .unwrap_or_else(|| context.program.name.clone());
         Some(Shown {
-            image: context.program.image.clone(),
+            image: context.program.id.clone(),
             name,
             architecture: context.program.architecture.clone(),
             address: context.address(),
@@ -283,7 +283,7 @@ fn ProgramSegment(workspace: Workspace, image: String, name: String) -> impl Int
                                     let open_images: std::collections::HashSet<String> = app
                                         .hub
                                         .contexts
-                                        .with(|c| c.values().map(|c| c.program.image.clone()).collect());
+                                        .with(|c| c.values().map(|c| c.program.id.clone()).collect());
                                     let filtered: Vec<_> = all_programs
                                         .iter()
                                         .filter(|(_, label)| {
@@ -309,6 +309,8 @@ fn ProgramSegment(workspace: Workspace, image: String, name: String) -> impl Int
                                                 tr!("status-file-not-open")
                                             };
                                             let switch_image = prog_image.clone();
+                                            let rename_image = prog_image.clone();
+                                            let export_image = prog_image.clone();
                                             let remove_image = prog_image;
                                             let can_remove = total_programs > 1;
                                             AnyView::new(view! {
@@ -338,8 +340,46 @@ fn ProgramSegment(workspace: Workspace, image: String, name: String) -> impl Int
                                                             ItemDescription(class = "kirin-ellipsis") {{status_label}}
                                                         }
                                                     }
-                                                    {can_remove.then(|| view! {
-                                                        ItemActions {
+                                                    ItemActions {
+                                                        Tooltip {
+                                                            TooltipTrigger {
+                                                                Button(
+                                                                    variant = ButtonVariant::Ghost,
+                                                                    size = ButtonSize::IconXs,
+                                                                    a11y:label = tr!("status-project-program-rename"),
+                                                                    on:click = move |_| {
+                                                                        open.set(false);
+                                                                        crate::workspace::session::projects::rename_program(
+                                                                            workspace,
+                                                                            rename_image.clone(),
+                                                                        );
+                                                                    }
+                                                                ) {
+                                                                    Icon(icon = icons::PENCIL)
+                                                                }
+                                                            }
+                                                            TooltipContent {{tr!("status-project-program-rename")}}
+                                                        }
+                                                        Tooltip {
+                                                            TooltipTrigger {
+                                                                Button(
+                                                                    variant = ButtonVariant::Ghost,
+                                                                    size = ButtonSize::IconXs,
+                                                                    a11y:label = tr!("status-project-program-export"),
+                                                                    on:click = move |_| {
+                                                                        open.set(false);
+                                                                        crate::workspace::session::projects::export_program(
+                                                                            workspace,
+                                                                            export_image.clone(),
+                                                                        );
+                                                                    }
+                                                                ) {
+                                                                    Icon(icon = icons::ARROW_RIGHT_FROM_LINE)
+                                                                }
+                                                            }
+                                                            TooltipContent {{tr!("status-project-program-export")}}
+                                                        }
+                                                        {can_remove.then(|| view! {
                                                             Tooltip {
                                                                 TooltipTrigger {
                                                                     Button(
@@ -359,8 +399,8 @@ fn ProgramSegment(workspace: Workspace, image: String, name: String) -> impl Int
                                                                 }
                                                                 TooltipContent {{tr!("status-project-program-remove")}}
                                                             }
-                                                        }
-                                                    }.into_view())}
+                                                        }.into_view())}
+                                                    }
                                                 }
                                             })
                                         })

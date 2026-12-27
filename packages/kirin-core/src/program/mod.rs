@@ -349,7 +349,7 @@ pub struct Program {
     pub member: Option<ArchiveMember>,
 
     /// Content identity of the program in the form `sha256:<hex>`.
-    pub image: String,
+    pub id: String,
     /// Name of the loaded file.
     pub name: String,
     /// Name of the program's primary address space (`ram` for a loaded program).
@@ -550,7 +550,7 @@ impl Program {
         }
         self.raw_image
             .as_ref()
-            .map_or(&self.image, |raw| &raw.source_identity)
+            .map_or(&self.id, |raw| &raw.source_identity)
     }
 }
 
@@ -693,7 +693,7 @@ impl Program {
     /// Returns `address` as a location in this program's image and address space.
     pub fn location(&self, address: u64) -> Location {
         Location {
-            image: self.image.clone(),
+            program: self.id.clone(),
             address_space: self.address_space.clone(),
             virtual_address: address,
         }
@@ -928,7 +928,7 @@ pub fn sample() -> Program {
         debug: Default::default(),
         raw_image: None,
         member: None,
-        image: "kirin.sample.v1".into(),
+        id: "kirin.sample.v1".into(),
         name: "Sample program".into(),
         address_space: "ram".into(),
         architecture: "x86-64 (fixture)".into(),

@@ -73,7 +73,7 @@ fn copy(clipboard: &Option<Clipboards>, text: String) {
 fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
     let context = model.context_at(address);
     let program = &context.program;
-    let knowledge = crate::project::knowledge::snapshot(&program.image);
+    let knowledge = crate::project::knowledge::snapshot(&program.id);
     let (listing, references) = model
         .view
         .with_untracked(|v| (v.listing.clone(), v.references.clone()));
@@ -128,7 +128,7 @@ fn facts(model: ProgramModel, address: u64, field: Option<&str>) -> Facts {
         .then(|| {
             crate::App::get()
                 .hub
-                .pcode_for_untracked(&program.image, program.revision)
+                .pcode_for_untracked(&program.id, program.revision)
         })
         .flatten();
     let text = instruction

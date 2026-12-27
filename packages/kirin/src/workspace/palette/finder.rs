@@ -64,9 +64,9 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
         RwSignal::new_local(None);
     let key = Memo::new(move |_| {
         let context = context(source)?;
-        let knowledge = app.hub.knowledge(&context.program.image);
+        let knowledge = app.hub.knowledge(&context.program.id);
         Some(SearchKey {
-            image: context.program.image.clone(),
+            image: context.program.id.clone(),
             analysis_revision: context.program.revision,
             knowledge_revision: knowledge.as_ref().map(|k| k.revision()),
             query: query.get(),
@@ -80,7 +80,7 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
         let Some(context) = context(source) else {
             return;
         };
-        let knowledge = app.hub.knowledge(&context.program.image);
+        let knowledge = app.hub.knowledge(&context.program.id);
         let program = Arc::clone(&context.program);
         let asked = wanted.clone();
         spawn_local(async move {
@@ -107,7 +107,7 @@ fn Results(frame: Frame, source: Option<PanelId>) -> impl IntoView {
         let Some(context) = context(source) else {
             return Shown::closed();
         };
-        let knowledge = app.hub.knowledge(&context.program.image);
+        let knowledge = app.hub.knowledge(&context.program.id);
         let jump = go_to(&context, knowledge.as_deref(), &query);
         let current = results.with(|r| {
             r.as_ref()
@@ -186,7 +186,7 @@ impl Row {
             label: found.label.clone(),
             description: found.description.clone(),
             kind: found.kind,
-            image: found.destination.image.clone(),
+            image: found.destination.program.clone(),
             space: found.destination.address_space.clone(),
             address: found.destination.virtual_address,
         }
@@ -354,7 +354,7 @@ fn FindItem(
         let current = context(source);
         match current {
             Some(context)
-                if context.program.image == image && context.program.address_space == space =>
+                if context.program.id == image && context.program.address_space == space =>
             {
                 crate::panels::program::navigate(context.source, address);
             }

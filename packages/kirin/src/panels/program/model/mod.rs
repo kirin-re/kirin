@@ -240,7 +240,7 @@ impl ProgramModel {
 
     /// Returns the image that the view shows without tracking.
     pub fn image(self) -> String {
-        self.view.with_untracked(|v| v.program.image.clone())
+        self.view.with_untracked(|v| v.program.id.clone())
     }
 
     /// Returns the height of a listing row at the current zoom and scale without tracking.

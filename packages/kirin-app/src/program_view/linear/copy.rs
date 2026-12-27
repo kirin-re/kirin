@@ -21,7 +21,7 @@ use kirin_core::{Selection, program::Program};
 /// - The selection includes a byte with unknown contents.
 pub fn selected_bytes(program: &Program, selection: &Selection) -> Option<Vec<u8>> {
     let location = selection.location();
-    if location.image != program.image || location.address_space != program.address_space {
+    if location.program != program.id || location.address_space != program.address_space {
         return None;
     }
     let length = selection.byte_len()?;
@@ -57,7 +57,7 @@ pub fn selected_rows(
     pcode: Option<&crate::pcode::Pcode>,
 ) -> Option<String> {
     let start = selection.location();
-    if start.image != program.image || start.address_space != program.address_space {
+    if start.program != program.id || start.address_space != program.address_space {
         return None;
     }
     let ranges = selection.byte_ranges()?;
@@ -194,7 +194,7 @@ mod tests {
         .unwrap();
         assert!(super::selected_bytes(&program, &unknown).is_none());
         let mut foreign = program.location(0x1000);
-        foreign.image = "other".into();
+        foreign.program = "other".into();
         assert!(
             super::selected_bytes(
                 &program,
@@ -272,7 +272,7 @@ mod tests {
         );
 
         let mut foreign = program.location(0x1040);
-        foreign.image = "other".into();
+        foreign.program = "other".into();
         assert!(
             selected_rows(
                 &program,

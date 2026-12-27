@@ -165,34 +165,34 @@ impl Hub {
     }
 
     /// Returns the knowledge of the project that contains `image`.
-    pub fn knowledge(self, image: &str) -> Option<Arc<kirin_app::knowledge::Knowledge>> {
+    pub fn knowledge(self, program_id: &str) -> Option<Arc<kirin_app::knowledge::Knowledge>> {
         self.projects
-            .with(|p| p.get(image).and_then(|s| s.document.clone()))
+            .with(|p| p.get(program_id).and_then(|s| s.document.clone()))
     }
 
     /// Returns the cached raw P-code for `image` if its program revision matches.
-    pub fn pcode_for(self, image: &str, program_rev: u64) -> Option<Arc<Pcode>> {
+    pub fn pcode_for(self, program_id: &str, program_rev: u64) -> Option<Arc<Pcode>> {
         self.pcode.with(|map| {
-            let (rev, pcode) = map.get(image)?;
+            let (rev, pcode) = map.get(program_id)?;
             (*rev == program_rev).then(|| Arc::clone(pcode))
         })
     }
 
     /// Returns the cached raw P-code for `image` without subscribing to reactive updates.
-    pub fn pcode_for_untracked(self, image: &str, program_rev: u64) -> Option<Arc<Pcode>> {
+    pub fn pcode_for_untracked(self, program_id: &str, program_rev: u64) -> Option<Arc<Pcode>> {
         self.pcode.with_untracked(|map| {
-            let (rev, pcode) = map.get(image)?;
+            let (rev, pcode) = map.get(program_id)?;
             (*rev == program_rev).then(|| Arc::clone(pcode))
         })
     }
 
     /// Clears any recorded P-code error for `image` and schedules a fresh lifting attempt.
-    pub fn retry_pcode(self, image: &str) {
+    pub fn retry_pcode(self, program_id: &str) {
         let _ = self.pcode_error.try_update(|map| {
-            map.remove(image);
+            map.remove(program_id);
         });
         let _ = self.pcode_retry.try_update(|map| {
-            let count = map.entry(image.to_owned()).or_insert(0);
+            let count = map.entry(program_id.to_owned()).or_insert(0);
             *count = count.wrapping_add(1);
         });
     }
@@ -212,13 +212,13 @@ impl Hub {
     /// Returns the image that program view `panel` shows.
     pub fn image_of(self, panel: PanelId) -> Option<String> {
         self.contexts
-            .with(|c| c.get(&panel).map(|context| context.program.image.clone()))
+            .with(|c| c.get(&panel).map(|context| context.program.id.clone()))
     }
 
     /// Returns the same result as [`Self::image_of`] without tracking.
     pub fn image_of_untracked(self, panel: PanelId) -> Option<String> {
         self.contexts
-            .with_untracked(|c| c.get(&panel).map(|context| context.program.image.clone()))
+            .with_untracked(|c| c.get(&panel).map(|context| context.program.id.clone()))
     }
 
     /// Returns the main window that owns `panel`.

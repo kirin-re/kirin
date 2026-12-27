@@ -174,7 +174,7 @@ impl Decompiler {
         let completion = self.type_scope.try_update_value(|scope| {
             scope.draft(fixed, may_start);
             let program = scope.program()?.clone();
-            let table = crate::project::knowledge::snapshot(&program.image).map_or_else(
+            let table = crate::project::knowledge::snapshot(&program.id).map_or_else(
                 || program.types.clone(),
                 |document| document.types(&program),
             );

@@ -212,7 +212,7 @@ impl Session<'_> {
                     .into_iter()
                     .collect();
                 for (address, present) in self.batch.staged_addresses_for_property(
-                    &self.program.image,
+                    &self.program.id,
                     &self.program.address_space,
                     &property,
                 ) {

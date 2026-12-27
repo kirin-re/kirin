@@ -176,7 +176,7 @@ impl Decompiler {
         let Some(context) = self.context.get_untracked() else {
             return;
         };
-        let Some(document) = knowledge::document(&context.program.image) else {
+        let Some(document) = knowledge::document(&context.program.id) else {
             return;
         };
         if redo {
@@ -276,7 +276,7 @@ impl Decompiler {
         let Some(context) = self.context.get_untracked() else {
             return false;
         };
-        let Some(knowledge) = knowledge::document(&context.program.image) else {
+        let Some(knowledge) = knowledge::document(&context.program.id) else {
             return false;
         };
         let Some(state) = self.open_draft(&result, &context, knowledge, text) else {

@@ -48,11 +48,11 @@ fn ContextView(bound: Bound) -> impl IntoView {
     // Recompute details when the context or project knowledge changes.
     let details = local_memo(move || {
         let context = bound.retained.get()?;
-        let knowledge = app.hub.knowledge(&context.program.image);
+        let knowledge = app.hub.knowledge(&context.program.id);
         let error = app
             .hub
             .projects
-            .with(|p| p.get(&context.program.image).and_then(|s| s.failure()));
+            .with(|p| p.get(&context.program.id).and_then(|s| s.failure()));
         Some(Shown {
             key: DetailsKey {
                 error,

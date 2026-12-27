@@ -32,7 +32,7 @@ use kirin_core::{
     types::{DebugInfo, TypeDef, TypeId, TypeTable},
 };
 use kirin_project::{
-    Assertion, AssertionKey, Change, ExtensionData, ImageIdentity, Origin, Project, Store,
+    Assertion, AssertionKey, Change, ExtensionData, Origin, ProgramRecord, Project, Store,
     Transaction,
 };
 use std::{
@@ -170,7 +170,7 @@ impl Batch {
         range: std::ops::Range<u64>,
     ) {
         self.touched_classification_ranges.push((
-            program.image.clone(),
+            program.id.clone(),
             program.address_space.clone(),
             range,
         ));
@@ -183,7 +183,7 @@ impl Batch {
         end: Option<u64>,
     ) {
         self.touched_function_ranges.push((
-            program.image.clone(),
+            program.id.clone(),
             program.address_space.clone(),
             start,
             end,
@@ -201,7 +201,7 @@ impl Batch {
             .get(&id)
             .is_some_and(Option::is_some);
         self.referenced_types
-            .insert((program.image.clone(), id, existed_as_user));
+            .insert((program.id.clone(), id, existed_as_user));
     }
 
     /// Returns the value that the batch gives the annotation of kind `property` at `location`.
@@ -244,7 +244,7 @@ impl Batch {
             .iter()
             .filter(|(key, _)| {
                 key.property == property
-                    && key.location.image == image
+                    && key.location.program == image
                     && key.location.address_space == address_space
             })
             .map(|(key, change)| (key.location.virtual_address, change.after.is_some()))
@@ -304,7 +304,7 @@ struct Index {
 }
 
 fn scope(program: &Program) -> Scope {
-    (program.image.clone(), program.address_space.clone())
+    (program.id.clone(), program.address_space.clone())
 }
 
 // Returns the facts of `program`, or `None` if the project has no facts for it.
@@ -331,7 +331,7 @@ impl Knowledge {
         let project = Store::open(path)
             .and_then(|store| store.snapshot())
             .map_err(|e| tr!("project-unreadable", error = store_error_text(&e)))?;
-        if project.images.is_empty() {
+        if project.programs.is_empty() {
             return Err(tr!("project-has-no-program"));
         }
         Ok(Self {
@@ -347,8 +347,8 @@ impl Knowledge {
     }
 
     /// Returns the project's programs in the order they were added.
-    pub fn images(&self) -> &[kirin_project::ImageIdentity] {
-        &self.project.images
+    pub fn programs(&self) -> &[kirin_project::ProgramRecord] {
+        &self.project.programs
     }
 
     /// Opens the database at `path` for `program`. If it does not exist, it is created without
@@ -363,28 +363,29 @@ impl Knowledge {
     /// the image of `program`.
     pub fn load_at(
         program: &Program,
-        source: Option<&Path>,
+        _source: Option<&Path>,
         path: PathBuf,
     ) -> Result<Self, String> {
-        let image = ImageIdentity {
-            id: program.image.clone(),
-            original_path: source
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            sha256: program
-                .source_identity()
-                .strip_prefix("sha256:")
-                .unwrap_or("")
-                .into(),
+        let empty_source = kirin_project::SourceFile {
+            id: program.id.clone(),
+            name: program.name.clone(),
+            size: 0,
+        };
+        let record = ProgramRecord {
+            id: program.id.clone(),
+            name: program.name.clone(),
             processor: program.architecture.clone(),
-            processor_version: kirin_analysis::ENGINE.into(),
-            abi: "unknown".into(),
-            primary_source: None,
+            engine_version: kirin_analysis::ENGINE.into(),
+            primary_source: empty_source.id.clone(),
+            member: program.member.as_ref().map(|m| m.selector.clone()),
+            raw_import: None,
+            analysis_options: None,
+            analysis_manual: false,
         };
         let store = if path.try_exists().map_err(|e| e.to_string())? {
             Store::open(&path)
         } else {
-            match Store::create(&path, &[], &[image]) {
+            match Store::create(&path, &[(empty_source, &[])], &[record]) {
                 Err(kirin_project::Error::Io(error))
                     if error.kind() == std::io::ErrorKind::AlreadyExists =>
                 {
@@ -395,7 +396,7 @@ impl Knowledge {
         }
         .map_err(|e| tr!("project-unreadable", error = store_error_text(&e)))?;
         let project = store.snapshot().map_err(|e| store_error_text(&e))?;
-        if !project.images.iter().any(|i| i.id == program.image) {
+        if !project.programs.iter().any(|p| p.id == program.id) {
             return Err(tr!("project-for-other-program"));
         }
         Ok(Self {
@@ -414,7 +415,7 @@ impl Knowledge {
             .assertions()
             .filter_map(move |(key, assertion)| {
                 let location = &key.location;
-                if location.image != program.image
+                if location.program != program.id
                     || location.address_space != program.address_space
                     || !program
                         .regions
@@ -467,7 +468,7 @@ impl Knowledge {
             if wanted(&key.property) {
                 let location = &key.location;
                 groups
-                    .entry((location.image.clone(), location.address_space.clone()))
+                    .entry((location.program.clone(), location.address_space.clone()))
                     .or_default()
                     .push((key, assertion));
             }
@@ -548,7 +549,7 @@ impl Knowledge {
         value: String,
         origin: Origin,
     ) -> Result<Option<Change>, String> {
-        if location.image != program.image
+        if location.program != program.id
             || location.address_space != program.address_space
             || !program
                 .regions
@@ -635,7 +636,7 @@ impl Knowledge {
             .assertions()
             .filter(|(key, _)| {
                 key.property == property
-                    && key.location.image == program.image
+                    && key.location.program == program.id
                     && key.location.address_space == program.address_space
             })
             .map(|(key, _)| key.location.virtual_address)
@@ -698,7 +699,7 @@ impl Knowledge {
         property: String,
         value: Option<String>,
     ) -> Result<(), String> {
-        if location.image != program.image
+        if location.program != program.id
             || location.address_space != program.address_space
             || !program
                 .regions
@@ -782,7 +783,7 @@ impl Knowledge {
                         .filter(|(k, _)| {
                             (k.property == "analysis.classification"
                                 || k.property == "analysis.range-end")
-                                && k.location.image == img
+                                && k.location.program == img
                                 && k.location.address_space == space
                         })
                         .collect();
@@ -795,7 +796,7 @@ impl Knowledge {
                                 continue;
                             }
                             let loc = Location {
-                                image: img.into(),
+                                program: img.into(),
                                 address_space: space.into(),
                                 virtual_address: cur.range.start,
                             };
@@ -821,7 +822,7 @@ impl Knowledge {
                 let staged_end = end.unwrap_or(start.saturating_add(1));
                 for (key, assertion) in self.project.assertions() {
                     if key.property != "analysis.function"
-                        || key.location.image != *img
+                        || key.location.program != *img
                         || key.location.address_space != *space
                         || batch.changes.contains_key(key)
                     {
@@ -842,7 +843,7 @@ impl Knowledge {
             for (img, id, existed_as_user) in &batch.referenced_types {
                 let key = AssertionKey {
                     location: Location {
-                        image: img.clone(),
+                        program: img.clone(),
                         address_space: types::SPACE.into(),
                         virtual_address: id.0.into(),
                     },
@@ -1035,7 +1036,7 @@ mod tests {
         assert_eq!(limited.matches.len(), 1);
         assert!(limited.truncated);
         let mut other = program.clone();
-        other.image = "other-image".into();
+        other.id = "other-image".into();
         assert_eq!(commented.annotations(&other).count(), 0);
         other = program.clone();
         other.regions.clear();

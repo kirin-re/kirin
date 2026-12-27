@@ -47,10 +47,10 @@ fn drive() {
                 .flatten();
             match viewed
                 .iter_mut()
-                .find(|(image, _)| *image == context.program.image)
+                .find(|(image, _)| *image == context.program.id)
             {
                 Some((_, existing)) => *existing = existing.or(priority),
-                None => viewed.push((context.program.image.clone(), priority)),
+                None => viewed.push((context.program.id.clone(), priority)),
             }
         }
         viewed

@@ -98,7 +98,7 @@ impl Engine {
         };
         let mut loaded = object.load(input, Some(&layout))?;
 
-        if loaded.image != program.image {
+        if loaded.id != program.id {
             return Err(crate::source::changed());
         }
 
@@ -197,7 +197,7 @@ impl Object {
             }
         };
         if let Some(member) = &self.member {
-            program.image = archive::identity(member);
+            program.id = archive::identity(member);
             program.name = member.selector.clone();
             program.member = Some(member.clone());
         }

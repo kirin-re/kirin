@@ -102,10 +102,10 @@ impl Inventory {
             let Some(program) = bound.program.get() else {
                 return;
             };
-            let knowledge = app.hub.knowledge(&program.image);
+            let knowledge = app.hub.knowledge(&program.id);
             let query = this.query.get();
             let key = (
-                program.image.clone(),
+                program.id.clone(),
                 program.revision,
                 knowledge.as_ref().map(|k| k.revision()),
                 query.clone(),
@@ -148,7 +148,7 @@ impl Inventory {
     async fn drain(self, id: PanelId) {
         let app = App::get();
         while let Some(wanted) = self.wanted.try_update_value(Option::take).flatten() {
-            let published = (wanted.program.image.clone(), wanted.query.clone());
+            let published = (wanted.program.id.clone(), wanted.query.clone());
             let Wanted {
                 generation,
                 program,

@@ -19,7 +19,7 @@ use super::{
     resolve_function_start, snapshot, tool,
 };
 
-pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value> {
+pub(super) fn descriptors(program_id_prop: &Value, addr_schema: &Value) -> Vec<Value> {
     vec![
         tool(
             "list_types",
@@ -29,7 +29,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "after": { "type": "string" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT },
                     "filter": { "type": "string" }
@@ -44,7 +44,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "name": { "type": "string" }
                 },
                 "required": ["name"]
@@ -58,7 +58,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "selector": { "type": "string", "description": "Local variable or parameter selector from `decompile`." }
                 },
@@ -73,7 +73,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "selector": { "type": "string", "description": "Local variable or parameter selector from `decompile`." },
                     "name": { "type": "string", "description": "Optional struct name (defaults to an unused name based on the selector; if it matches an existing struct and `fill_existing` is true, fills new fields into it)." },
@@ -91,7 +91,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "name": { "type": "string" }
                 },
                 "required": ["name"]
@@ -102,7 +102,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             "Inspect available embedded or external DWARF/PDB debug info for an open program.",
             true,
             false,
-            json!({ "type": "object", "properties": { "image": image_prop } }),
+            json!({ "type": "object", "properties": { "program_id": program_id_prop } }),
         ),
         tool(
             "attach_debug_file",
@@ -112,7 +112,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "path": { "type": "string", "description": "Path to the separate DWARF debug file." }
                 },
                 "required": ["path"]
@@ -126,7 +126,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "path": { "type": "string", "description": "Path to the `.pdb` file." }
                 },
                 "required": ["path"]
@@ -140,7 +140,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "filter": { "type": "string" },
                     "offset": { "type": "integer", "minimum": 0 },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
@@ -155,7 +155,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "name": { "type": "string", "description": "Exact name of the debug type from `list_debug_types`." }
                 },
                 "required": ["name"]
@@ -218,7 +218,7 @@ fn handle_list_types(args: &Value, snap: &ProgramSnapshot) -> Result<Value, Tool
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "types": types,
     }))
 }
@@ -238,7 +238,7 @@ fn handle_get_type(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolEr
         return Err(ToolError::Failed(format!("type not found: {name}")));
     };
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "type": def,
     }))
 }
@@ -272,7 +272,7 @@ fn handle_analyze_type_uses(args: &Value, snap: &ProgramSnapshot) -> Result<Valu
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "selector": selector,
         "accesses_count": items.len(),
@@ -303,7 +303,7 @@ fn handle_synthesize_struct(args: &Value, state: &ServerState) -> Result<Value, 
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, source| {
                 let source = source.as_deref().ok_or_else(|| {
                     "binary source path is unavailable for struct synthesis".to_owned()
@@ -392,7 +392,7 @@ fn handle_synthesize_struct(args: &Value, state: &ServerState) -> Result<Value, 
 
     let details = result_info.lock().unwrap().take().unwrap_or(Value::Null);
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "revision": revision,
         "struct": details,
@@ -422,7 +422,7 @@ fn handle_find_type_uses(args: &Value, snap: &ProgramSnapshot) -> Result<Value, 
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "type": name,
         "referencing_types": referencing_types,
         "data_ranges": data_ranges,
@@ -449,7 +449,7 @@ fn handle_list_debug_files(snap: &ProgramSnapshot) -> Result<Value, ToolError> {
     let debug_file = fmt_debug_file(avail.dwarf_file);
     let pdb = fmt_debug_file(avail.pdb);
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "embedded_dwarf": avail.dwarf,
         "debug_file": debug_file,
         "pdb_file": pdb,
@@ -483,7 +483,7 @@ fn handle_attach_debug_file(
         debug::choose_debug_file(source, &path).map_err(ToolError::Failed)?;
     }
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "kind": if is_pdb { "pdb" } else { "dwarf" },
         "path": path.display().to_string(),
         "attached": true,
@@ -534,7 +534,7 @@ fn handle_list_debug_types(args: &Value, snap: &ProgramSnapshot) -> Result<Value
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "total": total,
         "offset": offset,
         "truncated": offset + items.len() < total,
@@ -571,7 +571,7 @@ fn handle_adopt_debug_type(args: &Value, state: &ServerState) -> Result<Value, T
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, _source| {
                 let expected = knowledge.revision();
                 let mut adopted = def;
@@ -590,7 +590,7 @@ fn handle_adopt_debug_type(args: &Value, state: &ServerState) -> Result<Value, T
         .map_err(ToolError::Failed)?;
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "name": name,
         "revision": revision,
         "c_source": c_source,

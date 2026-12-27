@@ -257,7 +257,7 @@ mod tests {
     use super::*;
     fn location(address: u64) -> Location {
         Location {
-            image: "sample".into(),
+            program: "sample".into(),
             address_space: "ram".into(),
             virtual_address: address,
         }

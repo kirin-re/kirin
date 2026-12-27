@@ -522,7 +522,7 @@ fn ui_list_programs() -> Vec<ProgramSummary> {
     let Some(app) = App::current() else {
         return Vec::new();
     };
-    let active_image = active_workspace_context().map(|ctx| ctx.program.image.clone());
+    let active_image = active_workspace_context().map(|ctx| ctx.program.id.clone());
     app.hub.projects.with_untracked(|projects| {
         let mut out = Vec::new();
         for project in projects.values() {
@@ -539,13 +539,13 @@ fn ui_list_programs() -> Vec<ProgramSummary> {
                     .or_else(|| {
                         app.hub.contexts.with_untracked(|ctxs| {
                             ctxs.values()
-                                .find(|c| c.program.image == prog.image)
+                                .find(|c| c.program.id == prog.image)
                                 .map(|c| c.program.architecture.clone())
                         })
                     })
                     .unwrap_or_default();
                 out.push(ProgramSummary {
-                    image: prog.image.clone(),
+                    program_id: prog.image.clone(),
                     name: prog.name.clone(),
                     architecture,
                     project_title: project_title.clone(),
@@ -566,7 +566,7 @@ fn ui_active_context() -> Option<ActiveContext> {
         Some((first.start, last.end))
     });
     Some(ActiveContext {
-        image: ctx.program.image.clone(),
+        program_id: ctx.program.id.clone(),
         name: ctx.program.name.clone(),
         architecture: ctx.program.architecture.clone(),
         address: ctx.address(),
@@ -579,7 +579,7 @@ fn resolve_target_image(requested: Option<&str>) -> Result<String, String> {
         return Ok(img.to_owned());
     }
     if let Some(ctx) = active_workspace_context() {
-        return Ok(ctx.program.image.clone());
+        return Ok(ctx.program.id.clone());
     }
     let app = App::current().ok_or_else(|| "Kirin is not initialized".to_owned())?;
     app.hub
@@ -608,7 +608,7 @@ fn ui_snapshot(requested_image: Option<&str>) -> Result<ProgramSnapshot, String>
         .contexts
         .with_untracked(|ctxs| {
             ctxs.values()
-                .find(|c| c.program.image == image)
+                .find(|c| c.program.id == image)
                 .map(|c| (Arc::clone(&c.program), Arc::clone(&c.references)))
         })
         .or_else(|| {
@@ -628,7 +628,7 @@ fn ui_snapshot(requested_image: Option<&str>) -> Result<ProgramSnapshot, String>
         .with_untracked(|cache| cache.get(&image).map(|(_, p)| Arc::clone(p)));
 
     Ok(ProgramSnapshot {
-        image,
+        program_id: image,
         program,
         references,
         knowledge,
@@ -642,19 +642,19 @@ fn ui_navigate(requested_image: Option<&str>, address: u64) -> Result<NavigateRe
     let image = resolve_target_image(requested_image)?;
 
     let panel_id = active_workspace_context()
-        .filter(|ctx| ctx.program.image == image)
+        .filter(|ctx| ctx.program.id == image)
         .map(|ctx| ctx.source)
         .or_else(|| {
             app.hub.contexts.with_untracked(|ctxs| {
                 ctxs.values()
-                    .find(|ctx| ctx.program.image == image)
+                    .find(|ctx| ctx.program.id == image)
                     .map(|ctx| ctx.source)
             })
         })
         .ok_or_else(|| format!("No open program view found for `{image}`"))?;
 
     crate::panels::program::navigate(panel_id, address);
-    Ok(NavigateResult { image, address })
+    Ok(NavigateResult { program_id: image, address })
 }
 
 async fn ui_commit_batch(image: &str, batch: Batch) -> Result<CommitResult, String> {
@@ -678,7 +678,7 @@ async fn ui_commit_batch(image: &str, batch: Batch) -> Result<CommitResult, Stri
     .await?;
 
     Ok(CommitResult {
-        image: image.to_owned(),
+        program_id: image.to_owned(),
         revision: result,
         changes,
     })
@@ -712,7 +712,7 @@ async fn ui_history(image: &str, is_undo: bool) -> Result<HistoryResult, String>
     })
     .await?;
     Ok(HistoryResult {
-        image: image.to_owned(),
+        program_id: image.to_owned(),
         revision,
         label,
     })
@@ -757,7 +757,7 @@ fn find_project_workspace(project_image: &str) -> Option<crate::workspace::frame
 fn summaries_for_images(images: &[String]) -> Vec<ProgramSummary> {
     ui_list_programs()
         .into_iter()
-        .filter(|summary| images.contains(&summary.image))
+        .filter(|summary| images.contains(&summary.program_id))
         .collect()
 }
 
@@ -801,7 +801,7 @@ async fn ui_open_project(request: OpenProjectRequest) -> Result<OpenProjectResul
             let mut images = Vec::with_capacity(adopted.len());
             for program in adopted {
                 let target = crate::analysis::runs::Target::imported(&program.prepared);
-                images.push(program.prepared.view.program.image.clone());
+                images.push(program.prepared.view.program.id.clone());
                 crate::workspace::dock::views::open(workspace, program.prepared, file.clone());
                 if let Some(options) = program.pending {
                     crate::workspace::session::import::analyze_again(target, options);
@@ -934,7 +934,7 @@ async fn ui_import_binary(request: ImportBinaryRequest) -> Result<ImportBinaryRe
 
     let images: Vec<String> = prepared
         .iter()
-        .map(|p| p.view.program.image.clone())
+        .map(|p| p.view.program.id.clone())
         .collect();
     let first_image = images[0].clone();
 
@@ -1107,7 +1107,7 @@ async fn ui_save_project(image: &str, path: Option<PathBuf>) -> Result<SaveProje
         workspaces.touch();
     }
     Ok(SaveProjectResult {
-        image: saved.image,
+        program_id: saved.image,
         path: saved.file.display().to_string(),
         title: saved.title,
         revision,
@@ -1125,7 +1125,7 @@ fn ui_close_project(image: &str, force: bool) -> Result<CloseProjectResult, Stri
     }
     crate::workspace::session::projects::remove_project(image);
     Ok(CloseProjectResult {
-        image: image.to_owned(),
+        program_id: image.to_owned(),
         title,
         closed: true,
         discarded_changes: modified,
@@ -1219,7 +1219,7 @@ async fn ui_analyze_program(
         options,
     };
     let target = crate::analysis::runs::Target {
-        image: snap.image.clone(),
+        image: snap.program_id.clone(),
         name: snap.program.name.clone(),
         source,
         program: snap.program,
@@ -1278,13 +1278,13 @@ async fn ui_analyze_program(
 
 fn ui_analysis_status(image: &str) -> Result<AnalysisStatusResult, String> {
     let snap = ui_snapshot(Some(image))?;
-    let (running, failed) = match crate::analysis::runs::run(&snap.image) {
+    let (running, failed) = match crate::analysis::runs::run(&snap.program_id) {
         Some(crate::analysis::runs::RunState::Running) => (true, None),
         Some(crate::analysis::runs::RunState::Failed(err)) => (false, Some(err)),
         None => (false, None),
     };
     Ok(AnalysisStatusResult {
-        image: snap.image,
+        program_id: snap.program_id,
         running,
         failed,
         functions_count: snap.program.functions.len(),

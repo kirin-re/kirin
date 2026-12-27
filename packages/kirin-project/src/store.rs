@@ -109,14 +109,14 @@ pub struct Store {
 }
 
 impl Store {
-    /// Creates a project database at `path` with `sources` and `images`.
+    /// Creates a project database at `path` with `sources` and `programs`.
     ///
     /// Parent folders are created as needed. The call fails if `path` already exists. If
     /// creation fails after the file was made, the file is removed.
     pub fn create(
         path: &Path,
         sources: &[(SourceFile, &[u8])],
-        images: &[ImageIdentity],
+        programs: &[ProgramRecord],
     ) -> Result<Self> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
@@ -135,19 +135,8 @@ impl Store {
             for (source, bytes) in sources {
                 insert_source(&tx, source, bytes)?;
             }
-            for image in images {
-                tx.execute(
-                    "INSERT INTO images VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                    params![
-                        image.id,
-                        image.original_path,
-                        image.sha256,
-                        image.processor,
-                        image.processor_version,
-                        image.abi,
-                        image.primary_source
-                    ],
-                )?;
+            for program in programs {
+                insert_program(&tx, program)?;
             }
             tx.commit()?;
             Ok(Self { connection })
@@ -242,7 +231,7 @@ impl Store {
                 params![
                     id,
                     ordinal as i64,
-                    change.key.location.image,
+                    change.key.location.program,
                     change.key.location.address_space,
                     change.key.location.virtual_address.to_be_bytes().as_slice(),
                     change.key.property,
@@ -340,14 +329,31 @@ impl Store {
 
     /// Returns a [`Project`] with the whole contents of the store at the current revision.
     ///
-    /// The call reads every image, source, assertion, and transaction. To read one assertion, use
+    /// The call reads every program, source, assertion, and transaction. To read one assertion, use
     /// [`Store::assertion`] instead.
     pub fn snapshot(&self) -> Result<Project> {
         let tx = self.connection.unchecked_transaction()?;
         let (revision, cursor) = meta(&tx)?;
-        let images=tx.prepare("SELECT id,original_path,sha256,processor,processor_version,abi,primary_source FROM images ORDER BY rowid")?.query_map([],|r|Ok(ImageIdentity {id:r.get(0)?,original_path:r.get(1)?,sha256:r.get(2)?,processor:r.get(3)?,processor_version:r.get(4)?,abi:r.get(5)?,primary_source:r.get(6)?}))?.collect::<std::result::Result<Vec<_>,_>>()?;
+        let programs = tx
+            .prepare(
+                "SELECT id,name,processor,engine_version,primary_source,member,raw_import,analysis_options,analysis_manual FROM programs ORDER BY rowid",
+            )?
+            .query_map([], |r| {
+                Ok(ProgramRecord {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    processor: r.get(2)?,
+                    engine_version: r.get(3)?,
+                    primary_source: r.get(4)?,
+                    member: r.get(5)?,
+                    raw_import: r.get(6)?,
+                    analysis_options: r.get(7)?,
+                    analysis_manual: r.get::<_, i64>(8)? != 0,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
         let sources = sources(&tx)?;
-        let assertions=tx.prepare("SELECT image,address_space,address,property,value,origin_kind,origin_source FROM assertions ORDER BY image,address_space,address,property")?.query_map([],|r|Ok((read_key(r,0)?, read_assertion(r,4)?.ok_or(rusqlite::Error::InvalidQuery)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
+        let assertions=tx.prepare("SELECT program,address_space,address,property,value,origin_kind,origin_source FROM assertions ORDER BY program,address_space,address,property")?.query_map([],|r|Ok((read_key(r,0)?, read_assertion(r,4)?.ok_or(rusqlite::Error::InvalidQuery)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
         let ids = tx
             .prepare("SELECT id FROM transactions ORDER BY id")?
             .query_map([], |r| r.get::<_, i64>(0))?
@@ -383,7 +389,7 @@ impl Store {
         Ok(Project {
             schema: PROJECT_VERSION,
             revision,
-            images,
+            programs,
             sources,
             assertions,
             undo,
@@ -417,14 +423,14 @@ impl Store {
 
     /// Adds `image` to the project in one transaction.
     ///
-    /// Writes `extensions` payloads alongside the image, along with any files in `added` that
-    /// are not already in the store. Adding an image is not an undo step.
-    pub fn add_image(
+    /// Adds `program` along with any files in `added` that are not already in the store.
+    ///
+    /// Adding a program is not an undo step.
+    pub fn add_program(
         &mut self,
         expected: u64,
-        image: &ImageIdentity,
+        program: &ProgramRecord,
         added: &[(&SourceFile, &[u8])],
-        extensions: &[(&str, &ExtensionData)],
     ) -> Result<u64> {
         let tx = self
             .connection
@@ -438,78 +444,91 @@ impl Store {
                 insert_source(&tx, source, bytes)?;
             }
         }
-        tx.execute(
-            "INSERT INTO images VALUES(?1,?2,?3,?4,?5,?6,?7)",
-            params![
-                image.id,
-                image.original_path,
-                image.sha256,
-                image.processor,
-                image.processor_version,
-                image.abi,
-                image.primary_source
-            ],
-        )?;
-
-        for (namespace, data) in extensions {
-            let payload = serde_json::to_string(&data.value).map_err(Error::Payload)?;
-            tx.execute("INSERT INTO extension_data VALUES(?1,?2,?3) ON CONFLICT(namespace) DO UPDATE SET schema_version=excluded.schema_version,payload=excluded.payload",params![namespace,data.schema,payload])?;
-        }
+        insert_program(&tx, program)?;
         let next = advance(&tx, revision, cursor)?;
         tx.commit()?;
 
         Ok(next)
     }
 
-    /// Removes `image` along with its assertions and history entries in one transaction.
+    /// Updates the display name of `program`. Renaming a program is not an undo step.
+    pub fn rename_program(&mut self, expected: u64, program: &str, name: &str) -> Result<u64> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (revision, cursor) = meta(&tx)?;
+        check_revision(revision, expected)?;
+        let updated = tx.execute(
+            "UPDATE programs SET name=?1 WHERE id=?2",
+            params![name, program],
+        )?;
+        if updated == 0 {
+            return Ok(revision);
+        }
+        let next = advance(&tx, revision, cursor)?;
+        tx.commit()?;
+        Ok(next)
+    }
+
+    /// Updates the stored analysis options and manual flag of `program`.
     ///
-    /// Writes `extensions` payloads alongside the removal and drops the image's primary source if
-    /// no remaining image references it. Removing an image is not an undo step. Does nothing if
-    /// `image` is not in the project.
-    pub fn remove_image(
+    /// Recording analysis settings is not an undo step.
+    pub fn set_program_analysis(
         &mut self,
         expected: u64,
-        image: &str,
-        extensions: &[(&str, &ExtensionData)],
+        program: &str,
+        analysis_options: Option<&str>,
+        analysis_manual: bool,
     ) -> Result<u64> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (revision, cursor) = meta(&tx)?;
         check_revision(revision, expected)?;
-        let primary_source: Option<Option<String>> = tx
+        let updated = tx.execute(
+            "UPDATE programs SET analysis_options=?1,analysis_manual=?2 WHERE id=?3",
+            params![analysis_options, i64::from(analysis_manual), program],
+        )?;
+        if updated == 0 {
+            return Ok(revision);
+        }
+        let next = advance(&tx, revision, cursor)?;
+        tx.commit()?;
+        Ok(next)
+    }
+
+    /// Removes `program` along with its assertions and history entries in one transaction.
+    ///
+    /// Drops the program's primary source if no remaining program references it. Removing a
+    /// program is not an undo step. Does nothing if `program` is not in the project.
+    pub fn remove_program(&mut self, expected: u64, program: &str) -> Result<u64> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (revision, cursor) = meta(&tx)?;
+        check_revision(revision, expected)?;
+        let primary_source: Option<String> = tx
             .query_row(
-                "SELECT primary_source FROM images WHERE id=?1",
-                [image],
+                "SELECT primary_source FROM programs WHERE id=?1",
+                [program],
                 |r| r.get(0),
             )
             .optional()?;
-        let Some(primary_source) = primary_source else {
+        let Some(source_id) = primary_source else {
             return Ok(revision);
         };
-        tx.execute("DELETE FROM assertions WHERE image=?1", [image])?;
-        tx.execute("DELETE FROM changes WHERE image=?1", [image])?;
+        tx.execute("DELETE FROM programs WHERE id=?1", [program])?;
         tx.execute(
             "DELETE FROM transactions WHERE id NOT IN (SELECT DISTINCT transaction_id FROM changes)",
             [],
         )?;
-        tx.execute("DELETE FROM images WHERE id=?1", [image])?;
-        if let Some(source_id) = primary_source {
-            let referenced: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM images WHERE primary_source=?1",
-                [&source_id],
-                |r| r.get(0),
-            )?;
-            if referenced == 0 {
-                tx.execute("DELETE FROM sources WHERE id=?1", [&source_id])?;
-            }
-        }
-        for (namespace, data) in extensions {
-            let payload = serde_json::to_string(&data.value).map_err(Error::Payload)?;
-            tx.execute(
-                "INSERT INTO extension_data VALUES(?1,?2,?3) ON CONFLICT(namespace) DO UPDATE SET schema_version=excluded.schema_version,payload=excluded.payload",
-                params![namespace, data.schema, payload],
-            )?;
+        let referenced: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM programs WHERE primary_source=?1",
+            [&source_id],
+            |r| r.get(0),
+        )?;
+        if referenced == 0 {
+            tx.execute("DELETE FROM sources WHERE id=?1", [&source_id])?;
         }
         let cursor: i64 = tx.query_row(
             "SELECT COALESCE(MAX(id),0) FROM transactions WHERE id<=?1",
@@ -600,12 +619,10 @@ impl Store {
         for source in &src_sources {
             match dest_by_id.get(source.id.as_str()) {
                 Some(existing) => {
-                    if existing.name != source.name
-                        || existing.original_path != source.original_path
-                    {
+                    if existing.name != source.name {
                         dest_tx.execute(
-                            "UPDATE sources SET name=?1,original_path=?2 WHERE id=?3",
-                            params![source.name, source.original_path, source.id],
+                            "UPDATE sources SET name=?1 WHERE id=?2",
+                            params![source.name, source.id],
                         )?;
                     }
                 }
@@ -614,14 +631,15 @@ impl Store {
         }
 
         dest_tx.execute_batch(
-            "DELETE FROM changes;             DELETE FROM transactions;             DELETE FROM assertions;             DELETE FROM images;             DELETE FROM extension_data;",
+            "DELETE FROM changes;             DELETE FROM transactions;             DELETE FROM assertions;             DELETE FROM programs;             DELETE FROM extension_data;",
         )?;
 
         {
             let mut read = src_tx.prepare(
-                "SELECT id,original_path,sha256,processor,processor_version,abi,primary_source                  FROM images ORDER BY rowid",
+                "SELECT id,name,processor,engine_version,primary_source,member,raw_import,analysis_options,analysis_manual FROM programs ORDER BY rowid",
             )?;
-            let mut write = dest_tx.prepare("INSERT INTO images VALUES(?1,?2,?3,?4,?5,?6,?7)")?;
+            let mut write =
+                dest_tx.prepare("INSERT INTO programs VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)")?;
             let mut rows = read.query([])?;
             while let Some(r) = rows.next()? {
                 write.execute(params![
@@ -630,15 +648,17 @@ impl Store {
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
                     r.get::<_, String>(4)?,
-                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(5)?,
                     r.get::<_, Option<String>>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, i64>(8)?,
                 ])?;
             }
         }
 
         {
             let mut read = src_tx.prepare(
-                "SELECT image,address_space,address,property,value,origin_kind,origin_source                  FROM assertions",
+                "SELECT program,address_space,address,property,value,origin_kind,origin_source FROM assertions",
             )?;
             let mut write =
                 dest_tx.prepare("INSERT INTO assertions VALUES(?1,?2,?3,?4,?5,?6,?7)")?;
@@ -682,7 +702,7 @@ impl Store {
 
         {
             let mut read = src_tx.prepare(
-                "SELECT transaction_id,ordinal,image,address_space,address,property,                 before_value,before_kind,before_source,after_value,after_kind,after_source                  FROM changes",
+                "SELECT transaction_id,ordinal,program,address_space,address,property,                 before_value,before_kind,before_source,after_value,after_kind,after_source                  FROM changes",
             )?;
             let mut write = dest_tx
                 .prepare("INSERT INTO changes VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")?;
@@ -803,6 +823,24 @@ impl Store {
 // MARK: Database access
 //
 
+fn insert_program(c: &Connection, program: &ProgramRecord) -> Result<()> {
+    c.execute(
+        "INSERT INTO programs VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![
+            program.id,
+            program.name,
+            program.processor,
+            program.engine_version,
+            program.primary_source,
+            program.member,
+            program.raw_import,
+            program.analysis_options,
+            i64::from(program.analysis_manual),
+        ],
+    )?;
+    Ok(())
+}
+
 // The bytes go to SQLite in 1 MiB chunks through blob I/O, so SQLite does not buffer the whole
 // file.
 fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()> {
@@ -811,8 +849,8 @@ fn insert_source(c: &Connection, source: &SourceFile, bytes: &[u8]) -> Result<()
     }
     let size = i64::try_from(source.size).map_err(|_| Error::SourceTooLarge)?;
     c.execute(
-        "INSERT INTO sources VALUES(?1,?2,?3,?4,zeroblob(?4))",
-        params![source.id, source.name, source.original_path, size],
+        "INSERT INTO sources VALUES(?1,?2,?3,zeroblob(?3))",
+        params![source.id, source.name, size],
     )?;
     let row = c.last_insert_rowid();
     let mut blob = c.blob_open(rusqlite::MAIN_DB, "sources", "bytes", row, false)?;
@@ -831,8 +869,8 @@ fn copy_source(src: &Connection, dest: &Connection, source: &SourceFile) -> Resu
             r.get(0)
         })?;
     dest.execute(
-        "INSERT INTO sources VALUES(?1,?2,?3,?4,zeroblob(?4))",
-        params![source.id, source.name, source.original_path, size],
+        "INSERT INTO sources VALUES(?1,?2,?3,zeroblob(?3))",
+        params![source.id, source.name, size],
     )?;
     let dest_row = dest.last_insert_rowid();
     let mut reader = src.blob_open(rusqlite::MAIN_DB, "sources", "bytes", src_row, true)?;
@@ -843,13 +881,12 @@ fn copy_source(src: &Connection, dest: &Connection, source: &SourceFile) -> Resu
 
 fn sources(c: &Connection) -> Result<Vec<SourceFile>> {
     Ok(
-        c.prepare("SELECT id,name,original_path,size FROM sources ORDER BY id")?
+        c.prepare("SELECT id,name,size FROM sources ORDER BY id")?
             .query_map([], |r| {
                 Ok(SourceFile {
                     id: r.get(0)?,
                     name: r.get(1)?,
-                    original_path: r.get(2)?,
-                    size: u64::try_from(r.get::<_, i64>(3)?)
+                    size: u64::try_from(r.get::<_, i64>(2)?)
                         .map_err(|_| rusqlite::Error::InvalidQuery)?,
                 })
             })?
@@ -934,7 +971,7 @@ fn read_key(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<AssertionKey> {
         .map_err(|_| rusqlite::Error::InvalidQuery)?;
     Ok(AssertionKey {
         location: Location {
-            image: r.get(i)?,
+            program: r.get(i)?,
             address_space: r.get(i + 1)?,
             virtual_address: u64::from_be_bytes(bytes),
         },
@@ -943,15 +980,15 @@ fn read_key(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<AssertionKey> {
 }
 
 fn assertion(c: &Connection, key: &AssertionKey) -> Result<Option<Assertion>> {
-    Ok(c.query_row("SELECT value,origin_kind,origin_source FROM assertions WHERE image=?1 AND address_space=?2 AND address=?3 AND property=?4",params![key.location.image,key.location.address_space,key.location.virtual_address.to_be_bytes().as_slice(),key.property],|r|read_assertion(r,0)).optional()?.flatten())
+    Ok(c.query_row("SELECT value,origin_kind,origin_source FROM assertions WHERE program=?1 AND address_space=?2 AND address=?3 AND property=?4",params![key.location.program,key.location.address_space,key.location.virtual_address.to_be_bytes().as_slice(),key.property],|r|read_assertion(r,0)).optional()?.flatten())
 }
 
 fn put(c: &Connection, key: &AssertionKey, value: Option<&Assertion>) -> Result<()> {
     if let Some(value) = value {
         let p = parts(Some(value));
-        c.execute("INSERT INTO assertions VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(image,address_space,address,property) DO UPDATE SET value=excluded.value,origin_kind=excluded.origin_kind,origin_source=excluded.origin_source",params![key.location.image,key.location.address_space,key.location.virtual_address.to_be_bytes().as_slice(),key.property,p.0,p.1,p.2])?;
+        c.execute("INSERT INTO assertions VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(program,address_space,address,property) DO UPDATE SET value=excluded.value,origin_kind=excluded.origin_kind,origin_source=excluded.origin_source",params![key.location.program,key.location.address_space,key.location.virtual_address.to_be_bytes().as_slice(),key.property,p.0,p.1,p.2])?;
     } else {
-        c.execute("DELETE FROM assertions WHERE image=?1 AND address_space=?2 AND address=?3 AND property=?4",params![key.location.image,key.location.address_space,key.location.virtual_address.to_be_bytes().as_slice(),key.property])?;
+        c.execute("DELETE FROM assertions WHERE program=?1 AND address_space=?2 AND address=?3 AND property=?4",params![key.location.program,key.location.address_space,key.location.virtual_address.to_be_bytes().as_slice(),key.property])?;
     }
     Ok(())
 }
@@ -960,6 +997,6 @@ fn read_transaction(c: &Connection, id: i64) -> Result<Transaction> {
     let label = c.query_row("SELECT label FROM transactions WHERE id=?1", [id], |r| {
         r.get(0)
     })?;
-    let changes=c.prepare("SELECT image,address_space,address,property,before_value,before_kind,before_source,after_value,after_kind,after_source FROM changes WHERE transaction_id=?1 ORDER BY ordinal")?.query_map([id],|r|Ok(Change {key:read_key(r,0)?,before:read_assertion(r,4)?,after:read_assertion(r,7)?}))?.collect::<std::result::Result<Vec<_>,_>>()?;
+    let changes=c.prepare("SELECT program,address_space,address,property,before_value,before_kind,before_source,after_value,after_kind,after_source FROM changes WHERE transaction_id=?1 ORDER BY ordinal")?.query_map([id],|r|Ok(Change {key:read_key(r,0)?,before:read_assertion(r,4)?,after:read_assertion(r,7)?}))?.collect::<std::result::Result<Vec<_>,_>>()?;
     Ok(Transaction { label, changes })
 }

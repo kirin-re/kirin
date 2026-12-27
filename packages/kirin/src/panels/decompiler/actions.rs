@@ -117,7 +117,7 @@ impl Decompiler {
     fn knowledge(self) -> Option<Arc<Knowledge>> {
         let image = self
             .context
-            .with_untracked(|c| c.as_ref().map(|c| c.program.image.clone()))?;
+            .with_untracked(|c| c.as_ref().map(|c| c.program.id.clone()))?;
         crate::project::knowledge::snapshot(&image)
     }
 
@@ -181,7 +181,7 @@ impl Decompiler {
     pub(crate) fn saved_local_type(self, variable: &Variable) -> Option<TypeExpr> {
         let context = self.context.get_untracked()?;
         let baseline = self.baseline.get_untracked()?;
-        let document = knowledge::snapshot(&context.program.image)?;
+        let document = knowledge::snapshot(&context.program.id)?;
         document
             .local_type(&baseline.function, variable)
             .map(|record| record.ty)
@@ -202,7 +202,7 @@ impl Decompiler {
     pub(crate) fn member_at(self, offset: usize) -> Option<Member> {
         let context = self.context.get_untracked()?;
         let result = self.result.get_untracked()?;
-        let document = knowledge::snapshot(&context.program.image)?;
+        let document = knowledge::snapshot(&context.program.id)?;
         decompile::members::members(&result, &document.types(&context.program))
             .into_iter()
             .find(|member| member.range.contains(&offset))
@@ -218,7 +218,7 @@ impl Decompiler {
     /// - a local's underlying type after peeling pointers and arrays
     pub(crate) fn type_at(self, offset: usize) -> Option<(TypeId, String)> {
         let context = self.context.get_untracked()?;
-        let document = knowledge::snapshot(&context.program.image)?;
+        let document = knowledge::snapshot(&context.program.id)?;
         let table = document.types(&context.program);
         let member = self.member_at(offset).map(|member| member.owner);
         // A type-name token spans the whole printed type, such as `Node *`.
@@ -296,7 +296,7 @@ impl Decompiler {
                     .map(|field| field.range)
             })
             .or_else(|| {
-                let knowledge = crate::project::knowledge::snapshot(&context.program.image)?;
+                let knowledge = crate::project::knowledge::snapshot(&context.program.id)?;
                 decompile::members::members(&result, &knowledge.types(&context.program))
                     .into_iter()
                     .find(|member| member.range.contains(&offset))
@@ -496,7 +496,7 @@ impl Decompiler {
         let (Some(context), Some(source)) = (self.context.get_untracked(), self.source()) else {
             return;
         };
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let Some(document) = knowledge::document(&image) else {
             return;
         };

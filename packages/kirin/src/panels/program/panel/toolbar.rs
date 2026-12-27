@@ -77,7 +77,7 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
     let breadcrumb = move || {
         let program = model.program.get();
         let selected = model.selection.with(|s| s.location().virtual_address);
-        let knowledge = app.hub.knowledge(&program.image);
+        let knowledge = app.hub.knowledge(&program.id);
         match program.function_at(selected) {
             Some(function) => {
                 kirin_app::symbols::name(&program, knowledge.as_deref(), function.start)
@@ -88,7 +88,7 @@ pub fn Toolbar(model: ProgramModel, node: NodeRef) -> impl IntoView {
         }
     };
     let decoding = move || {
-        let image = model.program.with(|p| p.image.clone());
+        let image = model.program.with(|p| p.id.clone());
         let pcode = model.representation.get() == Representation::Pcode;
         app.hub.decoding.with(|d| d.contains(&image))
             || (pcode && app.hub.pcode_decoding.with(|d| d.contains(&image)))

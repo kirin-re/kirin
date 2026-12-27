@@ -72,7 +72,7 @@ pub fn retype(
     selector: String,
     name: String,
 ) {
-    let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
+    let Some(document) = crate::project::knowledge::snapshot(&context.program.id) else {
         return;
     };
     let types = document.types(&context.program);
@@ -102,7 +102,7 @@ pub fn retype(
 ///
 /// The form starts from the prototype the decompiler uses for that call.
 pub fn override_call_signature(context: ProgramContext, function: u64, call: CallSite) {
-    let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
+    let Some(document) = crate::project::knowledge::snapshot(&context.program.id) else {
         return;
     };
     let name = call_name(&call.prototype);
@@ -252,7 +252,7 @@ fn SignatureForm(context: ProgramContext, document: Arc<Knowledge>, form: Form) 
             if submission.busy() {
                 return;
             }
-            let image = context.program.image.clone();
+            let image = context.program.id.clone();
             if let Err(error) = knowledge::require_revision(&image, document.revision()) {
                 submission.fail(error);
                 return;

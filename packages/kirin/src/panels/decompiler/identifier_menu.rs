@@ -151,7 +151,7 @@ impl Decompiler {
         let context = self.context.get_untracked();
         let knowledge = context
             .as_ref()
-            .and_then(|c| crate::project::knowledge::snapshot(&c.program.image));
+            .and_then(|c| crate::project::knowledge::snapshot(&c.program.id));
         match (self.link_at(offset).map(|link| link.target), &context) {
             (Some(Target::Address(address)), Some(context)) => {
                 let name = kirin_app::symbols::destination(
@@ -296,7 +296,7 @@ impl Decompiler {
             .context
             .with_untracked(|c| {
                 let c = c.as_ref()?;
-                Some(crate::project::knowledge::snapshot(&c.program.image)?.types(&c.program))
+                Some(crate::project::knowledge::snapshot(&c.program.id)?.types(&c.program))
             })
             .unwrap_or_default();
         let mut enums: Vec<(String, DisplayAs)> = types

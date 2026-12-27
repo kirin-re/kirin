@@ -7,6 +7,7 @@
 //! or a file added to the project. Each main window has at most one project. Edits go to a private
 //! working copy as they are made, and only Save writes the project file.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -359,6 +360,138 @@ pub fn close_panel(id: PanelId) {
     ));
 }
 
+/// Prompts to rename program `image` in its project.
+pub fn rename_program(workspace: Workspace, image: String) {
+    let app = App::get();
+    let info = app.hub.projects.with_untracked(|projects| {
+        let state = projects.get(&image)?;
+        let blocker = state.blocker();
+        let document = state.document.clone();
+        let program_name = state
+            .program(&image)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| image.clone());
+        Some((blocker, document, program_name))
+    });
+    let Some((blocker, document, program_name)) = info else {
+        return;
+    };
+    if let Some(reason) = blocker {
+        workspace.frame.toast(Tone::Error, reason);
+        return;
+    }
+    let Some(document) = document else {
+        return;
+    };
+    // Store the edited text outside the reactive graph because callers such as popovers dispose
+    // their owner as soon as they close, before the prompt is submitted.
+    let name = Rc::new(RefCell::new(program_name.clone()));
+    let body_name = Rc::clone(&name);
+    let body = move || {
+        use zgui_ui::prelude::*;
+        let value = RwSignal::new_local(body_name.borrow().clone());
+        let on_change = {
+            let body_name = Rc::clone(&body_name);
+            UnsyncCallback::new(move |next: String| {
+                *body_name.borrow_mut() = next;
+            })
+        };
+        let node = NodeRef::new();
+        crate::forms::frame::autofocus(node);
+        AnyView::new(view! {
+            Input(
+                value = value,
+                on_change = on_change,
+                placeholder = tr!("workspace-rename-program-placeholder"),
+                node_ref = node
+            )
+        })
+    };
+    let submit_image = image.clone();
+    let submit_document = document.clone();
+    let submit_name = name;
+    let submit = move || {
+        let next = submit_name.borrow().clone();
+        if next.trim().is_empty() {
+            workspace
+                .frame
+                .toast(Tone::Error, tr!("project-program-name-empty"));
+            return;
+        }
+        let image = submit_image.clone();
+        let document = submit_document.clone();
+        Workspaces::get().spawn(workspace.key, async move {
+            let result = blocking(move || {
+                let updated = kirin_app::project::rename_program(&document, &image, &next)?;
+                Ok::<_, String>((image, next.trim().to_owned(), updated))
+            })
+            .await;
+            let _zone = zgui::reactive::enter_non_reactive_zone();
+            match result {
+                Ok((image, name, updated)) => {
+                    crate::project::knowledge::rename_program(&image, name, updated);
+                }
+                Err(error) => workspace.frame.toast(Tone::Error, error),
+            }
+        });
+    };
+    workspace.frame.ask(
+        Prompt::new(
+            tr!(
+                "workspace-rename-program-title",
+                program = program_name.as_str(),
+            ),
+            tr!("workspace-rename-program-description"),
+        )
+        .with_body(body)
+        .with_choices([
+            crate::widgets::dialogs::Choice::normal(tr!("cancel"), || {}),
+            crate::widgets::dialogs::Choice::primary(tr!("workspace-rename-program-action"), submit),
+        ]),
+    );
+}
+
+/// Prompts for a destination path and exports the binary bytes of `image` from its project.
+pub fn export_program(workspace: Workspace, image: String) {
+    let app = App::get();
+    let info = app.hub.projects.with_untracked(|projects| {
+        let state = projects.get(&image)?;
+        let document = state.document.clone()?;
+        let program = state.program(&image)?;
+        let file_name = kirin_app::project::export_file_name(program);
+        Some((document, file_name))
+    });
+    let Some((document, file_name)) = info else {
+        return;
+    };
+    Workspaces::get().spawn(workspace.key, async move {
+        let Some(destination) = crate::widgets::dialogs::save_file(
+            crate::widgets::dialogs::SaveFile {
+                title: tr!("workspace-export-program-title"),
+                name: Some(file_name),
+                ..Default::default()
+            },
+        )
+        .await
+        else {
+            return;
+        };
+        let display = kirin_app::text::file_name(&destination);
+        let result = blocking(move || {
+            kirin_app::project::export_program(&document, &image, &destination)
+        })
+        .await;
+        let _zone = zgui::reactive::enter_non_reactive_zone();
+        match result {
+            Ok(()) => workspace.frame.toast(
+                Tone::Info,
+                tr!("workspace-export-program-done", file = display),
+            ),
+            Err(error) => workspace.frame.toast(Tone::Error, error),
+        }
+    });
+}
+
 /// Prompts to remove program `image` from its project, closing its views if confirmed.
 pub fn remove_program(workspace: Workspace, image: String) {
     let app = App::get();
@@ -397,7 +530,7 @@ pub fn remove_program(workspace: Workspace, image: String) {
     };
     let open_views: Vec<PanelId> = app.hub.contexts.with_untracked(|ctxs| {
         ctxs.iter()
-            .filter(|(_, ctx)| ctx.program.image == image)
+            .filter(|(_, ctx)| ctx.program.id == image)
             .map(|(id, _)| *id)
             .collect()
     });
@@ -420,7 +553,7 @@ pub fn remove_program(workspace: Workspace, image: String) {
                     projects.get(&image).map(|s| s.images()).unwrap_or_default()
                 });
                 ctxs.values().any(|ctx| {
-                    ctx.program.image != image && project_images.contains(&ctx.program.image)
+                    ctx.program.id != image && project_images.contains(&ctx.program.id)
                 })
             });
             let image = image.clone();
@@ -457,7 +590,7 @@ pub fn remove_program(workspace: Workspace, image: String) {
                         }
                         let panels: Vec<PanelId> = App::get().hub.contexts.with_untracked(|ctxs| {
                             ctxs.iter()
-                                .filter(|(_, ctx)| ctx.program.image == removed_image)
+                                .filter(|(_, ctx)| ctx.program.id == removed_image)
                                 .map(|(id, _)| *id)
                                 .collect()
                         });

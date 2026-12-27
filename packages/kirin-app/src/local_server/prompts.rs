@@ -31,7 +31,7 @@ pub(crate) fn list_prompts() -> Vec<Value> {
             "description": "Initial triage of an open binary: architecture, segments, imports, exports, and notable strings.",
             "arguments": [
                 {
-                    "name": "image",
+                    "name": "program_id",
                     "description": "Optional program image ID (defaults to the currently focused program).",
                     "required": false
                 }
@@ -47,7 +47,7 @@ pub(crate) fn list_prompts() -> Vec<Value> {
                     "required": true
                 },
                 {
-                    "name": "image",
+                    "name": "program_id",
                     "description": "Optional program image ID (defaults to the currently focused program).",
                     "required": false
                 }
@@ -68,7 +68,7 @@ pub(crate) fn list_prompts() -> Vec<Value> {
                     "required": false
                 },
                 {
-                    "name": "image",
+                    "name": "program_id",
                     "description": "Optional program image ID (defaults to the currently focused program).",
                     "required": false
                 }
@@ -89,7 +89,7 @@ pub(crate) fn list_prompts() -> Vec<Value> {
                     "required": true
                 },
                 {
-                    "name": "image",
+                    "name": "program_id",
                     "description": "Optional program image ID (defaults to the currently focused program).",
                     "required": false
                 }
@@ -100,7 +100,7 @@ pub(crate) fn list_prompts() -> Vec<Value> {
             "description": "Find calls to memory-unsafe or command-execution imports and triage their callers.",
             "arguments": [
                 {
-                    "name": "image",
+                    "name": "program_id",
                     "description": "Optional program image ID (defaults to the currently focused program).",
                     "required": false
                 }
@@ -111,24 +111,24 @@ pub(crate) fn list_prompts() -> Vec<Value> {
 
 /// Renders a prompt with live context fetched from the open Kirin workspace.
 pub(crate) fn get_prompt(name: &str, args: &Value, state: &ServerState) -> Result<Value, String> {
-    let image = args.get("image").and_then(Value::as_str);
+    let program_id = args.get("program_id").and_then(Value::as_str);
     match name {
-        "triage-binary" => prompt_triage_binary(image, state),
+        "triage-binary" => prompt_triage_binary(program_id, state),
         "analyze-function" => {
             let addr = require_arg(args, "addr")?;
-            prompt_analyze_function(image, addr, state)
+            prompt_analyze_function(program_id, addr, state)
         }
         "recover-struct" => {
             let addr = require_arg(args, "addr")?;
             let variable = args.get("variable").and_then(Value::as_str);
-            prompt_recover_struct(image, addr, variable, state)
+            prompt_recover_struct(program_id, addr, variable, state)
         }
         "explain-call-chain" => {
             let from = require_arg(args, "from")?;
             let to = require_arg(args, "to")?;
-            prompt_explain_call_chain(image, from, to, state)
+            prompt_explain_call_chain(program_id, from, to, state)
         }
-        "audit-dangerous-calls" => prompt_audit_dangerous_calls(image, state),
+        "audit-dangerous-calls" => prompt_audit_dangerous_calls(program_id, state),
         _ => Err(format!("Unknown prompt: {name}")),
     }
 }
@@ -140,33 +140,33 @@ fn require_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("Prompt requires non-empty string argument `{key}`"))
 }
 
-fn with_image(mut obj: serde_json::Map<String, Value>, image: Option<&str>) -> Value {
-    if let Some(img) = image {
-        obj.insert("image".into(), json!(img));
+fn with_program_id(mut obj: serde_json::Map<String, Value>, program_id: Option<&str>) -> Value {
+    if let Some(img) = program_id {
+        obj.insert("program_id".into(), json!(img));
     }
     Value::Object(obj)
 }
 
-fn prompt_triage_binary(image: Option<&str>, state: &ServerState) -> Result<Value, String> {
-    let base = with_image(serde_json::Map::new(), image);
+fn prompt_triage_binary(program_id: Option<&str>, state: &ServerState) -> Result<Value, String> {
+    let base = with_program_id(serde_json::Map::new(), program_id);
     let info = tools::dispatch("program_info", &base, state).map_err(|e| e.to_string())?;
     let imports = tools::dispatch(
         "list_imports",
-        &with_image(json_map(&[("limit", json!(100))]), image),
+        &with_program_id(json_map(&[("limit", json!(100))]), program_id),
         state,
     )
     .ok();
     let exports = tools::dispatch(
         "list_exports",
-        &with_image(json_map(&[("limit", json!(50))]), image),
+        &with_program_id(json_map(&[("limit", json!(50))]), program_id),
         state,
     )
     .ok();
     let strings = tools::dispatch(
         "search_strings",
-        &with_image(
+        &with_program_id(
             json_map(&[("query", json!("")), ("limit", json!(60))]),
-            image,
+            program_id,
         ),
         state,
     )
@@ -197,11 +197,11 @@ fn prompt_triage_binary(image: Option<&str>, state: &ServerState) -> Result<Valu
 }
 
 fn prompt_analyze_function(
-    image: Option<&str>,
+    program_id: Option<&str>,
     addr: &str,
     state: &ServerState,
 ) -> Result<Value, String> {
-    let args = with_image(json_map(&[("address", json!(addr))]), image);
+    let args = with_program_id(json_map(&[("address", json!(addr))]), program_id);
     let overview = tools::dispatch("function_overview", &args, state).map_err(|e| e.to_string())?;
     let code_block = match tools::dispatch("decompile", &args, state) {
         Ok(val) => {
@@ -215,7 +215,7 @@ fn prompt_analyze_function(
         Err(_) => {
             let disasm = tools::dispatch(
                 "disassemble",
-                &with_image(json_map(&[("function", json!(addr))]), image),
+                &with_program_id(json_map(&[("function", json!(addr))]), program_id),
                 state,
             )
             .ok();
@@ -240,16 +240,16 @@ fn prompt_analyze_function(
 }
 
 fn prompt_recover_struct(
-    image: Option<&str>,
+    program_id: Option<&str>,
     addr: &str,
     variable: Option<&str>,
     state: &ServerState,
 ) -> Result<Value, String> {
-    let args = with_image(json_map(&[("address", json!(addr))]), image);
+    let args = with_program_id(json_map(&[("address", json!(addr))]), program_id);
     let decomp = tools::dispatch("decompile", &args, state).ok();
     let types = tools::dispatch(
         "list_types",
-        &with_image(json_map(&[("limit", json!(100))]), image),
+        &with_program_id(json_map(&[("limit", json!(100))]), program_id),
         state,
     )
     .ok();
@@ -277,16 +277,16 @@ fn prompt_recover_struct(
 }
 
 fn prompt_explain_call_chain(
-    image: Option<&str>,
+    program_id: Option<&str>,
     from: &str,
     to: &str,
     state: &ServerState,
 ) -> Result<Value, String> {
     let cg = tools::dispatch(
         "call_graph",
-        &with_image(
+        &with_program_id(
             json_map(&[("address", json!(from)), ("target", json!(to))]),
-            image,
+            program_id,
         ),
         state,
     )
@@ -304,10 +304,10 @@ fn prompt_explain_call_chain(
     ))
 }
 
-fn prompt_audit_dangerous_calls(image: Option<&str>, state: &ServerState) -> Result<Value, String> {
+fn prompt_audit_dangerous_calls(program_id: Option<&str>, state: &ServerState) -> Result<Value, String> {
     let imports = tools::dispatch(
         "list_imports",
-        &with_image(json_map(&[("limit", json!(500))]), image),
+        &with_program_id(json_map(&[("limit", json!(500))]), program_id),
         state,
     )
     .map_err(|e| e.to_string())?;
@@ -325,9 +325,9 @@ fn prompt_audit_dangerous_calls(image: Option<&str>, state: &ServerState) -> Res
                 let callers = target_addr.and_then(|a| {
                     tools::dispatch(
                         "xrefs",
-                        &with_image(
+                        &with_program_id(
                             json_map(&[("address", json!(a)), ("direction", json!("to"))]),
-                            image,
+                            program_id,
                         ),
                         state,
                     )

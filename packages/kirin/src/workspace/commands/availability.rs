@@ -144,7 +144,7 @@ fn program_unmet(
     let Some(context) = workspace.active_context() else {
         return Some(tr!("open-program-first"));
     };
-    let image = &context.program.image;
+    let image = &context.program.id;
     let reason = match requirement {
         Requirement::Knowledge => return crate::project::knowledge::edit_blocker(image),
         Requirement::InFunction => {
@@ -204,5 +204,5 @@ fn program_unmet(
 fn analyzing(workspace: Workspace) -> bool {
     workspace
         .active_context()
-        .is_some_and(|context| crate::analysis::runs::running(&context.program.image))
+        .is_some_and(|context| crate::analysis::runs::running(&context.program.id))
 }

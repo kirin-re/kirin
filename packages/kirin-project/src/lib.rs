@@ -3,7 +3,7 @@
 //! A `.kirin` project is an SQLite database that [`Store`] reads and writes. It has the
 //! application ID `KIRN` and schema version [`PROJECT_VERSION`].
 //!
-//! A project contains the images and source files of a program and user edits (e.g. renames,
+//! A project contains the programs and source files of a project and user edits (e.g. renames,
 //! comments, and types). The edits are stored as transactions that can be undone and redone.
 //!
 //! These edits are separate from replaceable analysis snapshots and from UI layouts.
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Schema version that [`Store`] writes and accepts, stored in the `user_version` pragma.
-pub const PROJECT_VERSION: u32 = 2;
+pub const PROJECT_VERSION: u32 = 4;
 
 /// Source of an [`Assertion`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -71,25 +71,31 @@ pub struct Transaction {
     pub changes: Vec<Change>,
 }
 
-/// Binary image that a project describes.
+/// Program entry stored in a project.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ImageIdentity {
-    /// Content identity of the image, matched by the `image` field of its [`Location`]s.
+pub struct ProgramRecord {
+    /// Content identity of the program, matched by the `program` field of its [`Location`]s.
     pub id: String,
-    /// Path of the file the image was imported from, or empty if there is none.
-    pub original_path: String,
-    /// Hex SHA-256 of the image's source file, or empty if the source has no SHA-256 identity.
-    pub sha256: String,
-    /// Processor the image was loaded for.
+    /// Display name of the program within the project.
+    pub name: String,
+    /// Processor the program was loaded for.
     pub processor: String,
-    /// Kuna tag of the engine that loaded the image.
-    pub processor_version: String,
-    /// ABI the image was loaded with. Kirin records `unknown` when the ABI is not known.
-    pub abi: String,
-
-    /// Source file that this image's loader interpretation reads from.
+    /// Kuna tag of the engine that loaded the program.
+    pub engine_version: String,
+    /// Source file that this program's loader interpretation reads from.
+    pub primary_source: String,
+    /// Engine selector when this program is a member of a static-library source.
     #[serde(default)]
-    pub primary_source: Option<String>,
+    pub member: Option<String>,
+    /// JSON-encoded raw import settings for headerless binaries.
+    #[serde(default)]
+    pub raw_import: Option<String>,
+    /// JSON-encoded analysis options when analyzed.
+    #[serde(default)]
+    pub analysis_options: Option<String>,
+    /// If true, the user marked this program as labeled by hand and left it unanalyzed on purpose.
+    #[serde(default)]
+    pub analysis_manual: bool,
 }
 
 /// Source file embedded in a project.
@@ -99,11 +105,6 @@ pub struct SourceFile {
     pub id: String,
     /// File name. Kirin uses it when it unpacks the file.
     pub name: String,
-
-    /// Path the file had when it was added.
-    ///
-    /// Kirin reads the file from this path only if it still matches `id`.
-    pub original_path: String,
     /// Size of the contents in bytes. It must match the embedded bytes.
     pub size: u64,
 }
@@ -126,8 +127,8 @@ pub struct Project {
     pub schema: u32,
     /// Revision the snapshot was read at. Edits pass it back as their expected revision.
     pub revision: u64,
-    /// Images in the project in the order they were added.
-    pub images: Vec<ImageIdentity>,
+    /// Programs in the project in the order they were added.
+    pub programs: Vec<ProgramRecord>,
     /// Metadata of the embedded source files. They are sorted by identity.
     #[serde(default)]
     pub sources: Vec<SourceFile>,
@@ -146,7 +147,7 @@ impl Default for Project {
         Self {
             schema: PROJECT_VERSION,
             revision: 0,
-            images: vec![],
+            programs: vec![],
             sources: vec![],
             assertions: vec![],
             undo: vec![],

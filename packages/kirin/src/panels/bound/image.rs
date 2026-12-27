@@ -110,7 +110,7 @@ impl<M: Copy + 'static> ImageModel<M> {
             drop(old.expect(ALIVE));
             return;
         };
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let same = self
             .state
             .with_value(|s| s.built.as_ref().is_some_and(|(own, _)| *own == image));

@@ -27,24 +27,24 @@ pub fn start() {
         let app = App::get();
         let wanted = app.hub.pcode_wanted.get();
         let images: BTreeSet<String> = wanted.values().map(|d| d.image.clone()).collect();
-        for image in images {
-            let start_loop = RUNNING.with(|set| set.borrow_mut().insert(image.clone()));
+        for program_id in images {
+            let start_loop = RUNNING.with(|set| set.borrow_mut().insert(program_id.clone()));
             if start_loop {
-                spawn_local(lift_loop(image));
+                spawn_local(lift_loop(program_id));
             }
         }
     });
     StoredValue::new_local(driver);
 }
 
-fn current_demand(image: &str) -> Option<(Option<PathBuf>, Vec<Range<u64>>)> {
+fn current_demand(program_id: &str) -> Option<(Option<PathBuf>, Vec<Range<u64>>)> {
     let hub = App::get().hub;
     hub.pcode_wanted.with_untracked(|wanted| {
         let mut found = false;
         let mut source = None;
         let mut ranges = Vec::new();
         for demand in wanted.values() {
-            if demand.image != image {
+            if demand.image != program_id {
                 continue;
             }
             found = true;
@@ -61,40 +61,40 @@ fn current_demand(image: &str) -> Option<(Option<PathBuf>, Vec<Range<u64>>)> {
     })
 }
 
-fn current_program(image: &str) -> Option<Arc<Program>> {
+fn current_program(program_id: &str) -> Option<Arc<Program>> {
     let hub = App::get().hub;
     hub.contexts
         .with_untracked(|contexts| {
             contexts
                 .values()
-                .find(|c| c.program.image == image)
+                .find(|c| c.program.id == program_id)
                 .map(|c| c.program.clone())
         })
         .or_else(|| {
             hub.baselines
-                .with_untracked(|baselines| baselines.get(image).map(|b| b.view.program.clone()))
+                .with_untracked(|baselines| baselines.get(program_id).map(|b| b.view.program.clone()))
         })
 }
 
-fn set_error(image: &str, error: Option<String>) {
+fn set_error(program_id: &str, error: Option<String>) {
     let hub = App::get().hub;
     let _ = hub.pcode_error.try_update(|map| match error {
         Some(message) => {
-            map.insert(image.to_owned(), message);
+            map.insert(program_id.to_owned(), message);
         }
         None => {
-            map.remove(image);
+            map.remove(program_id);
         }
     });
 }
 
-fn set_decoding(image: &str, active: bool) {
+fn set_decoding(program_id: &str, active: bool) {
     let hub = App::get().hub;
     let _ = hub.pcode_decoding.try_update(|set| {
         if active {
-            set.insert(image.to_owned());
+            set.insert(program_id.to_owned());
         } else {
-            set.remove(image);
+            set.remove(program_id);
         }
     });
 }
@@ -110,22 +110,22 @@ fn range_needs_lifting(program: &Program, range: &Range<u64>, existing: Option<&
         .any(|i| existing.is_none_or(|pcode| !pcode.contains(i.address)))
 }
 
-async fn lift_loop(image: String) {
+async fn lift_loop(program_id: String) {
     let mut attempted_rev = u64::MAX;
     let mut retry_gen = 0u64;
     let mut attempted: BTreeSet<(u64, u64)> = BTreeSet::new();
 
-    while let Some((source, ranges)) = current_demand(&image) {
+    while let Some((source, ranges)) = current_demand(&program_id) {
         let hub = App::get().hub;
         if !hub.decompiler_busy.with_untracked(|b| b.is_empty()) {
-            set_decoding(&image, false);
+            set_decoding(&program_id, false);
             tasks::until(move || hub.decompiler_busy.with(|b| b.is_empty())).await;
             continue;
         }
 
         let Some(source) = source else {
-            set_decoding(&image, false);
-            let img = image.clone();
+            set_decoding(&program_id, false);
+            let img = program_id.clone();
             tasks::until(move || {
                 hub.pcode_wanted.with(|w| {
                     w.values().any(|d| d.image == img && d.source.is_some())
@@ -136,15 +136,15 @@ async fn lift_loop(image: String) {
             continue;
         };
 
-        let Some(program) = current_program(&image) else {
-            set_decoding(&image, false);
+        let Some(program) = current_program(&program_id) else {
+            set_decoding(&program_id, false);
             break;
         };
 
         let revision = program.revision;
         let current_retry = hub
             .pcode_retry
-            .with_untracked(|map| map.get(&image).copied().unwrap_or(0));
+            .with_untracked(|map| map.get(&program_id).copied().unwrap_or(0));
         if attempted_rev != revision || retry_gen != current_retry {
             attempted_rev = revision;
             retry_gen = current_retry;
@@ -152,7 +152,7 @@ async fn lift_loop(image: String) {
         }
         let _ = hub.pcode.try_update(|map| {
             let entry = map
-                .entry(image.clone())
+                .entry(program_id.clone())
                 .or_insert_with(|| (revision, Arc::default()));
             if entry.0 != revision {
                 *entry = (revision, Arc::default());
@@ -160,7 +160,7 @@ async fn lift_loop(image: String) {
         });
 
         let pending: Vec<Range<u64>> = hub.pcode.with_untracked(|map| {
-            let existing = map.get(&image).map(|(_, p)| p.as_ref());
+            let existing = map.get(&program_id).map(|(_, p)| p.as_ref());
             ranges
                 .iter()
                 .filter(|r| {
@@ -173,8 +173,8 @@ async fn lift_loop(image: String) {
         });
 
         if pending.is_empty() {
-            set_decoding(&image, false);
-            let img = image.clone();
+            set_decoding(&program_id, false);
+            let img = program_id.clone();
             let prev_ranges = ranges;
             tasks::until(move || {
                 let Some(next_ranges) = hub.pcode_wanted.with(|w| {
@@ -202,7 +202,7 @@ async fn lift_loop(image: String) {
                     .contexts
                     .with(|c| {
                         c.values()
-                            .find(|c| c.program.image == img)
+                            .find(|c| c.program.id == img)
                             .map(|c| c.program.revision)
                     })
                     .or_else(|| {
@@ -222,17 +222,17 @@ async fn lift_loop(image: String) {
             attempted.insert((range.start, range.end));
         }
 
-        set_decoding(&image, true);
+        set_decoding(&program_id, true);
         let program_arc = program.clone();
         let result = blocking(move || lift_ranges(&source, &program_arc, &pending)).await;
 
         match result {
             Ok(lifted) => {
-                set_error(&image, None);
+                set_error(&program_id, None);
                 if !lifted.is_empty() {
                     let _ = hub.pcode.try_update(|map| {
                         let entry = map
-                            .entry(image.clone())
+                            .entry(program_id.clone())
                             .or_insert_with(|| (revision, Arc::default()));
                         if entry.0 != revision {
                             *entry = (revision, Arc::default());
@@ -242,15 +242,15 @@ async fn lift_loop(image: String) {
                 }
             }
             Err(error) => {
-                log::warn!(target: "kirin::analysis", "Could not lift P-code for {image}: {error}");
-                set_error(&image, Some(error.to_string()));
+                log::warn!(target: "kirin::analysis", "Could not lift P-code for {program_id}: {error}");
+                set_error(&program_id, Some(error.to_string()));
             }
         }
     }
 
-    set_decoding(&image, false);
-    set_error(&image, None);
+    set_decoding(&program_id, false);
+    set_error(&program_id, None);
     RUNNING.with(|set| {
-        set.borrow_mut().remove(&image);
+        set.borrow_mut().remove(&program_id);
     });
 }

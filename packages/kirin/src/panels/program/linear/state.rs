@@ -78,7 +78,7 @@ impl Listing {
     pub fn new(model: ProgramModel, node: NodeRef) -> Self {
         let app = App::get();
         let knowledge = Memo::new(move |_| {
-            let image = model.program.with(|p| p.image.clone());
+            let image = model.program.with(|p| p.id.clone());
             app.hub.knowledge(&image).map(Shared::new)
         });
         let comments = Memo::new(move |_| app.prefs.values.with(|p| p.linear_comments));
@@ -88,7 +88,7 @@ impl Listing {
             }
             let program = model.program.get();
             app.hub
-                .pcode_for(&program.image, program.revision)
+                .pcode_for(&program.id, program.revision)
                 .map(Shared::new)
         });
         let source = Memo::new(move |_| {

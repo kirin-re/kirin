@@ -269,7 +269,7 @@ pub fn finish(workspace: Workspace, prepared: Vec<PreparedProgram>) {
     let Some(first) = prepared.first() else {
         return;
     };
-    let image = first.view.program.image.clone();
+    let image = first.view.program.id.clone();
     let into = workspace
         .opening
         .into

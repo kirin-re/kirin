@@ -20,11 +20,11 @@ pub(crate) fn complete(params: &Value, state: &ServerState) -> Result<Value, Str
     let context_image = params
         .get("context")
         .and_then(|c| c.get("arguments"))
-        .and_then(|a| a.get("image"))
+        .and_then(|a| a.get("program_id"))
         .and_then(Value::as_str);
 
     let mut all: Vec<String> = match arg_name {
-        "image" => complete_images(prefix, state),
+        "program_id" => complete_programs(prefix, state),
         "addr" | "address" | "from" | "to" => complete_addresses(prefix, context_image, state),
         "type" => complete_types(prefix, context_image, state),
         _ => Vec::new(),
@@ -43,7 +43,7 @@ pub(crate) fn complete(params: &Value, state: &ServerState) -> Result<Value, Str
     }))
 }
 
-fn complete_images(prefix: &str, state: &ServerState) -> Vec<String> {
+fn complete_programs(prefix: &str, state: &ServerState) -> Vec<String> {
     let needle = prefix.to_ascii_lowercase();
     state
         .bridge
@@ -51,17 +51,17 @@ fn complete_images(prefix: &str, state: &ServerState) -> Vec<String> {
         .into_iter()
         .filter(|p| {
             needle.is_empty()
-                || p.image.to_ascii_lowercase().starts_with(&needle)
+                || p.program_id.to_ascii_lowercase().starts_with(&needle)
                 || p.name.to_ascii_lowercase().contains(&needle)
         })
-        .map(|p| p.image)
+        .map(|p| p.program_id)
         .collect()
 }
 
-fn complete_addresses(prefix: &str, image: Option<&str>, state: &ServerState) -> Vec<String> {
+fn complete_addresses(prefix: &str, program_id: Option<&str>, state: &ServerState) -> Vec<String> {
     let mut args = serde_json::Map::new();
-    if let Some(img) = image {
-        args.insert("image".into(), json!(img));
+    if let Some(img) = program_id {
+        args.insert("program_id".into(), json!(img));
     }
     args.insert("limit".into(), json!(500));
     let Ok(val) = tools::dispatch("list_functions", &Value::Object(args), state) else {
@@ -92,10 +92,10 @@ fn complete_addresses(prefix: &str, image: Option<&str>, state: &ServerState) ->
     out
 }
 
-fn complete_types(prefix: &str, image: Option<&str>, state: &ServerState) -> Vec<String> {
+fn complete_types(prefix: &str, program_id: Option<&str>, state: &ServerState) -> Vec<String> {
     let mut args = serde_json::Map::new();
-    if let Some(img) = image {
-        args.insert("image".into(), json!(img));
+    if let Some(img) = program_id {
+        args.insert("program_id".into(), json!(img));
     }
     args.insert("limit".into(), json!(500));
     let Ok(val) = tools::dispatch("list_types", &Value::Object(args), state) else {

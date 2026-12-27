@@ -142,10 +142,10 @@ impl EventHub {
         }
     }
 
-    /// Emits `notifications/resources/updated` for all subscribed URIs belonging to `image`,
+    /// Emits `notifications/resources/updated` for all subscribed URIs belonging to `program_id`,
     /// plus `kirin://workspace`.
-    pub fn notify_program_updated(&self, image: &str) {
-        let prefix = format!("kirin://program/{image}/");
+    pub fn notify_program_updated(&self, program_id: &str) {
+        let prefix = format!("kirin://program/{program_id}/");
         let matches: Vec<(String, String)> = {
             let map = self.subscriptions.read().unwrap_or_else(|e| e.into_inner());
             let mut out = Vec::new();

@@ -38,7 +38,7 @@ impl DecodeSession {
             engine: Engine::discover(),
             source: source.into(),
             stamp,
-            image: program.image.clone(),
+            image: program.id.clone(),
         })
     }
 
@@ -103,7 +103,7 @@ impl DecodeSession {
         accept: &dyn Fn(u64) -> bool,
         cancel: &Cancellation,
     ) -> Result<Vec<u64>> {
-        if program.image != self.image {
+        if program.id != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
         if seeds.is_empty() {
@@ -188,7 +188,7 @@ impl DecodeSession {
 
     /// Checks that `program` belongs to this session and that the source file is unchanged.
     pub fn verify(&self, program: &Program) -> Result<()> {
-        if program.image != self.image {
+        if program.id != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
         self.unchanged()
@@ -205,7 +205,7 @@ impl DecodeSession {
         range: Range<u64>,
         cancel: &Cancellation,
     ) -> Result<Vec<Note>> {
-        if program.image != self.image {
+        if program.id != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
         if range.end.saturating_sub(range.start) > 64 * 1024 {
@@ -246,7 +246,7 @@ impl DecodeSession {
         code: &WalkedCode,
         cancel: &Cancellation,
     ) -> Result<Decoded> {
-        if program.image != self.image {
+        if program.id != self.image {
             return Err(Error::Protocol("Different analysis image".into()));
         }
 

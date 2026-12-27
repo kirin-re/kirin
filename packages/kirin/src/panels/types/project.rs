@@ -20,7 +20,7 @@ use zgui::prelude::*;
 pub fn program(opened: &Arc<Program>) -> Arc<Program> {
     let app = App::get();
     app.hub.baselines.with(|b| {
-        b.get(&opened.image)
+        b.get(&opened.id)
             .map_or_else(|| Arc::clone(opened), |b| Arc::clone(&b.view.program))
     })
 }
@@ -29,7 +29,7 @@ pub fn program(opened: &Arc<Program>) -> Arc<Program> {
 pub fn program_untracked(opened: &Arc<Program>) -> Arc<Program> {
     let app = App::get();
     app.hub.baselines.with_untracked(|b| {
-        b.get(&opened.image)
+        b.get(&opened.id)
             .map_or_else(|| Arc::clone(opened), |b| Arc::clone(&b.view.program))
     })
 }
@@ -49,7 +49,7 @@ pub fn commit(
     action: Action,
     edits: Vec<TypeEdit>,
 ) -> impl Future<Output = Result<(), String>> + 'static {
-    let image = program.image.clone();
+    let image = program.id.clone();
     let edit = knowledge::document(&image).map(|document| {
         let revision = document.revision();
         knowledge::edit(&image, move || {

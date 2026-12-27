@@ -134,7 +134,7 @@ impl Model {
 
     pub fn new(context: ProgramContext) -> Self {
         let layout = context.program.layout;
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let opened = Arc::clone(&context.program);
         let table = {
             let image = image.clone();

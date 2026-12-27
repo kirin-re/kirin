@@ -24,7 +24,7 @@ impl Engine {
             input.isa = Some(isa.to_owned());
         }
         server::Key {
-            image: program.image.clone(),
+            image: program.id.clone(),
             executable: self.executable.clone(),
             input,
             purpose: Purpose::Decode,

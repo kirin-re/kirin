@@ -1,6 +1,6 @@
 {
   "function": {
-    "image": "sha256:b4516e2338437e28ff26f63715ed0d9260f673e06ed9cdb74035e2f2472084ee",
+    "program": "sha256:b4516e2338437e28ff26f63715ed0d9260f673e06ed9cdb74035e2f2472084ee",
     "address_space": "ram",
     "virtual_address": 4198409
   },

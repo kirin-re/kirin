@@ -139,7 +139,7 @@ pub(crate) fn inspect(
         debug: Default::default(),
         raw_image: Some(raw.clone()),
         member: None,
-        image: identity(raw)?,
+        id: identity(raw)?,
         name: path
             .file_name()
             .unwrap_or_default()

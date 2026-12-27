@@ -144,24 +144,24 @@ impl Decode {
     /// while interactive work runs, and while its inputs are being prepared or need a rebuild.
     fn batch_inputs(
         self,
-        image: &str,
+        program_id: &str,
         analysis: &BackgroundAnalysis,
     ) -> Option<Arc<kirin_app::analysis::decode::inputs::Prepared>> {
-        if analysis.progress().paused || crate::analysis::classification::running_untracked(image) {
+        if analysis.progress().paused || crate::analysis::classification::running_untracked(program_id) {
             return None;
         }
         // Interactive decompiling and editing take priority over the next batch.
         if interactive(self.hub) {
             return None;
         }
-        let prepared = self.current_inputs(image)?;
+        let prepared = self.current_inputs(program_id)?;
         let input = prepared.result.as_ref().ok()?;
         (!input.reset).then_some(prepared)
     }
 
-    fn with_state<T>(self, image: &str, f: impl FnOnce(&mut ImageState) -> T) -> Option<T> {
+    fn with_state<T>(self, program_id: &str, f: impl FnOnce(&mut ImageState) -> T) -> Option<T> {
         self.states
-            .try_update_value(|s| s.get_mut(image).map(f))
+            .try_update_value(|s| s.get_mut(program_id).map(f))
             .flatten()
     }
 
@@ -170,19 +170,19 @@ impl Decode {
     /// Returns `true` if the baseline changed.
     fn accept(
         self,
-        image: &str,
+        program_id: &str,
         analysis: &BackgroundAnalysis,
         prepared: &Arc<kirin_app::analysis::decode::inputs::Prepared>,
         result: Result<Batch, String>,
     ) -> bool {
         let hub = self.hub;
         let same = self
-            .with_state(image, |state| state.analysis.same_session(analysis))
+            .with_state(program_id, |state| state.analysis.same_session(analysis))
             .unwrap_or(false);
         // The snapshot of a batch is as large as the program, so snapshots that are not kept are
         // freed on a background thread instead of on the UI thread.
         if same {
-            set_decoding(hub, image, false);
+            set_decoding(hub, program_id, false);
         }
         if !same || analysis.is_cancelled() {
             if let Ok(Batch {
@@ -195,7 +195,7 @@ impl Decode {
         }
         match result {
             Ok(batch) => {
-                let current = self.current_inputs(image);
+                let current = self.current_inputs(program_id);
                 if current
                     .as_ref()
                     .is_none_or(|current| !Arc::ptr_eq(current, prepared))
@@ -209,7 +209,7 @@ impl Decode {
                 let changed = batch.view.is_some();
                 let mut unused = None;
                 hub.baselines.update(|b| {
-                    let Some(entry) = b.get_mut(image) else {
+                    let Some(entry) = b.get_mut(program_id) else {
                         unused = batch.view;
                         return;
                     };
@@ -232,7 +232,7 @@ impl Decode {
                 if !analysis.progress().budget_paused {
                     analysis.stop();
                 }
-                add_note(hub, image, Note::AnalysisStopped { reason: error });
+                add_note(hub, program_id, Note::AnalysisStopped { reason: error });
                 false
             }
         }
@@ -254,15 +254,15 @@ fn decode() -> Decode {
 /// when it opens and when it learns its source file. Decoding starts from this baseline.
 pub fn adopt(view: &ProgramView, notes: &[Note], source: Option<PathBuf>) {
     let decode = decode();
-    let image = view.program.image.clone();
+    let program_id = view.program.id.clone();
     if !decode
         .hub
         .baselines
-        .with_untracked(|b| b.contains_key(&image))
+        .with_untracked(|b| b.contains_key(&program_id))
     {
         decode.hub.baselines.update(|b| {
             b.insert(
-                image.clone(),
+                program_id.clone(),
                 Baseline {
                     view: view.clone(),
                     notes: Arc::new(notes.to_vec()),
@@ -271,23 +271,23 @@ pub fn adopt(view: &ProgramView, notes: &[Note], source: Option<PathBuf>) {
         });
     }
     if let Some(source) = source {
-        set_source(&image, source);
+        set_source(&program_id, source);
     }
 }
 
 /// Marks `image` as restoring from the on-disk analysis cache for its initial background pass.
-pub fn mark_cached(image: &str) {
+pub fn mark_cached(program_id: &str) {
     decode().states.update_value(|s| {
-        s.entry(image.to_owned()).or_default().restoring_cache = true;
+        s.entry(program_id.to_owned()).or_default().restoring_cache = true;
     });
 }
 
 /// Records the file that the engine reads for `image`. For a member of a static library, this is
 /// the archive.
-pub fn set_source(image: &str, source: PathBuf) {
+pub fn set_source(program_id: &str, source: PathBuf) {
     let decode = decode();
     let changed = decode.states.try_update_value(|s| {
-        let state = s.entry(image.to_owned()).or_default();
+        let state = s.entry(program_id.to_owned()).or_default();
         let changed = state.source.as_ref() != Some(&source);
         state.source = Some(source);
         changed
@@ -300,24 +300,24 @@ pub fn set_source(image: &str, source: PathBuf) {
 /// Returns the file that the engine reads for `image`, or `None` until it is known.
 ///
 /// Prefers the file reported by a view, or falls back to the file stored in the project.
-pub fn source(image: &str) -> Option<PathBuf> {
+pub fn source(program_id: &str) -> Option<PathBuf> {
     let app = App::get();
     app.decode
         .states
-        .with_value(|s| s.get(image).and_then(|s| s.source.clone()))
+        .with_value(|s| s.get(program_id).and_then(|s| s.source.clone()))
         .or_else(|| {
             app.hub
                 .projects
-                .with_untracked(|p| p.get(image).and_then(|s| s.program(image)?.source.clone()))
+                .with_untracked(|p| p.get(program_id).and_then(|s| s.program(program_id)?.source.clone()))
         })
 }
 
 /// Returns `true` if `image` has a background session whose loop is running now.
-pub fn running(image: &str) -> bool {
+pub fn running(program_id: &str) -> bool {
     decode().progress_tick.track();
     decode()
         .states
-        .with_value(|s| s.get(image).is_some_and(|s| s.running))
+        .with_value(|s| s.get(program_id).is_some_and(|s| s.running))
 }
 
 /// Returns the start of the function that Retry function decoding would decode again at `address`.
@@ -337,11 +337,11 @@ pub fn running(image: &str) -> bool {
 pub fn retry_decode_target(program: &Program, address: u64) -> Option<u64> {
     let decode = decode();
     decode.tick.track();
-    let image = &program.image;
-    source(image)?;
+    let program_id = &program.id;
+    source(program_id)?;
     let attempted_of = decode
         .states
-        .with_value(|s| s.get(image).map(|s| s.analysis.clone()));
+        .with_value(|s| s.get(program_id).map(|s| s.analysis.clone()));
     if program
         .analysis_exclusions
         .iter()
@@ -352,7 +352,7 @@ pub fn retry_decode_target(program: &Program, address: u64) -> Option<u64> {
     let baseline = decode
         .hub
         .baselines
-        .with(|b| b.get(image).map(|b| b.view.program.clone()));
+        .with(|b| b.get(program_id).map(|b| b.view.program.clone()));
     let baseline = baseline.as_deref().unwrap_or(program);
     let function = baseline.function_at(address)?.start;
     if !attempted_of.is_some_and(|analysis| analysis.attempted(function)) {
@@ -360,7 +360,7 @@ pub fn retry_decode_target(program: &Program, address: u64) -> Option<u64> {
     }
     // The driver prepares these inputs on a worker and rejects stale snapshots. This menu reads the
     // prepared inputs instead of parsing the knowledge again.
-    let prepared = decode.current_inputs(image)?;
+    let prepared = decode.current_inputs(program_id)?;
     let input = prepared.result.as_ref().ok()?;
     automatic_target(baseline, address, &input.ranges).ok()
 }
@@ -371,7 +371,7 @@ pub fn retry_decoding(program: &Program, address: u64) {
         return;
     };
     let decode = decode();
-    decode.with_state(&program.image, |state| state.analysis.retry(function));
+    decode.with_state(&program.id, |state| state.analysis.retry(function));
     decode.wake();
 }
 
@@ -399,7 +399,7 @@ pub fn changed_notes(previous: &mut Option<Weak<Vec<Note>>>, notes: &Arc<Vec<Not
 /// This is used when a program is analyzed after it was loaded. Background decoding of the old
 /// baseline stops, and a new session starts from this baseline.
 pub fn replace_baseline(
-    image: &str,
+    program_id: &str,
     view: ProgramView,
     notes: Vec<Note>,
     source: PathBuf,
@@ -408,17 +408,17 @@ pub fn replace_baseline(
     let decode = decode();
     let old = decode
         .states
-        .try_update_value(|s| s.remove(image))
+        .try_update_value(|s| s.remove(program_id))
         .flatten();
     if let Some(old) = old {
         old.analysis.cancel();
         clear_activity(old.activity);
     }
-    set_decoding(decode.hub, image, false);
+    set_decoding(decode.hub, program_id, false);
     let mut replaced = None;
     decode.hub.baselines.update(|b| {
         replaced = b.insert(
-            image.to_owned(),
+            program_id.to_owned(),
             Baseline {
                 view,
                 notes: Arc::new(notes),
@@ -431,7 +431,7 @@ pub fn replace_baseline(
     }
     decode.states.update_value(|s| {
         s.insert(
-            image.to_owned(),
+            program_id.to_owned(),
             ImageState {
                 source: Some(source),
                 restoring_cache: from_cache,
@@ -445,29 +445,29 @@ pub fn replace_baseline(
 /// Stops background work on `image` once no view shows it, and saves what the work found.
 ///
 /// A program view calls this after removing its context from `hub.contexts`.
-pub fn cancel_unused(image: &str) {
+pub fn cancel_unused(program_id: &str) {
     let app = App::get();
     let decode = app.decode;
     if decode
         .hub
         .contexts
-        .with_untracked(|c| c.values().any(|c| c.program.image == image))
+        .with_untracked(|c| c.values().any(|c| c.program.id == program_id))
     {
         return;
     }
     let state = decode
         .states
-        .try_update_value(|s| s.remove(image))
+        .try_update_value(|s| s.remove(program_id))
         .flatten();
     if let Some(state) = &state {
         state.analysis.cancel();
         clear_activity(state.activity);
     }
     decode.wake();
-    set_decoding(decode.hub, image, false);
-    let classification = crate::analysis::classification::remove(image);
+    set_decoding(decode.hub, program_id, false);
+    let classification = crate::analysis::classification::remove(program_id);
     let mut baseline = None;
-    decode.hub.baselines.update(|b| baseline = b.remove(image));
+    decode.hub.baselines.update(|b| baseline = b.remove(program_id));
     let source = state.as_ref().and_then(|s| s.source.clone());
     tasks::run(async move {
         zgui::reactive::blocking(move || {
@@ -501,10 +501,10 @@ pub fn shutdown() -> impl Future<Output = ()> {
     crate::analysis::classification::cancel_all();
     let snapshots = decode.hub.baselines.with_untracked(|b| {
         b.iter()
-            .filter_map(|(image, baseline)| {
+            .filter_map(|(program_id, baseline)| {
                 let source = decode
                     .states
-                    .with_value(|s| s.get(image).and_then(|s| s.source.clone()))?;
+                    .with_value(|s| s.get(program_id).and_then(|s| s.source.clone()))?;
                 Some((
                     baseline.view.program.clone(),
                     source,
@@ -534,22 +534,22 @@ pub fn shutdown() -> impl Future<Output = ()> {
 /// Prepares inputs, reconciles them with the session, and starts its loop or a rebuild. `priority`
 /// is the start of the function shown in the image's active view, and that function is
 /// decoded first.
-pub(crate) fn refresh(image: &str, priority: Option<u64>) {
+pub(crate) fn refresh(program_id: &str, priority: Option<u64>) {
     let app = App::get();
     let decode = app.decode;
-    let missing = decode.states.with_value(|s| !s.contains_key(image));
+    let missing = decode.states.with_value(|s| !s.contains_key(program_id));
     if missing {
         // The project stores the source file for each program.
         let Some(source) = app
             .hub
             .projects
-            .with_untracked(|p| p.get(image).and_then(|s| s.program(image)?.source.clone()))
+            .with_untracked(|p| p.get(program_id).and_then(|s| s.program(program_id)?.source.clone()))
         else {
             return;
         };
         decode.states.update_value(|s| {
             s.insert(
-                image.to_owned(),
+                program_id.to_owned(),
                 ImageState {
                     source: Some(source),
                     ..ImageState::default()
@@ -557,7 +557,7 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
             );
         });
     }
-    let Some(source) = decode.with_state(image, |state| {
+    let Some(source) = decode.with_state(program_id, |state| {
         if state.analysis.is_cancelled() {
             if !state.resetting {
                 clear_activity(state.activity);
@@ -581,13 +581,13 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
     let Some(source) = source else {
         return;
     };
-    let Some(prepared) = decode.request_inputs(image) else {
+    let Some(prepared) = decode.request_inputs(program_id) else {
         return;
     };
     let Ok(input) = &prepared.result else {
         return;
     };
-    let reset = decode.with_state(image, |state| {
+    let reset = decode.with_state(program_id, |state| {
         if state.resetting {
             return None;
         }
@@ -600,8 +600,8 @@ pub(crate) fn refresh(image: &str, priority: Option<u64>) {
         Some(input.reset)
     });
     match reset.flatten() {
-        Some(true) => rebuild(image.to_owned(), source),
-        Some(false) => start(image.to_owned(), source),
+        Some(true) => rebuild(program_id.to_owned(), source),
+        Some(false) => start(program_id.to_owned(), source),
         None => {}
     }
 }
@@ -615,11 +615,11 @@ fn interactive(hub: Hub) -> bool {
 // MARK: Batch loop
 //
 
-fn start(image: String, source: PathBuf) {
+fn start(program_id: String, source: PathBuf) {
     let app = App::get();
     let decode = app.decode;
     let hub = decode.hub;
-    let Some(analysis) = decode.with_state(&image, |state| {
+    let Some(analysis) = decode.with_state(&program_id, |state| {
         if state.running || state.analysis.idle() {
             return None;
         }
@@ -639,36 +639,36 @@ fn start(image: String, source: PathBuf) {
             if analysis.is_cancelled() || analysis.idle() {
                 break;
             }
-            let Some(prepared) = decode.batch_inputs(&image, &analysis) else {
-                sync_progress(decode, &image);
+            let Some(prepared) = decode.batch_inputs(&program_id, &analysis) else {
+                sync_progress(decode, &program_id);
                 // Each condition that blocks a batch has a signal that changes with that state:
                 // `wake` for the session and its inputs, the activity for interactive work, and the
                 // classification service for its own runs.
-                let (image, analysis) = (image.clone(), analysis.clone());
+                let (program_id, analysis) = (program_id.clone(), analysis.clone());
                 tasks::until(move || {
                     decode.track();
                     hub.decompiler_busy.track();
-                    crate::analysis::classification::running(&image);
+                    crate::analysis::classification::running(&program_id);
                     analysis.is_cancelled()
                         || analysis.idle()
-                        || decode.batch_inputs(&image, &analysis).is_some()
+                        || decode.batch_inputs(&program_id, &analysis).is_some()
                 })
                 .await;
                 continue;
             };
-            decode.with_state(&image, |state| {
+            decode.with_state(&program_id, |state| {
                 if state.analysis.same_session(&analysis) {
                     state.batch_active = true;
                 }
             });
-            set_decoding(hub, &image, true);
-            sync_progress(decode, &image);
+            set_decoding(hub, &program_id, true);
+            sync_progress(decode, &program_id);
             let (request, path, worker_input) =
                 (analysis.clone(), source.clone(), prepared.clone());
             let batch_done = std::rc::Rc::new(std::cell::Cell::new(false));
             let _stop_poller = PollerStop(batch_done.clone());
             let poller_done = batch_done;
-            let poller_image = image.clone();
+            let poller_image = program_id.clone();
             tasks::run(async move {
                 loop {
                     tasks::sleep(Duration::from_millis(200)).await;
@@ -693,13 +693,13 @@ fn start(image: String, source: PathBuf) {
             })
             .await;
             drop(_stop_poller);
-            decode.with_state(&image, |state| {
+            decode.with_state(&program_id, |state| {
                 if state.analysis.same_session(&analysis) {
                     state.batch_active = false;
                 }
             });
-            let accepted = decode.accept(&image, &analysis, &prepared, result);
-            sync_progress(decode, &image);
+            let accepted = decode.accept(&program_id, &analysis, &prepared, result);
+            sync_progress(decode, &program_id);
             decode.wake();
             dirty |= accepted;
             if dirty
@@ -707,7 +707,7 @@ fn start(image: String, source: PathBuf) {
                     || analysis.idle()
                     || analysis.progress().paused)
             {
-                let snapshot = hub.baselines.with_untracked(|b| b.get(&image).cloned());
+                let snapshot = hub.baselines.with_untracked(|b| b.get(&program_id).cloned());
                 if let Some(baseline) = snapshot {
                     let path = source.clone();
                     let saved = zgui::reactive::blocking(move || {
@@ -719,7 +719,7 @@ fn start(image: String, source: PathBuf) {
                     })
                     .await;
                     if let Err(error) = saved {
-                        add_note(hub, &image, Note::CacheNotSaved { reason: error });
+                        add_note(hub, &program_id, Note::CacheNotSaved { reason: error });
                     }
                 }
                 dirty = false;
@@ -728,7 +728,7 @@ fn start(image: String, source: PathBuf) {
             // Publications are coalesced so that interface and decompiler work can run.
             tasks::sleep(Duration::from_millis(100)).await;
         }
-        let same = decode.with_state(&image, |state| {
+        let same = decode.with_state(&program_id, |state| {
             let same = state.analysis.same_session(&analysis);
             if same {
                 state.running = false;
@@ -738,16 +738,16 @@ fn start(image: String, source: PathBuf) {
             same
         });
         if same == Some(true) {
-            set_decoding(hub, &image, false);
-            sync_progress(decode, &image);
+            set_decoding(hub, &program_id, false);
+            sync_progress(decode, &program_id);
         }
         decode.wake();
     });
 }
 
 /// Publishes or clears the background decoding progress notification for `image`.
-fn sync_progress(decode: Decode, image: &str) {
-    let snapshot = decode.with_state(image, |state| {
+fn sync_progress(decode: Decode, program_id: &str) {
+    let snapshot = decode.with_state(program_id, |state| {
         (
             state.activity,
             state.analysis.progress(),
@@ -764,7 +764,7 @@ fn sync_progress(decode: Decode, image: &str) {
         return;
     };
     let program = decode.hub.baselines.with_untracked(|b| {
-        b.get(image).map(|entry| {
+        b.get(program_id).map(|entry| {
             (
                 entry.view.program.name.clone(),
                 entry.view.program.analysis.is_some(),
@@ -811,10 +811,10 @@ fn sync_progress(decode: Decode, image: &str) {
         } else {
             tr!("status-pause-analysis")
         };
-        let image = image.to_owned();
+        let program_id = program_id.to_owned();
         vec![crate::widgets::notifications::NotificationAction {
             label,
-            on_click: std::rc::Rc::new(move || toggle_pause(&image)),
+            on_click: std::rc::Rc::new(move || toggle_pause(&program_id)),
         }]
     };
     App::get()
@@ -826,37 +826,37 @@ fn sync_progress(decode: Decode, image: &str) {
 ///
 /// Resuming past the memory limit lets analysis run for one more step. A step is a twentieth of the
 /// machine memory, and at least 1 GiB.
-pub fn toggle_pause(image: &str) {
+pub fn toggle_pause(program_id: &str) {
     let decode = decode();
-    decode.with_state(image, |state| state.analysis.toggle_pause());
+    decode.with_state(program_id, |state| state.analysis.toggle_pause());
     decode.wake();
-    sync_progress(decode, image);
+    sync_progress(decode, program_id);
 }
 
 /// Marks `image` as decoding or not and writes only on a change.
-fn set_decoding(hub: Hub, image: &str, decoding: bool) {
-    if hub.decoding.with_untracked(|d| d.contains(image)) == decoding {
+fn set_decoding(hub: Hub, program_id: &str, decoding: bool) {
+    if hub.decoding.with_untracked(|d| d.contains(program_id)) == decoding {
         return;
     }
     hub.decoding.update(|d| {
         if decoding {
-            d.insert(image.to_owned());
+            d.insert(program_id.to_owned());
         } else {
-            d.remove(image);
+            d.remove(program_id);
         }
     });
 }
 
 /// Adds `note` to the baseline of `image` if the baseline exists and does not have it yet.
-fn add_note(hub: Hub, image: &str, note: Note) {
+fn add_note(hub: Hub, program_id: &str, note: Note) {
     let present = hub
         .baselines
-        .with_untracked(|b| b.get(image).is_none_or(|entry| entry.notes.contains(&note)));
+        .with_untracked(|b| b.get(program_id).is_none_or(|entry| entry.notes.contains(&note)));
     if present {
         return;
     }
     hub.baselines.update(|b| {
-        if let Some(entry) = b.get_mut(image) {
+        if let Some(entry) = b.get_mut(program_id) {
             Arc::make_mut(&mut entry.notes).push(note);
         }
     });
@@ -866,11 +866,11 @@ fn add_note(hub: Hub, image: &str, note: Note) {
 ///
 /// Decoding then resumes from the remaining seeds. The fresh analysis has a later revision
 /// than the old baseline, so batches computed from the old baseline are rejected.
-fn rebuild(image: String, source: PathBuf) {
+fn rebuild(program_id: String, source: PathBuf) {
     let app = App::get();
     let decode = app.decode;
     let hub = decode.hub;
-    let started = decode.with_state(&image, |state| {
+    let started = decode.with_state(&program_id, |state| {
         state.resetting = true;
         state.analysis.cancel();
     });
@@ -879,11 +879,11 @@ fn rebuild(image: String, source: PathBuf) {
     }
     decode.wake();
     // The image is shown as running analysis in the meantime.
-    set_decoding(hub, &image, true);
-    sync_progress(decode, &image);
+    set_decoding(hub, &program_id, true);
+    sync_progress(decode, &program_id);
     let Some(program) = hub
         .baselines
-        .with_untracked(|b| b.get(&image).map(|b| b.view.program.clone()))
+        .with_untracked(|b| b.get(&program_id).map(|b| b.view.program.clone()))
     else {
         return;
     };
@@ -896,13 +896,13 @@ fn rebuild(image: String, source: PathBuf) {
         })
         .await;
         let resetting = decode
-            .with_state(&image, |state| state.resetting)
+            .with_state(&program_id, |state| state.resetting)
             .unwrap_or(false);
         if !resetting {
             return;
         }
-        set_decoding(hub, &image, false);
-        if let Some(activity) = decode.with_state(&image, |state| state.activity) {
+        set_decoding(hub, &program_id, false);
+        if let Some(activity) = decode.with_state(&program_id, |state| state.activity) {
             clear_activity(activity);
         }
         match result {
@@ -910,7 +910,7 @@ fn rebuild(image: String, source: PathBuf) {
                 let mut old = None;
                 hub.baselines.update(|b| {
                     old = b.insert(
-                        image.clone(),
+                        program_id.clone(),
                         Baseline {
                             view: prepared.view,
                             notes: Arc::new(prepared.notes),
@@ -923,10 +923,10 @@ fn rebuild(image: String, source: PathBuf) {
                 }
                 decode.states.update_value(|s| {
                     let activity = s
-                        .get(&image)
+                        .get(&program_id)
                         .map_or_else(next_activity, |state| state.activity);
                     s.insert(
-                        image.clone(),
+                        program_id.clone(),
                         ImageState {
                             activity,
                             source: Some(source),
@@ -937,7 +937,7 @@ fn rebuild(image: String, source: PathBuf) {
             }
             // The image remains in the resetting state. Its old baseline remains without automatic
             // analysis until the program is reopened.
-            Err(error) => add_note(hub, &image, Note::RebuildFailed { reason: error }),
+            Err(error) => add_note(hub, &program_id, Note::RebuildFailed { reason: error }),
         }
         decode.wake();
     });

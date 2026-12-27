@@ -357,7 +357,7 @@ impl OpenRequest {
                 None => (self.loaded(target)?, Some(options.clone())),
             },
         };
-        if opened.program.image != program.image {
+        if opened.program.id != program.image {
             return Err(tr!("open-file-read-differently"));
         }
         Ok((opened, pending))
@@ -380,7 +380,7 @@ impl OpenRequest {
     ) -> Result<OpenedProgram, String> {
         let started = std::time::Instant::now();
         let target = Target::of(program, source);
-        let mut opened = match self.cached(&program.image, target, options) {
+        let mut opened = match self.cached(&program.id, target, options) {
             Ok(Some(cached)) => Ok(cached),
             Ok(None) => self.fresh(target, options),
             Err(error) => Err(error),
@@ -397,7 +397,7 @@ impl OpenRequest {
             started.elapsed().as_secs_f64(),
             opened.program.functions.len()
         );
-        if opened.program.image != program.image {
+        if opened.program.id != program.id {
             return Err(tr!("file-changed-import-again"));
         }
         opened.program.revision = opened.program.revision.max(program.revision + 1);
@@ -420,7 +420,7 @@ impl OpenRequest {
             None => self.loaded(target)?,
             Some(options) => self.fresh(target, options)?,
         };
-        if opened.program.image != program.image {
+        if opened.program.id != program.id {
             return Err(tr!("file-changed-import-again"));
         }
         opened.program.revision = opened.program.revision.max(program.revision + 1);
@@ -600,7 +600,7 @@ fn read_cache(path: &Path, image: &str) -> Result<OpenedProgram, String> {
             .map_err(|e| tr!("open-saved-analysis-unusable", error = e.to_string()))?;
     let debug = program.debug.clone();
     program.set_debug(debug);
-    if program.image != image {
+    if program.id != image {
         return Err(tr!("open-saved-analysis-other-program"));
     }
 
@@ -626,7 +626,7 @@ fn read_cache(path: &Path, image: &str) -> Result<OpenedProgram, String> {
 /// If the save fails, a note is added to `opened`. The call still succeeds. Pruning runs after
 /// the write, since the write may leave the folder over its budget.
 fn saved(mut opened: OpenedProgram) -> OpenedProgram {
-    match cache_path(&opened.program.image) {
+    match cache_path(&opened.program.id) {
         Ok(path) => {
             if let Err(error) = save_cache_at(&path, &opened.program, &opened.source, &opened.notes)
             {
@@ -648,7 +648,7 @@ fn saved(mut opened: OpenedProgram) -> OpenedProgram {
 ///
 /// Returns an error if the image identity is invalid or the file cannot be written.
 pub fn save_cache(program: &Program, source: &Path, notes: &[Note]) -> Result<(), String> {
-    save_cache_at(&cache_path(&program.image)?, program, source, notes)
+    save_cache_at(&cache_path(&program.id)?, program, source, notes)
 }
 
 /// Revision that this process last wrote to each cache file.
@@ -914,7 +914,7 @@ mod tests {
         program.revision = 9;
         save_cache_at(&path, &program, Path::new("unused"), &notes).unwrap();
 
-        let restored = read_cache(&path, &program.image).unwrap();
+        let restored = read_cache(&path, &program.id).unwrap();
         assert_eq!(restored.program.revision, 10);
         assert_eq!(restored.program.entry, 0x1040);
         assert_eq!(restored.program.analysis, program.analysis);

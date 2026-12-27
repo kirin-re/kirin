@@ -75,7 +75,7 @@ pub fn import_members(
                 )
             })?;
         let prepared = program.prepare()?;
-        if !open.contains(&prepared.view.program.image) {
+        if !open.contains(&prepared.view.program.id) {
             programs.push(prepared);
         }
     }

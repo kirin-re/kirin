@@ -56,7 +56,7 @@ impl ProgramModel {
             let item = v.listing.fold_at(kind, address);
             (
                 item,
-                (v.program.image.clone(), v.program.address_space.clone()),
+                (v.program.id.clone(), v.program.address_space.clone()),
             )
         });
         let Some((range, expanded)) = item else {
@@ -76,7 +76,7 @@ impl ProgramModel {
         let state = self.expansion.state;
         let (image, space, view) = self.view.with_untracked(|v| {
             (
-                v.program.image.clone(),
+                v.program.id.clone(),
                 v.program.address_space.clone(),
                 v.clone(),
             )

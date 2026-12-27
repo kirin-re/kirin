@@ -13,7 +13,7 @@ use crate::local_server::{
 use crate::references::Index;
 
 struct MockHost {
-    image: String,
+    program_id: String,
     program: Arc<Program>,
     references: Arc<Index>,
     knowledge: Mutex<Arc<Knowledge>>,
@@ -40,7 +40,7 @@ impl MockHost {
         );
         let start = program.functions[0].start;
         Self {
-            image: program.image.clone(),
+            program_id: program.id.clone(),
             program,
             references,
             knowledge: Mutex::new(knowledge),
@@ -53,7 +53,7 @@ impl MockHost {
 impl HostBridge for MockHost {
     fn list_programs(&self) -> Vec<ProgramSummary> {
         vec![ProgramSummary {
-            image: self.image.clone(),
+            program_id: self.program_id.clone(),
             name: self.program.name.clone(),
             architecture: self.program.architecture.clone(),
             project_title: self.program.name.clone(),
@@ -64,7 +64,7 @@ impl HostBridge for MockHost {
 
     fn active_context(&self) -> Option<ActiveContext> {
         Some(ActiveContext {
-            image: self.image.clone(),
+            program_id: self.program_id.clone(),
             name: self.program.name.clone(),
             architecture: self.program.architecture.clone(),
             address: *self.cursor.lock().unwrap(),
@@ -72,14 +72,14 @@ impl HostBridge for MockHost {
         })
     }
 
-    fn snapshot(&self, image: Option<&str>) -> Result<ProgramSnapshot, String> {
-        if let Some(req) = image
-            && req != self.image
+    fn snapshot(&self, program_id: Option<&str>) -> Result<ProgramSnapshot, String> {
+        if let Some(req) = program_id
+            && req != self.program_id
         {
-            return Err(format!("unknown program image: {req}"));
+            return Err(format!("unknown program program_id: {req}"));
         }
         Ok(ProgramSnapshot {
-            image: self.image.clone(),
+            program_id: self.program_id.clone(),
             program: Arc::clone(&self.program),
             references: Arc::clone(&self.references),
             knowledge: Arc::clone(&self.knowledge.lock().unwrap()),
@@ -88,15 +88,15 @@ impl HostBridge for MockHost {
         })
     }
 
-    fn navigate(&self, _image: Option<&str>, address: u64) -> Result<NavigateResult, String> {
+    fn navigate(&self, _program_id: Option<&str>, address: u64) -> Result<NavigateResult, String> {
         *self.cursor.lock().unwrap() = address;
         Ok(NavigateResult {
-            image: self.image.clone(),
+            program_id: self.program_id.clone(),
             address,
         })
     }
 
-    fn commit_batch(&self, _image: &str, batch: Batch) -> Result<CommitResult, String> {
+    fn commit_batch(&self, _program_id: &str, batch: Batch) -> Result<CommitResult, String> {
         let mut guard = self.knowledge.lock().unwrap();
         let changes = batch.len();
         let expected = guard.revision();
@@ -111,13 +111,13 @@ impl HostBridge for MockHost {
         let revision = next.revision();
         *guard = Arc::new(next);
         Ok(CommitResult {
-            image: self.image.clone(),
+            program_id: self.program_id.clone(),
             revision,
             changes,
         })
     }
 
-    fn undo(&self, _image: &str) -> Result<HistoryResult, String> {
+    fn undo(&self, _program_id: &str) -> Result<HistoryResult, String> {
         let mut guard = self.knowledge.lock().unwrap();
         let label = guard.undo_label();
         let expected = guard.revision();
@@ -125,13 +125,13 @@ impl HostBridge for MockHost {
         let revision = next.revision();
         *guard = Arc::new(next);
         Ok(HistoryResult {
-            image: self.image.clone(),
+            program_id: self.program_id.clone(),
             revision,
             label,
         })
     }
 
-    fn redo(&self, _image: &str) -> Result<HistoryResult, String> {
+    fn redo(&self, _program_id: &str) -> Result<HistoryResult, String> {
         let mut guard = self.knowledge.lock().unwrap();
         let label = guard.redo_label();
         let expected = guard.revision();
@@ -139,7 +139,7 @@ impl HostBridge for MockHost {
         let revision = next.revision();
         *guard = Arc::new(next);
         Ok(HistoryResult {
-            image: self.image.clone(),
+            program_id: self.program_id.clone(),
             revision,
             label,
         })
@@ -147,18 +147,18 @@ impl HostBridge for MockHost {
 
     fn analyze_program(
         &self,
-        image: &str,
+        program_id: &str,
         request: super::super::AnalyzeProgramRequest,
     ) -> Result<super::super::AnalysisStatusResult, String> {
         *self.last_analyze.lock().unwrap() = Some(request);
-        let mut status = self.analysis_status(image)?;
+        let mut status = self.analysis_status(program_id)?;
         status.mode = Some("reanalyzed".into());
         Ok(status)
     }
 
     fn edit_knowledge(
         &self,
-        _image: &str,
+        _program_id: &str,
         edit: super::super::KnowledgeEditFn,
     ) -> Result<u64, String> {
         let mut guard = self.knowledge.lock().unwrap();
@@ -168,7 +168,7 @@ impl HostBridge for MockHost {
         Ok(rev)
     }
 
-    fn cancel_analysis(&self, _image: &str) -> Result<bool, String> {
+    fn cancel_analysis(&self, _program_id: &str) -> Result<bool, String> {
         Ok(false)
     }
 }
@@ -732,7 +732,7 @@ fn mcp_sessions_deduplicate_same_client_and_sessionless_requests() {
 #[test]
 fn mcp_resources_prompts_completions_and_tool_hints() {
     let host = Arc::new(MockHost::new());
-    let img = host.image.clone();
+    let img = host.program_id.clone();
     let mut server = ServerHandle::start(
         host,
         ServerConfig {
@@ -865,7 +865,7 @@ fn mcp_resources_prompts_completions_and_tool_hints() {
     assert!(
         templates
             .iter()
-            .any(|t| t["uriTemplate"] == "kirin://program/{image}/function/{addr}/decompile")
+            .any(|t| t["uriTemplate"] == "kirin://program/{program_id}/function/{addr}/decompile")
     );
 
     let (status, ws_read) = post_json(
@@ -948,7 +948,7 @@ fn mcp_resources_prompts_completions_and_tool_hints() {
             "method": "completion/complete",
             "params": {
                 "ref": { "type": "ref/prompt", "name": "triage-binary" },
-                "argument": { "name": "image", "value": &img[..4] }
+                "argument": { "name": "program_id", "value": &img[..4] }
             }
         }),
     );

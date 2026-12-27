@@ -145,7 +145,7 @@ fn handle_mcp_single(msg: Value, state: &ServerState, session_id: Option<&str>) 
                         "name": "kirin",
                         "version": env!("CARGO_PKG_VERSION"),
                     },
-                    "instructions": "Kirin reverse-engineering workbench. All program-scoped tools accept an optional `image` parameter and default to the currently focused program. Addresses accept hex strings (e.g. \"0x401000\"), integers, or symbol/function names (e.g. \"main\")."
+                    "instructions": "Kirin reverse-engineering workbench. All program-scoped tools accept an optional `program_id` parameter and default to the currently focused program. Addresses accept hex strings (e.g. \"0x401000\"), integers, or symbol/function names (e.g. \"main\")."
                 }),
             ))
         }
@@ -344,8 +344,8 @@ fn notify_after_tool_call(name: &str, result: &Value, state: &ServerState) {
         }
         "undo" | "redo" | "analyze_program" | "set_memory_regions" | "add_seed"
         | "classify_ranges" | "edit_function" => {
-            if let Some(image) = result.get("image").and_then(Value::as_str) {
-                state.events.notify_program_updated(image);
+            if let Some(program_id) = result.get("program_id").and_then(Value::as_str) {
+                state.events.notify_program_updated(program_id);
             }
         }
         _ => {}

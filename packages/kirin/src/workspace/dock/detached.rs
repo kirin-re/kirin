@@ -280,7 +280,7 @@ pub fn close(frame: Frame) {
         .filter_map(|id| {
             app.hub
                 .contexts
-                .with_untracked(|c| c.get(id).map(|c| c.program.image.clone()))
+                .with_untracked(|c| c.get(id).map(|c| c.program.id.clone()))
         })
         .collect();
     let asking = app.hub.projects.with_untracked(|projects| {
@@ -288,7 +288,7 @@ pub fn close(frame: Frame) {
             let project = projects.get(image)?;
             let elsewhere = app.hub.contexts.with_untracked(|c| {
                 c.iter().any(|(id, context)| {
-                    !panels.contains(id) && project.program(&context.program.image).is_some()
+                    !panels.contains(id) && project.program(&context.program.id).is_some()
                 })
             });
             (!elsewhere && project.modified()).then(|| (image.clone(), project.title()))

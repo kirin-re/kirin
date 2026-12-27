@@ -103,7 +103,7 @@ impl Strings {
             let current = bound
                 .context()
                 .expect("a bound panel with a program has a retained context");
-            let knowledge = app.hub.knowledge(&current.program.image);
+            let knowledge = app.hub.knowledge(&current.program.id);
             let revision = knowledge.as_ref().map_or(0, |k| k.revision());
             let key = (Arc::as_ptr(&current.program) as usize, revision);
             if built.with_value(|b| *b == Some(key)) {

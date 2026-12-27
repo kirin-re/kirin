@@ -525,7 +525,7 @@ pub fn engine_types(program: &Program, table: &kirin_core::types::TypeTable) -> 
         .lock()
         .unwrap()
         .iter()
-        .find(|(image, from, cached, _)| *image == program.image && *from == own && cached == table)
+        .find(|(image, from, cached, _)| *image == program.id && *from == own && cached == table)
     {
         return types.clone();
     }
@@ -539,7 +539,7 @@ pub fn engine_types(program: &Program, table: &kirin_core::types::TypeTable) -> 
     if cache.len() >= 4 {
         cache.remove(0);
     }
-    cache.push((program.image.clone(), own, table.clone(), types.clone()));
+    cache.push((program.id.clone(), own, table.clone(), types.clone()));
     types
 }
 

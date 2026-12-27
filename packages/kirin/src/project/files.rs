@@ -124,9 +124,9 @@ pub fn open_images() -> Vec<String> {
 pub async fn already_open(file: PathBuf) -> Option<String> {
     let open = open_images();
     zgui::reactive::blocking(move || {
-        project::images_of(&file)
+        project::programs_of(&file)
             .ok()
-            .and_then(|images| images.into_iter().find(|image| open.contains(image)))
+            .and_then(|images| images.into_iter().find(|program_id| open.contains(program_id)))
     })
     .await
 }
@@ -139,10 +139,10 @@ pub async fn already_open(file: PathBuf) -> Option<String> {
 pub async fn open(load: Load, request: OpenRequest) -> Result<Opening, String> {
     let open = open_images();
     zgui::reactive::blocking(move || {
-        if let Ok(images) = project::images_of(&load.path())
-            && let Some(image) = images.into_iter().find(|image| open.contains(image))
+        if let Ok(images) = project::programs_of(&load.path())
+            && let Some(program_id) = images.into_iter().find(|program_id| open.contains(program_id))
         {
-            return Ok(Opening::AlreadyOpen(image));
+            return Ok(Opening::AlreadyOpen(program_id));
         }
         let opened = match &load {
             Load::File(file) => project::open(file)?,
@@ -180,7 +180,7 @@ pub async fn open(load: Load, request: OpenRequest) -> Result<Opening, String> {
 /// untitled.
 pub fn adopt(load: &Load, opened: OpenedProject, window: WindowKey) -> Vec<OpenedProgram> {
     let OpenedProject { opened, programs } = opened;
-    let image = opened.programs.first().map(|p| p.image.clone());
+    let program_id = opened.programs.first().map(|p| p.image.clone());
     crate::project::knowledge::install(
         opened.programs,
         load.name(),
@@ -189,9 +189,9 @@ pub fn adopt(load: &Load, opened: OpenedProject, window: WindowKey) -> Vec<Opene
         window,
     );
     // Recovered changes are not in the file yet.
-    if let (Load::Recovered(orphan), Some(image)) = (load, image) {
+    if let (Load::Recovered(orphan), Some(program_id)) = (load, program_id) {
         App::get().hub.projects.update(|p| {
-            if let Some(state) = p.get_mut(&image) {
+            if let Some(state) = p.get_mut(&program_id) {
                 state.saved = orphan.saved;
             }
         });
@@ -237,10 +237,10 @@ pub struct Saved {
 /// - The project was still being prepared.
 /// - The file picker was cancelled.
 /// - The write failed.
-pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option<Saved> {
+pub async fn save(program_id: String, choose: bool, here: Option<WindowId>) -> Option<Saved> {
     let core = App::get();
     let state = core.hub.projects.with_untracked(|p| {
-        p.get(&image).map(|state| {
+        p.get(&program_id).map(|state| {
             (
                 state.document.clone(),
                 state.file.clone(),
@@ -274,15 +274,15 @@ pub async fn save(image: String, choose: bool, here: Option<WindowId>) -> Option
             project::with_extension(&chosen)
         }
     };
-    write(image, document, file, here).await
+    write(program_id, document, file, here).await
 }
 
 /// Saves the project containing `image` to `file` (or its current file when `None`) without
 /// opening a file picker dialog.
-pub async fn save_to_path(image: String, file: Option<PathBuf>) -> Result<(Saved, u64), String> {
+pub async fn save_to_path(program_id: String, file: Option<PathBuf>) -> Result<(Saved, u64), String> {
     let core = App::get();
     let state = core.hub.projects.with_untracked(|p| {
-        p.get(&image)
+        p.get(&program_id)
             .map(|state| (state.document.clone(), state.file.clone()))
     });
     let Some((Some(document), existing_file)) = state else {
@@ -301,17 +301,17 @@ pub async fn save_to_path(image: String, file: Option<PathBuf>) -> Result<(Saved
     zgui::reactive::blocking(move || project::save(&doc, &write_target)).await?;
     let mut source = None;
     core.hub.projects.update(|p| {
-        if let Some(state) = p.get_mut(&image) {
+        if let Some(state) = p.get_mut(&program_id) {
             state.file = Some(target.clone());
             state.saved = revision;
             source = Some(state.source.clone());
         }
     });
     log::info!(target: "kirin::ui", "Saved project {}", target.display());
-    let (title, detail) = recent_label(&image, &target, source.flatten().as_deref());
+    let (title, detail) = recent_label(&program_id, &target, source.flatten().as_deref());
     Ok((
         Saved {
-            image,
+            image: program_id,
             file: target,
             title,
             detail,
@@ -325,18 +325,18 @@ pub async fn save_to_path(image: String, file: Option<PathBuf>) -> Result<(Saved
 /// The write runs as a separate task. It completes even if the caller stops waiting (e.g. when the
 /// prompt that asked for it closes) so that a written file never looks unsaved.
 async fn write(
-    image: String,
+    program_id: String,
     document: Arc<Knowledge>,
     file: PathBuf,
     here: Option<WindowId>,
 ) -> Option<Saved> {
-    crate::state::tasks::run_with_reply(write_now(image, document, file, here))
+    crate::state::tasks::run_with_reply(write_now(program_id, document, file, here))
         .await
         .flatten()
 }
 
 async fn write_now(
-    image: String,
+    program_id: String,
     document: Arc<Knowledge>,
     file: PathBuf,
     here: Option<WindowId>,
@@ -351,16 +351,16 @@ async fn write_now(
     }
     let mut source = None;
     core.hub.projects.update(|p| {
-        if let Some(state) = p.get_mut(&image) {
+        if let Some(state) = p.get_mut(&program_id) {
             state.file = Some(file.clone());
             state.saved = revision;
             source = Some(state.source.clone());
         }
     });
     log::info!(target: "kirin::ui", "Saved project {}", file.display());
-    let (title, detail) = recent_label(&image, &file, source.flatten().as_deref());
+    let (title, detail) = recent_label(&program_id, &file, source.flatten().as_deref());
     Some(Saved {
-        image,
+        image: program_id,
         file,
         title,
         detail,
@@ -374,10 +374,10 @@ async fn write_now(
 /// For a raw image, the detail line puts the interpretation before the path, as in
 /// "ARM:LE:32:v7:default · Thumb at 0x8000000, /path". The interpretation comes first so that a
 /// long path is truncated before it.
-pub fn recent_label(image: &str, file: &Path, source: Option<&Path>) -> (String, String) {
+pub fn recent_label(program_id: &str, file: &Path, source: Option<&Path>) -> (String, String) {
     let program = App::get().hub.contexts.with_untracked(|c| {
         c.values()
-            .find(|context| context.program.image == image)
+            .find(|context| context.program.id == program_id)
             .map(|context| context.program.clone())
     });
     let title = file
@@ -391,11 +391,11 @@ pub fn recent_label(image: &str, file: &Path, source: Option<&Path>) -> (String,
 }
 
 /// Returns whether the project that contains `image` has unsaved changes and its title.
-pub fn modified(image: &str) -> Option<(bool, String)> {
+pub fn modified(program_id: &str) -> Option<(bool, String)> {
     App::get()
         .hub
         .projects
-        .with_untracked(|p| p.get(image).map(|state| (state.modified(), state.title())))
+        .with_untracked(|p| p.get(program_id).map(|state| (state.modified(), state.title())))
 }
 
 /// Returns the image and title of each project with unsaved changes. Quitting shows a prompt for
@@ -404,7 +404,7 @@ pub fn modified_projects() -> Vec<(String, String)> {
     App::get().hub.projects.with_untracked(|p| {
         p.iter()
             .filter(|(_, state)| state.modified())
-            .map(|(image, state)| (image.clone(), state.title()))
+            .map(|(program_id, state)| (program_id.clone(), state.title()))
             .collect()
     })
 }
@@ -417,21 +417,21 @@ pub fn untitled_of(window: WindowKey) -> Vec<String> {
     App::get().hub.projects.with_untracked(|p| {
         p.iter()
             .filter(|(_, state)| state.file.is_none() && state.window == window)
-            .map(|(image, _)| image.clone())
+            .map(|(program_id, _)| program_id.clone())
             .collect()
     })
 }
 
 /// Returns the program views that show any program in the project that contains `image`.
-pub fn views_of(image: &str) -> Vec<PanelId> {
+pub fn views_of(program_id: &str) -> Vec<PanelId> {
     let hub = App::get().hub;
     let images = hub.projects.with_untracked(|p| {
-        p.get(image)
-            .map_or_else(|| vec![image.to_owned()], |project| project.images())
+        p.get(program_id)
+            .map_or_else(|| vec![program_id.to_owned()], |project| project.images())
     });
     hub.contexts.with_untracked(|c| {
         c.iter()
-            .filter(|(_, context)| images.contains(&context.program.image))
+            .filter(|(_, context)| images.contains(&context.program.id))
             .map(|(id, _)| *id)
             .collect()
     })
@@ -445,17 +445,17 @@ pub fn views_of(image: &str) -> Vec<PanelId> {
 ///
 /// When this returns `false`, the project has lost its last view. The workspace then either asks
 /// about unsaved changes or calls [`close`](crate::project::knowledge::close).
-pub fn still_open(image: &str) -> bool {
+pub fn still_open(program_id: &str) -> bool {
     let hub = App::get().hub;
     let images = hub
         .projects
-        .with_untracked(|p| p.get(image).map(|project| project.images()));
+        .with_untracked(|p| p.get(program_id).map(|project| project.images()));
     let Some(images) = images else {
         return true;
     };
     hub.contexts.with_untracked(|c| {
         c.values()
-            .any(|context| images.contains(&context.program.image))
+            .any(|context| images.contains(&context.program.id))
     })
 }
 
@@ -464,16 +464,16 @@ pub fn still_open(image: &str) -> bool {
 /// That is the case when `panel` is the last view of a project with unsaved changes.
 pub fn last_view_of_modified(panel: PanelId) -> Option<(String, String)> {
     let hub = App::get().hub;
-    let image = hub.image_of_untracked(panel)?;
+    let program_id = hub.image_of_untracked(panel)?;
     let (images, modified, title) = hub.projects.with_untracked(|p| {
-        p.get(&image)
+        p.get(&program_id)
             .map(|project| (project.images(), project.modified(), project.title()))
     })?;
     let others = hub.contexts.with_untracked(|c| {
         c.iter()
-            .any(|(other, context)| *other != panel && images.contains(&context.program.image))
+            .any(|(other, context)| *other != panel && images.contains(&context.program.id))
     });
-    (!others && modified).then_some((image, title))
+    (!others && modified).then_some((program_id, title))
 }
 
 /// Finishes quitting once every modified project has been saved or discarded.

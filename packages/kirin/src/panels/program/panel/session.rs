@@ -1,6 +1,6 @@
 //! Saving and restoring program views with the session.
 //!
-//! [`save`] writes each view as `{version, id, image, project, navigation}`. Views of untitled
+//! [`save`] writes each view as `{version, id, program_id, project, navigation}`. Views of untitled
 //! projects are not saved, since only saved projects can be reopened.
 //!
 //! [`restore`] opens the project file unless the project is already open from that file. It then
@@ -31,16 +31,16 @@ pub fn save(id: PanelId) -> Option<Value> {
     // The view is tracked so that navigating or zooming saves the session. Scrolling and panning do
     // not, so the position is written by whichever save comes next.
     model.view.track();
-    let image = model.image();
+    let program_id = model.image();
     // The project is tracked so that the view is saved once its project has a file.
     let project = app
         .hub
         .projects
-        .with(|p| p.get(&image).and_then(|project| project.file.clone()))?;
+        .with(|p| p.get(&program_id).and_then(|project| project.file.clone()))?;
     Some(json!({
-        "version": 2,
+        "version": 3,
         "id": id,
-        "image": image,
+        "program_id": program_id,
         "project": project,
         "navigation": model.snapshot(),
     }))
@@ -61,7 +61,7 @@ pub fn restore(id: PanelId, value: Value) -> Result<(), String> {
     }
     let target = match (&pending, &source) {
         (Some(_), Some(source)) => Some(Target {
-            image: view.program.image.clone(),
+            image: view.program.id.clone(),
             name: view.program.name.clone(),
             source: source.clone(),
             program: view.program.clone(),
@@ -94,8 +94,8 @@ type Prepared = (
 /// Loads the program recorded in the saved `value` and builds its view from it.
 fn prepare(value: &Value) -> Result<Prepared, String> {
     let app = App::get();
-    let (program, notes, source, pending) = match value["image"].as_str() {
-        Some(image) => {
+    let (program, notes, source, pending) = match value["program_id"].as_str() {
+        Some(program_id) => {
             let file = value["project"]
                 .as_str()
                 .filter(|file| !file.is_empty())
@@ -105,9 +105,9 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
             // project file is opened first.
             let open = app.hub.projects.with_untracked(|p| {
                 let project = p
-                    .get(image)
+                    .get(program_id)
                     .filter(|project| project.file.as_ref() == Some(&file))?;
-                project.program(image).cloned()
+                project.program(program_id).cloned()
             });
             let (program, installed) = match open {
                 Some(program) => (program, false),
@@ -116,7 +116,7 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                     let Some(program) = opened
                         .programs
                         .iter()
-                        .find(|program| program.image == image)
+                        .find(|program| program.image == program_id)
                         .cloned()
                     else {
                         kirin_app::project::discard(&opened.knowledge);
@@ -152,7 +152,7 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
                 Err(error) => {
                     if installed {
                         // Only a project that this call installed is closed.
-                        crate::project::knowledge::close(image);
+                        crate::project::knowledge::close(program_id);
                     }
                     return Err(tr!(
                         "listing-reopen-project",
@@ -166,7 +166,7 @@ fn prepare(value: &Value) -> Result<Prepared, String> {
     };
     let mut view = ProgramView::new(program)?;
     if let Ok(navigation) = serde_json::from_value::<Navigation>(value["navigation"].clone())
-        && navigation.current.location.image == view.program.image
+        && navigation.current.location.program == view.program.id
     {
         view.navigation = navigation;
     }

@@ -27,7 +27,7 @@ use crate::widgets::controls::ErrorLineProps;
 
 /// Opens the form and fills it with `initial` or the type at the cursor.
 pub fn change_type(context: ProgramContext, initial: Option<String>) {
-    let Some(document) = crate::project::knowledge::snapshot(&context.program.image) else {
+    let Some(document) = crate::project::knowledge::snapshot(&context.program.id) else {
         return;
     };
     let address = context.address();
@@ -69,7 +69,7 @@ fn title(context: &ProgramContext) -> String {
 /// Returns the current types of the project. These include types added since the program was
 /// composed.
 fn current_types(context: &ProgramContext) -> Arc<TypeTable> {
-    crate::project::knowledge::snapshot(&context.program.image).map_or_else(
+    crate::project::knowledge::snapshot(&context.program.id).map_or_else(
         || context.program.types.clone(),
         |d| d.types(&context.program),
     )
@@ -170,7 +170,7 @@ fn TypeForm(
             if submission.busy() {
                 return;
             }
-            let image = context.program.image.clone();
+            let image = context.program.id.clone();
             if let Err(error) = knowledge::require_revision(&image, document.revision()) {
                 submission.fail(error);
                 return;

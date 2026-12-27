@@ -39,7 +39,7 @@ impl Target {
     /// Creates the target for a program that was just opened or imported.
     pub fn imported(prepared: &PreparedProgram) -> Self {
         Self {
-            image: prepared.view.program.image.clone(),
+            image: prepared.view.program.id.clone(),
             name: prepared.view.program.name.clone(),
             source: prepared.source.clone(),
             program: prepared.view.program.clone(),
@@ -140,23 +140,23 @@ pub fn prompt(targets: Vec<Target>, here: Option<WindowHandle>) {
 /// Returns the published baseline of `image`, which analysis and background decoding update.
 ///
 /// Falls back to an open view's program if no baseline is published yet.
-pub fn baseline(image: &str) -> Option<Arc<Program>> {
+pub fn baseline(program_id: &str) -> Option<Arc<Program>> {
     let hub = App::get().hub;
     hub.baselines
-        .with_untracked(|b| b.get(image).map(|b| b.view.program.clone()))
+        .with_untracked(|b| b.get(program_id).map(|b| b.view.program.clone()))
         .or_else(|| {
             hub.contexts.with_untracked(|c| {
                 c.values()
-                    .find(|context| context.program.image == image)
+                    .find(|context| context.program.id == program_id)
                     .map(|context| context.program.clone())
             })
         })
 }
 
 /// Returns the analysis run of `image` while it runs or after it fails.
-pub fn run(image: &str) -> Option<RunState> {
+pub fn run(program_id: &str) -> Option<RunState> {
     runs().with(|r| {
-        r.get(image).map(|run| match run {
+        r.get(program_id).map(|run| match run {
             Run::Running { .. } => RunState::Running,
             Run::Failed(error) => RunState::Failed(error.clone()),
         })
@@ -164,20 +164,20 @@ pub fn run(image: &str) -> Option<RunState> {
 }
 
 /// Returns `true` while `image` is being analyzed.
-pub fn running(image: &str) -> bool {
-    runs().with(|r| matches!(r.get(image), Some(Run::Running { .. })))
+pub fn running(program_id: &str) -> bool {
+    runs().with(|r| matches!(r.get(program_id), Some(Run::Running { .. })))
 }
 
-fn running_untracked(image: &str) -> bool {
-    runs().with_untracked(|r| matches!(r.get(image), Some(Run::Running { .. })))
+fn running_untracked(program_id: &str) -> bool {
+    runs().with_untracked(|r| matches!(r.get(program_id), Some(Run::Running { .. })))
 }
 
 /// Stops the analysis of `image` and leaves the program as it was.
-pub fn cancel(image: &str) {
+pub fn cancel(program_id: &str) {
     let hub = App::get().hub;
     let mut removed = None;
-    if runs().with_untracked(|r| r.contains_key(image)) {
-        runs().update(|r| removed = r.remove(image));
+    if runs().with_untracked(|r| r.contains_key(program_id)) {
+        runs().update(|r| removed = r.remove(program_id));
     }
     if let Some(Run::Running { request, id }) = removed {
         request.cancel();
@@ -220,9 +220,9 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
                     .and_then(|opened| opened.prepare())
             })
             .await;
-            let image = target.image.clone();
+            let program_id = target.image.clone();
             let current = runs().with_untracked(|r| {
-                matches!(r.get(&image), Some(Run::Running { id: current, .. }) if *current == id)
+                matches!(r.get(&program_id), Some(Run::Running { id: current, .. }) if *current == id)
             });
             if !current {
                 if let Ok(prepared) = result {
@@ -231,25 +231,25 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
                 return;
             }
             hub.set_progress(id, None);
-            let open = hub.baselines.with_untracked(|b| b.contains_key(&image))
+            let open = hub.baselines.with_untracked(|b| b.contains_key(&program_id))
                 || hub
                     .contexts
-                    .with_untracked(|c| c.values().any(|c| c.program.image == image));
+                    .with_untracked(|c| c.values().any(|c| c.program.id == program_id));
             let published = match result {
                 Ok(prepared) if !open => {
                     runs().update(|r| {
-                        r.remove(&image);
+                        r.remove(&program_id);
                     });
                     crate::state::retire::retire(crate::state::retire::parts(prepared.view));
                     None
                 }
                 Ok(prepared) => {
                     runs().update(|r| {
-                        r.remove(&image);
+                        r.remove(&program_id);
                     });
                     let program = prepared.view.program.clone();
                     crate::analysis::decode::replace_baseline(
-                        &image,
+                        &program_id,
                         prepared.view,
                         prepared.notes,
                         target.source,
@@ -259,19 +259,19 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
                 }
                 Err(_) if request.is_cancelled() => {
                     runs().update(|r| {
-                        r.remove(&image);
+                        r.remove(&program_id);
                     });
                     None
                 }
                 Err(error) => {
                     runs().update(|r| {
-                        r.insert(image.clone(), Run::Failed(error));
+                        r.insert(program_id.clone(), Run::Failed(error));
                     });
                     None
                 }
             };
             if let Some(program) = published {
-                record(image, program).await;
+                record(program_id, program).await;
             }
         });
     }
@@ -326,14 +326,14 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
                     .map(|view| (view, notes.as_ref().clone()))
             })
             .await;
-            let image = target.image.clone();
+            let program_id = target.image.clone();
             let (view, notes) = match work {
                 Ok(applied) => applied,
                 Err(error) => {
                     // The program retains its options, and its analysis notes contain the reason. A
                     // program whose panels closed in the meantime has no notes to show.
                     hub.baselines.update(|baselines| {
-                        if let Some(baseline) = baselines.get_mut(&image) {
+                        if let Some(baseline) = baselines.get_mut(&program_id) {
                             Arc::make_mut(&mut baseline.notes)
                                 .push(Note::OptionsNotApplied { reason: error });
                         }
@@ -344,7 +344,7 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
             // Background decoding published a newer baseline in the meantime, so the options are
             // applied to that baseline.
             let stale = hub.baselines.with_untracked(|b| {
-                b.get(&image)
+                b.get(&program_id)
                     .is_some_and(|b| b.view.program.revision != revision)
             });
             if stale {
@@ -353,14 +353,14 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
                 return;
             }
             crate::analysis::decode::replace_baseline(
-                &image,
+                &program_id,
                 view,
                 notes,
                 target.source.clone(),
                 false,
             );
-            if let Some(program) = baseline(&image) {
-                record(image, program).await;
+            if let Some(program) = baseline(&program_id) {
+                record(program_id, program).await;
             }
         });
     }
@@ -369,19 +369,19 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
 /// Records that `image` is labelled by hand so that its views stop offering analysis.
 ///
 /// The × of the analysis notice calls this. The Analyze program… command still runs the analysis.
-pub fn label_by_hand(image: String) {
+pub fn label_by_hand(program_id: String) {
     let hub = App::get().hub;
     hub.projects.update(|p| {
-        if let Some(program) = p.get_mut(&image).and_then(|s| s.program_mut(&image)) {
+        if let Some(program) = p.get_mut(&program_id).and_then(|s| s.program_mut(&program_id)) {
             program.manual = true;
         }
     });
     tasks::run(async move {
-        let Some(document) = crate::project::knowledge::when_ready(&image).await else {
+        let Some(document) = crate::project::knowledge::when_ready(&program_id).await else {
             return;
         };
-        let worker = image.clone();
-        let edit = crate::project::knowledge::edit(&image, move || {
+        let worker = program_id.clone();
+        let edit = crate::project::knowledge::edit(&program_id, move || {
             kirin_app::project::set_manual(&document, &worker, true)
         });
         if let Err(error) = edit.await {
@@ -396,8 +396,8 @@ pub fn label_by_hand(image: String) {
 pub fn offered(program: &Program) -> bool {
     program.analysis.is_none()
         && !App::get().hub.projects.with(|p| {
-            p.get(&program.image)
-                .and_then(|state| state.program(&program.image))
+            p.get(&program.id)
+                .and_then(|state| state.program(&program.id))
                 .is_some_and(|recorded| recorded.manual)
         })
 }
@@ -405,20 +405,20 @@ pub fn offered(program: &Program) -> bool {
 /// Records in the project that `program` was analyzed.
 ///
 /// Waits until the project can accept the edit, because an import may still be creating its project.
-async fn record(image: String, program: Arc<Program>) {
-    let Some(document) = crate::project::knowledge::when_ready(&image).await else {
+async fn record(program_id: String, program: Arc<Program>) {
+    let Some(document) = crate::project::knowledge::when_ready(&program_id).await else {
         return;
     };
     let hub = App::get().hub;
     hub.projects.update(|p| {
-        if let Some(recorded) = p.get_mut(&image).and_then(|s| s.program_mut(&image)) {
+        if let Some(recorded) = p.get_mut(&program_id).and_then(|s| s.program_mut(&program_id)) {
             if let Some(options) = &program.analysis {
                 recorded.analysis = Some(options.clone());
             }
             recorded.manual = false;
         }
     });
-    let edit = crate::project::knowledge::edit(&image, move || {
+    let edit = crate::project::knowledge::edit(&program_id, move || {
         kirin_app::project::record_analysis(&document, &program)
     });
     if let Err(error) = edit.await {

@@ -29,14 +29,14 @@ use super::{
     resolve_required_address, snapshot, tool,
 };
 
-pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value> {
+pub(super) fn descriptors(program_id_prop: &Value, addr_schema: &Value) -> Vec<Value> {
     vec![
         tool(
             "program_info",
             "Get program metadata (architecture, pointer size, endianness, entry point, counts) and mapped memory regions.",
             true,
             false,
-            json!({ "type": "object", "properties": { "image": image_prop } }),
+            json!({ "type": "object", "properties": { "program_id": program_id_prop } }),
         ),
         tool(
             "list_imports",
@@ -46,7 +46,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "filter": { "type": "string", "description": "Optional substring filter on symbol name" },
                     "library": { "type": "string", "description": "Optional substring filter on library name" },
                     "offset": { "type": "integer", "minimum": 0 },
@@ -62,7 +62,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "filter": { "type": "string" },
                     "offset": { "type": "integer", "minimum": 0 },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
@@ -77,7 +77,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "filter": { "type": "string" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
                 }
@@ -91,7 +91,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "start": addr_schema,
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT },
                     "filter": { "type": "string", "description": "Optional substring filter on function name" },
@@ -108,7 +108,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema
                 },
                 "required": ["address"]
@@ -122,7 +122,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema
                 },
                 "required": ["address"]
@@ -136,7 +136,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "include_instructions": { "type": "boolean", "default": false, "description": "Include decoded instructions inside each basic block." }
                 },
@@ -151,7 +151,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "target": addr_schema,
                     "direction": { "type": "string", "enum": ["both", "callers", "callees"], "default": "both" },
@@ -168,7 +168,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "function": addr_schema,
                     "start": addr_schema,
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT },
@@ -184,7 +184,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "direction": { "type": "string", "enum": ["both", "to", "from"], "default": "both" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
@@ -200,7 +200,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "query": { "type": "string" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
                 },
@@ -215,7 +215,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "mnemonic": { "type": "string" },
                     "operands": { "type": "string" },
                     "immediate": addr_schema,
@@ -231,7 +231,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "kind": { "type": "string", "enum": ["all", "name", "comment", "function_comment"], "default": "all" },
                     "filter": { "type": "string" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
@@ -246,7 +246,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "end": { "description": "New exclusive end address (hex string or integer), or null to clear override." },
                     "noreturn": { "type": ["boolean", "null"] },
@@ -265,7 +265,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "name": { "type": "string", "description": "New name (empty string clears a user rename)" },
                     "selector": { "type": "string", "description": "Optional decompiler variable selector (from decompile output) to rename a local/parameter in the function at `address`" }
@@ -281,7 +281,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "comment": { "type": "string" },
                     "kind": { "type": "string", "enum": ["address", "function", "local"], "default": "address" },
@@ -298,7 +298,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "prototype": { "type": "string" }
                 },
@@ -313,7 +313,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "call_address": addr_schema,
                     "prototype": { "type": ["string", "null"], "description": "C prototype string, or null to clear" }
@@ -329,7 +329,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "noreturn": { "type": "boolean" }
                 },
@@ -344,7 +344,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "selector": { "type": "string" },
                     "c_type": { "type": ["string", "null"], "description": "C type string, or null to clear" }
@@ -360,7 +360,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "c_source": { "type": "string" }
                 },
                 "required": ["c_source"]
@@ -374,7 +374,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "name": { "type": "string" }
                 },
                 "required": ["name"]
@@ -388,7 +388,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "kind": { "type": "string" },
                     "count": { "type": "integer", "minimum": 1 },
@@ -405,7 +405,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "end": addr_schema,
                     "name": { "type": "string" }
@@ -421,7 +421,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema
                 },
                 "required": ["address"]
@@ -435,7 +435,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "operations": {
                         "type": "array",
                         "items": {
@@ -485,7 +485,7 @@ pub(super) fn try_dispatch(
             snapshot(args, state).and_then(|snap| {
                 let mut session = make_session(&snap, true);
                 let outcome = apply_write_op(name, args, &snap, &mut session)?;
-                commit_session(&snap.image, session, outcome, state)
+                commit_session(&snap.program_id, session, outcome, state)
             })
         }
         "batch_edit" => {
@@ -517,7 +517,7 @@ pub(super) fn try_dispatch(
                         })?;
                     results.push(res);
                 }
-                commit_session(&snap.image, session, json!({ "results": results }), state)
+                commit_session(&snap.program_id, session, json!({ "results": results }), state)
             })
         }
         _ => return None,
@@ -555,7 +555,7 @@ fn handle_program_info(snap: &ProgramSnapshot) -> Result<Value, ToolError> {
         })
         .collect();
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "name": info.name,
         "architecture": info.architecture,
         "language": info.language,
@@ -629,7 +629,7 @@ fn handle_list_imports(args: &Value, snap: &ProgramSnapshot) -> Result<Value, To
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "total": total,
         "offset": offset,
         "imports": page,
@@ -681,7 +681,7 @@ fn handle_list_exports(args: &Value, snap: &ProgramSnapshot) -> Result<Value, To
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "total": total,
         "offset": offset,
         "exports": page,
@@ -721,7 +721,7 @@ fn handle_list_peripherals(args: &Value, snap: &ProgramSnapshot) -> Result<Value
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "peripherals": items,
     }))
 }
@@ -820,7 +820,7 @@ fn handle_list_functions(args: &Value, snap: &ProgramSnapshot) -> Result<Value, 
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "functions": items,
         "truncated": truncated,
     }))
@@ -853,7 +853,7 @@ fn handle_get_function(args: &Value, snap: &ProgramSnapshot) -> Result<Value, To
         _ => None,
     };
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "entry": hex(func.entry),
         "end": hex(func.extent.end),
         "size": func.extent.end.saturating_sub(func.extent.start),
@@ -938,7 +938,7 @@ fn handle_function_overview(args: &Value, snap: &ProgramSnapshot) -> Result<Valu
     };
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "entry": hex(func.entry),
         "end": hex(func.extent.end),
         "size": func.extent.end.saturating_sub(func.extent.start),
@@ -1006,7 +1006,7 @@ fn handle_get_cfg(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolErr
     let name = crate::symbols::name(&snap.program, Some(&snap.knowledge), func.start)
         .unwrap_or(&func.name);
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func.start),
         "end": hex(func.end),
         "name": name,
@@ -1100,7 +1100,7 @@ fn handle_call_graph(args: &Value, snap: &ProgramSnapshot) -> Result<Value, Tool
         };
 
         return Ok(json!({
-            "image": snap.image,
+            "program_id": snap.program_id,
             "from": hex(root),
             "to": hex(goal),
             "found": found,
@@ -1165,7 +1165,7 @@ fn handle_call_graph(args: &Value, snap: &ProgramSnapshot) -> Result<Value, Tool
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "root": hex(root),
         "direction": direction,
         "depth": depth,
@@ -1224,7 +1224,7 @@ fn handle_disassemble(
         } else {
             state
                 .bridge
-                .lift_pcode(&snap.image, &missing)
+                .lift_pcode(&snap.program_id, &missing)
                 .ok()
                 .or_else(|| snap.pcode.clone())
         }
@@ -1267,7 +1267,7 @@ fn handle_disassemble(
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "instructions": rows,
     }))
 }
@@ -1292,7 +1292,7 @@ fn handle_xrefs(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolError
     };
 
     let mut out = json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "address": hex(address),
     });
 
@@ -1351,7 +1351,7 @@ fn handle_search_symbols(args: &Value, snap: &ProgramSnapshot) -> Result<Value, 
         })
         .collect();
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "matches": matches,
         "truncated": res.truncated,
         "diagnostic": res.diagnostic,
@@ -1416,7 +1416,7 @@ fn handle_search_instructions(args: &Value, snap: &ProgramSnapshot) -> Result<Va
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "matches": matches,
         "truncated": truncated,
     }))
@@ -1458,7 +1458,7 @@ fn handle_list_annotations(args: &Value, snap: &ProgramSnapshot) -> Result<Value
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "annotations": items,
         "truncated": truncated,
     }))
@@ -1536,7 +1536,7 @@ fn handle_edit_function(args: &Value, state: &ServerState) -> Result<Value, Tool
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, _source| {
                 let expected = knowledge.revision();
                 knowledge.edit_function(expected, &program, start, Some(edit), prototype, &[])
@@ -1545,7 +1545,7 @@ fn handle_edit_function(args: &Value, state: &ServerState) -> Result<Value, Tool
         .map_err(ToolError::Failed)?;
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "address": hex(start),
         "revision": revision,
     }))

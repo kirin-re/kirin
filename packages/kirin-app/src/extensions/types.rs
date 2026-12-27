@@ -131,7 +131,7 @@ impl Session<'_> {
                     }
                 }
                 for (addr, present) in self.batch.staged_addresses_for_property(
-                    &self.program.image,
+                    &self.program.id,
                     &self.program.address_space,
                     "analysis.signature",
                 ) {

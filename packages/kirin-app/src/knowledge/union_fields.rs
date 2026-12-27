@@ -51,7 +51,7 @@ impl Knowledge {
         edge: &UnionEdge,
         field: Option<UnionField>,
     ) -> Result<Self, String> {
-        if function.image != program.image
+        if function.program != program.id
             || function.address_space != program.address_space
             || program
                 .functions

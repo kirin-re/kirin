@@ -28,10 +28,10 @@ fn hub() -> crate::state::hub::Hub {
 }
 
 /// Returns the knowledge of the project that contains `image`.
-pub fn snapshot(image: &str) -> Option<Arc<Knowledge>> {
+pub fn snapshot(program_id: &str) -> Option<Arc<Knowledge>> {
     hub()
         .projects
-        .with_untracked(|p| p.get(image).and_then(|s| s.document.clone()))
+        .with_untracked(|p| p.get(program_id).and_then(|s| s.document.clone()))
 }
 
 /// Returns `true` if the project that contains `image` can accept an edit now. This read is
@@ -42,46 +42,46 @@ pub fn snapshot(image: &str) -> Option<Arc<Knowledge>> {
 /// - Nothing is being saved into it.
 /// - It has no error.
 /// - Kirin is not quitting.
-pub fn ready(image: &str) -> bool {
+pub fn ready(program_id: &str) -> bool {
     if crate::project::cleanup::quitting() {
         return false;
     }
     hub()
         .projects
-        .with(|p| p.get(image).is_some_and(|s| s.blocker().is_none()))
+        .with(|p| p.get(program_id).is_some_and(|s| s.blocker().is_none()))
 }
 
 /// Returns the reason why the project that contains `image` cannot accept an edit now. This read is
 /// tracked.
 ///
 /// Returns `None` if the project is loaded, idle, and has no error.
-pub fn edit_blocker(image: &str) -> Option<String> {
-    hub().projects.with(|projects| match projects.get(image) {
+pub fn edit_blocker(program_id: &str) -> Option<String> {
+    hub().projects.with(|projects| match projects.get(program_id) {
         Some(state) => state.blocker(),
         None => Some(tr!("project-loading")),
     })
 }
 
 /// Returns the same result as [`ready`] without tracking. Listeners and tasks use it.
-pub fn ready_untracked(image: &str) -> bool {
+pub fn ready_untracked(program_id: &str) -> bool {
     let core = App::get();
     !core.cleanup.quitting.get_untracked()
         && core
             .hub
             .projects
-            .with_untracked(|p| p.get(image).is_some_and(|s| s.blocker().is_none()))
+            .with_untracked(|p| p.get(program_id).is_some_and(|s| s.blocker().is_none()))
 }
 
 /// Returns the knowledge of the project that contains `image` if the project can accept an edit.
-pub fn document(image: &str) -> Option<Arc<Knowledge>> {
-    ready_untracked(image).then(|| snapshot(image)).flatten()
+pub fn document(program_id: &str) -> Option<Arc<Knowledge>> {
+    ready_untracked(program_id).then(|| snapshot(program_id)).flatten()
 }
 
 /// Marks the project that contains `image` as busy while an edit is being saved, or clears the
 /// mark.
-pub fn set_busy(image: &str, busy: bool) {
+pub fn set_busy(program_id: &str, busy: bool) {
     hub().projects.update(|p| {
-        if let Some(state) = p.get_mut(image) {
+        if let Some(state) = p.get_mut(program_id) {
             state.status = if busy {
                 ProjectStatus::Busy
             } else {
@@ -98,11 +98,11 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
     let hub = hub();
     if hub
         .projects
-        .with_untracked(|p| p.contains_key(&program.image))
+        .with_untracked(|p| p.contains_key(&program.id))
     {
         return;
     }
-    let image = program.image.clone();
+    let program_id = program.id.clone();
     hub.projects.update(|p| {
         p.insert(Project {
             window,
@@ -122,7 +122,7 @@ pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey)
         .await;
         let mut closed = None;
         hub.projects.update(|p| {
-            let Some(state) = p.get_mut(&image) else {
+            let Some(state) = p.get_mut(&program_id) else {
                 // The project was closed while it was being created.
                 closed = result.ok();
                 return;
@@ -204,22 +204,41 @@ pub fn add_programs(project: &str, programs: Vec<ProjectProgram>, document: Know
     }
 }
 
+/// Updates the display name of `image` in its project and installs `document` as its knowledge.
+pub fn rename_program(program_id: &str, name: String, document: Knowledge) {
+    let mut orphan = None;
+    hub().projects.update(|p| {
+        let Some(state) = p.get_mut(program_id) else {
+            orphan = Some(document);
+            return;
+        };
+        if let Some(program) = state.program_mut(program_id) {
+            program.name = name;
+        }
+        state.status = ProjectStatus::Ready;
+        state.document = Some(Arc::new(document));
+    });
+    if let Some(document) = orphan {
+        crate::project::cleanup::discard(Arc::new(document));
+    }
+}
+
 /// Removes `image` from the project containing `project` and installs `document` as its knowledge.
-pub fn remove_program(project: &str, image: &str, document: Knowledge) {
+pub fn remove_program(project: &str, program_id: &str, document: Knowledge) {
     let mut orphan = None;
     hub().projects.update(|p| {
         let Some(state) = p.get_mut(project) else {
             orphan = Some(document);
             return;
         };
-        state.programs.retain(|program| program.image != image);
+        state.programs.retain(|program| program.image != program_id);
         state.status = ProjectStatus::Ready;
         state.document = Some(Arc::new(document));
     });
     if let Some(document) = orphan {
         crate::project::cleanup::discard(Arc::new(document));
     } else {
-        let released = vec![image.to_owned()];
+        let released = vec![program_id.to_owned()];
         tasks::run(async move {
             zgui::reactive::blocking(move || kirin_app::decompile::release(&released)).await;
         });
@@ -230,9 +249,9 @@ pub fn remove_program(project: &str, image: &str, document: Knowledge) {
 /// copy.
 ///
 /// The caller closes the views of the project.
-pub fn close(image: &str) {
+pub fn close(program_id: &str) {
     let mut removed = None;
-    hub().projects.update(|p| removed = p.remove(image));
+    hub().projects.update(|p| removed = p.remove(program_id));
     if let Some(state) = removed {
         let images = state.images();
         // Stopping servers waits for their processes.
@@ -286,7 +305,7 @@ impl<T> Edited for (Arc<Knowledge>, T) {
 ///   as failed.
 /// - Kirin quits before the edit finishes.
 pub fn edit<E, W>(
-    image: &str,
+    program_id: &str,
     work: W,
 ) -> impl Future<Output = Result<E::Output, String>> + use<E, W>
 where
@@ -294,8 +313,8 @@ where
     E::Output: 'static,
     W: FnOnce() -> Result<E, String> + Send + 'static,
 {
-    let image = image.to_owned();
-    set_busy(&image, true);
+    let program_id = program_id.to_owned();
+    set_busy(&program_id, true);
     let reply = tasks::run_with_reply(async move {
         let result = zgui::reactive::blocking(work).await.map(Edited::into_parts);
         let (document, output) = match result {
@@ -304,7 +323,7 @@ where
         };
         hub().projects.update(|p| {
             // A project closed during the edit drops its result.
-            if let Some(state) = p.get_mut(&image) {
+            if let Some(state) = p.get_mut(&program_id) {
                 state.status = ProjectStatus::Ready;
                 if let Some(document) = document {
                     state.document = Some(document);
@@ -330,8 +349,8 @@ where
 ///
 /// Returns an error that asks the user to reopen the form if the project changed since `revision`,
 /// or if the project is busy or unavailable.
-pub fn require_revision(image: &str, revision: u64) -> Result<(), String> {
-    match document(image) {
+pub fn require_revision(program_id: &str, revision: u64) -> Result<(), String> {
+    match document(program_id) {
         Some(document) if document.revision() == revision => Ok(()),
         Some(_) => Err(tr!("project-changed-reopen-form")),
         None => Err(tr!("project-busy-reopen-form")),
@@ -343,18 +362,18 @@ pub fn require_revision(image: &str, revision: u64) -> Result<(), String> {
 /// An error from `operation` is stored as the failure of the project. Does nothing while the
 /// project is not [`ready`].
 pub fn change(
-    image: &str,
+    program_id: &str,
     operation: impl FnOnce(&Knowledge, u64) -> Result<Knowledge, String> + Send + 'static,
 ) {
-    let Some(document) = document(image) else {
+    let Some(document) = document(program_id) else {
         return;
     };
-    let edit = edit(image, move || operation(&document, document.revision()));
-    let image = image.to_owned();
+    let edit = edit(program_id, move || operation(&document, document.revision()));
+    let program_id = program_id.to_owned();
     tasks::run(async move {
         if let Err(error) = edit.await {
             hub().projects.update(|p| {
-                if let Some(state) = p.get_mut(&image) {
+                if let Some(state) = p.get_mut(&program_id) {
                     state.status = ProjectStatus::Failed(error);
                 }
             });
@@ -364,19 +383,19 @@ pub fn change(
 
 /// Undoes the last knowledge edit in the context's project.
 pub fn undo(context: &ProgramContext) {
-    change(&context.program.image, Knowledge::undo);
+    change(&context.program.id, Knowledge::undo);
 }
 
 /// Redoes the last undone knowledge edit in the context's project.
 pub fn redo(context: &ProgramContext) {
-    change(&context.program.image, Knowledge::redo);
+    change(&context.program.id, Knowledge::redo);
 }
 
 /// Returns the knowledge of the project that contains `image` once the project can accept an edit.
 ///
 /// An imported project may still be initializing. Returns `None` if the project closed first.
-pub(crate) async fn when_ready(image: &str) -> Option<Arc<Knowledge>> {
-    let waited = image.to_owned();
+pub(crate) async fn when_ready(program_id: &str) -> Option<Arc<Knowledge>> {
+    let waited = program_id.to_owned();
     tasks::until(move || ready(&waited) || !hub().projects.with(|p| p.contains_key(&waited))).await;
-    document(image)
+    document(program_id)
 }

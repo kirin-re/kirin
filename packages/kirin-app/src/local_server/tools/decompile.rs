@@ -21,7 +21,7 @@ use super::{
     resolve_optional_address, resolve_required_address, snapshot, tool,
 };
 
-pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value> {
+pub(super) fn descriptors(program_id_prop: &Value, addr_schema: &Value) -> Vec<Value> {
     vec![
         tool(
             "decompile",
@@ -31,7 +31,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "language": { "type": "string", "enum": ["c", "rust", "go"] },
                     "include_line_map": { "type": "boolean", "default": false }
@@ -47,7 +47,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema
                 },
                 "required": ["address"]
@@ -61,7 +61,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "include_candidates": { "type": "boolean", "default": true, "description": "Decompile the function to include available constant tokens." }
                 },
@@ -76,7 +76,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "constant_address": addr_schema,
                     "value": { "description": "Constant integer value (hex string or integer)." },
@@ -95,7 +95,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "include_candidates": { "type": "boolean", "default": true }
                 },
@@ -110,7 +110,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "split_address": addr_schema,
                     "hash": { "description": "Data-flow hash of the split candidate (hex string or integer from `list_local_splits`)." },
@@ -128,7 +128,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "include_candidates": { "type": "boolean", "default": true }
                 },
@@ -143,7 +143,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "edge_address": addr_schema,
                     "hash": { "description": "Data-flow hash of the union access edge (hex string or integer from `list_union_fields`)." },
@@ -166,7 +166,7 @@ pub(super) fn descriptors(image_prop: &Value, addr_schema: &Value) -> Vec<Value>
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "address": addr_schema,
                     "language": { "type": ["string", "null"], "enum": ["c", "rust", "go", null] }
                 },
@@ -253,7 +253,7 @@ fn handle_decompile(args: &Value, snap: &ProgramSnapshot) -> Result<Value, ToolE
     }
 
     let mut out = json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "entry": hex(decomp.entry),
         "name": decomp.name,
         "language": match decomp.language {
@@ -340,7 +340,7 @@ fn handle_get_stack_frame(args: &Value, snap: &ProgramSnapshot) -> Result<Value,
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "name": output.name,
         "slots_count": out_slots.len(),
@@ -412,7 +412,7 @@ fn handle_list_constant_displays(args: &Value, snap: &ProgramSnapshot) -> Result
     };
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "saved": saved,
         "candidates": candidates,
@@ -476,7 +476,7 @@ fn handle_set_constant_display(args: &Value, state: &ServerState) -> Result<Valu
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, _source| {
                 let expected = knowledge.revision();
                 let location = program.location(func_start);
@@ -486,7 +486,7 @@ fn handle_set_constant_display(args: &Value, state: &ServerState) -> Result<Valu
         .map_err(ToolError::Failed)?;
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "constant_address": hex(const_addr),
         "value": hex(value),
@@ -540,7 +540,7 @@ fn handle_list_local_splits(args: &Value, snap: &ProgramSnapshot) -> Result<Valu
     };
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "saved": saved,
         "candidates": candidates,
@@ -571,7 +571,7 @@ fn handle_split_local(args: &Value, state: &ServerState) -> Result<Value, ToolEr
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, source| {
                 let source = source.as_deref().ok_or_else(|| {
                     "binary source path is unavailable for variable splitting".to_owned()
@@ -596,7 +596,7 @@ fn handle_split_local(args: &Value, state: &ServerState) -> Result<Value, ToolEr
         .map_err(ToolError::Failed)?;
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "split_address": hex(split_address),
         "hash": hex(hash),
@@ -647,7 +647,7 @@ fn handle_list_union_fields(args: &Value, snap: &ProgramSnapshot) -> Result<Valu
     };
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "saved": saved,
         "candidates": candidates,
@@ -668,7 +668,7 @@ fn handle_force_union_field(args: &Value, state: &ServerState) -> Result<Value, 
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, source| {
                 let source = source.as_deref().ok_or_else(|| {
                     "binary source path is unavailable for union field inspection".to_owned()
@@ -731,7 +731,7 @@ fn handle_force_union_field(args: &Value, state: &ServerState) -> Result<Value, 
         .map_err(ToolError::Failed)?;
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "edge_address": hex(edge_address),
         "hash": hex(hash),
@@ -767,7 +767,7 @@ fn handle_set_decompiler_language(args: &Value, state: &ServerState) -> Result<V
     let revision = state
         .bridge
         .edit_knowledge(
-            &snap.image,
+            &snap.program_id,
             Box::new(move |knowledge, program, _source| {
                 let expected = knowledge.revision();
                 knowledge.edit_decompiler_language(expected, &program, func_start, language)
@@ -776,7 +776,7 @@ fn handle_set_decompiler_language(args: &Value, state: &ServerState) -> Result<V
         .map_err(ToolError::Failed)?;
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "function": hex(func_start),
         "language": lang_label,
         "revision": revision,

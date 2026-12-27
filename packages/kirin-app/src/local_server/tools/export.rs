@@ -13,7 +13,7 @@ use super::{
     DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, ToolError, clamp_limit, hex, required_str, snapshot, tool,
 };
 
-pub(super) fn descriptors(image_prop: &Value, _addr_schema: &Value) -> Vec<Value> {
+pub(super) fn descriptors(program_id_prop: &Value, _addr_schema: &Value) -> Vec<Value> {
     vec![
         tool(
             "list_library_functions",
@@ -23,7 +23,7 @@ pub(super) fn descriptors(image_prop: &Value, _addr_schema: &Value) -> Vec<Value
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "filter": { "type": "string" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT }
                 }
@@ -37,7 +37,7 @@ pub(super) fn descriptors(image_prop: &Value, _addr_schema: &Value) -> Vec<Value
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "path": { "type": "string", "description": "Destination signature file path." },
                     "format": { "type": "string", "enum": ["flirt", "fid"], "default": "flirt" }
                 },
@@ -52,7 +52,7 @@ pub(super) fn descriptors(image_prop: &Value, _addr_schema: &Value) -> Vec<Value
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "output_path": { "type": "string", "description": "Output `.c`/`.rs`/`.go` file path (single combined file) or directory path when `per_function` is true." },
                     "language": { "type": "string", "enum": ["c", "rust", "go"] },
                     "filter": { "type": "string", "description": "Optional substring filter on function name." },
@@ -70,7 +70,7 @@ pub(super) fn descriptors(image_prop: &Value, _addr_schema: &Value) -> Vec<Value
             json!({
                 "type": "object",
                 "properties": {
-                    "image": image_prop,
+                    "program_id": program_id_prop,
                     "output_path": { "type": "string", "description": "Destination `.json` or `.csv` file path." },
                     "format": { "type": "string", "enum": ["json", "csv"], "default": "json" }
                 },
@@ -127,7 +127,7 @@ fn handle_list_library_functions(args: &Value, snap: &ProgramSnapshot) -> Result
         .collect();
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "total": snap.program.library_functions.len(),
         "count": matched.len(),
         "functions": matched,
@@ -168,7 +168,7 @@ fn handle_export_signatures(args: &Value, state: &ServerState) -> Result<Value, 
             .map_err(ToolError::Failed)?;
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "path": path.display().to_string(),
         "written": exported.written,
         "skipped": exported.skipped,
@@ -288,7 +288,7 @@ fn handle_export_decompilation(args: &Value, state: &ServerState) -> Result<Valu
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "output_path": output_path.display().to_string(),
         "per_function": per_function,
         "exported": exported_count,
@@ -365,7 +365,7 @@ fn handle_export_symbols(args: &Value, state: &ServerState) -> Result<Value, Too
     }
 
     Ok(json!({
-        "image": snap.image,
+        "program_id": snap.program_id,
         "output_path": output_path.display().to_string(),
         "format": format,
         "symbols_count": rows.len(),

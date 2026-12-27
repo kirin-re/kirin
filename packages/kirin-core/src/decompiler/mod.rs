@@ -669,7 +669,7 @@ impl DecompilerOutput {
     pub fn ranges_for_selection(&self, selection: &crate::Selection) -> Vec<Range<usize>> {
         let location = selection.location();
 
-        if location.image != self.function.image
+        if location.program != self.function.program
             || location.address_space != self.function.address_space
         {
             return Vec::new();
@@ -758,7 +758,7 @@ mod tests {
 
         // `node *p; q` with tokens `node *`, `p`, `q`.
         let mut result: DecompilerOutput = serde_json::from_value(serde_json::json!({
-            "function": {"image": "i", "address_space": "ram", "virtual_address": 0},
+            "function": {"program": "i", "address_space": "ram", "virtual_address": 0},
             "revision": 0, "name": "f", "language": "c", "code": "node *p; q",
             "warnings": [], "comments": [], "variables": [], "mappings": [],
         }))
@@ -790,7 +790,7 @@ mod tests {
             body: Vec::new(),
             identifiers: Default::default(),
             function: Location {
-                image: "test".into(),
+                program: "test".into(),
                 address_space: "ram".into(),
                 virtual_address: 10,
             },
@@ -843,7 +843,7 @@ mod tests {
             .is_empty()
         );
         let foreign = Location {
-            image: "other".into(),
+            program: "other".into(),
             ..start
         };
         assert!(

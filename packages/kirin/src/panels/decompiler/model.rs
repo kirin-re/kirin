@@ -451,7 +451,7 @@ fn current(
     };
     result.function == baseline.function
         && result.revision == baseline.revision
-        && key.0 == result.function.image
+        && key.0 == result.function.program
         && key.1 == result.revision
         && key.2 == result.function.virtual_address
 }

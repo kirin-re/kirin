@@ -18,7 +18,7 @@ pub use working::{
 use crate::analysis::messages::error_text;
 use crate::knowledge::Knowledge;
 use kirin_core::{program::Program, raw_image::RawImage};
-use kirin_project::{ImageIdentity, SourceFile, Store};
+use kirin_project::{ProgramRecord, SourceFile, Store};
 use std::path::{Path, PathBuf};
 use working::{new_working_path, record_owner, release, remove_working_files};
 
@@ -147,19 +147,38 @@ pub fn store_error_text(error: &kirin_project::Error) -> String {
 // MARK: Creating
 //
 
-fn image_identity(program: &Program, source: Option<&Path>) -> ImageIdentity {
+fn program_record(program: &Program, name: Option<&str>) -> Result<ProgramRecord, String> {
     let primary = program.source_identity();
-    ImageIdentity {
-        id: program.image.clone(),
-        original_path: source
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        sha256: primary.strip_prefix("sha256:").unwrap_or("").into(),
-        processor: program.architecture.clone(),
-        processor_version: kirin_analysis::ENGINE.into(),
-        abi: "unknown".into(),
-        primary_source: primary.starts_with("sha256:").then(|| primary.to_owned()),
+    if !primary.starts_with("sha256:") {
+        return Err(tr!("project-identity-invalid"));
     }
+    let display = name
+        .map(str::to_owned)
+        .or_else(|| program.member.as_ref().map(|m| m.selector.clone()))
+        .unwrap_or_else(|| program.name.clone());
+    let raw_import = program
+        .raw_image
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| tr!("project-import-settings-invalid", error = e.to_string()))?;
+    let analysis_options = program
+        .analysis
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| tr!("project-analysis-options-invalid", error = e.to_string()))?;
+    Ok(ProgramRecord {
+        id: program.id.clone(),
+        name: display,
+        processor: program.architecture.clone(),
+        engine_version: kirin_analysis::ENGINE.into(),
+        primary_source: primary.to_owned(),
+        member: program.member.as_ref().map(|m| m.selector.clone()),
+        raw_import,
+        analysis_options,
+        analysis_manual: false,
+    })
 }
 
 /// Creates an untitled project for a program just imported from `source`.
@@ -198,16 +217,12 @@ pub fn create_in(
             SourceFile {
                 id: file.identity.clone(),
                 name: crate::text::file_name(path),
-                original_path: path.to_string_lossy().into_owned(),
                 size: file.bytes.len() as u64,
             },
             &file.bytes[..],
         )
     });
-    let mut identity = image_identity(program, source);
-    if embedded.is_none() {
-        identity.primary_source = None;
-    }
+    let identity = program_record(program, None)?;
     let others = other_files(program, &cancel)?;
     let mut sources: Vec<(SourceFile, &[u8])> = embedded.into_iter().collect();
     sources.extend(
@@ -216,38 +231,8 @@ pub fn create_in(
             .map(|(file, bytes)| (file.clone(), &bytes[..])),
     );
     let working = new_working_path(&dirs.working)?;
-    let mut store = Store::create(&working, &sources, &[identity])
+    let store = Store::create(&working, &sources, &[identity])
         .map_err(|e| tr!("project-not-created", error = store_error_text(&e)))?;
-    if let Some(raw) = &program.raw_image {
-        let raws = std::collections::BTreeMap::from([(program.image.clone(), raw.clone())]);
-        store
-            .set_extension(0, RAW_IMPORT, &raw_data(&raws))
-            .map_err(|e| store_error_text(&e))?;
-    }
-    if let Some(options) = &program.analysis {
-        let analyses = Analyses {
-            images: std::collections::BTreeMap::from([(program.image.clone(), options.clone())]),
-            manual: Default::default(),
-        };
-        store
-            .set_extension(
-                store.revision().map_err(|e| store_error_text(&e))?,
-                ANALYSIS,
-                &analysis_data(&analyses),
-            )
-            .map_err(|e| store_error_text(&e))?;
-    }
-    if let Some(member) = &program.member {
-        let members =
-            std::collections::BTreeMap::from([(program.image.clone(), member.selector.clone())]);
-        store
-            .set_extension(
-                store.revision().map_err(|e| store_error_text(&e))?,
-                MEMBERS,
-                &members_data(&members),
-            )
-            .map_err(|e| store_error_text(&e))?;
-    }
     drop(store);
     if let Some((path, file)) = &file {
         kirin_analysis::source::register(&file.identity, path);
@@ -267,30 +252,6 @@ pub fn create_in(
 //
 // MARK: Raw imports
 //
-
-/// Project extension that contains the raw import settings of each image.
-///
-/// The value has the shape `{"images": {image: settings}}`.
-const RAW_IMPORT: &str = "kirin.raw-import";
-const RAW_IMPORT_SCHEMA: u32 = 4;
-
-fn raw_data(raws: &std::collections::BTreeMap<String, RawImage>) -> kirin_project::ExtensionData {
-    kirin_project::ExtensionData {
-        schema: RAW_IMPORT_SCHEMA,
-        value: serde_json::json!({ "images": raws }),
-    }
-}
-
-fn raws_of(
-    extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
-) -> Result<std::collections::BTreeMap<String, RawImage>, String> {
-    match extensions.get(RAW_IMPORT) {
-        Some(data) if data.schema != RAW_IMPORT_SCHEMA => Err(tr!("project-older-version")),
-        Some(data) => serde_json::from_value(data.value["images"].clone())
-            .map_err(|e| tr!("project-import-settings-invalid", error = e.to_string())),
-        None => Ok(Default::default()),
-    }
-}
 
 // Returns the other files that `program` needs and their bytes:
 //
@@ -317,78 +278,12 @@ fn other_files(
                 SourceFile {
                     id: id.to_owned(),
                     name: crate::text::file_name(&path),
-                    original_path: path.to_string_lossy().into_owned(),
                     size: file.bytes.len() as u64,
                 },
                 file.bytes,
             ))
         })
         .collect()
-}
-
-//
-// MARK: Members
-//
-
-/// Project extension that contains the static-library member selector of each image.
-///
-/// The value has the shape `{"members": {image: selector}}`.
-const MEMBERS: &str = "kirin.members";
-
-fn members_data(
-    members: &std::collections::BTreeMap<String, String>,
-) -> kirin_project::ExtensionData {
-    kirin_project::ExtensionData {
-        schema: 1,
-        value: serde_json::json!({ "members": members }),
-    }
-}
-
-fn members_of(
-    extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
-) -> Result<std::collections::BTreeMap<String, String>, String> {
-    match extensions.get(MEMBERS) {
-        Some(data) => serde_json::from_value(data.value["members"].clone())
-            .map_err(|e| tr!("project-archive-members-invalid", error = e.to_string())),
-        None => Ok(Default::default()),
-    }
-}
-
-//
-// MARK: Analyses
-//
-
-/// Project extension that contains the analysis options of each image.
-///
-/// The value has the shape `{"images": {image: options}, "manual": [image]}`.
-///
-/// - An image missing from `images` is only loaded until the user analyzes it.
-/// - An image listed in `manual` is labeled by hand and left unanalyzed on purpose.
-const ANALYSIS: &str = "kirin.analysis";
-
-#[derive(Default, serde::Serialize, serde::Deserialize)]
-struct Analyses {
-    #[serde(default)]
-    images: std::collections::BTreeMap<String, kirin_core::analysis::AnalysisOptions>,
-    #[serde(default)]
-    manual: std::collections::BTreeSet<String>,
-}
-
-fn analysis_data(analyses: &Analyses) -> kirin_project::ExtensionData {
-    kirin_project::ExtensionData {
-        schema: 1,
-        value: serde_json::to_value(analyses).unwrap_or_default(),
-    }
-}
-
-fn analyses_of(
-    extensions: &std::collections::BTreeMap<String, kirin_project::ExtensionData>,
-) -> Result<Analyses, String> {
-    match extensions.get(ANALYSIS) {
-        Some(data) => serde_json::from_value(data.value.clone())
-            .map_err(|e| tr!("project-analysis-options-invalid", error = e.to_string())),
-        None => Ok(Default::default()),
-    }
 }
 
 /// Marks `image` as labeled by hand, or clears that mark if `manual` is false.
@@ -400,19 +295,20 @@ fn analyses_of(
 ///
 /// Returns a message if the project cannot be read or written.
 pub fn set_manual(knowledge: &Knowledge, image: &str, manual: bool) -> Result<Knowledge, String> {
-    let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
-    let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
-    let mut analyses = analyses_of(&snapshot.extensions)?;
-    let changed = if manual {
-        analyses.manual.insert(image.to_owned())
-    } else {
-        analyses.manual.remove(image)
+    let Some(record) = knowledge.programs().iter().find(|entry| entry.id == image) else {
+        return Ok(knowledge.clone());
     };
-    if !changed {
+    if record.analysis_manual == manual {
         return Ok(knowledge.clone());
     }
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
     store
-        .set_extension(knowledge.revision(), ANALYSIS, &analysis_data(&analyses))
+        .set_program_analysis(
+            knowledge.revision(),
+            image,
+            record.analysis_options.as_deref(),
+            manual,
+        )
         .map_err(|e| store_error_text(&e))?;
     drop(store);
     Knowledge::open_working(knowledge.project_path())
@@ -432,14 +328,20 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
     let Some(options) = &program.analysis else {
         return Ok(knowledge.clone());
     };
+    let encoded = serde_json::to_string(options)
+        .map_err(|e| tr!("project-analysis-options-invalid", error = e.to_string()))?;
     let cancel = kirin_analysis::Cancellation::default();
     let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
     let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
-    let mut analyses = analyses_of(&snapshot.extensions)?;
+    let existing = snapshot
+        .programs
+        .iter()
+        .find(|entry| entry.id == program.id);
 
     // An image labeled by hand is not unchanged, so analyzing it clears that mark.
-    let unchanged = analyses.images.get(&program.image) == Some(options)
-        && !analyses.manual.contains(&program.image);
+    let unchanged = existing.is_some_and(|entry| {
+        entry.analysis_options.as_deref() == Some(encoded.as_str()) && !entry.analysis_manual
+    });
     let missing: Vec<_> = other_files(program, &cancel)?
         .into_iter()
         .filter(|(file, _)| !snapshot.sources.iter().any(|source| source.id == file.id))
@@ -460,12 +362,8 @@ pub fn record_analysis(knowledge: &Knowledge, program: &Program) -> Result<Knowl
     }
 
     if !unchanged {
-        analyses
-            .images
-            .insert(program.image.clone(), options.clone());
-        analyses.manual.remove(&program.image);
         store
-            .set_extension(revision, ANALYSIS, &analysis_data(&analyses))
+            .set_program_analysis(revision, &program.id, Some(&encoded), false)
             .map_err(|e| store_error_text(&e))?;
     }
 
@@ -494,9 +392,9 @@ pub fn add_program(
     source: &Path,
 ) -> Result<Knowledge, String> {
     if knowledge
-        .images()
+        .programs()
         .iter()
-        .any(|image| image.id == program.image)
+        .any(|entry| entry.id == program.id)
     {
         return Ok(knowledge.clone());
     }
@@ -506,42 +404,17 @@ pub fn add_program(
     let embedded = SourceFile {
         id: file.identity.clone(),
         name: crate::text::file_name(source),
-        original_path: source.to_string_lossy().into_owned(),
         size: file.bytes.len() as u64,
     };
     let others = other_files(program, &cancel)?;
     let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
-    let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
-    let mut extensions = Vec::new();
-    if let Some(member) = &program.member {
-        let mut members = members_of(&snapshot.extensions)?;
-        members.insert(program.image.clone(), member.selector.clone());
-        extensions.push((MEMBERS, members_data(&members)));
-    }
-    if let Some(options) = &program.analysis {
-        let mut analyses = analyses_of(&snapshot.extensions)?;
-        analyses
-            .images
-            .insert(program.image.clone(), options.clone());
-        extensions.push((ANALYSIS, analysis_data(&analyses)));
-    }
-    if let Some(raw) = &program.raw_image {
-        let mut raws = raws_of(&snapshot.extensions)?;
-        raws.insert(program.image.clone(), raw.clone());
-        extensions.push((RAW_IMPORT, raw_data(&raws)));
-    }
     let mut sources: Vec<(&SourceFile, &[u8])> = vec![(&embedded, &file.bytes[..])];
     sources.extend(others.iter().map(|(file, bytes)| (file, &bytes[..])));
-    let extensions: Vec<(&str, &kirin_project::ExtensionData)> = extensions
-        .iter()
-        .map(|(name, data)| (*name, data))
-        .collect();
     store
-        .add_image(
+        .add_program(
             knowledge.revision(),
-            &image_identity(program, Some(source)),
+            &program_record(program, None)?,
             &sources,
-            &extensions,
         )
         .map_err(|e| tr!("project-program-not-added", error = store_error_text(&e)))?;
     drop(store);
@@ -559,37 +432,96 @@ pub fn add_program(
 /// Returns a message if `image` is the last program in the project or the project cannot be
 /// written.
 pub fn remove_program(knowledge: &Knowledge, image: &str) -> Result<Knowledge, String> {
-    let images = knowledge.images();
-    if !images.iter().any(|entry| entry.id == image) {
+    let programs = knowledge.programs();
+    if !programs.iter().any(|entry| entry.id == image) {
         return Ok(knowledge.clone());
     }
-    if images.len() <= 1 {
+    if programs.len() <= 1 {
         return Err(tr!("project-program-last"));
     }
     let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
-    let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
-    let mut extensions = Vec::new();
-    let mut members = members_of(&snapshot.extensions)?;
-    if members.remove(image).is_some() {
-        extensions.push((MEMBERS, members_data(&members)));
-    }
-    let mut analyses = analyses_of(&snapshot.extensions)?;
-    if analyses.images.remove(image).is_some() {
-        extensions.push((ANALYSIS, analysis_data(&analyses)));
-    }
-    let mut raws = raws_of(&snapshot.extensions)?;
-    if raws.remove(image).is_some() {
-        extensions.push((RAW_IMPORT, raw_data(&raws)));
-    }
-    let extensions: Vec<(&str, &kirin_project::ExtensionData)> = extensions
-        .iter()
-        .map(|(name, data)| (*name, data))
-        .collect();
     store
-        .remove_image(knowledge.revision(), image, &extensions)
+        .remove_program(knowledge.revision(), image)
         .map_err(|e| tr!("project-program-not-removed", error = store_error_text(&e)))?;
     drop(store);
     Knowledge::open_working(knowledge.project_path())
+}
+
+/// Renames `image` in an open project to `name`.
+///
+/// The name is trimmed before saving. Does nothing if `image` is not in the project.
+///
+/// # Errors
+///
+/// Returns a message if `name` is empty or the project cannot be written.
+pub fn rename_program(knowledge: &Knowledge, image: &str, name: &str) -> Result<Knowledge, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(tr!("project-program-name-empty"));
+    }
+    if !knowledge.programs().iter().any(|entry| entry.id == image) {
+        return Ok(knowledge.clone());
+    }
+    let mut store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
+    store
+        .rename_program(knowledge.revision(), image, name)
+        .map_err(|e| tr!("project-program-not-renamed", error = store_error_text(&e)))?;
+    drop(store);
+    Knowledge::open_working(knowledge.project_path())
+}
+
+/// Returns a default file name for exporting `program`.
+///
+/// Archive members drop their `#K` occurrence suffix and any leading directory components.
+pub fn export_file_name(program: &ProjectProgram) -> String {
+    let raw = match program.member.as_deref() {
+        Some(selector) => kirin_analysis::archive::member_name(selector),
+        None => program.name.as_str(),
+    };
+    Path::new(raw)
+        .file_name()
+        .map_or_else(|| raw.to_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Exports the binary bytes of `image` from an open project to `destination`.
+///
+/// For a static-library member, extracts only that member's object bytes from the embedded
+/// archive. For any other program, streams the embedded primary source file directly.
+///
+/// # Errors
+///
+/// Returns a message if the image or its source is missing or writing `destination` fails.
+pub fn export_program(knowledge: &Knowledge, image: &str, destination: &Path) -> Result<(), String> {
+    let store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
+    let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
+    let record = snapshot
+        .programs
+        .iter()
+        .find(|entry| entry.id == image)
+        .ok_or_else(|| tr!("project-missing-file"))?;
+    let primary = record.primary_source.as_str();
+    let selector = record.member.as_deref();
+    crate::session::atomic_write_with(destination, |file| {
+        use std::io::Write;
+        if let Some(selector) = selector {
+            let mut archive = Vec::new();
+            store
+                .read_source(primary, &mut archive)
+                .map_err(|e| std::io::Error::other(store_error_text(&e)))?;
+            let bytes = kirin_core::bytes::Bytes::new(std::sync::Arc::new(archive));
+            let (member, _) = kirin_analysis::archive::member_bytes(&bytes, selector)
+                .map_err(|e| std::io::Error::other(error_text(&e)))?;
+            file.write_all(&member)?;
+        } else {
+            let mut writer = std::io::BufWriter::with_capacity(64 * 1024, file);
+            store
+                .read_source(primary, &mut writer)
+                .map_err(|e| std::io::Error::other(store_error_text(&e)))?;
+            writer.flush()?;
+        }
+        Ok(())
+    })
+    .map_err(|e| tr!("project-program-not-exported", error = e.to_string()))
 }
 
 //
@@ -631,7 +563,7 @@ impl ProjectProgram {
     /// The entry is named after the program. The program starts without a manual mark.
     pub fn new(program: &Program, source: Option<PathBuf>) -> Self {
         Self {
-            image: program.image.clone(),
+            image: program.id.clone(),
             name: program.name.clone(),
             source,
             raw: program.raw_image.clone(),
@@ -653,23 +585,23 @@ pub struct Opened {
     /// Project programs in the order they were added.
     pub programs: Vec<ProjectProgram>,
 }
-/// Returns the image identities in a project file without opening a working copy.
+/// Returns the program identities in a project file without opening a working copy.
 ///
 /// # Errors
 ///
 /// Returns a message if the file cannot be read or contains no program.
-pub fn images_of(file: &Path) -> Result<Vec<String>, String> {
-    let images: Vec<_> = Store::open(file)
+pub fn programs_of(file: &Path) -> Result<Vec<String>, String> {
+    let programs: Vec<_> = Store::open(file)
         .and_then(|store| store.snapshot())
         .map_err(|e| store_error_text(&e))?
-        .images
+        .programs
         .into_iter()
-        .map(|image| image.id)
+        .map(|entry| entry.id)
         .collect();
-    if images.is_empty() {
+    if programs.is_empty() {
         return Err(tr!("project-has-no-program"));
     }
-    Ok(images)
+    Ok(programs)
 }
 
 /// Opens the project at `file` into a new working copy.
@@ -702,11 +634,10 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
                 error = store_error_text(&e)
             )
         })?;
-    if snapshot.images.is_empty() {
+    if snapshot.programs.is_empty() {
         return Err(tr!("project-has-no-program"));
     }
 
-    let members = members_of(&snapshot.extensions)?;
     let working = new_working_path(&dirs.working)?;
     std::fs::copy(file, &working).map_err(|e| tr!("project-unreadable", error = e.to_string()))?;
     let result = (|| {
@@ -724,60 +655,44 @@ pub fn open_in(dirs: &Directories, file: &Path) -> Result<Opened, String> {
             if source.name.to_ascii_lowercase().ends_with(".pdb") {
                 kirin_analysis::debug_info::pdb::register(&path);
             } else if !snapshot
-                .images
+                .programs
                 .iter()
-                .any(|image| image.primary_source.as_deref() == Some(source.id.as_str()))
+                .any(|entry| entry.primary_source == source.id)
             {
                 kirin_analysis::debug_info::separate::register(&path);
             }
             located.insert(source.id.clone(), path);
         }
-        let raws = raws_of(&snapshot.extensions)?;
-        let analyses = analyses_of(&snapshot.extensions)?;
-
-        // Files with the same name (e.g. `a.o` and `sub/a.o` in a thin archive) are told
-        // apart by their folders.
-        let files: Vec<_> = snapshot
-            .images
-            .iter()
-            .filter(|image| !members.contains_key(&image.id))
-            .collect();
-        let file_names: std::collections::HashMap<&String, String> = files
-            .iter()
-            .map(|image| &image.id)
-            .zip(distinct_names(
-                &files
-                    .iter()
-                    .map(|image| Path::new(&image.original_path))
-                    .collect::<Vec<_>>(),
-            ))
-            .collect();
         let programs = snapshot
-            .images
+            .programs
             .iter()
             .map(|image| {
-                let primary = image
-                    .primary_source
-                    .as_ref()
-                    .ok_or_else(|| tr!("project-missing-file"))?;
-                let member = members.get(&image.id).cloned();
-                let name = member
-                    .clone()
-                    .or_else(|| file_names.get(&image.id).cloned())
-                    .unwrap_or_else(|| tr!("project-program-name"));
+                let primary = &image.primary_source;
+                let raw = image
+                    .raw_import
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()
+                    .map_err(|e| tr!("project-import-settings-invalid", error = e.to_string()))?;
+                let analysis = image
+                    .analysis_options
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()
+                    .map_err(|e| tr!("project-analysis-options-invalid", error = e.to_string()))?;
                 Ok(ProjectProgram {
                     image: image.id.clone(),
-                    name,
+                    name: image.name.clone(),
                     source: Some(
                         located
                             .get(primary)
                             .cloned()
                             .ok_or_else(|| tr!("project-missing-file"))?,
                     ),
-                    raw: raws.get(&image.id).cloned(),
-                    analysis: analyses.images.get(&image.id).cloned(),
-                    manual: analyses.manual.contains(&image.id),
-                    member,
+                    raw,
+                    analysis,
+                    manual: image.analysis_manual,
+                    member: image.member.clone(),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -836,13 +751,6 @@ fn find(
         .iter()
         .find(|source| source.id == id)
         .ok_or_else(|| tr!("project-missing-file-of", id = id))?;
-    let original = PathBuf::from(&source.original_path);
-    if !source.original_path.is_empty()
-        && original.is_file()
-        && kirin_analysis::source::verify(&original, id, &cancel).is_ok()
-    {
-        return Ok(original);
-    }
     let hash = id
         .strip_prefix("sha256:")
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -899,7 +807,6 @@ pub fn identify(path: &Path) -> Result<SourceFile, String> {
     Ok(SourceFile {
         id: file.identity,
         name: crate::text::file_name(path),
-        original_path: path.to_string_lossy().into_owned(),
         size: file.bytes.len() as u64,
     })
 }
@@ -934,7 +841,6 @@ pub fn add_source(knowledge: &Knowledge, path: &Path) -> Result<(Knowledge, Sour
     let source = SourceFile {
         id: file.identity.clone(),
         name: crate::text::file_name(path),
-        original_path: path.to_string_lossy().into_owned(),
         size: file.bytes.len() as u64,
     };
 
@@ -1027,7 +933,7 @@ mod tests {
             kirin_analysis::source::identity(path, &kirin_analysis::Cancellation::default())
                 .unwrap();
         let mut program = kirin_core::program::sample();
-        program.image = identity;
+        program.id = identity;
         program
     }
 
@@ -1042,7 +948,7 @@ mod tests {
         let mut program = imported(&binary);
         program.analysis = None;
         let created = create_in(&dirs, &program, Some(&binary)).unwrap();
-        let manual = set_manual(&created, &program.image, true).unwrap();
+        let manual = set_manual(&created, &program.id, true).unwrap();
         let file = dir.0.join("manual.kirin");
         save(&manual, &file).unwrap();
         discard(&manual);
@@ -1093,10 +999,12 @@ mod tests {
         discard(&named);
         assert!(!working.exists());
 
-        // The project is reopened while the original binary is unchanged, so the binary is used.
+        // Reopening always unpacks from the embedded source instead of storing the original path.
         let opened = open_in(&dirs, &file).unwrap();
-        assert_eq!(opened.programs[0].image, program.image);
-        assert_eq!(opened.programs[0].source.as_ref(), Some(&binary));
+        assert_eq!(opened.programs[0].image, program.id);
+        let unpacked = opened.programs[0].source.as_ref().unwrap();
+        assert!(unpacked.starts_with(&dirs.unpacked));
+        assert_eq!(std::fs::read(unpacked).unwrap(), b"\x7fELF pretend binary");
         assert!(opened.programs[0].raw.is_none());
         assert_eq!(
             opened.knowledge.value(&location, Property::Name),
@@ -1259,9 +1167,9 @@ mod tests {
         let created = create_in(&dirs, &first, Some(&first_path)).unwrap();
         let raw_path = dir.0.join("firmware.bin");
         let mut raw = imported(&raw_path);
-        let settings = RawImage::whole_file("x86:LE:64:default", &raw.image, 0x8000, 0x10);
+        let settings = RawImage::whole_file("x86:LE:64:default", &raw.id, 0x8000, 0x10);
 
-        raw.image = format!("raw:{}", raw.image);
+        raw.id = format!("raw:{}", raw.id);
         raw.raw_image = Some(settings.clone());
         let added = add_program(&created, &raw, &raw_path).unwrap();
         assert!(added.revision() > created.revision());
@@ -1278,8 +1186,8 @@ mod tests {
         assert_eq!(
             programs,
             [
-                (first.image.clone(), None),
-                (raw.image.clone(), Some(settings))
+                (first.id.clone(), None),
+                (raw.id.clone(), Some(settings))
             ]
         );
 
@@ -1296,26 +1204,26 @@ mod tests {
         let first_path = dir.0.join("tool");
         let first = imported(&first_path);
         let created = create_in(&dirs, &first, Some(&first_path)).unwrap();
-        assert!(remove_program(&created, &first.image).is_err());
+        assert!(remove_program(&created, &first.id).is_err());
 
         let second_path = dir.0.join("helper.bin");
         let mut second = imported(&second_path);
-        let settings = RawImage::whole_file("x86:LE:64:default", &second.image, 0x8000, 0x10);
-        second.image = format!("raw:{}", second.image);
+        let settings = RawImage::whole_file("x86:LE:64:default", &second.id, 0x8000, 0x10);
+        second.id = format!("raw:{}", second.id);
         second.raw_image = Some(settings);
         let added = add_program(&created, &second, &second_path).unwrap();
-        assert_eq!(added.images().len(), 2);
+        assert_eq!(added.programs().len(), 2);
 
-        let removed = remove_program(&added, &second.image).unwrap();
-        assert_eq!(removed.images().len(), 1);
-        assert_eq!(removed.images()[0].id, first.image);
+        let removed = remove_program(&added, &second.id).unwrap();
+        assert_eq!(removed.programs().len(), 1);
+        assert_eq!(removed.programs()[0].id, first.id);
 
         let file = with_extension(&dir.0.join("trimmed"));
         save(&removed, &file).unwrap();
         discard(&removed);
         let opened = open_in(&dirs, &file).unwrap();
         assert_eq!(opened.programs.len(), 1);
-        assert_eq!(opened.programs[0].image, first.image);
+        assert_eq!(opened.programs[0].image, first.id);
         discard(&opened.knowledge);
     }
 }

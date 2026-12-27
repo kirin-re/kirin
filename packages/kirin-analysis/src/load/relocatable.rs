@@ -93,7 +93,7 @@ pub(crate) fn program(
         debug: Default::default(),
         raw_image: None,
         member: None,
-        image: format!("sha256:{:x}", Sha256::digest(&**bytes)),
+        id: format!("sha256:{:x}", Sha256::digest(&**bytes)),
         name: path
             .file_name()
             .unwrap_or_default()

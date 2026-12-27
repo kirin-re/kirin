@@ -274,7 +274,7 @@ impl StackFrame {
                     return;
                 }
             };
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let program = context.program.clone();
         let func_start = baseline.function.virtual_address;
         let request = DecompileRequest::default();
@@ -314,16 +314,19 @@ impl StackFrame {
             })
             .await;
             let _zone = zgui::reactive::enter_non_reactive_zone();
+            if self.loading.try_get_untracked().is_none() {
+                return;
+            }
             self.loading.set(false);
             match saved {
                 Ok(output) => {
                     let rev = App::get()
                         .hub
-                        .knowledge(&context.program.image)
+                        .knowledge(&context.program.id)
                         .map_or(0, |k| k.revision());
                     let frame = FrameLayout::from_variables(&output.display.variables);
                     self.built.set_value(Some((
-                        context.program.image.clone(),
+                        context.program.id.clone(),
                         context.program.revision,
                         func_start,
                         rev,
@@ -372,10 +375,10 @@ impl StackFrame {
             self.clear_output();
             return;
         };
-        let knowledge = app.hub.knowledge(&context.program.image);
+        let knowledge = app.hub.knowledge(&context.program.id);
         let knowledge_rev = knowledge.as_ref().map_or(0, |k| k.revision());
         let key = (
-            context.program.image.clone(),
+            context.program.id.clone(),
             context.program.revision,
             func_start,
             knowledge_rev,
@@ -456,7 +459,7 @@ fn StackFrameView(model: StackFrame, bound: Bound) -> impl IntoView {
     let sync = RenderEffect::new(move |_| {
         let context = bound.retained.get();
         if let Some(c) = &context {
-            let _ = app.hub.knowledge(&c.program.image).map(|k| k.revision());
+            let _ = app.hub.knowledge(&c.program.id).map(|k| k.revision());
         }
         model.refresh(context);
     });
@@ -709,7 +712,7 @@ fn SlotEditor(model: StackFrame, column: usize) -> impl IntoView {
             };
             App::get()
                 .hub
-                .knowledge(&context.program.image)
+                .knowledge(&context.program.id)
                 .map_or_else(
                     || Arc::new(TypeTable::default()),
                     |k| k.types(&context.program),

@@ -121,7 +121,7 @@ fn title(id: PanelId) -> (String, Option<String>) {
     let Some(model) = model(id) else {
         return (String::new(), None);
     };
-    let (image, name) = model.program.with(|p| (p.image.clone(), p.name.clone()));
+    let (image, name) = model.program.with(|p| (p.id.clone(), p.name.clone()));
     app.hub
         .projects
         .with(|projects| match projects.get(&image) {

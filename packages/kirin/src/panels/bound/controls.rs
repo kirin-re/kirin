@@ -32,7 +32,7 @@ pub fn UndoButton(
 ) -> impl IntoView {
     let app = App::get();
     let label = move || {
-        let image = context.with_value(|c| c.program.image.clone());
+        let image = context.with_value(|c| c.program.id.clone());
         app.hub.knowledge(&image).and_then(|d| d.undo_label())
     };
     view! {

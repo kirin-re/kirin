@@ -39,7 +39,7 @@ use crate::references::Index;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgramSummary {
     /// Stable image identifier (SHA-256 hex digest).
-    pub image: String,
+    pub program_id: String,
     /// Display name of the program.
     pub name: String,
     /// Architecture string (e.g. `x86:LE:64:default`).
@@ -55,7 +55,7 @@ pub struct ProgramSummary {
 /// Active workspace cursor and selection context.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActiveContext {
-    pub image: String,
+    pub program_id: String,
     pub name: String,
     pub architecture: String,
     pub address: u64,
@@ -65,7 +65,7 @@ pub struct ActiveContext {
 /// Snapshot of a single open program used to answer one tool call.
 #[derive(Clone)]
 pub struct ProgramSnapshot {
-    pub image: String,
+    pub program_id: String,
     pub program: Arc<Program>,
     pub references: Arc<Index>,
     pub knowledge: Arc<Knowledge>,
@@ -76,14 +76,14 @@ pub struct ProgramSnapshot {
 /// Result of navigating the UI cursor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NavigateResult {
-    pub image: String,
+    pub program_id: String,
     pub address: u64,
 }
 
 /// Result of committing a staged knowledge [`Batch`] to a project.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommitResult {
-    pub image: String,
+    pub program_id: String,
     pub revision: u64,
     pub changes: usize,
 }
@@ -91,7 +91,7 @@ pub struct CommitResult {
 /// Result of undoing or redoing one project transaction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryResult {
-    pub image: String,
+    pub program_id: String,
     pub revision: u64,
     pub label: Option<String>,
 }
@@ -171,7 +171,7 @@ pub struct AnalysisOptionsPatch {
     pub svd_path: Option<Option<PathBuf>>,
 }
 
-/// Request to import a binary (executable, static archive, or raw image) into a new or open project.
+/// Request to import a binary (executable, static archive, or raw program_id) into a new or open project.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportBinaryRequest {
     pub path: PathBuf,
@@ -225,7 +225,7 @@ pub struct ImportBinaryResult {
 /// Result of saving an open project.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveProjectResult {
-    pub image: String,
+    pub program_id: String,
     pub path: String,
     pub title: String,
     pub revision: u64,
@@ -234,7 +234,7 @@ pub struct SaveProjectResult {
 /// Result of closing an open project.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloseProjectResult {
-    pub image: String,
+    pub program_id: String,
     pub title: String,
     pub closed: bool,
     pub discarded_changes: bool,
@@ -243,7 +243,7 @@ pub struct CloseProjectResult {
 /// Current background analysis state for an open program.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnalysisStatusResult {
-    pub image: String,
+    pub program_id: String,
     pub running: bool,
     pub failed: Option<String>,
     pub functions_count: usize,
@@ -262,22 +262,22 @@ pub trait HostBridge: Send + Sync + 'static {
     /// Returns the currently focused program view's cursor and selection, if any.
     fn active_context(&self) -> Option<ActiveContext>;
 
-    /// Returns a consistent snapshot of `image`, or of the active program when `image` is `None`.
-    fn snapshot(&self, image: Option<&str>) -> Result<ProgramSnapshot, String>;
+    /// Returns a consistent snapshot of `program_id`, or of the active program when `program_id` is `None`.
+    fn snapshot(&self, program_id: Option<&str>) -> Result<ProgramSnapshot, String>;
 
-    /// Moves the UI cursor to `address` in `image` (or the active program when `None`).
-    fn navigate(&self, image: Option<&str>, address: u64) -> Result<NavigateResult, String>;
+    /// Moves the UI cursor to `address` in `program_id` (or the active program when `None`).
+    fn navigate(&self, program_id: Option<&str>, address: u64) -> Result<NavigateResult, String>;
 
-    /// Commits `batch` atomically onto the latest knowledge of `image`.
-    fn commit_batch(&self, image: &str, batch: Batch) -> Result<CommitResult, String>;
+    /// Commits `batch` atomically onto the latest knowledge of `program_id`.
+    fn commit_batch(&self, program_id: &str, batch: Batch) -> Result<CommitResult, String>;
 
-    /// Undoes the most recent knowledge transaction for `image`.
-    fn undo(&self, _image: &str) -> Result<HistoryResult, String> {
+    /// Undoes the most recent knowledge transaction for `program_id`.
+    fn undo(&self, _program_id: &str) -> Result<HistoryResult, String> {
         Err("undo is not supported by this host".into())
     }
 
-    /// Redoes the most recently undone knowledge transaction for `image`.
-    fn redo(&self, _image: &str) -> Result<HistoryResult, String> {
+    /// Redoes the most recently undone knowledge transaction for `program_id`.
+    fn redo(&self, _program_id: &str) -> Result<HistoryResult, String> {
         Err("redo is not supported by this host".into())
     }
 
@@ -291,49 +291,49 @@ pub trait HostBridge: Send + Sync + 'static {
         Err("import_binary is not supported by this host".into())
     }
 
-    /// Saves the project containing `image` to its current file or to `path` (Save As).
+    /// Saves the project containing `program_id` to its current file or to `path` (Save As).
     fn save_project(
         &self,
-        _image: &str,
+        _program_id: &str,
         _path: Option<PathBuf>,
     ) -> Result<SaveProjectResult, String> {
         Err("save_project is not supported by this host".into())
     }
 
-    /// Closes the project containing `image`.
-    fn close_project(&self, _image: &str, _force: bool) -> Result<CloseProjectResult, String> {
+    /// Closes the project containing `program_id`.
+    fn close_project(&self, _program_id: &str, _force: bool) -> Result<CloseProjectResult, String> {
         Err("close_project is not supported by this host".into())
     }
 
-    /// Applies updated analysis options (e.g. SVD or signatures) or re-runs analysis on `image`.
+    /// Applies updated analysis options (e.g. SVD or signatures) or re-runs analysis on `program_id`.
     fn analyze_program(
         &self,
-        _image: &str,
+        _program_id: &str,
         _request: AnalyzeProgramRequest,
     ) -> Result<AnalysisStatusResult, String> {
         Err("analyze_program is not supported by this host".into())
     }
 
     /// Commits a custom [`Knowledge`] mutation atomically against the latest project state.
-    fn edit_knowledge(&self, _image: &str, _edit: KnowledgeEditFn) -> Result<u64, String> {
+    fn edit_knowledge(&self, _program_id: &str, _edit: KnowledgeEditFn) -> Result<u64, String> {
         Err("edit_knowledge is not supported by this host".into())
     }
 
-    /// Cancels any in-flight background analysis for `image`. Returns `true` if a run was cancelled.
-    fn cancel_analysis(&self, _image: &str) -> Result<bool, String> {
+    /// Cancels any in-flight background analysis for `program_id`. Returns `true` if a run was cancelled.
+    fn cancel_analysis(&self, _program_id: &str) -> Result<bool, String> {
         Err("cancel_analysis is not supported by this host".into())
     }
 
-    /// Returns analysis notes, warnings, and refusals recorded for `image`.
-    fn analysis_notes(&self, _image: &str) -> Result<Vec<AnalysisNoteInfo>, String> {
+    /// Returns analysis notes, warnings, and refusals recorded for `program_id`.
+    fn analysis_notes(&self, _program_id: &str) -> Result<Vec<AnalysisNoteInfo>, String> {
         Ok(Vec::new())
     }
 
-    /// Returns the background analysis status of `image`.
-    fn analysis_status(&self, image: &str) -> Result<AnalysisStatusResult, String> {
-        let snap = self.snapshot(Some(image))?;
+    /// Returns the background analysis status of `program_id`.
+    fn analysis_status(&self, program_id: &str) -> Result<AnalysisStatusResult, String> {
+        let snap = self.snapshot(Some(program_id))?;
         Ok(AnalysisStatusResult {
-            image: snap.image,
+            program_id: snap.program_id,
             running: false,
             failed: None,
             functions_count: snap.program.functions.len(),
@@ -347,9 +347,9 @@ pub trait HostBridge: Send + Sync + 'static {
         })
     }
 
-    /// Lifts raw SLEIGH P-code for the requested instruction addresses in `image` if available.
-    fn lift_pcode(&self, image: &str, addresses: &[u64]) -> Result<Arc<Pcode>, String> {
-        let snapshot = self.snapshot(Some(image))?;
+    /// Lifts raw SLEIGH P-code for the requested instruction addresses in `program_id` if available.
+    fn lift_pcode(&self, program_id: &str, addresses: &[u64]) -> Result<Arc<Pcode>, String> {
+        let snapshot = self.snapshot(Some(program_id))?;
         let Some(source) = snapshot.source.as_deref() else {
             return Err("binary source path is unavailable for P-code lifting".into());
         };

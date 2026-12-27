@@ -24,7 +24,7 @@ impl Decompiler {
     /// Resolved from the local's saved type or a signature parameter.
     pub(crate) fn pointed_structure(self, variable: &Variable) -> Option<(TypeId, String)> {
         let context = self.context.get_untracked()?;
-        let document = crate::project::knowledge::snapshot(&context.program.image)?;
+        let document = crate::project::knowledge::snapshot(&context.program.id)?;
         let TypeExpr::Pointer(inner) = self.saved_local_type(variable)? else {
             return None;
         };
@@ -54,7 +54,7 @@ impl Decompiler {
             selector,
             name: shown,
         } = local;
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let Some(document) = knowledge::document(&image) else {
             return;
         };
@@ -116,7 +116,7 @@ impl Decompiler {
         let Some((id, name)) = self.pointed_structure(&variable) else {
             return;
         };
-        let image = context.program.image.clone();
+        let image = context.program.id.clone();
         let Some(document) = knowledge::document(&image) else {
             return;
         };
