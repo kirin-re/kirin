@@ -18,10 +18,11 @@ use zgui::prelude::*;
 use crate::state::App;
 use crate::state::menus::PlaceEntry;
 use crate::workspace::commands::availability;
-use crate::workspace::commands::menus::{Entry, entries, recent_entries};
+use crate::workspace::commands::menus::{Entry, entries, project_programs, recent_entries};
 
 const RECENT_ITEM_PREFIX: &str = "kirin.recent.open:";
 const RECENT_CLEAR_ID: &str = "kirin.recent.clear";
+const EXPORT_PROGRAM_PREFIX: &str = "kirin.export.program:";
 use crate::workspace::dock::workspaces::Workspaces;
 use crate::workspace::frame::Workspace;
 
@@ -44,45 +45,7 @@ fn action(workspace: Workspace, id: &str, label: String) -> MenuAction {
 fn submenu(workspace: Workspace, menu: &'static Menu) -> Submenu {
     let mut out = Submenu::new(menu.title());
     for entry in entries(menu, workspace, true) {
-        out = match entry {
-            Entry::Separator => out.separator(),
-            Entry::Heading(_) => out,
-            Entry::Submenu(sub) => {
-                let mut inner = Submenu::new(sub.title());
-                for command in sub.commands() {
-                    inner = inner.with(action(workspace, &command.id, command.submenu_label()));
-                }
-                out.with(inner)
-            }
-            Entry::Recent => {
-                let recent = recent_entries();
-                if recent.is_empty() {
-                    out.with(
-                        MenuAction::new("kirin.recent.empty", tr!("workspace-menu-open-recent"))
-                            .with_enabled(false),
-                    )
-                } else {
-                    let mut inner = Submenu::new(tr!("workspace-menu-open-recent"));
-                    for (index, (_, label)) in recent.into_iter().enumerate() {
-                        inner = inner.with(MenuAction::new(
-                            format!("{RECENT_ITEM_PREFIX}{index}"),
-                            label,
-                        ));
-                    }
-                    inner = inner.separator().with(MenuAction::new(
-                        RECENT_CLEAR_ID,
-                        tr!("workspace-clear-recent"),
-                    ));
-                    out.with(inner)
-                }
-            }
-            Entry::Command { command, .. } if APPLICATION_MENU.contains(&command) => out,
-            Entry::Command { command, .. } => out.with(action(
-                workspace,
-                &command.id,
-                availability::label(workspace, &command.id),
-            )),
-        };
+        out = append_entry(out, workspace, entry, false);
     }
     if menu.title == "menu-extensions" {
         let ext_entries = App::get().menus.for_place(MenuPlace::Extensions);
@@ -105,6 +68,73 @@ fn submenu(workspace: Workspace, menu: &'static Menu) -> Submenu {
         }
     }
     out
+}
+
+fn append_entry(mut out: Submenu, workspace: Workspace, entry: Entry, in_submenu: bool) -> Submenu {
+    match entry {
+        Entry::Separator => out.separator(),
+        Entry::Heading(_) => out,
+        Entry::Submenu(sub) => {
+            let mut inner = Submenu::new(sub.title());
+            for child in entries(sub, workspace, true) {
+                inner = append_entry(inner, workspace, child, true);
+            }
+            out.with(inner)
+        }
+        Entry::Recent => {
+            let recent = recent_entries();
+            if recent.is_empty() {
+                out.with(
+                    MenuAction::new("kirin.recent.empty", tr!("workspace-menu-open-recent"))
+                        .with_enabled(false),
+                )
+            } else {
+                let mut inner = Submenu::new(tr!("workspace-menu-open-recent"));
+                for (index, (_, label)) in recent.into_iter().enumerate() {
+                    inner = inner.with(MenuAction::new(
+                        format!("{RECENT_ITEM_PREFIX}{index}"),
+                        label,
+                    ));
+                }
+                inner = inner.separator().with(MenuAction::new(
+                    RECENT_CLEAR_ID,
+                    tr!("workspace-clear-recent"),
+                ));
+                out.with(inner)
+            }
+        }
+        Entry::ExportPrograms => {
+            let programs = project_programs(workspace);
+            if programs.is_empty() {
+                out.with(
+                    MenuAction::new(
+                        "kirin.export.program.empty",
+                        tr!("workspace-menu-export-binary"),
+                    )
+                    .with_enabled(false),
+                )
+            } else {
+                let mut inner = Submenu::new(tr!("workspace-menu-export-binary"));
+                for (index, (_, name)) in programs.into_iter().enumerate() {
+                    inner = inner.with(MenuAction::new(
+                        format!("{EXPORT_PROGRAM_PREFIX}{index}"),
+                        name,
+                    ));
+                }
+                out.with(inner)
+            }
+        }
+        Entry::Command { command, .. } if APPLICATION_MENU.contains(&command) => out,
+        Entry::Command { command, .. } => {
+            let label = if in_submenu {
+                command.submenu_label()
+            } else {
+                availability::label(workspace, &command.id)
+            };
+            out = out.with(action(workspace, &command.id, label));
+            out
+        }
+    }
 }
 
 /// Returns the menus for the main window that was focused last.
@@ -173,6 +203,25 @@ pub fn picked(workspaces: Workspaces, id: &zgui::desktop::MenuId) {
                 .with_untracked(|r| r.files().get(index).cloned())
             {
                 crate::workspace::session::projects::open_project(workspace, path);
+            }
+            return;
+        }
+        if let Some(index) = id
+            .as_str()
+            .strip_prefix(EXPORT_PROGRAM_PREFIX)
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            let image = workspace.project().and_then(|project| {
+                App::get().hub.projects.with_untracked(|projects| {
+                    projects
+                        .get(&project)?
+                        .programs
+                        .get(index)
+                        .map(|p| p.image.clone())
+                })
+            });
+            if let Some(image) = image {
+                crate::workspace::session::projects::export_program(workspace, image);
             }
             return;
         }

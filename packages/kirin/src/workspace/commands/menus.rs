@@ -38,6 +38,8 @@ pub enum Entry {
     Submenu(&'static Menu),
     /// Submenu listing recently opened projects.
     Recent,
+    /// Submenu listing each program in the current project to export its binary.
+    ExportPrograms,
     /// Command. In a submenu, it shows [`Command::submenu_label`].
     Command {
         command: &'static Command,
@@ -67,6 +69,7 @@ pub fn entries(menu: &'static Menu, workspace: Workspace, nested: bool) -> Vec<E
                 out.push(Entry::Separator);
             }
             commands::Entry::Recent => out.push(Entry::Recent),
+            commands::Entry::ExportPrograms => out.push(Entry::ExportPrograms),
             commands::Entry::Command(c) => out.extend(command(c, false)),
         }
     }
@@ -132,13 +135,7 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
             Entry::Separator => view! { MenubarSeparator() }.boxed(),
             Entry::Heading(sub) => view! { MenubarLabel {{sub.title()}} }.boxed(),
             Entry::Submenu(sub) => {
-                let items = move || {
-                    sub.commands()
-                        .into_iter()
-                        .filter(|command| availability::applies(workspace, &command.id))
-                        .map(|command| command_item_closing(workspace, command, true, bar))
-                        .collect::<Vec<_>>()
-                };
+                let items = move || submenu_items(workspace, sub, bar);
                 view! {
                     MenuSub {
                         MenuSubTrigger {{sub.title()}}
@@ -148,6 +145,7 @@ fn bar_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 .boxed()
             }
             Entry::Recent => recent_submenu(workspace, bar),
+            Entry::ExportPrograms => export_programs_submenu(workspace, bar),
             Entry::Command {
                 command,
                 in_submenu,
@@ -300,13 +298,7 @@ fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
             Entry::Separator => view! { MenuSeparator() }.boxed(),
             Entry::Heading(sub) => view! { MenuLabel {{sub.title()}} }.boxed(),
             Entry::Submenu(sub) => {
-                let items = move || {
-                    sub.commands()
-                        .into_iter()
-                        .filter(|command| availability::applies(workspace, &command.id))
-                        .map(|command| command_item(workspace, command, true))
-                        .collect::<Vec<_>>()
-                };
+                let items = move || submenu_items(workspace, sub, None);
                 view! {
                     MenuSub {
                         MenuSubTrigger {{sub.title()}}
@@ -316,6 +308,7 @@ fn menu_items(workspace: Workspace, menu: &'static Menu) -> Vec<AnyView> {
                 .boxed()
             }
             Entry::Recent => recent_submenu(workspace, None),
+            Entry::ExportPrograms => export_programs_submenu(workspace, None),
             Entry::Command {
                 command,
                 in_submenu,
@@ -492,6 +485,87 @@ fn command_item_closing(
         ) {{text}}
     }
     .boxed()
+}
+
+fn submenu_items(
+    workspace: Workspace,
+    sub: &'static Menu,
+    bar: Option<MenubarContext>,
+) -> Vec<AnyView> {
+    entries(sub, workspace, true)
+        .into_iter()
+        .map(|entry| match entry {
+            Entry::Separator => view! { MenuSeparator() }.boxed(),
+            Entry::Heading(inner) => view! { MenuLabel {{inner.title()}} }.boxed(),
+            Entry::Submenu(inner) => {
+                let items = move || submenu_items(workspace, inner, bar);
+                view! {
+                    MenuSub {
+                        MenuSubTrigger {{inner.title()}}
+                        MenuSubContent(class = "kirin-menu") {{items}}
+                    }
+                }
+                .boxed()
+            }
+            Entry::Recent => recent_submenu(workspace, bar),
+            Entry::ExportPrograms => export_programs_submenu(workspace, bar),
+            Entry::Command { command, .. } => command_item_closing(workspace, command, true, bar),
+        })
+        .collect()
+}
+
+/// Returns `(image, name)` pairs for each program in `workspace`'s project.
+pub(crate) fn project_programs(workspace: Workspace) -> Vec<(String, String)> {
+    let Some(project) = workspace.project() else {
+        return Vec::new();
+    };
+    App::get().hub.projects.with(|projects| {
+        projects
+            .get(&project)
+            .map(|state| {
+                state
+                    .programs
+                    .iter()
+                    .map(|p| (p.image.clone(), p.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+fn export_programs_submenu(workspace: Workspace, bar: Option<MenubarContext>) -> AnyView {
+    let disabled = Signal::derive_local(move || project_programs(workspace).is_empty());
+    view! {
+        MenuSub {
+            MenuSubTrigger(disabled = disabled) {{tr!("workspace-menu-export-binary")}}
+            MenuSubContent(class = "kirin-menu") {
+                {move || export_program_items(workspace, bar)}
+            }
+        }
+    }
+    .boxed()
+}
+
+fn export_program_items(workspace: Workspace, bar: Option<MenubarContext>) -> Vec<AnyView> {
+    project_programs(workspace)
+        .into_iter()
+        .map(|(image, name)| {
+            view! {
+                MenuItem(
+                    on_select = UnsyncCallback::new(move |()| {
+                        if let Some(bar) = bar {
+                            bar.close();
+                        }
+                        crate::workspace::session::projects::export_program(
+                            workspace,
+                            image.clone(),
+                        );
+                    })
+                ) {{name}}
+            }
+            .boxed()
+        })
+        .collect()
 }
 
 /// Returns recent project paths with display labels, disambiguating duplicate names with their

@@ -278,6 +278,8 @@ pub static CLOSE_WINDOW: Command = builtin("kirin.close-window", &[]);
 pub static SAVE: Command = builtin("kirin.save", &[Requirement::Program]);
 /// Command that saves the active program's project to a new file.
 pub static SAVE_AS: Command = builtin("kirin.save-as", &[Requirement::Program]);
+/// Command that writes the active program's binary bytes to a file.
+pub static EXPORT_PROGRAM: Command = builtin("kirin.export-program", &[Requirement::Program]);
 /// Command that writes the named functions of the active program as a FLIRT file.
 pub static EXPORT_FLIRT: Command = builtin("kirin.export-flirt", &[Requirement::Program]);
 /// Command that writes the named functions of the active program as a Function ID file.
@@ -423,6 +425,7 @@ pub static BUILTINS: &[&Command] = &[
     &CLOSE_WINDOW,
     &SAVE,
     &SAVE_AS,
+    &EXPORT_PROGRAM,
     &EXPORT_FLIRT,
     &EXPORT_FID,
     &CLOSE_PROJECT,
@@ -490,6 +493,9 @@ pub enum Entry {
 
     /// Submenu listing recently opened projects.
     Recent,
+
+    /// Submenu listing each program in the current project to export its binary.
+    ExportPrograms,
 }
 
 impl Menu {
@@ -504,7 +510,7 @@ impl Menu {
             .iter()
             .flat_map(|entry| match entry {
                 Entry::Command(command) => vec![*command],
-                Entry::Separator | Entry::Recent => vec![],
+                Entry::Separator | Entry::Recent | Entry::ExportPrograms => vec![],
                 Entry::Submenu(menu) => menu.commands(),
             })
             .collect()
@@ -514,7 +520,11 @@ impl Menu {
 /// Export submenu of the File menu.
 pub static EXPORT_MENU: Menu = Menu {
     title: "menu-export",
-    entries: &[Entry::Command(&EXPORT_FLIRT), Entry::Command(&EXPORT_FID)],
+    entries: &[
+        Entry::ExportPrograms,
+        Entry::Command(&EXPORT_FLIRT),
+        Entry::Command(&EXPORT_FID),
+    ],
 };
 
 /// Top-level menus. The menubar shows them in this order.

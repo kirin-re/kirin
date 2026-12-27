@@ -43,7 +43,7 @@ pub fn choose(workspace: Workspace, raw: bool) {
     } else {
         tr!("workspace-import-dialog-title")
     };
-    spawn_local(async move {
+    crate::workspace::dock::workspaces::Workspaces::get().spawn(workspace.key, async move {
         let chosen = pick_file(PickFile {
             title,
             ..PickFile::default()

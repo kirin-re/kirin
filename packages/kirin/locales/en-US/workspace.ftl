@@ -21,6 +21,8 @@ workspace-menu-window = Window
 workspace-menu-open-recent = Open recent
 # Item at the end of the Open recent submenu.
 workspace-clear-recent = Clear recent projects
+# Submenu of File -> Export listing the programs in the current project.
+workspace-menu-export-binary = Binary
 workspace-detach-panel = Detach panel
 workspace-reattach-panel = Reattach panel
 workspace-detach-no-panel = Select a panel to detach first

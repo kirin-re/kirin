@@ -71,6 +71,11 @@ pub fn register() {
             }
         });
     }
+    on_workspace(&commands::EXPORT_PROGRAM, |workspace| {
+        if let Some(image) = workspace.active_image_untracked() {
+            crate::workspace::session::projects::export_program(workspace, image);
+        }
+    });
     on_workspace(&commands::CLOSE_PROJECT, |workspace| {
         if let Some(image) = workspace.project() {
             crate::workspace::session::projects::close_project(workspace, image);
