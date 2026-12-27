@@ -430,10 +430,12 @@ fn InputBody(
                 row(class = "kirin-ext-dialog__actions") {
                     Button(
                         variant = ButtonVariant::Outline,
+                        size = ButtonSize::Sm,
                         on:click = move |_| once.finish(DialogResponse::Input(None))
                     ) {{tr!("cancel")}}
                     Button(
                         variant = ButtonVariant::Default,
+                        size = ButtonSize::Sm,
                         on:click = move |_| submit()
                     ) {{tr!("extension-dialog-ok")}}
                 }
@@ -607,10 +609,12 @@ fn ChooseBody(
                 row(class = "kirin-ext-dialog__actions") {
                     Button(
                         variant = ButtonVariant::Outline,
+                        size = ButtonSize::Sm,
                         on:click = move |_| once.finish(DialogResponse::Choose(None))
                     ) {{tr!("cancel")}}
                     Button(
                         variant = ButtonVariant::Default,
+                        size = ButtonSize::Sm,
                         on:click = move |_| submit()
                     ) {{tr!("extension-dialog-ok")}}
                 }
@@ -735,10 +739,12 @@ fn FormBody(
                 row(class = "kirin-ext-dialog__actions") {
                     Button(
                         variant = ButtonVariant::Outline,
+                        size = ButtonSize::Sm,
                         on:click = move |_| once.finish(DialogResponse::Form(None))
                     ) {{tr!("cancel")}}
                     Button(
                         variant = ButtonVariant::Default,
+                        size = ButtonSize::Sm,
                         on:click = move |_| submit()
                     ) {{tr!("extension-dialog-ok")}}
                 }

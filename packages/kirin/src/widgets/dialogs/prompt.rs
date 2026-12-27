@@ -191,7 +191,7 @@ fn PromptBody(
     install_stylesheet("kirin-prompt", include_str!("prompt.css"));
     let prompt = prompt.get_value();
     let mut autofocused = false;
-    let mut render_choice = |choice: Choice, size: Option<ButtonSize>, allow_autofocus: bool| {
+    let mut render_choice = |choice: Choice, allow_autofocus: bool| {
         let variant = button_variant(choice.style);
         let run = choice.run;
         let node = NodeRef::new();
@@ -204,29 +204,19 @@ fn PromptBody(
             modal.close();
             run();
         };
-        match size {
-            Some(size) => view! {
-                Button(variant = variant, size = size, node_ref = node, on:click = on_click) {
-                    {choice.label}
-                }
+        view! {
+            Button(variant = variant, size = ButtonSize::Sm, node_ref = node, on:click = on_click) {
+                {choice.label}
             }
-            .into_view(),
-            None => view! {
-                Button(variant = variant, node_ref = node, on:click = on_click) {
-                    {choice.label}
-                }
-            }
-            .into_view(),
         }
+        .into_view()
     };
 
-    let leading = prompt
-        .leading_choice
-        .map(|c| render_choice(c, Some(ButtonSize::Sm), false));
+    let leading = prompt.leading_choice.map(|c| render_choice(c, false));
     let buttons: Vec<_> = prompt
         .choices
         .into_iter()
-        .map(|c| render_choice(c, None, true))
+        .map(|c| render_choice(c, true))
         .collect();
     let attribution = prompt.attribution;
     let title = prompt.title;

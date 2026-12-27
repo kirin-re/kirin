@@ -88,10 +88,11 @@ pub fn RawWizard(wizard: Wizard) -> impl IntoView {
                 }
                 ErrorLine(error = wizard.error)
                 row(class = "ki-dialog-actions") {
-                    Button(variant = ButtonVariant::Ghost, on:click = move |_| wizard.cancel()) {{tr!("cancel")}}
+                    Button(variant = ButtonVariant::Ghost, size = ButtonSize::Sm, on:click = move |_| wizard.cancel()) {{tr!("cancel")}}
                     box(class = "kirin-spacer") {}
                     Button(
                         variant = ButtonVariant::Ghost,
+                        size = ButtonSize::Sm,
                         disabled = Signal::derive_local(move || wizard.step.get() == Step::Processor || editing()),
                         on:click = move |_| wizard.back()
                     ) {
@@ -99,6 +100,7 @@ pub fn RawWizard(wizard: Wizard) -> impl IntoView {
                         {tr!("wizard-back")}
                     }
                     Button(
+                        size = ButtonSize::Sm,
                         disabled = Signal::derive_local(editing),
                         on:click = move |_| wizard.next()
                     ) {{move || if wizard.step.get() == Step::Memory { tr!("import") } else { tr!("wizard-next") }}}
