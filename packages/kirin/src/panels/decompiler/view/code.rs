@@ -520,6 +520,18 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
             cx.stop_propagation();
         }
     };
+    let on_pinch = {
+        let pointer = Rc::clone(&pointer);
+        move |cx: &mut EventCx<'_, events::Pinch>| {
+            if (**cx).phase == zgui::vocab::PinchPhase::Moved && cx.delta != 0.0 {
+                let factor = (1.0 + cx.delta).clamp(0.1, 10.0) as f32;
+                pointer.set((cx.position.x.0, cx.position.y.0));
+                model.zoom_by(Some(factor), Some((cx.position.x.0, cx.position.y.0)));
+            }
+            cx.prevent_default();
+            cx.stop_propagation();
+        }
+    };
 
     view! {
         ContextMenu(on_open_change = UnsyncCallback::new(move |open: bool| {
@@ -536,7 +548,8 @@ pub(crate) fn Code(model: Decompiler) -> impl IntoView {
                     on:pointer_leave = on_leave,
                     on:key_down:capture = on_key_down,
                     on:key_up:capture = on_key_up,
-                    on:wheel:capture = on_wheel
+                    on:wheel:capture = on_wheel,
+                    on:pinch:capture = on_pinch
                 ) {
                     Editor(
                         class = "kirin-decompiler__code",

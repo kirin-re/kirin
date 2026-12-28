@@ -236,6 +236,16 @@ impl GraphViewport {
         ev.stop_propagation();
     }
 
+    /// Zooms the viewport around `local` in response to a touchpad pinch gesture.
+    pub fn pinch(self, ev: &mut EventCx<'_, events::Pinch>, local: [f32; 2]) {
+        if (**ev).phase == zgui::vocab::PinchPhase::Moved && ev.delta != 0.0 {
+            let factor = (1.0 + ev.delta).clamp(0.1, 10.0) as f32;
+            self.zoom_now(factor, local);
+        }
+        ev.prevent_default();
+        ev.stop_propagation();
+    }
+
     /// Returns the currently visible area in layout coordinates as `[x, y, width, height]`.
     pub fn visible_rect(self) -> [f32; 4] {
         let (camera, size) = (self.camera.get(), self.size.get());

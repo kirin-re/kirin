@@ -503,6 +503,21 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
             model.coast(coast, across);
         }
     };
+    let on_pinch = move |ev: &mut EventCx<'_, events::Pinch>| {
+        if (**ev).phase == zgui::vocab::PinchPhase::Moved && ev.delta != 0.0 {
+            let anchor = node.window_bounds().map(|b| {
+                let scale = node.scale().max(0.1);
+                (
+                    ev.position.x.0 - b.origin.x.0 / scale,
+                    ev.position.y.0 - b.origin.y.0 / scale,
+                )
+            });
+            let factor = (1.0 + ev.delta).clamp(0.1, 10.0) as f32;
+            model.zoom_now(Some(factor), anchor);
+        }
+        ev.prevent_default();
+        ev.stop_propagation();
+    };
 
     let keyed = move || {
         let rows = listing.rows.get();
@@ -533,7 +548,8 @@ pub fn LinearListing(model: ProgramModel) -> impl IntoView {
                     on:pointer_cancel = on_pointer_cancel,
                     on:pointer_leave = on_pointer_leave,
                     on:double_click = on_double_click,
-                    on:wheel = on_wheel
+                    on:wheel = on_wheel,
+                    on:pinch = on_pinch
                 ) {
                     box(
                         class = "kl-content",

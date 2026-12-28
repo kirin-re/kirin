@@ -424,6 +424,9 @@ fn CallGraphView(model: CallGraphModel, bound: Bound) -> impl IntoView {
     let wheel = move |ev: &mut EventCx<'_, events::Wheel>| {
         model.viewport.wheel(ev, local(ev.position));
     };
+    let pinch = move |ev: &mut EventCx<'_, events::Pinch>| {
+        model.viewport.pinch(ev, local(ev.position));
+    };
 
     let overview_shown = Memo::new(move |_| model.viewport.overview.with(|o| o.visible));
     let overview_selected = Signal::derive_local(move || {
@@ -460,7 +463,8 @@ fn CallGraphView(model: CallGraphModel, bound: Bound) -> impl IntoView {
                 on:pointer_down = press,
                 on:pointer_move = drag,
                 on:pointer_up = release,
-                on:wheel = wheel
+                on:wheel = wheel,
+                on:pinch = pinch
             ) {
                 box(
                     class = "kirin-graph-world",

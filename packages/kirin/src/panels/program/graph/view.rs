@@ -556,6 +556,9 @@ pub fn GraphView(
     let wheel = move |ev: &mut EventCx<'_, events::Wheel>| {
         state.viewport.wheel(ev, local(ev.position));
     };
+    let pinch = move |ev: &mut EventCx<'_, events::Pinch>| {
+        state.viewport.pinch(ev, local(ev.position));
+    };
     let keys = move |held: Modifiers| state.text.set_command(held.held().primary());
 
     //
@@ -595,6 +598,7 @@ pub fn GraphView(
                         on:pointer_move = drag,
                         on:pointer_up = release,
                         on:wheel = wheel,
+                        on:pinch = pinch,
                         on:context_menu = ask,
                         on:pointer_leave = move |_| abandon(),
                         on:pointer_cancel = move |_| abandon()
