@@ -1049,6 +1049,184 @@ pub fn sample() -> Program {
     }
 }
 
+//
+// MARK: Function index
+//
+/// Functions of a program, indexed for [`Program::function_at`].
+///
+/// The list and its index are shared between clones, so cloning a program does not copy its
+/// functions. Mutable access copies the list if a clone shares it and drops the index so that no
+/// edit can leave the index stale. The next lookup rebuilds the index.
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Functions {
+    list: std::sync::Arc<Vec<Function>>,
+    #[serde(skip)]
+    index: std::sync::OnceLock<std::sync::Arc<FunctionIndex>>,
+}
+
+/// Index of function extents sorted by start. A tree of their maximum ends is stored with them.
+///
+/// With the tree, a lookup can skip extents that have already ended, even inside a much longer
+/// outer function.
+struct FunctionIndex {
+    /// Start, end, and list position of each function in order of start.
+    ///
+    /// Functions with the same start appear in list order.
+    extents: Vec<(u64, u64, usize)>,
+
+    /// Maximum end of each node in a complete binary tree. The leaves start at `reach.len() / 2`.
+    reach: Vec<u64>,
+}
+
+impl Functions {
+    /// Builds the lookup index before publishing a snapshot to the UI.
+    pub fn prepare_index(&self) {
+        self.index();
+    }
+
+    fn index(&self) -> &FunctionIndex {
+        self.index.get_or_init(|| {
+            let mut extents: Vec<_> = self
+                .list
+                .iter()
+                .enumerate()
+                .map(|(position, f)| (f.start, f.end, position))
+                .collect();
+            if !extents.is_sorted_by_key(|e| e.0) {
+                extents.sort_by_key(|e| (e.0, e.2));
+            }
+            let leaves = extents.len().next_power_of_two();
+            let mut reach = vec![0; leaves * 2];
+
+            for (index, extent) in extents.iter().enumerate() {
+                reach[leaves + index] = extent.1;
+            }
+            for node in (1..leaves).rev() {
+                reach[node] = reach[node * 2].max(reach[node * 2 + 1]);
+            }
+            std::sync::Arc::new(FunctionIndex { extents, reach })
+        })
+    }
+
+    /// Returns the function containing `address` with the latest start address.
+    ///
+    /// If several functions start at that address, the last one in the list is returned.
+    pub fn at(&self, address: u64) -> Option<&Function> {
+        let index = self.index();
+        let limit = index.extents.partition_point(|e| e.0 <= address);
+        let position = index.covering(1, 0, index.reach.len() / 2, limit, address)?;
+        Some(&self.list[index.extents[position].2])
+    }
+
+    /// Returns the lowest function start address strictly greater than `address`.
+    pub fn next_start(&self, address: u64) -> Option<u64> {
+        let index = self.index();
+        let cursor = index.extents.partition_point(|e| e.0 <= address);
+        index.extents.get(cursor).map(|e| e.0)
+    }
+
+    /// Returns the highest function start address strictly less than `address`.
+    pub fn previous_start(&self, address: u64) -> Option<u64> {
+        let index = self.index();
+        let cursor = index.extents.partition_point(|e| e.0 < address);
+        cursor.checked_sub(1).map(|cursor| index.extents[cursor].0)
+    }
+
+    /// Returns the first function in the list that starts at `address`.
+    pub fn starting_at(&self, address: u64) -> Option<&Function> {
+        let index = self.index();
+        let cursor = index.extents.partition_point(|e| e.0 < address);
+        index
+            .extents
+            .get(cursor)
+            .filter(|e| e.0 == address)
+            .map(|e| &self.list[e.2])
+    }
+}
+
+impl FunctionIndex {
+    // Returns the rightmost extent before `limit` whose end exceeds `address`.
+    fn covering(
+        &self,
+        node: usize,
+        low: usize,
+        high: usize,
+        limit: usize,
+        address: u64,
+    ) -> Option<usize> {
+        if low >= limit || self.reach[node] <= address {
+            return None;
+        }
+        if high - low == 1 {
+            return Some(low);
+        }
+        let middle = low + (high - low) / 2;
+        self.covering(node * 2 + 1, middle, high, limit, address)
+            .or_else(|| self.covering(node * 2, low, middle, limit, address))
+    }
+}
+
+impl std::fmt::Debug for Functions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.list.fmt(f)
+    }
+}
+
+impl std::ops::Deref for Functions {
+    type Target = Vec<Function>;
+    fn deref(&self) -> &Vec<Function> {
+        &self.list
+    }
+}
+
+impl std::ops::DerefMut for Functions {
+    fn deref_mut(&mut self) -> &mut Vec<Function> {
+        self.index.take();
+        std::sync::Arc::make_mut(&mut self.list)
+    }
+}
+
+impl From<Vec<Function>> for Functions {
+    fn from(list: Vec<Function>) -> Self {
+        Self {
+            list: std::sync::Arc::new(list),
+            index: Default::default(),
+        }
+    }
+}
+
+impl FromIterator<Function> for Functions {
+    fn from_iter<I: IntoIterator<Item = Function>>(iter: I) -> Self {
+        Vec::from_iter(iter).into()
+    }
+}
+
+impl IntoIterator for Functions {
+    type Item = Function;
+    type IntoIter = std::vec::IntoIter<Function>;
+    fn into_iter(self) -> Self::IntoIter {
+        std::sync::Arc::unwrap_or_clone(self.list).into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Functions {
+    type Item = &'a Function;
+    type IntoIter = std::slice::Iter<'a, Function>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.list.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut Functions {
+    type Item = &'a mut Function;
+    type IntoIter = std::slice::IterMut<'a, Function>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.index.take();
+        std::sync::Arc::make_mut(&mut self.list).iter_mut()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1247,183 +1425,5 @@ mod tests {
             overlapping.check(),
             Err("Analysis objects overlap or cross an unmapped boundary")
         );
-    }
-}
-
-//
-// MARK: Function index
-//
-/// Functions of a program, indexed for [`Program::function_at`].
-///
-/// The list and its index are shared between clones, so cloning a program does not copy its
-/// functions. Mutable access copies the list if a clone shares it and drops the index so that no
-/// edit can leave the index stale. The next lookup rebuilds the index.
-#[derive(Default, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Functions {
-    list: std::sync::Arc<Vec<Function>>,
-    #[serde(skip)]
-    index: std::sync::OnceLock<std::sync::Arc<FunctionIndex>>,
-}
-
-/// Index of function extents sorted by start. A tree of their maximum ends is stored with them.
-///
-/// With the tree, a lookup can skip extents that have already ended, even inside a much longer
-/// outer function.
-struct FunctionIndex {
-    /// Start, end, and list position of each function in order of start.
-    ///
-    /// Functions with the same start appear in list order.
-    extents: Vec<(u64, u64, usize)>,
-
-    /// Maximum end of each node in a complete binary tree. The leaves start at `reach.len() / 2`.
-    reach: Vec<u64>,
-}
-
-impl Functions {
-    /// Builds the lookup index before publishing a snapshot to the UI.
-    pub fn prepare_index(&self) {
-        self.index();
-    }
-
-    fn index(&self) -> &FunctionIndex {
-        self.index.get_or_init(|| {
-            let mut extents: Vec<_> = self
-                .list
-                .iter()
-                .enumerate()
-                .map(|(position, f)| (f.start, f.end, position))
-                .collect();
-            if !extents.is_sorted_by_key(|e| e.0) {
-                extents.sort_by_key(|e| (e.0, e.2));
-            }
-            let leaves = extents.len().next_power_of_two();
-            let mut reach = vec![0; leaves * 2];
-
-            for (index, extent) in extents.iter().enumerate() {
-                reach[leaves + index] = extent.1;
-            }
-            for node in (1..leaves).rev() {
-                reach[node] = reach[node * 2].max(reach[node * 2 + 1]);
-            }
-            std::sync::Arc::new(FunctionIndex { extents, reach })
-        })
-    }
-
-    /// Returns the function containing `address` with the latest start address.
-    ///
-    /// If several functions start at that address, the last one in the list is returned.
-    pub fn at(&self, address: u64) -> Option<&Function> {
-        let index = self.index();
-        let limit = index.extents.partition_point(|e| e.0 <= address);
-        let position = index.covering(1, 0, index.reach.len() / 2, limit, address)?;
-        Some(&self.list[index.extents[position].2])
-    }
-
-    /// Returns the lowest function start address strictly greater than `address`.
-    pub fn next_start(&self, address: u64) -> Option<u64> {
-        let index = self.index();
-        let cursor = index.extents.partition_point(|e| e.0 <= address);
-        index.extents.get(cursor).map(|e| e.0)
-    }
-
-    /// Returns the highest function start address strictly less than `address`.
-    pub fn previous_start(&self, address: u64) -> Option<u64> {
-        let index = self.index();
-        let cursor = index.extents.partition_point(|e| e.0 < address);
-        cursor.checked_sub(1).map(|cursor| index.extents[cursor].0)
-    }
-
-    /// Returns the first function in the list that starts at `address`.
-    pub fn starting_at(&self, address: u64) -> Option<&Function> {
-        let index = self.index();
-        let cursor = index.extents.partition_point(|e| e.0 < address);
-        index
-            .extents
-            .get(cursor)
-            .filter(|e| e.0 == address)
-            .map(|e| &self.list[e.2])
-    }
-}
-
-impl FunctionIndex {
-    // Returns the rightmost extent before `limit` whose end exceeds `address`.
-    fn covering(
-        &self,
-        node: usize,
-        low: usize,
-        high: usize,
-        limit: usize,
-        address: u64,
-    ) -> Option<usize> {
-        if low >= limit || self.reach[node] <= address {
-            return None;
-        }
-        if high - low == 1 {
-            return Some(low);
-        }
-        let middle = low + (high - low) / 2;
-        self.covering(node * 2 + 1, middle, high, limit, address)
-            .or_else(|| self.covering(node * 2, low, middle, limit, address))
-    }
-}
-
-impl std::fmt::Debug for Functions {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.list.fmt(f)
-    }
-}
-
-impl std::ops::Deref for Functions {
-    type Target = Vec<Function>;
-    fn deref(&self) -> &Vec<Function> {
-        &self.list
-    }
-}
-
-impl std::ops::DerefMut for Functions {
-    fn deref_mut(&mut self) -> &mut Vec<Function> {
-        self.index.take();
-        std::sync::Arc::make_mut(&mut self.list)
-    }
-}
-
-impl From<Vec<Function>> for Functions {
-    fn from(list: Vec<Function>) -> Self {
-        Self {
-            list: std::sync::Arc::new(list),
-            index: Default::default(),
-        }
-    }
-}
-
-impl FromIterator<Function> for Functions {
-    fn from_iter<I: IntoIterator<Item = Function>>(iter: I) -> Self {
-        Vec::from_iter(iter).into()
-    }
-}
-
-impl IntoIterator for Functions {
-    type Item = Function;
-    type IntoIter = std::vec::IntoIter<Function>;
-    fn into_iter(self) -> Self::IntoIter {
-        std::sync::Arc::unwrap_or_clone(self.list).into_iter()
-    }
-}
-
-impl<'a> IntoIterator for &'a Functions {
-    type Item = &'a Function;
-    type IntoIter = std::slice::Iter<'a, Function>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.list.iter()
-    }
-}
-
-impl<'a> IntoIterator for &'a mut Functions {
-    type Item = &'a mut Function;
-    type IntoIter = std::slice::IterMut<'a, Function>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.index.take();
-        std::sync::Arc::make_mut(&mut self.list).iter_mut()
     }
 }
