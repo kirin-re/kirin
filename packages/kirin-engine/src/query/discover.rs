@@ -3,7 +3,9 @@
 //! [`run`] loads a program as `kuna functions` does and returns its discovered functions together
 //! with the [`kirin_engine_protocol::LoadFacts`] collected during loading.
 
+use kirin_core::program::NameSource;
 use kirin_engine_protocol::{Discovery, Function, Input};
+use kuna_analysis::kuna_namesource::NameSource as KunaNameSource;
 
 /// Loads `input` as `kuna functions` does and lists its functions.
 ///
@@ -22,6 +24,18 @@ pub fn run(input: &Input, lanes: Option<usize>) -> Result<Discovery, String> {
             name: entry.name.clone(),
             address: prog.output_code_offset(entry.addr.get_offset()),
             size: entry.size,
+            name_source: entry.origin.as_ref().map(|origin| match origin.source {
+                KunaNameSource::Placeholder => NameSource::Generated,
+                KunaNameSource::DebugInfo => NameSource::Debug,
+                KunaNameSource::Signature => NameSource::Library,
+                KunaNameSource::SymbolTable
+                | KunaNameSource::OrdinalTable
+                | KunaNameSource::RuntimeMetadata
+                | KunaNameSource::KnownBody
+                | KunaNameSource::Composed
+                | KunaNameSource::LcMainConvention
+                | KunaNameSource::Declared => NameSource::Symbol,
+            }),
         })
         .collect();
     Ok(Discovery {

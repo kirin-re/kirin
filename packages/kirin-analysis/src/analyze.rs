@@ -235,11 +235,13 @@ impl Engine {
                     );
 
                 if end > function.address {
-                    let name_source = crate::signatures::engine_name_source(
-                        &program.labels,
-                        function.address,
-                        &function.name,
-                    );
+                    let name_source = function.name_source.unwrap_or_else(|| {
+                        crate::signatures::engine_name_source(
+                            &program.labels,
+                            function.address,
+                            &function.name,
+                        )
+                    });
                     program.functions.push(Function {
                         name: function.name,
                         start: function.address,

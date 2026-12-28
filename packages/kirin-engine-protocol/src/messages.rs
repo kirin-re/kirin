@@ -8,7 +8,9 @@ use crate::{EngineTypes, Input, Op};
 use kirin_core::{
     data::{DataSymbol, Encoding},
     decompiler::{CommentSpan, EngineType, LineMapping, Split, Token, UnionField, Variable},
-    program::{InstructionReference, LoadFixup, ObjectSection, WalkedInstruction, WalkedTable},
+    program::{
+        InstructionReference, LoadFixup, NameSource, ObjectSection, WalkedInstruction, WalkedTable,
+    },
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -105,6 +107,8 @@ pub struct Function {
     pub address: u64,
     /// Size of the function in bytes.
     pub size: u64,
+    /// Origin of `name`, or `None` if the engine did not record one.
+    pub name_source: Option<NameSource>,
 }
 
 /// Facts that the loader established from the file and its metadata.

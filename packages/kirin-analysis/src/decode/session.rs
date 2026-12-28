@@ -164,8 +164,9 @@ impl DecodeSession {
 
             // An ARM seed with the Thumb bit set starts a Thumb function.
             let isa = crate::decode::isa::seed(program, seeds, start);
-            let name_source =
-                crate::signatures::engine_name_source(&program.labels, start, &function.name);
+            let name_source = function.name_source.unwrap_or_else(|| {
+                crate::signatures::engine_name_source(&program.labels, start, &function.name)
+            });
             program.functions.push(kirin_core::program::Function {
                 name: function.name,
                 start,
