@@ -26,8 +26,8 @@ jobs:
     name: Third-party notices
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Check that the tag names the workspace version
@@ -39,12 +39,12 @@ jobs:
           tag = os.environ["GITHUB_REF_NAME"]
           if tag != f"v{version}":
               sys.exit(f"tag {tag} does not match the workspace version {version}")
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
       - run: python packaging/package.py notices --out notices
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: notices
           path: notices/THIRD-PARTY-NOTICES.html
@@ -66,8 +66,8 @@ jobs:
             os: ubuntu-22.04-arm
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Linux system libraries
@@ -77,10 +77,10 @@ jobs:
             pkg-config libfontconfig-dev libfreetype-dev \
             libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libx11-xcb-dev libxcb1-dev libegl-dev libvulkan-dev
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p kirin -p kirin-engine -p kirin-extension-host
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: notices
       - name: Download appimagetool
@@ -97,14 +97,14 @@ jobs:
           --kirin target/release/kirin --engine target/release/kirin-engine
           --extension-host target/release/kirin-extension-host
           --notices THIRD-PARTY-NOTICES.html --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kirin-linux-appimage-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
       # The Flatpak bundle ships the same binaries. Its name stays outside the kirin-* pattern the
       # release collects.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: binaries-linux-${{ matrix.arch }}
           path: |
@@ -127,17 +127,17 @@ jobs:
             os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: notices
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: binaries-linux-${{ matrix.arch }}
           path: binaries
@@ -146,7 +146,7 @@ jobs:
           --kirin binaries/kirin --engine binaries/kirin-engine
           --extension-host binaries/kirin-extension-host
           --notices THIRD-PARTY-NOTICES.html --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kirin-linux-flatpak-${{ matrix.arch }}
           path: dist/*
@@ -157,14 +157,14 @@ jobs:
     needs: notices
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p kirin -p kirin-engine -p kirin-extension-host
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: notices
       - run: >
@@ -172,7 +172,7 @@ jobs:
           --kirin target/release/kirin --engine target/release/kirin-engine
           --extension-host target/release/kirin-extension-host
           --notices THIRD-PARTY-NOTICES.html --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kirin-macos-arm64
           path: dist/*
@@ -183,14 +183,14 @@ jobs:
     needs: notices
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p kirin -p kirin-engine -p kirin-extension-host
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: notices
       - run: dotnet tool install --global wix --version $env:WIX_VERSION
@@ -204,7 +204,7 @@ jobs:
           --kirin target/release/kirin.exe --engine target/release/kirin-engine.exe
           --extension-host target/release/kirin-extension-host.exe
           --notices THIRD-PARTY-NOTICES.html --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kirin-windows-x86_64
           path: dist/*
@@ -220,7 +220,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: kirin-*
           path: dist
@@ -228,7 +228,7 @@ jobs:
       - name: Write checksums
         working-directory: dist
         run: sha256sum * > SHA256SUMS
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*
       - name: Create the draft release
