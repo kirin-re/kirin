@@ -54,7 +54,8 @@ impl Session {
             parsed.extend(kuna_cli::kirin::svd_directives(path)?);
         }
         load.add_directives(parsed);
-        let installer = Rc::new(types::Installer::new(types.clone()));
+        let overlay = crate::overlay::OverlayBytes::for_input(input)?;
+        let installer = Rc::new(types::Installer::new(types.clone(), overlay));
         kirin_observer::install(Some(installer.clone()));
         let prog = load.program(Purpose::Decompile);
         kirin_observer::install(None);

@@ -100,7 +100,11 @@ fn memory_map(
     })
 }
 
-fn file_bytes(path: &std::path::Path, offset: u64, length: u64) -> Result<Arc<[u8]>, String> {
+pub(crate) fn file_bytes(
+    path: &std::path::Path,
+    offset: u64,
+    length: u64,
+) -> Result<Arc<[u8]>, String> {
     let fail = |e: std::io::Error| format!("{} at 0x{offset:x}+0x{length:x}: {e}", path.display());
     let size =
         usize::try_from(length).map_err(|_| format!("{}: region too large", path.display()))?;

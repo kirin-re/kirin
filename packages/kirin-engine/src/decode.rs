@@ -28,7 +28,9 @@ impl Decoder {
     /// Returns the loader's error message.
     pub fn open(input: &Input) -> Result<Self, String> {
         Ok(Decoder {
-            image: crate::input::load(input)?.code_image()?,
+            image: crate::overlay::with_observer(input, || {
+                crate::input::load(input)?.code_image()
+            })?,
         })
     }
 

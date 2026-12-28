@@ -12,6 +12,7 @@ mod decode;
 mod decompile;
 mod input;
 mod output;
+mod overlay;
 mod query;
 mod references;
 mod server;

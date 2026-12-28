@@ -20,6 +20,12 @@ pub struct Input {
     /// Regions to map in place of the file.
     pub memory_map: Option<MemoryMap>,
 
+    /// Edited primary-space regions to layer over a loaded container image during decompilation.
+    ///
+    /// When set, the engine still loads symbols, debug info, imports, and ABI metadata from the
+    /// container file, while byte reads, segments, and readonly ranges come from these regions.
+    pub memory_overrides: Option<Vec<Region>>,
+
     /// Instruction set of a 32-bit ARM program, which is `arm` or `thumb`.
     ///
     /// It applies to both the file and memory map.
@@ -42,6 +48,7 @@ impl Input {
             file: file.into(),
             member: None,
             memory_map: None,
+            memory_overrides: None,
             isa: None,
             mode: None,
             options: Vec::new(),

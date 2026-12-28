@@ -247,8 +247,6 @@ fn refusal_text(refusal: &Refusal) -> String {
         }
         Refusal::RegionFileUnavailable => tr!("analysis-region-file-unavailable"),
         Refusal::SvdUnavailable => tr!("analysis-svd-unavailable"),
-        Refusal::DisassemblyInChangedMapping => tr!("analysis-disassembly-changed-mapping"),
-        Refusal::DecompileWithChangedMapping => tr!("analysis-decompile-changed-mapping"),
         Refusal::NotAFunction => tr!("analysis-not-a-function"),
         Refusal::NoInstructionAt { address } => {
             tr!(

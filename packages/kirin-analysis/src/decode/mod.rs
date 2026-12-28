@@ -74,13 +74,6 @@ impl Engine {
             .min(next_item)
             .min(start.saturating_add(16 * 1024));
 
-        if program
-            .analysis_exclusions
-            .iter()
-            .any(|range| range.start < end && start < range.end)
-        {
-            return Err(Error::Refused(Refusal::DisassemblyInChangedMapping));
-        }
         crate::source::verify(input, program.source_identity(), cancel)?;
         let engine = crate::engine::input::decode_input(input, program, cancel)?;
         let isa = crate::decode::isa::at(program, start);
@@ -363,13 +356,6 @@ impl Engine {
 
 // Checks that code decoded in `requested` can be added to `program`.
 fn admit(program: &Program, requested: &Range<u64>) -> Result<()> {
-    if program
-        .analysis_exclusions
-        .iter()
-        .any(|range| range.start < requested.end && requested.start < range.end)
-    {
-        return Err(Error::Refused(Refusal::DisassemblyInChangedMapping));
-    }
     if !program.contains_range(requested) {
         return Err(Error::Refused(Refusal::RangeUnmapped {
             range: requested.clone(),

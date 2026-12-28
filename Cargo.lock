@@ -2809,7 +2809,7 @@ dependencies = [
 [[package]]
 name = "kirin-specs"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "kuna-slacomp",
 ]
@@ -2817,7 +2817,7 @@ dependencies = [
 [[package]]
 name = "kuna-analysis"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "cpp_demangle",
  "flate2",
@@ -2840,7 +2840,7 @@ dependencies = [
 [[package]]
 name = "kuna-base"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
@@ -2849,7 +2849,7 @@ dependencies = [
 [[package]]
 name = "kuna-cli"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "kuna-analysis",
  "kuna-base",
@@ -2874,7 +2874,7 @@ dependencies = [
 [[package]]
 name = "kuna-console"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "kuna-analysis",
  "kuna-base",
@@ -2888,7 +2888,7 @@ dependencies = [
 [[package]]
 name = "kuna-decomp"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "kuna-base",
  "kuna-num",
@@ -2903,12 +2903,12 @@ dependencies = [
 [[package]]
 name = "kuna-dex"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 
 [[package]]
 name = "kuna-jvm"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "flate2",
  "kuna-dex",
@@ -2921,12 +2921,12 @@ dependencies = [
 [[package]]
 name = "kuna-managed"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 
 [[package]]
 name = "kuna-num"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "kuna-base",
 ]
@@ -2934,7 +2934,7 @@ dependencies = [
 [[package]]
 name = "kuna-slacomp"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "kuna-base",
  "kuna-num",
@@ -2944,7 +2944,7 @@ dependencies = [
 [[package]]
 name = "kuna-sleigh"
 version = "0.1.0"
-source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.2#4abd156bc59d06fc693f6640d6d77f8148eedd35"
+source = "git+https://github.com/kirin-re/kuna?tag=kirin-v1.1025.3#9f56d58e623309c9f067bd432096074b30b11bda"
 dependencies = [
  "kuna-base",
  "kuna-num",

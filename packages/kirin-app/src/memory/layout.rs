@@ -680,17 +680,6 @@ mod tests {
             changed.analysis_exclusions,
             std::iter::once(0x1000..0x1080).collect::<Vec<_>>()
         );
-        assert!(matches!(
-            kirin_analysis::Engine::discover().decode_ranges(
-                Path::new("missing"),
-                &mut changed.clone(),
-                std::slice::from_ref(&(0x1000..0x1001)),
-                &Default::default()
-            ),
-            Err(kirin_analysis::Error::Refused(
-                kirin_core::note::Refusal::DisassemblyInChangedMapping
-            ))
-        ));
     }
 
     #[test]

@@ -26,13 +26,18 @@ use std::rc::Rc;
 /// Also records any declarations that the engine refused.
 pub struct Installer {
     types: EngineTypes,
+    overlay: Option<std::sync::Arc<crate::overlay::OverlayBytes>>,
     refused: RefCell<Option<Vec<(String, String)>>>,
 }
 
 impl Installer {
-    pub fn new(types: EngineTypes) -> Self {
+    pub fn new(
+        types: EngineTypes,
+        overlay: Option<std::sync::Arc<crate::overlay::OverlayBytes>>,
+    ) -> Self {
         Installer {
             types,
+            overlay,
             refused: RefCell::new(None),
         }
     }
@@ -50,6 +55,9 @@ impl Installer {
 
 impl Observer for Installer {
     fn before_analyses(&self, arch: &Architecture) {
+        if let Some(overlay) = &self.overlay {
+            crate::overlay::install_on_arch(arch, std::sync::Arc::clone(overlay));
+        }
         *self.refused.borrow_mut() = Some(install(arch, &self.types));
     }
 }

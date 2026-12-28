@@ -124,7 +124,9 @@ fn walk(
     sender: &Sender<Message>,
     requests: WalkRequests,
 ) {
-    let walk = match crate::server::guarded(|| crate::input::load(input)?.reference_walk()) {
+    let walk = match crate::server::guarded(|| {
+        crate::overlay::with_observer(input, || crate::input::load(input)?.reference_walk())
+    }) {
         Ok(walk) => walk,
         Err(error) => {
             let _ = loaded.send(Err(error));

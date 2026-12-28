@@ -227,12 +227,6 @@ pub enum Refusal {
     /// The configured SVD file changed or is unavailable.
     SvdUnavailable,
 
-    /// The range to disassemble overlaps memory whose mapping the user changed.
-    DisassemblyInChangedMapping,
-
-    /// The program to decompile has memory whose mapping the user changed.
-    DecompileWithChangedMapping,
-
     /// The address to decompile is not the start of a known function.
     NotAFunction,
 

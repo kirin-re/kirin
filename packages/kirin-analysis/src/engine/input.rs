@@ -19,23 +19,116 @@ pub(crate) fn for_program(
     program: &kirin_core::program::Program,
     cancel: &Cancellation,
 ) -> Result<Input> {
-    let Some(raw) = &program.raw_image else {
-        return Ok(container(
+    let mut input = match &program.raw_image {
+        None => container(
             source,
             program
                 .member
                 .as_ref()
                 .map(|member| member.selector.as_str()),
-        ));
+        ),
+        Some(raw) => {
+            let mut input = Input::file(source);
+            let length = std::fs::metadata(source)?.len();
+            raw.validate_with(length, &crate::source::registered_length)
+                .map_err(|problem| Error::Unsupported(Unsupported::RawImage(problem)))?;
+            let (map, isa) = memory_map::raw_image(raw, source, cancel)?;
+            input.memory_map = Some(map);
+            input.isa = isa;
+            input
+        }
     };
-    let mut input = Input::file(source);
-    let length = std::fs::metadata(source)?.len();
-    raw.validate_with(length, &crate::source::registered_length)
-        .map_err(|problem| Error::Unsupported(Unsupported::RawImage(problem)))?;
-    let (map, isa) = memory_map::raw_image(raw, source, cancel)?;
-    input.memory_map = Some(map);
-    input.isa = isa;
+    if !program.analysis_exclusions.is_empty() {
+        let regions = edited_regions(program, source, cancel)?;
+        match input.memory_map.as_mut() {
+            Some(map) => map.regions = regions,
+            None => input.memory_overrides = Some(regions),
+        }
+    }
     Ok(input)
+}
+
+// Builds engine regions representing `program`'s edited primary-space memory layout.
+fn edited_regions(
+    program: &kirin_core::program::Program,
+    primary: &Path,
+    cancel: &Cancellation,
+) -> Result<Vec<kirin_engine_protocol::Region>> {
+    use kirin_engine_protocol::{Backing, Region};
+
+    let mut out = Vec::new();
+    for region in &program.regions {
+        let region_end = region.start.saturating_add(region.length);
+        let mut cursor = region.start;
+        for block in &program.memory {
+            let block_end = block.start.saturating_add(block.length);
+            let start = cursor.max(block.start);
+            let end = region_end.min(block_end);
+            if start >= end {
+                continue;
+            }
+            if start > cursor {
+                out.push(Region {
+                    address: cursor,
+                    backing: Backing::Zero {
+                        length: start - cursor,
+                        volatile: false,
+                    },
+                    write: region.writable,
+                    execute: region.executable,
+                });
+            }
+            let file_end = block
+                .start
+                .saturating_add(block.bytes.len() as u64)
+                .min(end);
+            if start < file_end {
+                let path = match block.source.as_deref() {
+                    None => memory_map::verified(primary, program.source_identity(), cancel)?,
+                    Some(identity) => {
+                        let path = crate::source::location(identity).ok_or(Error::Refused(
+                            kirin_core::note::Refusal::RegionFileUnavailable,
+                        ))?;
+                        memory_map::verified(&path, identity, cancel)?
+                    }
+                };
+                out.push(Region {
+                    address: start,
+                    backing: Backing::File {
+                        path,
+                        offset: block.file_offset + (start - block.start),
+                        length: file_end - start,
+                    },
+                    write: region.writable,
+                    execute: region.executable,
+                });
+            }
+            if file_end < end {
+                out.push(Region {
+                    address: file_end,
+                    backing: Backing::Zero {
+                        length: end - file_end,
+                        volatile: false,
+                    },
+                    write: region.writable,
+                    execute: region.executable,
+                });
+            }
+            cursor = end;
+        }
+        if cursor < region_end {
+            out.push(Region {
+                address: cursor,
+                backing: Backing::Zero {
+                    length: region_end - cursor,
+                    volatile: false,
+                },
+                write: region.writable,
+                execute: region.executable,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// Returns the engine input that reads the file at `source`, selecting `member` when it is given.

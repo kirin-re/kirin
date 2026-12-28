@@ -450,10 +450,7 @@ mod tests {
             OperandPiece {
                 start: 0,
                 end: 3,
-                kind: OperandPieceKind::Register {
-                    offset: 0,
-                    size: 8,
-                },
+                kind: OperandPieceKind::Register { offset: 0, size: 8 },
             },
             OperandPiece {
                 start: 3,

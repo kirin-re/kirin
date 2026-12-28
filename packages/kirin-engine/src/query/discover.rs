@@ -17,7 +17,7 @@ pub fn run(input: &Input, lanes: Option<usize>) -> Result<Discovery, String> {
     let lanes = lanes.map_or_else(|| "auto".to_owned(), |lanes| lanes.to_string());
     argv.extend(["--jobs".into(), lanes]);
     let load = crate::input::parse(input, argv)?;
-    let (prog, entries, error) = load.functions()?;
+    let (prog, entries, error) = crate::overlay::with_observer(input, || load.functions())?;
     let functions = entries
         .iter()
         .map(|entry| Function {

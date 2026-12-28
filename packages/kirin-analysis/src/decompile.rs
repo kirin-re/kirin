@@ -289,9 +289,6 @@ impl Engine {
         language: Option<OutputLanguage>,
         cancel: &Cancellation,
     ) -> Result<DecompilerOutput> {
-        if !program.analysis_exclusions.is_empty() {
-            return Err(Error::Refused(Refusal::DecompileWithChangedMapping));
-        }
         if !program.functions.iter().any(|f| f.start == address) {
             return Err(Error::Refused(Refusal::NotAFunction));
         }
