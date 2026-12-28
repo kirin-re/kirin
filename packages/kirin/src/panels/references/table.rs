@@ -285,22 +285,13 @@ fn cell(model: ReferenceTable, position: usize, column: usize) -> AnyView {
             3 => Some("function"),
             _ => None,
         };
-        let architecture = model
-            .context
-            .with_untracked(|c| c.as_ref().map(|c| c.program.architecture.clone()))
-            .unwrap_or_default();
         let line = row
             .mnemonic
             .filter(|_| column == 4 && row.mapped)
             .filter(|&length| row.instruction.is_char_boundary(length))
             .map(|length| {
                 let (mnemonic, operands) = row.instruction.split_at(length);
-                kirin_app::assembly::instruction(
-                    &architecture,
-                    mnemonic,
-                    operands.trim_start(),
-                    false,
-                )
+                kirin_app::assembly::instruction(mnemonic, operands.trim_start(), false)
             });
         (rows.cell(position, column), tone, line)
     });

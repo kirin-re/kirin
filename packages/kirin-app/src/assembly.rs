@@ -1,7 +1,9 @@
 //! Tokens of the assembly text that the listing and graph show.
 //!
-//! This module does not decode instructions or infer references. Instruction text comes from the
-//! engine. Without a known architecture, register names are tokenized as symbols.
+//! This module does not decode instructions or infer references. Decoded instructions receive
+//! register, constant, and address classifications from the engine's `OperandPieces`
+//! (`crate::symbols::render_instruction`). This module tokenizes literal text, numbers, strings,
+//! keywords, punctuation, comments, and data/field lines.
 
 use std::ops::Range;
 
@@ -48,12 +50,12 @@ pub struct Line {
     pub tokens: Vec<(Range<usize>, Kind)>,
 }
 
-/// Tokenizes an instruction for `architecture` from its mnemonic and operand text.
+/// Tokenizes an instruction from its mnemonic and operand text.
 ///
 /// If `aligned` is true, the mnemonic is padded to 10 columns so that the operands line up.
-/// Register names are recognized only for x86, i386, ARM, and AArch64. On other architectures, they
-/// are tokenized as symbols.
-pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: bool) -> Line {
+/// Register classification comes from [`crate::symbols::render_instruction`] using the engine's
+/// `OperandPieces`; this function does not guess register names.
+pub fn instruction(mnemonic: &str, operands: &str, aligned: bool) -> Line {
     let text = if aligned {
         format!("{mnemonic:<10} ")
     } else {
@@ -63,7 +65,7 @@ pub fn instruction(architecture: &str, mnemonic: &str, operands: &str, aligned: 
         text,
         tokens: vec![(0..mnemonic.len(), Kind::Mnemonic)],
     };
-    line.push_operands(architecture, operands);
+    line.push_operands(operands);
     line
 }
 
@@ -79,7 +81,7 @@ pub fn label(name: &str) -> Line {
 
 /// Returns a data line with the label `name:` followed by the tokens of `display`.
 pub fn data(name: &str, display: &str) -> Line {
-    let mut line = instruction("", &format!("{name}:"), display, false);
+    let mut line = instruction(&format!("{name}:"), display, false);
     line.tokens[0].1 = Kind::Symbol;
     line
 }
@@ -103,7 +105,7 @@ pub fn field(
     line.push_padded(name, Kind::Symbol, columns.0.saturating_sub(2 * depth), 0);
     line.push_padded(type_text, Kind::Type, columns.1, 2);
     line.text.push_str("  ");
-    line.push_operands("", value);
+    line.push_operands(value);
     line.text.truncate(line.text.trim_end().len());
     line
 }
@@ -123,7 +125,7 @@ pub fn elements(index: &str, width: usize, values: &str) -> Line {
         width.saturating_sub(index.chars().count()),
     );
     line.text.push_str("  ");
-    line.push_operands("", values);
+    line.push_operands(values);
     line
 }
 
@@ -141,11 +143,10 @@ impl Line {
         self.text.extend(std::iter::repeat_n(' ', padding));
     }
 
-    // Appends `operands` tokenized as instruction operands of `architecture`.
-    fn push_operands(&mut self, architecture: &str, operands: &str) {
+    // Appends `operands` tokenized as literal assembly text (without register guessing).
+    pub(crate) fn push_operands(&mut self, operands: &str) {
         let start = self.text.len();
         self.text.push_str(operands);
-        let architecture = architecture.to_ascii_lowercase();
         let text = &self.text;
         let tokens = &mut self.tokens;
         let mut offset = start;
@@ -183,9 +184,7 @@ impl Line {
                     .map_or(rest.len(), |(index, _)| index);
                 let word = &rest[..length];
                 let lower = word.to_ascii_lowercase();
-                let kind = if register(&architecture, &lower) {
-                    Kind::Register
-                } else if number(&lower) {
+                let kind = if number(&lower) {
                     Kind::Number
                 } else if matches!(
                     lower.as_str(),
@@ -226,106 +225,6 @@ fn number(word: &str) -> bool {
     }
 }
 
-// Recognizes a `prefix` followed by a number of at most `maximum` (e.g. `x12`).
-fn numbered(word: &str, prefix: &str, maximum: u32) -> bool {
-    word.strip_prefix(prefix).is_some_and(|tail| {
-        !tail.is_empty()
-            && tail.bytes().all(|b| b.is_ascii_digit())
-            && tail.parse::<u32>().is_ok_and(|value| value <= maximum)
-    })
-}
-
-// Recognizes the register names of x86 and ARM. `architecture` must be lowercase.
-fn register(architecture: &str, word: &str) -> bool {
-    if architecture.contains("x86") || architecture.contains("i386") {
-        if matches!(
-            word,
-            "rax"
-                | "rbx"
-                | "rcx"
-                | "rdx"
-                | "rsi"
-                | "rdi"
-                | "rsp"
-                | "rbp"
-                | "rip"
-                | "eax"
-                | "ebx"
-                | "ecx"
-                | "edx"
-                | "esi"
-                | "edi"
-                | "esp"
-                | "ebp"
-                | "eip"
-                | "ax"
-                | "bx"
-                | "cx"
-                | "dx"
-                | "si"
-                | "di"
-                | "sp"
-                | "bp"
-                | "ip"
-                | "al"
-                | "ah"
-                | "bl"
-                | "bh"
-                | "cl"
-                | "ch"
-                | "dl"
-                | "dh"
-                | "sil"
-                | "dil"
-                | "spl"
-                | "bpl"
-                | "cs"
-                | "ds"
-                | "es"
-                | "fs"
-                | "gs"
-                | "ss"
-                | "eflags"
-                | "rflags"
-        ) {
-            return true;
-        }
-        if ["xmm", "ymm", "zmm"]
-            .iter()
-            .any(|prefix| numbered(word, prefix, 31))
-        {
-            return true;
-        }
-        if ["mm", "st", "k"]
-            .iter()
-            .any(|prefix| numbered(word, prefix, 7))
-        {
-            return true;
-        }
-        let general = word
-            .strip_suffix('b')
-            .or_else(|| word.strip_suffix('w'))
-            .or_else(|| word.strip_suffix('d'))
-            .unwrap_or(word);
-        return general
-            .strip_prefix('r')
-            .and_then(|n| n.parse::<u8>().ok())
-            .is_some_and(|n| (8..=15).contains(&n));
-    }
-
-    if architecture.contains("arm") || architecture.contains("aarch64") {
-        return matches!(
-            word,
-            "sp" | "lr" | "pc" | "fp" | "xzr" | "wzr" | "wsp" | "cpsr" | "nzcv"
-        ) || ["x", "w", "v", "q", "d", "s", "h", "b"]
-            .iter()
-            .any(|prefix| numbered(word, prefix, 31))
-            || numbered(word, "r", 15);
-    }
-
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,12 +236,10 @@ mod tests {
     }
 
     #[test]
-    fn separates_registers_numbers_memory_syntax_and_symbols() {
-        let line = instruction("X86_64", "MOV", "R8D, qword ptr [RAX + 0x20], helper", true);
+    fn separates_numbers_memory_syntax_and_symbols() {
+        let line = instruction("MOV", "R8D, qword ptr [RAX + 0x20], helper", true);
         let parts = pieces(&line);
         assert!(parts.contains(&("MOV", Kind::Mnemonic)));
-        assert!(parts.contains(&("R8D", Kind::Register)));
-        assert!(parts.contains(&("RAX", Kind::Register)));
         assert!(parts.contains(&("0x20", Kind::Number)));
         assert!(parts.contains(&("ptr", Kind::Keyword)));
         assert!(parts.contains(&("helper", Kind::Symbol)));
@@ -351,7 +248,7 @@ mod tests {
 
     #[test]
     fn token_ranges_preserve_utf8_quotes_and_comments() {
-        let line = instruction("X86_64", "db", "\"hé\\\"llo\", 0ffh ; café", false);
+        let line = instruction("db", "\"hé\\\"llo\", 0ffh ; café", false);
         let parts = pieces(&line);
         assert!(parts.contains(&("\"hé\\\"llo\"", Kind::String)));
         assert!(parts.contains(&("0ffh", Kind::Number)));
@@ -360,18 +257,6 @@ mod tests {
             line.tokens
                 .windows(2)
                 .all(|pair| pair[0].0.end <= pair[1].0.start)
-        );
-    }
-
-    #[test]
-    fn register_names_depend_on_architecture_and_hash_is_an_immediate() {
-        let arm = instruction("Aarch64", "add", "x0, x1, #16", false);
-        assert!(pieces(&arm).contains(&("x0", Kind::Register)));
-        assert!(pieces(&arm).contains(&("16", Kind::Number)));
-        let unknown = instruction("unknown", "add", "x0, rax", false);
-        assert!(pieces(&unknown).contains(&("rax", Kind::Symbol)));
-        assert!(
-            pieces(&instruction("X86_64", "call", "x0", false)).contains(&("x0", Kind::Symbol))
         );
     }
 }

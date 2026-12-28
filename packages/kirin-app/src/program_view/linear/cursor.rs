@@ -292,6 +292,7 @@ mod tests {
             reference_kind: ReferenceKind::Unknown,
             memory_references: vec![].into(),
             filler: true,
+            operand_pieces: Default::default(),
         }]
         .into();
 

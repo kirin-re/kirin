@@ -190,19 +190,8 @@ pub fn Details(
         .map(|index| &program.data[index])
         .filter(|data| address < data.address.saturating_add(data.bytes.len().max(1) as u64));
     if let Some(instruction) = instruction {
-        let operands = kirin_app::symbols::operands(
-            &program,
-            knowledge,
-            instruction.address,
-            &instruction.operands,
-            instruction.target,
-        );
-        let line = kirin_app::assembly::instruction(
-            &program.architecture,
-            &instruction.mnemonic,
-            &operands,
-            false,
-        );
+        let line =
+            kirin_app::symbols::render_instruction(&program, knowledge, instruction, false).line;
         let bytes = instruction
             .bytes
             .iter()

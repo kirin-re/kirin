@@ -321,6 +321,202 @@ pub fn data_reference_ranges(
     ranges
 }
 
+/// Kind of address operand that a clickable link refers to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddressRole {
+    /// Branch or call target in code.
+    Code,
+    /// Memory address that the instruction dereferences (read or write).
+    Deref,
+    /// Literal data address (for example, a load-effective-address operand).
+    Data,
+}
+
+/// Highlighted assembly line for an instruction together with its clickable address ranges.
+#[derive(Clone, Debug)]
+pub struct RenderedInstruction {
+    /// Rendered and tokenized line.
+    pub line: crate::assembly::Line,
+    /// Clickable byte ranges within `line.text`, paired with target address and role.
+    pub links: Vec<(std::ops::Range<usize>, u64, AddressRole)>,
+}
+
+/// Renders `instruction` with symbol substitutions, exact SLEIGH piece highlighting, and clickable
+/// address links.
+///
+/// Falls back to [`operands`], [`crate::assembly::instruction`], and [`reference_ranges`] when
+/// `instruction.operand_pieces` is empty or fails span validation.
+pub fn render_instruction(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    instruction: &kirin_core::program::Instruction,
+    aligned: bool,
+) -> RenderedInstruction {
+    let original = &*instruction.operands;
+    if instruction.operand_pieces.is_empty() {
+        return render_instruction_fallback(program, knowledge, instruction, aligned);
+    }
+    let text = if aligned {
+        format!("{:<10} ", instruction.mnemonic)
+    } else {
+        format!("{} ", instruction.mnemonic)
+    };
+    let mut line = crate::assembly::Line {
+        text,
+        tokens: vec![(
+            0..instruction.mnemonic.len(),
+            crate::assembly::Kind::Mnemonic,
+        )],
+    };
+    let mut links = Vec::new();
+    let mut named = Vec::new();
+    let references = &instruction.memory_references[..];
+    let call = instruction.computed_call();
+    let is_known = |target: u64| {
+        instruction.target == Some(target)
+            || references
+                .iter()
+                .any(|reference| reference.address == target)
+    };
+    let mut cursor = 0usize;
+    for piece in instruction.operand_pieces.iter() {
+        let start = usize::from(piece.start);
+        let end = usize::from(piece.end);
+        if start != cursor
+            || end > original.len()
+            || !original.is_char_boundary(start)
+            || !original.is_char_boundary(end)
+        {
+            return render_instruction_fallback(program, knowledge, instruction, aligned);
+        }
+        let slice = &original[start..end];
+        let out_start = line.text.len();
+        match piece.kind {
+            kirin_core::program::OperandPieceKind::Register { .. } => {
+                line.text.push_str(slice);
+                line.tokens
+                    .push((out_start..line.text.len(), crate::assembly::Kind::Register));
+            }
+            kirin_core::program::OperandPieceKind::Constant { .. } => {
+                line.text.push_str(slice);
+                line.tokens
+                    .push((out_start..line.text.len(), crate::assembly::Kind::Number));
+            }
+            kirin_core::program::OperandPieceKind::Address {
+                offset,
+                code,
+                deref,
+            } => {
+                let role = if code {
+                    AddressRole::Code
+                } else if deref {
+                    AddressRole::Deref
+                } else {
+                    AddressRole::Data
+                };
+                let label = (instruction.target == Some(offset))
+                    .then(|| operand_name(program, knowledge, offset, call))
+                    .flatten()
+                    .or_else(|| {
+                        references
+                            .iter()
+                            .any(|reference| reference.address == offset)
+                            .then(|| operand_name(program, knowledge, offset, call))
+                            .flatten()
+                    });
+                if let Some(label) = label {
+                    line.text.push_str(label);
+                    let range = out_start..line.text.len();
+                    line.tokens
+                        .push((range.clone(), crate::assembly::Kind::Symbol));
+                    links.push((range, offset, role));
+                    named.push(offset);
+                } else {
+                    line.text.push_str(slice);
+                    let range = out_start..line.text.len();
+                    line.tokens
+                        .push((range.clone(), crate::assembly::Kind::Number));
+                    if is_known(offset) {
+                        links.push((range, offset, role));
+                    }
+                }
+            }
+            kirin_core::program::OperandPieceKind::Text => {
+                line.push_operands(slice);
+            }
+        }
+        cursor = end;
+    }
+    if cursor != original.len() {
+        return render_instruction_fallback(program, knowledge, instruction, aligned);
+    }
+
+    let mut noted = Vec::new();
+    for reference in references {
+        if !matches!(reference.kind, ReferenceKind::Read | ReferenceKind::Write)
+            || named.contains(&reference.address)
+        {
+            continue;
+        }
+        if let Some(register) = program.peripheral_register(reference.address)
+            && !noted.contains(&reference.address)
+        {
+            noted.push(reference.address);
+            let sep = if noted.len() == 1 { "  ; " } else { ", " };
+            let sep_start = line.text.len();
+            line.text.push_str(sep);
+            line.tokens
+                .push((sep_start..line.text.len(), crate::assembly::Kind::Comment));
+            let name_start = line.text.len();
+            let reg_name = name(program, knowledge, register.address).unwrap_or(&register.name);
+            line.text.push_str(reg_name);
+            let name_range = name_start..line.text.len();
+            line.tokens
+                .push((name_range.clone(), crate::assembly::Kind::Comment));
+            if program.regions.iter().any(|r| r.contains(register.address)) {
+                links.push((name_range, register.address, AddressRole::Deref));
+            }
+            let offset = reference.address - register.address;
+            if offset > 0 {
+                let off_start = line.text.len();
+                line.text.push_str(&format!("+0x{offset:x}"));
+                line.tokens
+                    .push((off_start..line.text.len(), crate::assembly::Kind::Comment));
+            }
+        }
+    }
+    links.sort_by_key(|(range, _, _)| range.start);
+    RenderedInstruction { line, links }
+}
+
+fn render_instruction_fallback(
+    program: &Program,
+    knowledge: Option<&Knowledge>,
+    instruction: &kirin_core::program::Instruction,
+    aligned: bool,
+) -> RenderedInstruction {
+    let displayed = operands(
+        program,
+        knowledge,
+        instruction.address,
+        &instruction.operands,
+        instruction.target,
+    );
+    let line = crate::assembly::instruction(&instruction.mnemonic, &displayed, aligned);
+    let links = reference_ranges(program, knowledge, instruction, &line)
+        .into_iter()
+        .map(|(range, target)| {
+            let role = if instruction.target == Some(target) {
+                AddressRole::Code
+            } else {
+                AddressRole::Data
+            };
+            (range, target, role)
+        })
+        .collect();
+    RenderedInstruction { line, links }
+}
+
 /// Returns the clickable ranges in the rendered `line` of `instruction` and their targets.
 ///
 /// Each range must match an analysis fact, which is either the analysis target or a memory
@@ -494,12 +690,7 @@ mod tests {
         program.instructions[index].reference_kind = ReferenceKind::Call;
         assert_eq!(shown(&program), "qword ptr [write]");
         let instruction = &program.instructions[index];
-        let line = crate::assembly::instruction(
-            &program.architecture,
-            &instruction.mnemonic,
-            &shown(&program),
-            true,
-        );
+        let line = crate::assembly::instruction(&instruction.mnemonic, &shown(&program), true);
         let ranges = reference_ranges(&program, None, instruction, &line);
         assert_eq!(ranges.len(), 1);
         assert_eq!(&line.text[ranges[0].0.clone()], "write");
@@ -518,7 +709,6 @@ mod tests {
             .clone();
         let render = |instruction: &kirin_core::program::Instruction| {
             crate::assembly::instruction(
-                &program.architecture,
                 &instruction.mnemonic,
                 &named_operands(
                     &program,
@@ -631,5 +821,73 @@ mod tests {
                 .operands,
             "0x1012".into()
         );
+    }
+
+    #[test]
+    fn render_instruction_keeps_register_tokens_and_address_roles_with_symbols() {
+        use kirin_core::program::{MemoryReference, OperandPiece, OperandPieceKind};
+        let mut program = kirin_core::program::sample();
+        // A RISC-V architecture is not handled by the text tokenizer's register table.
+        program.architecture = "RISCV:LE:64:default".into();
+        program.labels.insert(0x2000, "greeting".into());
+        let mut instruction = program.instructions[0].clone();
+        instruction.mnemonic = "ld".into();
+        instruction.operands = "a0, [0x2000], 0x2000".into();
+        instruction.target = None;
+        instruction.memory_references = vec![MemoryReference {
+            address: 0x2000,
+            kind: ReferenceKind::Read,
+            size: 8,
+        }]
+        .into();
+        let pieces = [
+            OperandPiece {
+                start: 0,
+                end: 2,
+                kind: OperandPieceKind::Register {
+                    offset: 0x50,
+                    size: 8,
+                },
+            },
+            OperandPiece {
+                start: 2,
+                end: 5,
+                kind: OperandPieceKind::Text,
+            },
+            OperandPiece {
+                start: 5,
+                end: 11,
+                kind: OperandPieceKind::Address {
+                    offset: 0x2000,
+                    code: false,
+                    deref: true,
+                },
+            },
+            OperandPiece {
+                start: 11,
+                end: 14,
+                kind: OperandPieceKind::Text,
+            },
+            OperandPiece {
+                start: 14,
+                end: 20,
+                kind: OperandPieceKind::Constant { value: 0x2000 },
+            },
+        ];
+
+        instruction.operand_pieces = kirin_core::encoding::OperandPieces::encode(&pieces);
+
+        let rendered = render_instruction(&program, None, &instruction, false);
+        assert_eq!(rendered.line.text, "ld a0, [greeting], 0x2000");
+        // The RISC-V register remains tokenized as a Register despite symbol substitution.
+        assert!(rendered.line.tokens.iter().any(|(range, kind)| {
+            *kind == crate::assembly::Kind::Register && &rendered.line.text[range.clone()] == "a0"
+        }));
+        // Only the Address piece is clickable; the Constant with the same value is not.
+        assert_eq!(rendered.links.len(), 1);
+        let (range, target, role) = &rendered.links[0];
+        assert_eq!(&rendered.line.text[range.clone()], "greeting");
+        assert_eq!(*target, 0x2000);
+        assert_eq!(*role, AddressRole::Deref);
     }
 }

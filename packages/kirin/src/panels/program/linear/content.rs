@@ -356,15 +356,38 @@ fn body(source: &Source, row: &Row) -> Option<Body> {
             operands,
             target,
             ..
-        } => (
-            assembly::instruction(
-                &program.architecture,
-                mnemonic,
-                &kirin_app::symbols::operands(program, knowledge, address, operands, *target),
-                true,
-            ),
-            None,
-        ),
+        } => {
+            if let Ok(index) = program
+                .instructions
+                .binary_search_by_key(&address, |instruction| instruction.address)
+            {
+                let rendered = kirin_app::symbols::render_instruction(
+                    program,
+                    knowledge,
+                    &program.instructions[index],
+                    true,
+                );
+                let links: Vec<_> = rendered
+                    .links
+                    .into_iter()
+                    .map(|(range, target, _)| (range, target))
+                    .collect();
+                let imported: Vec<_> = links
+                    .iter()
+                    .filter(|(_, target)| {
+                        matches!(
+                            kirin_app::linkage::at(program, *target),
+                            Some(kirin_app::linkage::Link::Import(_))
+                        )
+                    })
+                    .map(|(range, _)| range.clone())
+                    .collect();
+                return Some((rendered.line, links, imported));
+            }
+            let displayed =
+                kirin_app::symbols::operands(program, knowledge, address, operands, *target);
+            (assembly::instruction(mnemonic, &displayed, true), None)
+        }
         Row::Function { name: original, .. }
         | Row::Item {
             label: original, ..

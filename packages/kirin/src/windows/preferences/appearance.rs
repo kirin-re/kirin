@@ -232,7 +232,20 @@ fn FontItem(monospace: bool) -> impl IntoView {
 /// Shows one listing line in the code font, colored as in the listing.
 #[component]
 fn CodePreview() -> impl IntoView {
-    let line = assembly::instruction("x86_64", "mov", "rax, [rbp + 0x10]  // 0O 1Il", false);
+    let line = assembly::Line {
+        text: "mov rax, [rbp + 0x10]  // 0O 1Il".to_owned(),
+        tokens: vec![
+            (0..3, Kind::Mnemonic),
+            (4..7, Kind::Register),
+            (7..8, Kind::Punctuation),
+            (9..10, Kind::Punctuation),
+            (10..13, Kind::Register),
+            (14..15, Kind::Punctuation),
+            (16..20, Kind::Number),
+            (20..21, Kind::Punctuation),
+            (23..32, Kind::Comment),
+        ],
+    };
     // Text between tokens is joined to the token after it. zgui drops a run that consists only of
     // spaces, as well as spaces at the end of a run, so a gap never stands alone.
     let mut spans: Vec<(String, Option<Kind>)> = Vec::new();

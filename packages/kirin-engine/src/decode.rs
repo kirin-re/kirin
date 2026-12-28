@@ -4,11 +4,15 @@
 //! window is then lifted with the walk that `raw-pcode` itself uses
 //! (`kuna_cli::kirin::Window::walk`).
 
+use kirin_core::encoding::OperandPieces;
+use kirin_core::program::{OperandPiece, OperandPieceKind};
 use kirin_engine_protocol::{
     DecodeError, Input, Instruction, Lifted, Op, Opcode, PlainInstruction, Stop, Varnode, Window,
 };
 use kuna_cli::kirin::CodeImage;
-use kuna_console::engine::{ConsoleProgram, RawPcodeVarnode};
+use kuna_console::engine::{
+    ConsoleProgram, OperandPiece as KunaOperandPiece, PieceKind, RawPcodeVarnode,
+};
 use kuna_num::opcodes::{OpCode, get_opcode};
 
 /// Program loaded once for lifting and disassembling code windows.
@@ -123,14 +127,19 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window) -> Lifted {
                 });
                 inputs.extend(op.inputs.iter().map(|v| spaces.varnode(v)));
             }
+            let address = window.address(instruction.offset);
+            let operand_pieces = OperandPieces::encode(&operand_pieces(instruction.pieces))
+                .as_bytes()
+                .to_vec();
             instructions.push(Instruction {
-                address: window.address(instruction.offset),
+                address,
                 bytes: instruction.bytes,
                 mnemonic: instruction.mnemonic,
                 operands: instruction.operands,
                 ops: u32::try_from(instruction.ops.len())
                     .expect("an instruction has fewer than 2^32 p-code operations"),
                 context_commits,
+                operand_pieces,
             });
         },
     );
@@ -153,6 +162,35 @@ fn lift(prog: &ConsoleProgram, window: &kuna_cli::kirin::Window) -> Lifted {
         truncated: walked.truncated,
         notes: walked.notes,
     }
+}
+
+fn operand_pieces(raw: Vec<KunaOperandPiece>) -> Vec<OperandPiece> {
+    raw.into_iter()
+        .map(|piece| {
+            let start = u16::try_from(piece.span.start).ok()?;
+            let end = u16::try_from(piece.span.end).ok()?;
+            let kind = match piece.kind {
+                PieceKind::Text => OperandPieceKind::Text,
+                PieceKind::Register { offset, size, .. } => {
+                    OperandPieceKind::Register { offset, size }
+                }
+                PieceKind::Constant { value, .. } => OperandPieceKind::Constant { value },
+                PieceKind::Address {
+                    offset,
+                    code,
+                    deref,
+                    ..
+                } => OperandPieceKind::Address {
+                    offset,
+                    code,
+                    deref,
+                },
+                _ => OperandPieceKind::Text,
+            };
+            Some(OperandPiece { start, end, kind })
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
 }
 
 // Maps the name of an operation in raw p-code to the protocol opcode. The match has no fallback, so

@@ -130,6 +130,7 @@ mod tests {
             reference_kind: ReferenceKind::Call,
             memory_references: Default::default(),
             filler: false,
+            operand_pieces: Default::default(),
         };
         assert_eq!(call_target(&program, &call("blx")), None);
         program.architecture = "ARM:LE:32:v8:default".into();

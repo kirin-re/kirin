@@ -183,6 +183,7 @@ mod tests {
             operands: String::new(),
             ops,
             context_commits,
+            operand_pieces: Default::default(),
         }
     }
 

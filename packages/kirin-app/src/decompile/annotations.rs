@@ -417,7 +417,9 @@ fn type_annotations(
         .copied()
         .filter(|&address| {
             !typed.contains_key(&address)
-                && !strings.iter().any(|(string_addr, _)| *string_addr == address)
+                && !strings
+                    .iter()
+                    .any(|(string_addr, _)| *string_addr == address)
                 && !(program.debug.from_kirin() && program.debug.globals.contains_key(&address))
                 && program.functions.starting_at(address).is_none()
         })

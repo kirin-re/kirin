@@ -32,6 +32,7 @@ pub(crate) struct Instruction {
     /// Number of decoding context writes that the instruction committed (e.g. by a Thumb
     /// `it`).
     pub context_commits: u32,
+    pub operand_pieces: kirin_core::encoding::OperandPieces,
 }
 
 /// P-code operation.
@@ -198,6 +199,9 @@ impl Listing {
                     operands: instruction.operands,
                     ops,
                     context_commits: instruction.context_commits,
+                    operand_pieces: kirin_core::encoding::OperandPieces::from_bytes(
+                        &instruction.operand_pieces,
+                    ),
                 })
             })
             .collect::<crate::Result<_>>()?;
@@ -586,6 +590,7 @@ mod tests {
             operands: String::new(),
             ops,
             context_commits: 0,
+            operand_pieces: Vec::new(),
         };
         let op = |inputs| protocol::Op {
             opcode: Opcode::Copy,
@@ -659,6 +664,7 @@ mod tests {
             operands: String::new(),
             ops,
             context_commits: 0,
+            operand_pieces: Default::default(),
         }
     }
 }

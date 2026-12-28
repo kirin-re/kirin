@@ -680,6 +680,9 @@ pub struct Instruction {
     /// For example, a Thumb `it` instruction commits the condition for the next instructions. An
     /// instruction with no p-code and no commits does nothing.
     pub context_commits: u32,
+
+    /// Compact encoded operand pieces tiling `operands` ([`kirin_core::encoding::OperandPieces`]).
+    pub operand_pieces: Vec<u8>,
 }
 
 /// Code unit that failed to decode.

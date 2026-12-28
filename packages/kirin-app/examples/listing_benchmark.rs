@@ -47,6 +47,7 @@ fn main() {
             reference_kind: Default::default(),
             memory_references: Default::default(),
             filler: false,
+            operand_pieces: Default::default(),
         })
         .collect();
     let started = Instant::now();

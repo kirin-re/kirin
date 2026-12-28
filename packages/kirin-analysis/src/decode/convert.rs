@@ -67,6 +67,7 @@ pub(crate) fn convert(
             memory_references: memory_references.into(),
             reference_kind,
             filler,
+            operand_pieces: instruction.operand_pieces,
         },
         flow,
     ))
@@ -232,6 +233,7 @@ pub(crate) fn split_bundles(
                     memory_references: Default::default(),
                     // A delay slot always runs, so it never fills space.
                     filler: false,
+                    operand_pieces: Default::default(),
                 };
                 out.push((instruction, flow::Flow::Next));
                 out.push((slot, flow));

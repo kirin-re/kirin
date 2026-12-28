@@ -185,6 +185,49 @@ pub struct Instruction {
     /// it, as with x86 `int3` and ARM `udf`.
     #[serde(default)]
     pub filler: bool,
+
+    /// Compact encoded operand pieces tiling `operands`.
+    #[serde(default)]
+    pub operand_pieces: crate::encoding::OperandPieces,
+}
+
+/// Byte span and kind of one piece of an instruction's operand text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperandPiece {
+    /// Byte start offset within [`Instruction::operands`].
+    pub start: u16,
+    /// Byte end offset within [`Instruction::operands`].
+    pub end: u16,
+    /// What the piece denotes.
+    pub kind: OperandPieceKind,
+}
+
+/// Category of an [`OperandPiece`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OperandPieceKind {
+    /// Literal text such as punctuation, size keywords, or condition names.
+    Text,
+    /// Register name as printed by SLEIGH, with its register-space storage.
+    Register {
+        /// Byte offset within the processor's `"register"` address space.
+        offset: u64,
+        /// Register width in bytes.
+        size: u32,
+    },
+    /// Scalar immediate encoded by the instruction.
+    Constant {
+        /// SLEIGH's signed 64-bit constant value.
+        value: i64,
+    },
+    /// Memory or branch target address.
+    Address {
+        /// Target byte offset.
+        offset: u64,
+        /// If true, the address refers to code rather than data.
+        code: bool,
+        /// If true, the instruction dereferences the address.
+        deref: bool,
+    },
 }
 
 impl Instruction {
@@ -899,6 +942,7 @@ pub fn sample() -> Program {
             _ => ReferenceKind::Unknown,
         },
         filler: mnemonic == "nop",
+        operand_pieces: Default::default(),
     };
     // The reference walk reports jumps as `Branch`, whether or not they are conditional.
     let walked = |source, target, kind| InstructionReference {

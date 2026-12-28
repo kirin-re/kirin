@@ -304,39 +304,30 @@ impl Graph {
                     }
                     let offset = height;
                     height += INSTRUCTION_HEIGHT;
-                    let mut assembly = crate::assembly::instruction(
-                        &program.architecture,
-                        &instruction.mnemonic,
-                        &crate::symbols::operands(
-                            program,
-                            knowledge,
-                            instruction.address,
-                            &instruction.operands,
-                            instruction.target,
-                        ),
-                        false,
-                    );
+                    let mut rendered =
+                        crate::symbols::render_instruction(program, knowledge, instruction, false);
                     if let Some(comment) = knowledge.and_then(|k| {
                         k.value(
                             &program.location(instruction.address),
                             crate::knowledge::Property::Comment,
                         )
                     }) {
-                        let start = assembly.text.len();
-                        assembly.text.push_str(&format!(
+                        let start = rendered.line.text.len();
+                        rendered.line.text.push_str(&format!(
                             "  ; {}",
                             crate::knowledge::annotation_preview(comment)
                         ));
-                        assembly
-                            .tokens
-                            .push((start..assembly.text.len(), crate::assembly::Kind::Comment));
+                        rendered.line.tokens.push((
+                            start..rendered.line.text.len(),
+                            crate::assembly::Kind::Comment,
+                        ));
                     }
-                    let links = crate::symbols::reference_ranges(
-                        program,
-                        knowledge,
-                        instruction,
-                        &assembly,
-                    );
+                    let links = rendered
+                        .links
+                        .into_iter()
+                        .map(|(range, target, _)| (range, target))
+                        .collect();
+                    let assembly = rendered.line;
                     lines.push(InstructionLine {
                         index,
                         offset,

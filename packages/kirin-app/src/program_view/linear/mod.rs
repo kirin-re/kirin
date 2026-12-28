@@ -1531,6 +1531,7 @@ mod tests {
                 reference_kind: ReferenceKind::Unknown,
                 memory_references: Default::default(),
                 filler: false,
+                operand_pieces: Default::default(),
             });
             address += length;
         }

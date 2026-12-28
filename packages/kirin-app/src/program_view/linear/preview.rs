@@ -101,7 +101,6 @@ fn row_text(
             target,
             ..
         } => assembly::instruction(
-            &program.architecture,
             mnemonic,
             &crate::symbols::operands(program, knowledge, *address, operands, *target),
             true,
@@ -117,7 +116,7 @@ fn row_text(
         ),
         Row::Undefined { start, end } => {
             let bytes = crate::program_view::linear::bytes::row(program, *start, end - start);
-            assembly::instruction("", "", &bytes.hex, false)
+            assembly::instruction("", &bytes.hex, false)
         }
         Row::Padding { start, end, fill } => assembly::Line {
             text: crate::program_view::linear::text::padding_text(*start, *end, fill),
