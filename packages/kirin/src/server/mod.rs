@@ -953,7 +953,7 @@ async fn ui_import_binary(request: ImportBinaryRequest) -> Result<ImportBinaryRe
                 })
             }),
             analysis_started: false,
-            analysis_completed: !crate::analysis::runs::running(&first_image),
+            analysis_completed: !crate::analysis::runs::running_untracked(&first_image),
             analysis_error: None,
         });
     }
@@ -1052,7 +1052,7 @@ async fn ui_import_binary(request: ImportBinaryRequest) -> Result<ImportBinaryRe
             loop {
                 let mut still_running = false;
                 for img in &images {
-                    match crate::analysis::runs::run(img) {
+                    match crate::analysis::runs::run_untracked(img) {
                         Some(crate::analysis::runs::RunState::Running) => {
                             still_running = true;
                         }
@@ -1190,7 +1190,7 @@ async fn ui_analyze_program(
     request: AnalyzeProgramRequest,
 ) -> Result<AnalysisStatusResult, String> {
     if matches!(
-        crate::analysis::runs::run(image),
+        crate::analysis::runs::run_untracked(image),
         Some(crate::analysis::runs::RunState::Running)
     ) {
         return Err(format!("Analysis is already running for `{image}`"));
@@ -1258,7 +1258,7 @@ async fn ui_analyze_program(
         crate::analysis::runs::start(vec![target], choice);
         if request.wait {
             while matches!(
-                crate::analysis::runs::run(image),
+                crate::analysis::runs::run_untracked(image),
                 Some(crate::analysis::runs::RunState::Running)
             ) {
                 tasks::sleep(Duration::from_millis(50)).await;
@@ -1278,7 +1278,7 @@ async fn ui_analyze_program(
 
 fn ui_analysis_status(image: &str) -> Result<AnalysisStatusResult, String> {
     let snap = ui_snapshot(Some(image))?;
-    let (running, failed) = match crate::analysis::runs::run(&snap.program_id) {
+    let (running, failed) = match crate::analysis::runs::run_untracked(&snap.program_id) {
         Some(crate::analysis::runs::RunState::Running) => (true, None),
         Some(crate::analysis::runs::RunState::Failed(err)) => (false, Some(err)),
         None => (false, None),
@@ -1314,7 +1314,7 @@ async fn ui_edit_knowledge(image: &str, edit: KnowledgeEditFn) -> Result<u64, St
 }
 
 fn ui_cancel_analysis(image: &str) -> Result<bool, String> {
-    let was_running = crate::analysis::runs::running(image);
+    let was_running = crate::analysis::runs::running_untracked(image);
     if was_running {
         crate::analysis::runs::cancel(image);
     }

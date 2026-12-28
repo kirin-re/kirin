@@ -153,14 +153,21 @@ pub fn baseline(program_id: &str) -> Option<Arc<Program>> {
         })
 }
 
+fn read_run(r: &BTreeMap<String, Run>, program_id: &str) -> Option<RunState> {
+    r.get(program_id).map(|run| match run {
+        Run::Running { .. } => RunState::Running,
+        Run::Failed(error) => RunState::Failed(error.clone()),
+    })
+}
+
 /// Returns the analysis run of `image` while it runs or after it fails.
 pub fn run(program_id: &str) -> Option<RunState> {
-    runs().with(|r| {
-        r.get(program_id).map(|run| match run {
-            Run::Running { .. } => RunState::Running,
-            Run::Failed(error) => RunState::Failed(error.clone()),
-        })
-    })
+    runs().with(|r| read_run(r, program_id))
+}
+
+/// Returns the analysis run of `image` without subscribing to changes.
+pub fn run_untracked(program_id: &str) -> Option<RunState> {
+    runs().with_untracked(|r| read_run(r, program_id))
 }
 
 /// Returns `true` while `image` is being analyzed.
@@ -168,7 +175,8 @@ pub fn running(program_id: &str) -> bool {
     runs().with(|r| matches!(r.get(program_id), Some(Run::Running { .. })))
 }
 
-fn running_untracked(program_id: &str) -> bool {
+/// Returns `true` while `image` is being analyzed without subscribing to changes.
+pub fn running_untracked(program_id: &str) -> bool {
     runs().with_untracked(|r| matches!(r.get(program_id), Some(Run::Running { .. })))
 }
 
