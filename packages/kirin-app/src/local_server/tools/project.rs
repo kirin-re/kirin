@@ -570,7 +570,10 @@ fn handle_get_context(state: &ServerState) -> Result<Value, ToolError> {
 
 fn handle_navigate(args: &Value, state: &ServerState) -> Result<Value, ToolError> {
     let program_id = args.get("program_id").and_then(Value::as_str);
-    let snap = state.bridge.snapshot(program_id).map_err(ToolError::Failed)?;
+    let snap = state
+        .bridge
+        .snapshot(program_id)
+        .map_err(ToolError::Failed)?;
     let address = resolve_required_address(args, "address", &snap)?;
     let res = state
         .bridge

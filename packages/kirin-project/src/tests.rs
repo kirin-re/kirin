@@ -361,8 +361,12 @@ fn saving_writes_a_complete_copy_atomically() {
     let path = Database::new();
     let bytes = b"binary bytes".to_vec();
     let main = source(&bytes, "main");
-    let mut store =
-        Store::create(&path.0, &[(main.clone(), &bytes)], &[program_for("a", &main)]).unwrap();
+    let mut store = Store::create(
+        &path.0,
+        &[(main.clone(), &bytes)],
+        &[program_for("a", &main)],
+    )
+    .unwrap();
     store
         .commit(
             0,
@@ -408,8 +412,12 @@ fn saving_over_existing_project_updates_in_place_without_replacing_file() {
     let path = Database::new();
     let bytes = vec![0x5au8; 256 * 1024];
     let main = source(&bytes, "main");
-    let mut store =
-        Store::create(&path.0, &[(main.clone(), &bytes)], &[program_for("a", &main)]).unwrap();
+    let mut store = Store::create(
+        &path.0,
+        &[(main.clone(), &bytes)],
+        &[program_for("a", &main)],
+    )
+    .unwrap();
     let saved = Database::new();
     store.save_to(&saved.0).unwrap();
 

@@ -125,7 +125,12 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
         [_, "summary"] => {
             let info = tools::dispatch("program_info", &json!({ "program_id": program_id }), state)
                 .map_err(|e| e.to_string())?;
-            let status = tools::dispatch("analysis_status", &json!({ "program_id": program_id }), state).ok();
+            let status = tools::dispatch(
+                "analysis_status",
+                &json!({ "program_id": program_id }),
+                state,
+            )
+            .ok();
             let body = json!({
                 "program": info,
                 "analysis": status,
@@ -186,8 +191,12 @@ pub(crate) fn read_resource(uri: &str, state: &ServerState) -> Result<Value, Str
             Ok(text_content(uri, "application/json", pretty_json(&val)))
         }
         [_, "segments"] => {
-            let val = tools::dispatch("list_memory_regions", &json!({ "program_id": program_id }), state)
-                .map_err(|e| e.to_string())?;
+            let val = tools::dispatch(
+                "list_memory_regions",
+                &json!({ "program_id": program_id }),
+                state,
+            )
+            .map_err(|e| e.to_string())?;
             Ok(text_content(uri, "application/json", pretty_json(&val)))
         }
         [_, "function", raw_addr, "decompile"] => {

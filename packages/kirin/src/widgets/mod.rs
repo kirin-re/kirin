@@ -21,7 +21,6 @@ pub mod press;
 pub mod region_editor;
 pub mod scroll;
 pub mod search_bar;
-pub mod search_popover;
 pub mod settings;
 pub mod sidebar_row;
 pub mod table;

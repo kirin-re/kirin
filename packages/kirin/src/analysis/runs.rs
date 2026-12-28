@@ -231,7 +231,9 @@ pub fn start(targets: Vec<Target>, choice: Choice) {
                 return;
             }
             hub.set_progress(id, None);
-            let open = hub.baselines.with_untracked(|b| b.contains_key(&program_id))
+            let open = hub
+                .baselines
+                .with_untracked(|b| b.contains_key(&program_id))
                 || hub
                     .contexts
                     .with_untracked(|c| c.values().any(|c| c.program.id == program_id));
@@ -372,7 +374,10 @@ pub fn apply(targets: Vec<Target>, choice: Choice) {
 pub fn label_by_hand(program_id: String) {
     let hub = App::get().hub;
     hub.projects.update(|p| {
-        if let Some(program) = p.get_mut(&program_id).and_then(|s| s.program_mut(&program_id)) {
+        if let Some(program) = p
+            .get_mut(&program_id)
+            .and_then(|s| s.program_mut(&program_id))
+        {
             program.manual = true;
         }
     });
@@ -411,7 +416,10 @@ async fn record(program_id: String, program: Arc<Program>) {
     };
     let hub = App::get().hub;
     hub.projects.update(|p| {
-        if let Some(recorded) = p.get_mut(&program_id).and_then(|s| s.program_mut(&program_id)) {
+        if let Some(recorded) = p
+            .get_mut(&program_id)
+            .and_then(|s| s.program_mut(&program_id))
+        {
             if let Some(options) = &program.analysis {
                 recorded.analysis = Some(options.clone());
             }

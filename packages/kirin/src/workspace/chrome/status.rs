@@ -35,7 +35,6 @@ pub fn StatusSegment(
     #[prop(default = StatusSide::Left)] side: StatusSide,
     #[prop(default = false)] interactive: bool,
     #[prop(default = false)] fixed: bool,
-    #[prop(into, optional)] class: Classes,
     children: Children,
 ) -> impl IntoView {
     let base = match (side, interactive, fixed) {
@@ -57,7 +56,7 @@ pub fn StatusSegment(
         }
     };
     view! {
-        row(class = base, class = class) {
+        row(class = base) {
             {children.into_view_once()}
         }
     }

@@ -654,7 +654,10 @@ fn ui_navigate(requested_image: Option<&str>, address: u64) -> Result<NavigateRe
         .ok_or_else(|| format!("No open program view found for `{image}`"))?;
 
     crate::panels::program::navigate(panel_id, address);
-    Ok(NavigateResult { program_id: image, address })
+    Ok(NavigateResult {
+        program_id: image,
+        address,
+    })
 }
 
 async fn ui_commit_batch(image: &str, batch: Batch) -> Result<CommitResult, String> {
@@ -932,10 +935,7 @@ async fn ui_import_binary(request: ImportBinaryRequest) -> Result<ImportBinaryRe
         return Err("No programs were imported from the file.".into());
     }
 
-    let images: Vec<String> = prepared
-        .iter()
-        .map(|p| p.view.program.id.clone())
-        .collect();
+    let images: Vec<String> = prepared.iter().map(|p| p.view.program.id.clone()).collect();
     let first_image = images[0].clone();
 
     let already_open = App::current().is_some_and(|app| {

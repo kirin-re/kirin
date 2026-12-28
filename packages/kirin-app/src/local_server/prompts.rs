@@ -304,7 +304,10 @@ fn prompt_explain_call_chain(
     ))
 }
 
-fn prompt_audit_dangerous_calls(program_id: Option<&str>, state: &ServerState) -> Result<Value, String> {
+fn prompt_audit_dangerous_calls(
+    program_id: Option<&str>,
+    state: &ServerState,
+) -> Result<Value, String> {
     let imports = tools::dispatch(
         "list_imports",
         &with_program_id(json_map(&[("limit", json!(500))]), program_id),

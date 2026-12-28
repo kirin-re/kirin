@@ -491,7 +491,11 @@ pub fn export_file_name(program: &ProjectProgram) -> String {
 /// # Errors
 ///
 /// Returns a message if the image or its source is missing or writing `destination` fails.
-pub fn export_program(knowledge: &Knowledge, image: &str, destination: &Path) -> Result<(), String> {
+pub fn export_program(
+    knowledge: &Knowledge,
+    image: &str,
+    destination: &Path,
+) -> Result<(), String> {
     let store = Store::open(knowledge.project_path()).map_err(|e| store_error_text(&e))?;
     let snapshot = store.snapshot().map_err(|e| store_error_text(&e))?;
     let record = snapshot
@@ -1185,10 +1189,7 @@ mod tests {
 
         assert_eq!(
             programs,
-            [
-                (first.id.clone(), None),
-                (raw.id.clone(), Some(settings))
-            ]
+            [(first.id.clone(), None), (raw.id.clone(), Some(settings))]
         );
 
         discard(&opened.knowledge);

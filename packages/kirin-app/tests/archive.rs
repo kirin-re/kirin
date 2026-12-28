@@ -114,7 +114,7 @@ fn archive_members_share_one_project_across_reopening() {
     let reopened = project::open(&file).unwrap();
     assert_eq!(
         project::programs_of(&file).unwrap(),
-        [one.program.image.clone(), two.program.image.clone()]
+        [one.program.id.clone(), two.program.id.clone()]
     );
 
     let members: Vec<_> = reopened.programs.iter().map(|p| p.member.clone()).collect();
@@ -127,7 +127,7 @@ fn archive_members_share_one_project_across_reopening() {
         let analysis = request
             .analyze(&loaded.program, &loaded.source, &options)
             .unwrap();
-        assert_eq!(analysis.program.image, expected.program.image);
+        assert_eq!(analysis.program.id, expected.program.id);
         assert_eq!(
             analysis.program.functions.len(),
             expected.program.functions.len()
@@ -180,12 +180,12 @@ fn archive_members_share_one_project_across_reopening() {
         .unwrap();
 
     assert_eq!(
-        one.program.image,
+        one.program.id,
         request
             .open(Target::File(&root.join("one.o")), &Default::default())
             .unwrap()
             .program
-            .image
+            .id
     );
     assert!(one.program.member.is_none());
     assert!(two.program.functions.iter().any(|f| f.name == "two"));

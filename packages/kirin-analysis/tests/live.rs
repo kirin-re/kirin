@@ -183,7 +183,7 @@ fn real_binary_has_semantic_calls_cfg_strings_and_mapped_gaps() {
         .discover_strings(&mut program, &cancel)
         .unwrap();
     let program = &program;
-    assert!(program.image.starts_with("sha256:"));
+    assert!(program.id.starts_with("sha256:"));
     let file = std::fs::read(&analysis.input).unwrap();
     assert!(!program.memory.is_empty());
 
@@ -602,7 +602,7 @@ fn raw_images_decode_decompile_and_keep_interpretations_separate() {
         let other = engine
             .analyze_raw(&input, &moved, &at(0x8000), &cancel)
             .unwrap();
-        assert_ne!(other.program.image, analysis.program.image);
+        assert_ne!(other.program.id, analysis.program.id);
         assert_eq!(other.program.functions[0].start, 0x8000);
         std::fs::write(&input, vec![0; bytes.len()]).unwrap();
         assert!(
@@ -936,7 +936,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
         Engine::image_identity(&library).unwrap()
     );
     assert_eq!(
-        program.image,
+        program.id,
         Engine::member_identity(&library, "util.o#1").unwrap()
     );
     let greet = program
@@ -1000,7 +1000,7 @@ fn archive_members_load_in_the_engine_layout_with_relocated_bytes() {
     let second = engine
         .analyze_with(&library, Some("util.o#2"), &Default::default(), &cancel)
         .unwrap();
-    assert_ne!(second.program.image, program.image);
+    assert_ne!(second.program.id, program.id);
     assert!(second.program.functions.iter().any(|f| f.name == "twice"));
     assert!(
         engine

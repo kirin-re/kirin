@@ -446,7 +446,10 @@ pub fn rename_program(workspace: Workspace, image: String) {
         .with_body(body)
         .with_choices([
             crate::widgets::dialogs::Choice::normal(tr!("cancel"), || {}),
-            crate::widgets::dialogs::Choice::primary(tr!("workspace-rename-program-action"), submit),
+            crate::widgets::dialogs::Choice::primary(
+                tr!("workspace-rename-program-action"),
+                submit,
+            ),
         ]),
     );
 }
@@ -465,22 +468,20 @@ pub fn export_program(workspace: Workspace, image: String) {
         return;
     };
     Workspaces::get().spawn(workspace.key, async move {
-        let Some(destination) = crate::widgets::dialogs::save_file(
-            crate::widgets::dialogs::SaveFile {
+        let Some(destination) =
+            crate::widgets::dialogs::save_file(crate::widgets::dialogs::SaveFile {
                 title: tr!("workspace-export-program-title"),
                 name: Some(file_name),
                 ..Default::default()
-            },
-        )
-        .await
+            })
+            .await
         else {
             return;
         };
         let display = kirin_app::text::file_name(&destination);
-        let result = blocking(move || {
-            kirin_app::project::export_program(&document, &image, &destination)
-        })
-        .await;
+        let result =
+            blocking(move || kirin_app::project::export_program(&document, &image, &destination))
+                .await;
         let _zone = zgui::reactive::enter_non_reactive_zone();
         match result {
             Ok(()) => workspace.frame.toast(
@@ -552,9 +553,8 @@ pub fn remove_program(workspace: Workspace, image: String) {
                 let project_images = app.hub.projects.with_untracked(|projects| {
                     projects.get(&image).map(|s| s.images()).unwrap_or_default()
                 });
-                ctxs.values().any(|ctx| {
-                    ctx.program.id != image && project_images.contains(&ctx.program.id)
-                })
+                ctxs.values()
+                    .any(|ctx| ctx.program.id != image && project_images.contains(&ctx.program.id))
             });
             let image = image.clone();
             let document = document.clone();

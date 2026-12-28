@@ -179,7 +179,7 @@ pub fn register() {
 }
 
 fn choose_project(workspace: Workspace) {
-    spawn_local(async move {
+    Workspaces::get().spawn(workspace.key, async move {
         let chosen = crate::widgets::dialogs::pick_file(crate::widgets::dialogs::PickFile {
             title: tr!("project-open-dialog-title"),
             filter: Some((

@@ -755,8 +755,14 @@ mod tests {
             .with(inventory, Place::Split(program, Edge::Left))
             .with(decompiler, Place::Split(program, Edge::Right));
 
-        assert_eq!(neighbor_on_side(&state, program, Edge::Left), Some(inventory));
-        assert_eq!(neighbor_on_side(&state, program, Edge::Right), Some(decompiler));
+        assert_eq!(
+            neighbor_on_side(&state, program, Edge::Left),
+            Some(inventory)
+        );
+        assert_eq!(
+            neighbor_on_side(&state, program, Edge::Right),
+            Some(decompiler)
+        );
         assert_eq!(neighbor_on_side(&state, program, Edge::Top), None);
         assert_eq!(neighbor_on_side(&state, program, Edge::Bottom), None);
     }

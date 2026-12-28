@@ -710,13 +710,10 @@ fn SlotEditor(model: StackFrame, column: usize) -> impl IntoView {
             let Some(context) = model.context.get_untracked() else {
                 return Arc::new(TypeTable::default());
             };
-            App::get()
-                .hub
-                .knowledge(&context.program.id)
-                .map_or_else(
-                    || Arc::new(TypeTable::default()),
-                    |k| k.types(&context.program),
-                )
+            App::get().hub.knowledge(&context.program.id).map_or_else(
+                || Arc::new(TypeTable::default()),
+                |k| k.types(&context.program),
+            )
         });
         let type_cell = TypeCell {
             types,

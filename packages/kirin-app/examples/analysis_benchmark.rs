@@ -65,7 +65,7 @@ fn main() {
         .iter()
         .map(|f| (f.start, f.end, f.name.clone()))
         .collect();
-    let image = opened.program.image.clone();
+    let image = opened.program.id.clone();
     let count = opened.program.functions.len();
     let instructions = opened.program.instructions.len();
     let mut program = std::sync::Arc::new(opened.program);

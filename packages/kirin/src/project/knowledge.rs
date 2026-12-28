@@ -56,10 +56,12 @@ pub fn ready(program_id: &str) -> bool {
 ///
 /// Returns `None` if the project is loaded, idle, and has no error.
 pub fn edit_blocker(program_id: &str) -> Option<String> {
-    hub().projects.with(|projects| match projects.get(program_id) {
-        Some(state) => state.blocker(),
-        None => Some(tr!("project-loading")),
-    })
+    hub()
+        .projects
+        .with(|projects| match projects.get(program_id) {
+            Some(state) => state.blocker(),
+            None => Some(tr!("project-loading")),
+        })
 }
 
 /// Returns the same result as [`ready`] without tracking. Listeners and tasks use it.
@@ -74,7 +76,9 @@ pub fn ready_untracked(program_id: &str) -> bool {
 
 /// Returns the knowledge of the project that contains `image` if the project can accept an edit.
 pub fn document(program_id: &str) -> Option<Arc<Knowledge>> {
-    ready_untracked(program_id).then(|| snapshot(program_id)).flatten()
+    ready_untracked(program_id)
+        .then(|| snapshot(program_id))
+        .flatten()
 }
 
 /// Marks the project that contains `image` as busy while an edit is being saved, or clears the
@@ -96,10 +100,7 @@ pub fn set_busy(program_id: &str, busy: bool) {
 /// Does nothing if the program already has a project.
 pub fn ensure(program: Arc<Program>, source: Option<PathBuf>, window: WindowKey) {
     let hub = hub();
-    if hub
-        .projects
-        .with_untracked(|p| p.contains_key(&program.id))
-    {
+    if hub.projects.with_untracked(|p| p.contains_key(&program.id)) {
         return;
     }
     let program_id = program.id.clone();
@@ -368,7 +369,9 @@ pub fn change(
     let Some(document) = document(program_id) else {
         return;
     };
-    let edit = edit(program_id, move || operation(&document, document.revision()));
+    let edit = edit(program_id, move || {
+        operation(&document, document.revision())
+    });
     let program_id = program_id.to_owned();
     tasks::run(async move {
         if let Err(error) = edit.await {

@@ -32,10 +32,10 @@ pub fn export(invocation: &Invocation, kind: SignatureKind) {
         return;
     };
     let program = context.program;
-    let knowledge = app.hub.projects.with_untracked(|p| {
-        p.get(&program.id)
-            .and_then(|state| state.document.clone())
-    });
+    let knowledge = app
+        .hub
+        .projects
+        .with_untracked(|p| p.get(&program.id).and_then(|state| state.document.clone()));
     let extension = match kind {
         SignatureKind::Flirt => "sig",
         SignatureKind::Fid => "fid",

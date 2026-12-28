@@ -116,7 +116,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
     std::fs::rename(&input, root.join("moved.bin")).unwrap();
     let reloaded = project::open(&file).unwrap();
     let source = reloaded.programs[0].source.clone().unwrap();
-    assert_eq!(reloaded.programs[0].image, opened.program.image);
+    assert_eq!(reloaded.programs[0].image, opened.program.id);
     assert_ne!(source, input);
     let settings = reloaded.programs[0].raw.clone().unwrap();
     assert_eq!(settings, raw);
@@ -129,7 +129,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             &Default::default(),
         )
         .unwrap();
-    assert_eq!(reopened.program.image, opened.program.image);
+    assert_eq!(reopened.program.id, opened.program.id);
     assert_eq!(reopened.program.raw_image.as_ref(), Some(&raw));
     assert_eq!(
         reopened.program.memory[0].bytes.as_ref(),
@@ -160,7 +160,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             &Default::default(),
         )
         .unwrap();
-    assert_ne!(other.program.image, opened.program.image);
+    assert_ne!(other.program.id, opened.program.id);
 
     // A second file supplies the bytes for the 0x9000 region in the same import.
     let rom = root.join("rom.bin");
@@ -203,7 +203,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             &Default::default(),
         )
         .unwrap();
-    assert_ne!(both.program.image, opened.program.image);
+    assert_ne!(both.program.id, opened.program.id);
     let block = both
         .program
         .memory
@@ -231,7 +231,7 @@ fn raw_import_survives_cache_loss_and_memory_edits() {
             &Default::default(),
         )
         .unwrap();
-    assert_eq!(rerun.program.image, both.program.image);
+    assert_eq!(rerun.program.id, both.program.id);
     let block = rerun
         .program
         .memory

@@ -124,9 +124,11 @@ pub fn open_images() -> Vec<String> {
 pub async fn already_open(file: PathBuf) -> Option<String> {
     let open = open_images();
     zgui::reactive::blocking(move || {
-        project::programs_of(&file)
-            .ok()
-            .and_then(|images| images.into_iter().find(|program_id| open.contains(program_id)))
+        project::programs_of(&file).ok().and_then(|images| {
+            images
+                .into_iter()
+                .find(|program_id| open.contains(program_id))
+        })
     })
     .await
 }
@@ -140,7 +142,9 @@ pub async fn open(load: Load, request: OpenRequest) -> Result<Opening, String> {
     let open = open_images();
     zgui::reactive::blocking(move || {
         if let Ok(images) = project::programs_of(&load.path())
-            && let Some(program_id) = images.into_iter().find(|program_id| open.contains(program_id))
+            && let Some(program_id) = images
+                .into_iter()
+                .find(|program_id| open.contains(program_id))
         {
             return Ok(Opening::AlreadyOpen(program_id));
         }
@@ -279,7 +283,10 @@ pub async fn save(program_id: String, choose: bool, here: Option<WindowId>) -> O
 
 /// Saves the project containing `image` to `file` (or its current file when `None`) without
 /// opening a file picker dialog.
-pub async fn save_to_path(program_id: String, file: Option<PathBuf>) -> Result<(Saved, u64), String> {
+pub async fn save_to_path(
+    program_id: String,
+    file: Option<PathBuf>,
+) -> Result<(Saved, u64), String> {
     let core = App::get();
     let state = core.hub.projects.with_untracked(|p| {
         p.get(&program_id)
@@ -392,10 +399,10 @@ pub fn recent_label(program_id: &str, file: &Path, source: Option<&Path>) -> (St
 
 /// Returns whether the project that contains `image` has unsaved changes and its title.
 pub fn modified(program_id: &str) -> Option<(bool, String)> {
-    App::get()
-        .hub
-        .projects
-        .with_untracked(|p| p.get(program_id).map(|state| (state.modified(), state.title())))
+    App::get().hub.projects.with_untracked(|p| {
+        p.get(program_id)
+            .map(|state| (state.modified(), state.title()))
+    })
 }
 
 /// Returns the image and title of each project with unsaved changes. Quitting shows a prompt for

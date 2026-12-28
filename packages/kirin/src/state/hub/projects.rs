@@ -44,7 +44,9 @@ pub enum Status {
 impl State {
     /// Returns the program `image` of the project, or `None` if the project has no such program.
     pub fn program(&self, program_id: &str) -> Option<&ProjectProgram> {
-        self.programs.iter().find(|program| program.image == program_id)
+        self.programs
+            .iter()
+            .find(|program| program.image == program_id)
     }
 
     /// Returns the program `image` of the project so that the caller can change its project record.
@@ -103,7 +105,9 @@ pub struct Projects(Vec<State>);
 
 impl Projects {
     pub fn get(&self, program_id: &str) -> Option<&State> {
-        self.0.iter().find(|state| state.program(program_id).is_some())
+        self.0
+            .iter()
+            .find(|state| state.program(program_id).is_some())
     }
     pub fn get_mut(&mut self, program_id: &str) -> Option<&mut State> {
         self.0

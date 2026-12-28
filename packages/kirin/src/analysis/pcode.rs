@@ -71,8 +71,9 @@ fn current_program(program_id: &str) -> Option<Arc<Program>> {
                 .map(|c| c.program.clone())
         })
         .or_else(|| {
-            hub.baselines
-                .with_untracked(|baselines| baselines.get(program_id).map(|b| b.view.program.clone()))
+            hub.baselines.with_untracked(|baselines| {
+                baselines.get(program_id).map(|b| b.view.program.clone())
+            })
         })
 }
 

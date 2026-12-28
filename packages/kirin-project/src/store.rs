@@ -880,18 +880,16 @@ fn copy_source(src: &Connection, dest: &Connection, source: &SourceFile) -> Resu
 }
 
 fn sources(c: &Connection) -> Result<Vec<SourceFile>> {
-    Ok(
-        c.prepare("SELECT id,name,size FROM sources ORDER BY id")?
-            .query_map([], |r| {
-                Ok(SourceFile {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    size: u64::try_from(r.get::<_, i64>(2)?)
-                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?,
-    )
+    Ok(c.prepare("SELECT id,name,size FROM sources ORDER BY id")?
+        .query_map([], |r| {
+            Ok(SourceFile {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                size: u64::try_from(r.get::<_, i64>(2)?)
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
 fn configure(c: &Connection) -> Result<()> {

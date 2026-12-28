@@ -168,7 +168,10 @@ pub(crate) fn remove(program_id: &str) -> Option<impl Send + 'static> {
     if let Some(state) = &state {
         state.cancel();
     }
-    let result = if service.results.with_untracked(|r| r.contains_key(program_id)) {
+    let result = if service
+        .results
+        .with_untracked(|r| r.contains_key(program_id))
+    {
         let mut result = None;
         service.results.update(|r| result = r.remove(program_id));
         result
@@ -283,7 +286,12 @@ pub(crate) fn refresh(program_id: &str) {
     });
 }
 
-fn publish(program_id: &str, request_id: u64, key: (u64, u64), result: Result<Arc<Prepared>, String>) {
+fn publish(
+    program_id: &str,
+    request_id: u64,
+    key: (u64, u64),
+    result: Result<Arc<Prepared>, String>,
+) {
     let app = App::get();
     let service = app.classification;
     let hub = app.hub;

@@ -517,7 +517,12 @@ pub(super) fn try_dispatch(
                         })?;
                     results.push(res);
                 }
-                commit_session(&snap.program_id, session, json!({ "results": results }), state)
+                commit_session(
+                    &snap.program_id,
+                    session,
+                    json!({ "results": results }),
+                    state,
+                )
             })
         }
         _ => return None,

@@ -147,7 +147,9 @@ impl Decode {
         program_id: &str,
         analysis: &BackgroundAnalysis,
     ) -> Option<Arc<kirin_app::analysis::decode::inputs::Prepared>> {
-        if analysis.progress().paused || crate::analysis::classification::running_untracked(program_id) {
+        if analysis.progress().paused
+            || crate::analysis::classification::running_untracked(program_id)
+        {
             return None;
         }
         // Interactive decompiling and editing take priority over the next batch.
@@ -306,9 +308,10 @@ pub fn source(program_id: &str) -> Option<PathBuf> {
         .states
         .with_value(|s| s.get(program_id).and_then(|s| s.source.clone()))
         .or_else(|| {
-            app.hub
-                .projects
-                .with_untracked(|p| p.get(program_id).and_then(|s| s.program(program_id)?.source.clone()))
+            app.hub.projects.with_untracked(|p| {
+                p.get(program_id)
+                    .and_then(|s| s.program(program_id)?.source.clone())
+            })
         })
 }
 
@@ -467,7 +470,10 @@ pub fn cancel_unused(program_id: &str) {
     set_decoding(decode.hub, program_id, false);
     let classification = crate::analysis::classification::remove(program_id);
     let mut baseline = None;
-    decode.hub.baselines.update(|b| baseline = b.remove(program_id));
+    decode
+        .hub
+        .baselines
+        .update(|b| baseline = b.remove(program_id));
     let source = state.as_ref().and_then(|s| s.source.clone());
     tasks::run(async move {
         zgui::reactive::blocking(move || {
@@ -540,11 +546,10 @@ pub(crate) fn refresh(program_id: &str, priority: Option<u64>) {
     let missing = decode.states.with_value(|s| !s.contains_key(program_id));
     if missing {
         // The project stores the source file for each program.
-        let Some(source) = app
-            .hub
-            .projects
-            .with_untracked(|p| p.get(program_id).and_then(|s| s.program(program_id)?.source.clone()))
-        else {
+        let Some(source) = app.hub.projects.with_untracked(|p| {
+            p.get(program_id)
+                .and_then(|s| s.program(program_id)?.source.clone())
+        }) else {
             return;
         };
         decode.states.update_value(|s| {
@@ -707,7 +712,9 @@ fn start(program_id: String, source: PathBuf) {
                     || analysis.idle()
                     || analysis.progress().paused)
             {
-                let snapshot = hub.baselines.with_untracked(|b| b.get(&program_id).cloned());
+                let snapshot = hub
+                    .baselines
+                    .with_untracked(|b| b.get(&program_id).cloned());
                 if let Some(baseline) = snapshot {
                     let path = source.clone();
                     let saved = zgui::reactive::blocking(move || {
@@ -849,9 +856,10 @@ fn set_decoding(hub: Hub, program_id: &str, decoding: bool) {
 
 /// Adds `note` to the baseline of `image` if the baseline exists and does not have it yet.
 fn add_note(hub: Hub, program_id: &str, note: Note) {
-    let present = hub
-        .baselines
-        .with_untracked(|b| b.get(program_id).is_none_or(|entry| entry.notes.contains(&note)));
+    let present = hub.baselines.with_untracked(|b| {
+        b.get(program_id)
+            .is_none_or(|entry| entry.notes.contains(&note))
+    });
     if present {
         return;
     }
