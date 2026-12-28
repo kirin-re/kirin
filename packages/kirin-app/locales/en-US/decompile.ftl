@@ -91,6 +91,7 @@ decompile-declined-local-type = The decompiler did not apply the type “{ $decl
 decompile-declined-signature = The decompiler did not apply the signature “{ $declaration }”: { $detail }
 decompile-declined-signature-at = The decompiler did not apply the signature “{ $declaration }” at { $address }: { $detail }
 decompile-declined-global-type = The decompiler did not apply the type “{ $declaration }” at { $address }: { $detail }
+decompile-declined-global-name = The decompiler did not apply the name “{ $name }” at { $address }: { $detail }
 decompile-declined-split = The decompiler did not apply the split at { $address }: { $detail }
 # $union is the name of a union type.
 decompile-declined-union-field = The decompiler did not apply the field of { $union } forced at { $address }: { $detail }

@@ -480,6 +480,14 @@ pub enum Annotation {
         declaration: String,
     },
 
+    /// Name of a global without declaring its type or extent.
+    GlobalName {
+        /// Address of the global.
+        address: u64,
+        /// C identifier for the global.
+        name: String,
+    },
+
     /// Value split out of a merged variable.
     Split(Split),
 

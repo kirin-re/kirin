@@ -412,7 +412,27 @@ fn type_annotations(
             })
         })
         .collect();
-    if annotations.is_empty() && roots.is_empty() && debug.0.is_empty() && strings.is_empty() {
+    let global_names: Vec<_> = used
+        .iter()
+        .copied()
+        .filter(|&address| {
+            !typed.contains_key(&address)
+                && !strings.iter().any(|(string_addr, _)| *string_addr == address)
+                && !(program.debug.from_kirin() && program.debug.globals.contains_key(&address))
+                && program.functions.starting_at(address).is_none()
+        })
+        .filter_map(|address| {
+            let name = crate::symbols::user_name(program, Some(knowledge), address)
+                .filter(|name| kirin_core::types::identifier(name))?;
+            Some((address, name.to_owned()))
+        })
+        .collect();
+    if annotations.is_empty()
+        && roots.is_empty()
+        && debug.0.is_empty()
+        && strings.is_empty()
+        && global_names.is_empty()
+    {
         return (Vec::new(), notes);
     }
 
@@ -446,6 +466,9 @@ fn type_annotations(
             address,
             declaration: types.declare(&ty, &name, Spelling::Engine),
         });
+    }
+    for (address, name) in global_names {
+        annotations.push(Annotation::GlobalName { address, name });
     }
     notes.extend(
         approximated

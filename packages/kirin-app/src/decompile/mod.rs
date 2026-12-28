@@ -659,6 +659,12 @@ fn declined(subject: &Declined, detail: &str) -> String {
             address = hex(address),
             detail = detail
         ),
+        Annotation::GlobalName { address, name } => tr!(
+            "decompile-declined-global-name",
+            name = name.as_str(),
+            address = hex(address),
+            detail = detail
+        ),
         Annotation::Split(split) => tr!(
             "decompile-declined-split",
             address = hex(&split.address),

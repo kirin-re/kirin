@@ -74,6 +74,12 @@ fn directive(annotation: &Annotation) -> Result<String> {
             declaration(text)?;
             Ok(format!("data 0x{address:x} {text}"))
         }
+        Annotation::GlobalName { address, name } => {
+            if !identifier(name) {
+                return Err(Error::Refused(Refusal::InvalidLocalName));
+            }
+            Ok(format!("data-name 0x{address:x} {name}"))
+        }
         Annotation::DisplayAs { constant, display } => {
             let word = match display {
                 Display::Hex => "hex".into(),
@@ -294,7 +300,7 @@ impl Engine {
         verify()?;
         let target = format!("0x{address:x}");
 
-        // Prototypes and global types apply to the whole program, so they go in
+        // Prototypes, global types, and global names apply to the whole program, so they go in
         // `Decompile::program`. The engine applies that field to this request only. The other
         // annotations go in `Decompile::function`.
         let program_scoped = |a: &Annotation| {
@@ -303,6 +309,7 @@ impl Engine {
                 Annotation::Prototype { .. }
                     | Annotation::PrototypeAt { .. }
                     | Annotation::GlobalType { .. }
+                    | Annotation::GlobalName { .. }
             )
         };
 

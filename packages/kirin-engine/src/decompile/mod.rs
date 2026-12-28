@@ -80,7 +80,7 @@ impl Session {
     ///
     /// - No function starts at the address.
     /// - A directive does not parse.
-    /// - A program-scoped directive is not a `prototype` or `data` directive.
+    /// - A program-scoped directive is not a `prototype`, `data`, or `data-name` directive.
     /// - The language is unknown.
     pub fn decompile(&mut self, request: &Decompile) -> Result<Decompiled, String> {
         let program = kuna_cli::kirin::parse_directives(&request.program)?;
@@ -97,11 +97,15 @@ impl Session {
         if !program.is_empty() {
             // Only these apply after the load. The other program-scoped directives feed the
             // load-time passes.
-            if !program
-                .iter()
-                .all(|d| matches!(d.body, Body::Prototype { .. } | Body::Data { .. }))
-            {
-                return Err("only prototype and data directives may be sent per request".into());
+            if !program.iter().all(|d| {
+                matches!(
+                    d.body,
+                    Body::Prototype { .. } | Body::Data { .. } | Body::DataName { .. }
+                )
+            }) {
+                return Err(
+                    "only prototype, data, and data-name directives may be sent per request".into(),
+                );
             }
             prog.set_assertions(program);
             assertions::apply_program_scoped(prog);
