@@ -615,9 +615,15 @@ impl DecompilerOutput {
     //
     /// Returns `true` if the engine declined `annotation` in this decompile.
     pub fn declined(&self, annotation: &Annotation) -> bool {
-        self.rejected
-            .iter()
-            .any(|r| matches!(&r.subject, Declined::Annotation(a) if a == annotation))
+        self.declined_reason(annotation).is_some()
+    }
+
+    /// Returns the engine's rejection message for `annotation`, if it was declined.
+    pub fn declined_reason(&self, annotation: &Annotation) -> Option<&str> {
+        self.rejected.iter().find_map(|r| {
+            matches!(&r.subject, Declined::Annotation(a) if a == annotation)
+                .then(|| r.detail.lines().next().unwrap_or(r.detail.as_str()))
+        })
     }
 
     /// Returns `true` if `address` belongs to the decompiled function.

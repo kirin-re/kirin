@@ -936,6 +936,19 @@ impl DecompileRequest {
         if self.cancellation.is_cancelled() {
             return Err(tr!("edit-cancelled"));
         }
+        let function = baseline.function.virtual_address;
+        if let Some(ty) = &parsed {
+            self.check_retypes(
+                source,
+                program,
+                knowledge,
+                baseline,
+                &[(retype.selector, ty)],
+            )?;
+            if self.cancellation.is_cancelled() {
+                return Err(tr!("edit-cancelled"));
+            }
+        }
         let saved = knowledge.edit_local_type(
             knowledge.revision(),
             program,
@@ -944,7 +957,6 @@ impl DecompileRequest {
             retype.selector,
             parsed.as_ref(),
         )?;
-        let function = baseline.function.virtual_address;
         let output = self
             .run_with_knowledge(source, program, function, Some(&saved))
             .unwrap_or_else(|_| Decompilation {
@@ -952,6 +964,45 @@ impl DecompileRequest {
                 display: baseline.clone(),
             });
         Ok((saved, output))
+    }
+
+    /// Runs the engine with proposed local retypes and rejects any the engine declines.
+    fn check_retypes(
+        &self,
+        source: &Path,
+        program: &Program,
+        knowledge: &crate::knowledge::Knowledge,
+        baseline: &DecompilerOutput,
+        retypes: &[(&str, &kirin_core::types::TypeExpr)],
+    ) -> Result<(), String> {
+        if retypes.is_empty() {
+            return Ok(());
+        }
+        let (mut annotations, _) = prepare_annotations(program, knowledge, baseline)?;
+        let (types, _) = display_types(program, knowledge);
+        let table = knowledge.types(program);
+        let mut sent = Vec::with_capacity(retypes.len());
+        for (selector, ty) in retypes {
+            annotations.retain(|annotation| {
+                !matches!(annotation, Annotation::Retype { selector: existing, .. } if existing == selector)
+            });
+            let annotation = Annotation::Retype {
+                selector: (*selector).to_owned(),
+                declaration: table.declare(ty, "", kirin_core::types::Spelling::Engine),
+                advisory: false,
+            };
+            annotations.push(annotation.clone());
+            sent.push(annotation);
+        }
+        let function = baseline.function.virtual_address;
+        let checked =
+            self.run_with_annotations(source, program, function, &types, &annotations)?;
+        for annotation in &sent {
+            if let Some(reason) = checked.declined_reason(annotation) {
+                return Err(reason.to_owned());
+            }
+        }
+        Ok(())
     }
 
     /// Saves a declaration edited as text (see [`declarations`]) as a single undo step.
@@ -967,6 +1018,7 @@ impl DecompileRequest {
     /// - The result is stale.
     /// - The text does not parse.
     /// - A name is invalid or collides.
+    /// - The engine declines a proposed local retype.
     /// - The request is cancelled.
     ///
     /// Nothing is saved on error.
@@ -1036,6 +1088,11 @@ impl DecompileRequest {
             let (variable, selector) = fields::original_local(baseline, display, field)?;
             retypes.push((variable, selector, ty.clone()));
         }
+        let proposed: Vec<_> = retypes
+            .iter()
+            .map(|(_, selector, ty)| (selector.as_str(), ty))
+            .collect();
+        self.check_retypes(source, program, knowledge, baseline, &proposed)?;
         let parts = crate::knowledge::signatures::DeclarationParts {
             function_name: plan.function_name.as_deref(),
             signature: plan.signature.as_ref(),
